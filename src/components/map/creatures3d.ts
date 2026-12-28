@@ -12,6 +12,9 @@ import { mergeByMaterial } from './merge3d';
 import { blob, claw, featherWing, horn, insectWing, membraneWing, skin, tentacle, tone, tube, type V3 } from './kit3d';
 import { arthropod, avian, beast, brute, dragon, foldWing, neckHead, serpent, varyBeast, type Beast } from './beasts3d';
 import * as X from './monsters3d';
+import { buildBeast, hasSpecies } from './beastRig';
+import type { Mover } from './figureRig';
+import type { RigFigure } from './rigHero';
 
 /** A wing pivot at `at` for side s (+1 right, −1 left), spanning `span` units outward (also used by the figure kit). */
 export function wing(at: V3, s: number, span: number, kind: 'feather' | 'membrane' | 'insect', c1: string, c2: string, amp = 0.55): THREE.Group {
@@ -26,7 +29,7 @@ const pair = (at: (x: number) => V3, kind: 'feather' | 'membrane', span: number,
 };
 const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
-export interface CreatureModel { group: THREE.Group; height: number; wings: THREE.Object3D[]; ride?: number; /** default size class if the stat block gives none */ size: string; flies: boolean; /** where a rider sits */ seat?: V3; /** APEX 2.10 – the head (portraits frame it) */ head?: V3 }
+export interface CreatureModel { /** APEX 3.3 – a rigged animal */ mover?: Mover; moves?: RigFigure['moves']; group: THREE.Group; height: number; wings: THREE.Object3D[]; ride?: number; /** default size class if the stat block gives none */ size: string; flies: boolean; /** where a rider sits */ seat?: V3; /** APEX 2.10 – the head (portraits frame it) */ head?: V3 }
 /** APEX 2.3 – male / female / young (see varyBeast: a cow has no bull horns, a lioness no mane, young ones big heads). */
 export type CreatureVariant = 'male' | 'female' | 'young';
 /** Builds into `g`; `height` is measured from the model when left out. `airborne`: wings spread (else folded). */
@@ -258,8 +261,10 @@ export const DRAGON_COLOURS = Object.keys(DRAGON);
 export { creatureFor } from '../../game/creatureKinds';
 
 /** Builds a creature model (merged, wings as separate flapping pivots). */
-export function buildCreature(kind: string, tint?: string, airborne = false, variant?: CreatureVariant): CreatureModel | null {
+export function buildCreature(kind: string, tint?: string, airborne = false, variant?: CreatureVariant, seed = 0): CreatureModel | null {
   const spec = CREATURES[kind];
+  // APEX 3.3 – animals with a real body and movements (beastRig.ts) once their file is there
+  if (hasSpecies(kind)) { const b = buildBeast(kind, tint, variant, seed, airborne); if (b) return { group: b.group, height: b.height, wings: b.wings, size: spec?.size ?? 'medium', ...(spec?.ride ? { ride: spec.ride } : {}), flies: !!spec?.flies, seat: b.seat, head: b.head, mover: b.mover, moves: b.moves }; }
   if (!spec) return null;
   const raw = new THREE.Group();
   const r = spec.build(raw, tint, variant, airborne) ?? {};

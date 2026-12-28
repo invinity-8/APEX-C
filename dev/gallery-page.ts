@@ -15,6 +15,10 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
       const pl = new N.Planter(), m = N.natureModel(n)!; pl.add(n, 0, 0, 0, 0.4, 2 / Math.max(0.6, m.height), new THREE.Color(/Pine|Thick/.test(n) ? '#3f7a3c' : /Birch/.test(n) ? '#c7a23a' : /Cherry/.test(n) ? '#f2a9c0' : '#6fa03c'));
       const g = new THREE.Group(); for (const x of pl.build({ time: { value: 0 }, rock: 'moss', leaves: 1, sway: false, shadow: true, own: (q) => q })) g.add(x); g.userData.h = 2; items.push({ name: `${n} ${m.height.toFixed(1)}`, obj: g });
     }
+  } else if (what === 'creatures') {
+    const C = await import('../src/components/map/creatures3d'), B = await import('../src/components/map/beastRig'), S = await import('../src/components/map/species3d'); await new Promise<void>((ok) => { B.loadBeasts(ok); });
+    const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
+    for (const c of (ids[0] === 'species' ? Object.keys(S.SPECIES) : ids.length ? ids : Object.keys(C.CREATURES)).map((id) => ({ id })).filter(() => true)) { const m = C.buildCreature(c.id, undefined, false); if (m) { if (move && m.mover) { m.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) m.mover.update(Number(at ?? 1) / 20); } const g = new THREE.Group(); g.add(m.group); m.group.updateMatrixWorld(true); const bx = new THREE.Box3(); m.group.traverse((o) => { const q = o as THREE.SkinnedMesh; if (q.isSkinnedMesh) { q.computeBoundingBox(); bx.union(q.boundingBox!.clone().applyMatrix4(q.matrixWorld)); } else if ((o as THREE.Mesh).isMesh) bx.expandByObject(o); }); const z = bx.getSize(new THREE.Vector3()); m.group.scale.multiplyScalar(2.3 / Math.max(Math.min(z.x, z.z * 1.3), z.y, z.z)); m.group.rotation.y = 0.75; g.userData.h = 1.7; items.push({ name: c.id, obj: g }); } }
   } else if (what === 'tiles') {
     for (const t of TILESETS.battle) {
       if (ids.length && !ids.includes(t.id)) continue;
