@@ -1404,3 +1404,44 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 - Echte Datenbank, Vercel-Deployment, echte Grafikkarten, Handys und mehrere Spieler gleichzeitig.
 - Nur durch Tests abgedeckt, nicht durchgeklickt: vorbereitete Zauber, Zweiwaffenkampf, Weitergeben, Einsammeln der Munition.
 - Deckung liest die App aus der Karte. Sonderfälle entscheidet der GM mit „roll with advantage/disadvantage“ oder von Hand.
+
+## APEX 3.2 – Neue Grafik, neue Figuren, weniger Klicks
+
+**Kampf bedienen**
+- **Angriff am Mauszeiger:** Über einem Gegner steht, was ein Rechtsklick tut, mit Laufweg. Ein grünes Plus heißt Vorteil, ein rotes Minus Nachteil, dazu Grund und Deckung.
+- **Kurzes Menü:** Ist die Wahl nicht eindeutig, zeigt der Rechtsklick nur die Angriffe, die gerade gehen, den besten zuerst. Mit ☆ wird einer zum Standardangriff und danach sofort ausgeführt.
+- **„Again“** wiederholt die letzte Aktion und sagt vorher, welche (auch Taste R). Ist das Ziel weg, kommt die Waffe in die Hand.
+- **Aktionsleiste:** Alles lässt sich hinaufziehen, auch Ready und Fackel. „Own button“ macht eigene Knöpfe mit Namen und Symbol, Ready-Kombinationen lassen sich als Knopf behalten. Größe, Reihen und Lage stehen unter ⚙.
+- **Kein Klick geht mehr verloren:** Klickt man, während der Server noch antwortet, folgt die neueste Aktion direkt danach. Ein Doppelklick auf dasselbe zählt einmal.
+- Leiste, Knöpfe und Standardangriff liegen im Browser des jeweiligen Geräts.
+
+**Musik:** acht ruhige Stücke, darunter Greensleeves, Scarborough Fair und Drunken Sailor. Eigene Dateien bleiben auf dem Gerät.
+
+**Downtime:** Zu Hause oder im Lager ist nur, wer wirklich dort steht. Truhe und Obelisk richten sich danach.
+
+**3D-Karte**
+- 77 Naturmodelle, gemalter Boden, weiche Wegränder, zusammenhängendes Wasser mit Ufer.
+- Hausfelder wachsen zu einem Haus mit durchgehendem Dach, Fachwerk, Fenstern und einer Tür zum Weg.
+- Laub zwischen Kamera und Figur wird durchsichtig.
+- Möbel und Gegenstände übernehmen den Boden um sie herum, Schränke stehen mit dem Rücken zur Wand.
+
+**Figuren:** Körper mit Skelett und 32 Bewegungen: gehen, zuschlagen, schießen, zaubern, getroffen werden, fallen, schleichen. Alle bisherigen Aussehen gelten weiter. Skelette und Reiter nutzen noch die alten Figuren.
+
+**Smart neighbours:** Weg durch Zaun, niedrige Mauer oder Weinreben wird zum Gartentor, durch die Hecke zum Bogen, durch den Sumpf zum Bohlenweg, über Seerosen zu Trittsteinen. Wasser durch eine Mauer wird zum Wassertor, Schienen durch Fels zum Stollen.
+
+**Bibliothek:** 72 neue Kartenteile und 18 neue Kartenvorlagen, auch für zufällige Begegnungen.
+
+**Quellen:** Pflanzen, Körper und Bewegungen stammen von Quaternius (CC0, frei nutzbar), siehe `public/models/CREDITS.txt`. Neu bauen: `dev/build-nature.mjs`, `dev/build-figures.mjs`. Bilder zum Prüfen: `dev/gallery.cjs`, `dev/maps.cjs`.
+
+**Daten:** keine Migration. Karten mit neuen Kartenteilen lassen sich mit älteren Versionen nicht öffnen. In `src/campaign/tiles32.ts` neue Teile nur am Ende anhängen.
+
+**Geprüft**
+- Alle Tests, Typprüfung und Produktions-Build grün.
+- Im Browser (Mock-Server): Angriffsmenü, Standardangriff, eigener Knopf, Ready auf der Leiste, Nahkampf in 3D mit Laufen und Schlag, alle 18 neuen Karten im Bild.
+- Musik: Tonhöhe und Lautstärke gemessen, aber nicht angehört.
+
+**Nicht geprüft / offen**
+- Echte Grafikkarten, Handys, echte Datenbank.
+- **Tempo:** Ohne Grafikkarte (Software-Grafik, großer Wald, Stufe „low“) braucht ein Bild etwa 500 statt 184 ms. Dafür sind es 130 statt 849 Zeichenaufrufe, was echten Grafikkarten hilft. Wie es sich dort auswirkt, muss der Test zeigen. Ohne eigene Wahl senkt die Karte ihre Qualität selbst; die 2D-Karte bleibt die leichte Alternative.
+- „Again“ und eigene Ready-Knöpfe sind durch Tests abgedeckt, aber nur teilweise durchgeklickt.
+- Die 2D-Karte zeigt die neuen Teile mit einfachen Symbolen.

@@ -843,3 +843,26 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .reaction-ask { background: rgba(24,18,11,.96); box-shadow: 0 4px 18px rgba(0,0,0,.55); animation: ask-in .2s ease-out both; font-size: .8rem; }
 @keyframes ask-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .reaction-ask { animation: none; } }
+
+/* APEX 3.2 – advantage / disadvantage at the pointer and in the short attack menu */
+.edge-mark { display: inline-grid; place-items: center; width: 1.05rem; height: 1.05rem; border-radius: 50%; font: 800 .9rem/1 Inter, sans-serif; color: #0d120c; }
+.edge-mark.is-adv { background: #5fd38a; box-shadow: 0 0 8px rgba(95,211,138,.8); }
+.edge-mark.is-dis { background: #ff7a68; box-shadow: 0 0 8px rgba(255,122,104,.8); }
+.intent-note { display: block; font-size: .62rem; opacity: .8; }
+.map-menu .map-menu-text { display: grid; }
+.map-menu .map-menu-text small { margin-left: 0; }
+.map-menu .map-menu-star { margin-left: auto; padding: 0 .3rem; font-size: 1rem; color: #a8936a; }
+.map-menu button > small + .map-menu-star { margin-left: .3rem; }
+.map-menu .map-menu-star:hover, .map-menu .map-menu-star.is-on { color: #ffd76a; }
+.hotbar-frame { position: relative; }
+.bar-gear { align-self: flex-start; font-size: .85rem; color: var(--color-marble-500); }
+.bar-gear:hover { color: var(--color-gold-200); }
+.bar-customize { position: absolute; left: .5rem; bottom: calc(100% - 3rem); z-index: 40; display: grid; gap: .35rem; width: 20rem; max-width: 92vw; padding: .6rem; border-radius: .6rem; border: 1px solid var(--color-gold-400); background: rgba(18,15,11,.98); box-shadow: 0 8px 26px rgba(0,0,0,.65); }
+.hotbar-slots.side-left { justify-content: flex-start; } .hotbar-slots.side-right { justify-content: flex-end; }
+.hotbar-slots.size-s { grid-template-columns: repeat(7, 2.7rem); } .hotbar-slots.size-s .hotbar-slot { width: 2.7rem; height: 2.7rem; }
+.hotbar-slots.size-l { grid-template-columns: repeat(7, 4.2rem); } .hotbar-slots.size-l .hotbar-slot { width: 4.2rem; height: 4.2rem; } .hotbar-slots.size-l .hotbar-label { font-size: .65rem; max-width: 3.9rem; } .hotbar-slots.size-l .hotbar-icon { font-size: 1.6rem; }
+.hotbar-slots.no-labels .hotbar-label { display: none; } .hotbar-slots.no-labels .hotbar-icon { font-size: 1.6rem; }
+.hotbar-again { flex: none; display: grid; justify-items: center; align-content: center; width: 5.6rem; min-height: 4.4rem; padding: .25rem .35rem; border-radius: .7rem; border: 1px solid var(--color-gold-400); background: radial-gradient(circle at 50% 30%, #3b3324, #17140f); color: var(--color-gold-100); }
+.hotbar-again > span { font-size: 1.1rem; line-height: 1; } .hotbar-again small { font-size: .55rem; text-transform: uppercase; letter-spacing: .08em; color: var(--color-gold-400); }
+.hotbar-again b { font-size: .6rem; line-height: 1.1; font-weight: 600; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.hotbar-again:hover { filter: brightness(1.2); }

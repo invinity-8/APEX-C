@@ -46,10 +46,10 @@ const KEYS: Array<[number, number, number, number, number, number, number]> = [
   [0, 0x05070f, 0x141a2c, 0x8fa8ff, 0.28, 0.32, 1.0],
   [4.5, 0x080b18, 0x1d2238, 0x8fa8ff, 0.3, 0.34, 1.0],
   [5.6, 0x2a2850, 0xd98a5a, 0xff9a5a, 0.7, 0.55, 1.05],
-  [7, 0x5a8ac8, 0xf3c890, 0xffd2a0, 1.3, 0.85, 1.08],
-  [9, 0x3f7fd0, 0xbcd8f0, 0xfff0d0, 1.6, 0.9, 1.05],
-  [15, 0x3f7fd0, 0xbcd8f0, 0xfff0d0, 1.6, 0.9, 1.05],
-  [17.5, 0x5a7ac0, 0xf0c890, 0xffc080, 1.6, 0.9, 1.1],
+  [7, 0x5a8ac8, 0xf3c890, 0xffd2a0, 1.7, 1.15, 1.12],
+  [9, 0x4a92dc, 0xcfe4ee, 0xffedc4, 2.3, 1.3, 1.12],
+  [15, 0x4a92dc, 0xcfe4ee, 0xffedc4, 2.3, 1.3, 1.12],
+  [17.5, 0x5a7ac0, 0xf0c890, 0xffbe7a, 2.2, 1.2, 1.15],
   [19, 0x3a2a5a, 0xe0784a, 0xff8a5a, 0.85, 0.6, 1.05],
   [20.3, 0x0e1228, 0x2a2440, 0x8fa8ff, 0.35, 0.38, 1.0],
   [24, 0x05070f, 0x141a2c, 0x8fa8ff, 0.28, 0.32, 1.0],
@@ -82,7 +82,7 @@ export function lightFor(hour: number, weatherIn: Weather | WeatherMix = 'clear'
   if (mix.fog) { grey(0.8, 0xb8c0c4); sunI *= 0.5; hemi *= 1.08; fogNear = 6; fogFar = 48; }
   const fog = mix.fog || mix.snow ? mixHex(horizon, 0xc8ced2, 0.4 * (1 - night)) : horizon;
   const clearSky = mix.sky === 'clear' || mix.sky === 'fleecy';
-  return { zenith, horizon, fog, fogNear, fogFar, hemiSky: mixHex(0xfff4dd, zenith, 0.35 + night * 0.4), hemiGround: mixHex(0x6b6650, 0x0a0c12, night), hemi, sun: sunC, sunI, sunPos, exposure: lerp(a[6], b[6]), stars: clearSky && !mix.fog ? night : night * 0.15, night };
+  return { zenith, horizon, fog, fogNear, fogFar, hemiSky: mixHex(0xfff4dd, zenith, 0.35 + night * 0.4), hemiGround: mixHex(0x7d8456, 0x0a0c12, night), hemi, sun: sunC, sunI, sunPos, exposure: lerp(a[6], b[6]), stars: clearSky && !mix.fog ? night : night * 0.15, night };
 }
 
 /** Season and snow applied to a colour (ground tiles, plant materials): greens shift, snow whitens. */
@@ -185,7 +185,7 @@ export function buildBackdrop(biome: Biome, mapRadiusWorld: number, groundY: num
       m.compose(new THREE.Vector3(Math.cos(a) * r, groundY, Math.sin(a) * r), new THREE.Quaternion(), new THREE.Vector3(k, k * (0.8 + rnd() * 0.6), k));
       treeMesh.setMatrixAt(i, m);
     }
-    treeMesh.castShadow = false;
+    treeMesh.castShadow = false; treeMesh.name = 'simple-trees';
     group.add(treeMesh);
   }
   const groundBase = C(b.ground), treeBase = C(b.tree), nearBase = C(b.near), farBase = C(b.far);

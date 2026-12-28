@@ -1,0 +1,14 @@
+/** Browser side of dev/maps.cjs: the 3D map alone with a generated layout – no server, no login. */
+import { createRoot } from 'react-dom/client';
+import HexScene3D from '../src/components/map/HexScene3D';
+import { generateBattleScene, hexCentre, hexSceneMap, type HexPreset } from '../src/campaign/hexScene';
+import { emptyMap } from '../src/campaign/maps';
+import '../src/index.css';
+
+export function show(preset: string, radius: number, seed: number, quality: string, looks: string[]) {
+  localStorage.setItem('apex.3d.quality', quality);
+  document.body.innerHTML = '<div id="stage" style="width:900px;height:600px"></div>';
+  const map = { ...hexSceneMap(emptyMap('battle'), generateBattleScene(preset as HexPreset, radius, seed)) };
+  const tokens = looks.map((l, i) => ({ tokenId: `t${i}`, ...hexCentre(map, { q: i * 2 - looks.length + 1, r: 1 }), name: l, color: '#8bb5dc', enemy: { icon: '?', ally: i % 2 === 0, condition: 'healthy', look: undefined, breed: l } }));
+  createRoot(document.getElementById('stage')!).render(<HexScene3D map={map} label={preset} tokens={tokens as never} gm phase="day" env={{ hour: 10 } as never} />);
+}

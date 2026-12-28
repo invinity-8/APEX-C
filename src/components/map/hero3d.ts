@@ -121,7 +121,11 @@ function hoodGeometry(R: number): THREE.BufferGeometry {
   return m;
 }
 
-export function buildHero(look: FigureLook, opts: { mountScale?: number } = {}): LowPolyFigure {
+/** APEX 3.2 – what the moving figure (rigHero.ts) takes from here: head, things in the hands, materials and proportions. */
+export interface HeroParts { head: THREE.Group; hr: number; main: THREE.Object3D | null; off: THREE.Object3D | null; anc: Anc; build: (typeof BUILD)[FigureLook['build']]; fem: boolean; W: number; mats: Record<'skin' | 'prim' | 'primD' | 'sec' | 'leather' | 'leatherD' | 'metal' | 'metalD' | 'chain' | 'scale' | 'gold' | 'fur' | 'torso' | 'sleeve' | 'fore' | 'leg' | 'boot' | 'hood', THREE.Material>; gear: GearMats; hatH: number }
+export function buildHero(look: FigureLook, opts: { mountScale?: number } = {}): LowPolyFigure { return hero(look, opts) as LowPolyFigure; }
+export function heroParts(look: FigureLook): HeroParts { return hero(look, { parts: true }) as HeroParts; }
+function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } = {}): LowPolyFigure | HeroParts {
   const root = new THREE.Group();
   const g = new THREE.Group(); root.add(g);
   const a = ANC[look.body] ?? ANC.human;
@@ -484,13 +488,13 @@ export function buildHero(look: FigureLook, opts: { mountScale?: number } = {}):
       drape(g, neckY + 0.05, chestY + 0.04, [torsoAt(neckY)[0] * 0.95, torsoAt(neckY)[1] * 1.15], [shX * 1.08, torsoAt(chestY)[1] * 1.25], hatM, { folds: 7, depth: 0.04 });
       break;
     }
-    case 'wizard': drape(head, hr * 0.62, hr * 0.6, [R * 1.9, R * 1.9], [R * 1.95, R * 1.95], prim, { folds: 5, depth: 0.03 }); horn(head, [0, hr * 0.55, -hr * 0.05], [0, 1, -0.15], hr * 2.6, R * 0.98, prim, { curl: -0.7, axis: [1, 0, 0] }); part(head, new THREE.TorusGeometry(R * 1.0, hr * 0.05, 5, 24), sec, [0, hr * 0.7, -hr * 0.05], [Math.PI / 2, 0, 0]); break;
+    case 'wizard': drape(head, hr * 0.66, hr * 0.5, [R * 0.85, R * 0.85], [R * 1.95, R * 1.95], prim, { folds: 5, depth: 0.03 }); horn(head, [0, hr * 0.55, -hr * 0.05], [0, 1, -0.15], hr * 2.6, R * 0.98, prim, { curl: -0.7, axis: [1, 0, 0] }); part(head, new THREE.TorusGeometry(R * 1.0, hr * 0.05, 5, 24), sec, [0, hr * 0.7, -hr * 0.05], [Math.PI / 2, 0, 0]); break;
     case 'crown': for (let i = 0; i < 16; i++) { const ang = (i / 16) * Math.PI * 2; if (Math.abs(Math.sin(ang)) < 0.12 && Math.cos(ang) > 0) continue; blob(head, [hr * 0.12, hr * 0.05, hr * 0.03], gold, [Math.sin(ang) * R * 0.98, hr * 0.52 + Math.cos(ang * 2) * hr * 0.03, Math.cos(ang) * R * 0.98], [Math.cos(ang), 0.6, -Math.sin(ang)]); } break; // laurel wreath
     case 'circlet': part(head, new THREE.TorusGeometry(R * 0.98, hr * 0.03, 5, 28), gold, [0, hr * 0.38, 0], [Math.PI / 2 - 0.1, 0, 0]); blob(head, [hr * 0.06, hr * 0.06, hr * 0.03], skin(glowC, { glow: 1.6 }), [0, hr * 0.35, R * 1.0]); break;
     case 'cap': part(head, headShell(surf ?? null, hr, 1.07, (d) => d.y > (d.z > 0.4 ? 0.36 : 0.12)), prim); break; // pileus: a soft cap that fits
     case 'bandana': part(head, new THREE.SphereGeometry(R * 1.0, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), sec, [0, hr * 0.12, 0]); tube(head, [[0, hr * 0.3, -R * 0.95], [hr * 0.05, -hr * 0.1, -R * 1.15]], () => [hr * 0.1, hr * 0.02], sec, { sides: 6 }); break;
     case 'headband': part(head, new THREE.TorusGeometry(R * 0.95, hr * 0.06, 5, 28), sec, [0, hr * 0.4, 0], [Math.PI / 2, 0, 0]); break;
-    case 'tricorn': drape(head, hr * 0.62, hr * 0.7, [R * 1.55, R * 1.55], [R * 1.45, R * 1.45], S('#1d1612', 'leather'), { folds: 3, depth: 0.2 }); part(head, new THREE.SphereGeometry(R * 0.95, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), S('#1d1612', 'leather'), [0, hr * 0.62, 0]); break;
+    case 'tricorn': drape(head, hr * 0.5, hr * 0.78, [R * 0.85, R * 0.85], [R * 1.5, R * 1.5], S('#1d1612', 'leather'), { folds: 3, depth: 0.2 }); part(head, new THREE.SphereGeometry(R * 0.95, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), S('#1d1612', 'leather'), [0, hr * 0.62, 0]); break;
     case 'feathercap': part(head, new THREE.SphereGeometry(R * 1.02, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), prim, [0, hr * 0.15, 0], [0, 0, -0.15]); tube(head, [[hr * 0.5, hr * 0.9, -hr * 0.3], [hr * 0.8, hr * 1.5, -hr * 0.9], [hr * 0.6, hr * 1.9, -hr * 1.6]], (t) => [hr * 0.12 * Math.sin(Math.PI * Math.min(1, t + 0.1)), hr * 0.02], sec, { sides: 6 }); break;
     case 'strawhat': drape(head, hr * 0.7, hr * 0.5, [R * 1.0, R * 1.0], [R * 2.1, R * 2.1], S('#bfa56a', 'wood'), { folds: 1, depth: 0 }); part(head, new THREE.CylinderGeometry(R * 0.85, R * 0.95, hr * 0.5, 20), S('#bfa56a', 'wood'), [0, hr * 0.9, 0]); break;
     case 'turban': for (let i = 0; i < 4; i++) part(head, new THREE.TorusGeometry(R * (0.95 - i * 0.12), hr * 0.18, 8, 24), prim, [0, hr * (0.4 + i * 0.18), 0], [Math.PI / 2 + (i % 2 ? 0.15 : -0.15), 0, 0]); blob(head, [hr * 0.08, hr * 0.08, hr * 0.04], skin(glowC, { glow: 1.5 }), [0, hr * 0.5, R * 1.12]); break;
@@ -542,6 +546,14 @@ export function buildHero(look: FigureLook, opts: { mountScale?: number } = {}):
   const offItem = offModel(look.off, gear);
   if (offItem) offHand.add(offItem);
 
+  if (opts.parts) {
+    head.parent?.remove(head); head.position.set(0, 0, 0);
+    weapon?.obj.parent?.remove(weapon.obj); offItem?.parent?.remove(offItem);
+    if (weapon) { weapon.obj.position.set(0, -weapon.grip, 0); weapon.obj.rotation.set(0, 0, 0); }
+    root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
+    return { head, hr, main: weapon?.obj ?? null, off: offItem ?? null, anc: a, build: b, fem, W, gear, hatH: ({ wizard: hr * 3.0, helmet: hr * 1.8, greathelm: hr * 2.0, antlers: hr * 2.6, horned: hr * 1.6, feathercap: hr * 2.0 } as Record<string, number>)[look.hat] ?? hr * 1.15,
+      mats: { skin: skinM, prim, primD, sec, leather, leatherD, metal, metalD, chain, scale: scaleM, gold, fur, torso: torsoM, sleeve, fore: foreM, leg: legM, boot: bootM, hood: hatM } };
+  }
   // the whole figure on the ancestry's scale, merged for speed
   const S0 = a.s * (1 + (shp.height ?? 0) * 0.07);
   g.scale.setScalar(S0);

@@ -13,6 +13,8 @@ import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import type { ReadyAction } from './PlayerCombat';
 import { areaHexes, parseArea } from '../campaign/hexArea';
 import { hexAt, hexCentre, hexMovementCost, pathChecks, tileLookup } from '../campaign/hexScene';
+import { attackChoices, edgeText, previewEdge, sameStandard, type AttackChoice, type Standard } from './attackChoice';
+import type { Item } from '../game/types';
 import { lineOfSight, sightRules } from '../campaign/hexVision';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
@@ -60,6 +62,10 @@ export interface PcInteractionInput {
   sheet: CharacterSheet | null;
   attacks: SheetAttack[];
   acting: boolean;
+  /** APEX 3.2 – the attack a right-click uses when nothing is in hand, and how to choose it. */
+  standard?: Standard | null;
+  setStandard?: (s: Standard | null) => void;
+  token?: { inventory: Item[] } | null;
   /** The running initiative (APEX 3.1: the off-hand weapon strikes as the bonus action). */
   encounter?: Parameters<typeof budgetOf>[0];
   canMove: boolean;
@@ -140,6 +146,24 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     const c = coverBetween(map, { x: pos.x, y: pos.y, z: height(mv ?? {}) }, { x: f.x, y: f.y, z: height(f) }, figures.filter((o) => o !== f && o.condition !== 'down' && !(o.kind === 'pc' && o.tokenId === i.tokenId)).map((o) => ({ x: o.x, y: o.y, z: height(o), name: o.name })));
     return c.ac ? ` (${c.why}, +${c.ac} AC)` : '';
   };
+  const occupied = () => new Set(figures.filter((x) => !(x.kind === 'pc' && x.tokenId === i.tokenId) && x.condition !== 'down').map((x) => hexKey(hexAt(map, x))));
+  /** APEX 3.2 – every way to attack this creature now, best first (remembered while the pointer rests). */
+  let choiceMemo: { f: unknown; list: AttackChoice[] } | null = null;
+  const choicesFor = (f: (typeof figures)[number]) => {
+    if (choiceMemo?.f !== f) choiceMemo = { f, list: attackChoices({ snapshot: i.snapshot, tokenId: i.tokenId, pos, attacks: i.attacks, sheet: i.sheet, token: (i.token ?? null) as never, approach: (reach) => (i.canMove ? approachHex(map, pos, f, reach, occupied(), i.remaining) : null) }, f) };
+    return choiceMemo.list;
+  };
+  const doChoice = (c: AttackChoice, f: { id: string }) => {
+    const go = () => (c.what.k === 'spell'
+      ? i.act({ action: 'cast', tokenId: i.tokenId, spellId: c.what.id, slotLevel: 0, targets: [{ kind: 'npc', id: f.id }] })
+      : i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex: c.what.i, ...(offHandNow(i.attacks[c.what.i], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) }));
+    if (c.walk) void i.move(c.walk.x, c.walk.y).then((arrived) => { if (arrived) void go(); });
+    else void go();
+  };
+  const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return !!b.action && !b.attackAction && !b.hasted; };
+  /** The attack a right-click makes at once: the standard one while it reaches, or the only one there is. */
+  const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 ? ok[0] : null); };
+  const note = (c: AttackChoice) => [c.walk ? `walk ${c.walk.cost} ft` : '', ...edgeText(c)].filter(Boolean).join(' · ');
   /** What a right-click on this hex does now (shown at the pointer). */
   const intentAt = (k: string): MapIntent | null => {
     if (!i.acting) return null;
@@ -155,11 +179,14 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       if (readyAttack && atkRange) {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         const ranged = !!atkRange.rangeFt;
-        if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) return { icon: ranged ? '🏹' : '🗡️', label: `${readyAttack.name} → ${f.name}${atkRange.rangeFt && dist > atkRange.rangeFt ? ' (long range: disadvantage)' : ''}${shelter(f)}`, tone: 'attack' };
+        if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) return { icon: ranged ? '🏹' : '🗡️', label: `${readyAttack.name} → ${f.name}${atkRange.rangeFt && dist > atkRange.rangeFt ? ' (long range: disadvantage)' : ''}${shelter(f)}`, tone: 'attack', ...(() => { const e = previewEdge(i.snapshot, { actor: `pc-${i.tokenId}`, x: pos.x, y: pos.y, party: true }, f, { melee: !ranged, ...(atkRange.rangeFt ? { rangeFt: atkRange.rangeFt } : {}) }); return e.edge ? { edge: e.edge, note: e.reasons.join(', ') } : {}; })() };
         if (ranged) return { icon: '⛔', label: `${f.name} is out of range (${dist} ft)`, tone: 'bad' };
         return { icon: '👣🗡️', label: `Walk up and ${readyAttack.name} → ${f.name}`, tone: 'attack' };
       }
-      return { icon: '☰', label: `Choose an action against ${f.name}`, tone: 'menu' };
+      if (spent(f)) return { icon: '☰', label: `Action used – options against ${f.name}`, tone: 'menu' };
+      const one = direct(f), list = choicesFor(f), c = one ?? list.find((x) => x.ok);
+      if (!c) return { icon: '⛔', label: `${f.name}: ${list[0]?.why ?? 'nothing to attack with'}`, tone: 'bad' };
+      return { icon: `${c.walk ? '👣' : ''}${c.icon}`, label: one ? `${c.name} → ${f.name}` : `Attack ${f.name} … (${c.name}?)`, tone: c.what.k === 'spell' ? 'spell' : 'attack', edge: c.edge, note: note(c) };
     }
     if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell' };
     if (!i.canMove) return null;
@@ -184,6 +211,14 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   };
   return {
     moveMode,
+    tokenMenu: (id) => {
+      const f = figOf(id);
+      if (!i.acting || readySpell || readyAttack || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f)) return null;
+      const ok = choicesFor(f).filter((c) => c.ok);
+      if (!ok.length) return null;
+      return [...ok.slice(0, 6).map((c) => ({ icon: c.icon, label: c.name, edge: c.edge, note: note(c), run: () => doChoice(c, f), ...(i.setStandard ? { star: { on: sameStandard(c.what, i.standard), toggle: () => i.setStandard!(sameStandard(c.what, i.standard) ? null : c.what) } } : {}) })),
+        { icon: '☰', label: 'All options …', run: () => i.openTargetMenu(f.id) }];
+    },
     intentAt,
     pathDash: i.dash && (i.dash.action || i.dash.bonus) ? i.dash.speedFt : 0,
     menuAt: (k, p) => {
@@ -254,12 +289,13 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) { void strike(); return; }
         if (atkRange.rangeFt) { i.notify(`${f.name} is ${dist} ft away – beyond ${readyAttack.name}'s range.`); return; }
-        const occupied = new Set(figures.filter((x) => !(x.kind === 'pc' && x.tokenId === i.tokenId) && x.condition !== 'down').map((x) => hexKey(hexAt(map, x))));
-        const spot = i.canMove ? approachHex(map, pos, f, atkRange.reachFt, occupied, i.remaining) : null;
+        const spot = i.canMove ? approachHex(map, pos, f, atkRange.reachFt, occupied(), i.remaining) : null;
         if (!spot) { i.notify(`${f.name} cannot be reached with the movement left this turn.`); return; }
         void i.move(spot.x, spot.y).then((arrived) => { if (arrived) void strike(); });
         return;
       }
+      const c = i.acting && !spent(f) ? direct(f) : null;
+      if (c) { doChoice(c, f); return; }
       i.openTargetMenu(f.id);
     },
     onHexContext: onHex,

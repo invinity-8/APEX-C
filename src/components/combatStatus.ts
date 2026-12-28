@@ -29,4 +29,4 @@ export function combatStatus(i: { encounter: SceneEncounter | null; actor: strin
 
 /** What a click does with the thing in hand. */
 export const handHint = (ready: { kind: 'attack'; name: string; reach: string } | { kind: 'spell'; name: string } | null): string =>
-  ready?.kind === 'attack' ? `Right-click an enemy: ${ready.name} (${ready.reach}). Right-click the ground: walk.` : ready?.kind === 'spell' ? `Right-click the target of ${ready.name}. Click the spell again to put it away.` : 'Right-click the ground to walk, an enemy for all options. Touch: press and hold.';
+  ready?.kind === 'attack' ? `Right-click an enemy: ${ready.name} (${ready.reach}). Right-click the ground: walk.` : ready?.kind === 'spell' ? `Right-click the target of ${ready.name}. Click the spell again to put it away.` : 'Right-click the ground to walk, an enemy to attack it. Touch: press and hold.';

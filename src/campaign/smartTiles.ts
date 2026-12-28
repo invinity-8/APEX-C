@@ -7,17 +7,28 @@
 import { neighbors, hexKey, parseKey, type HexKey } from '../game/hex.js';
 import { decodeTiles, heightLookup, paintHexes, setHeights, tileSetOf, type HexSceneData, type TileId } from './hexScene.js';
 
-const PATH = new Set(['dirt', 'cobbles']);
+const PATH = new Set(['dirt', 'cobbles', 'gravelpath']);
 const FLOOR = new Set(['stone', 'wood', 'marble', 'carpet', 'cavefloor', 'dirt', 'cobbles']);
 const WALLS = new Set(['wall', 'palisade', 'cavewall', 'citywall']);
-const OPENING: Record<string, TileId> = { wall: 'door', palisade: 'door', cavewall: 'cavefloor', citywall: 'gate', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'bridge', pit: 'bridge', lava: 'bridge' };
+const OPENING: Record<string, TileId> = { wall: 'door', palisade: 'door', cavewall: 'cavefloor', citywall: 'gate', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'boardwalk', lilies: 'steppingstones', pit: 'bridge', lava: 'bridge', fence: 'fencegate', stonewall: 'fencegate', hedge: 'hedgearch', vines: 'fencegate' };
+/** What a way already here becomes when this is painted over it. */
+const ACROSS: Record<string, TileId> = { citywall: 'gate', wall: 'door', palisade: 'door', fence: 'fencegate', stonewall: 'fencegate', vines: 'fencegate', hedge: 'hedgearch', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'boardwalk', cavewall: 'minebeam' };
+const PASSAGE = new Set(['door', 'gate', 'bridge', 'stairs', 'fencegate', 'hedgearch', 'boardwalk', 'steppingstones', 'minebeam']);
+const WATER = new Set(['deep', 'shallow', 'canalwater', 'swampwater']);
 export const isPath = (id: string | undefined) => !!id && PATH.has(id);
 
 /** What a tile painted here becomes, given what lies there now. */
 export function smartTile(now: string | undefined, painted: TileId): TileId {
   if (!now) return painted;
-  if (PATH.has(painted)) return now === 'door' || now === 'gate' || now === 'bridge' || now === 'stairs' ? now : OPENING[now] ?? painted;
-  if (PATH.has(now) || now === 'door' || now === 'gate') { if (painted === 'citywall') return 'gate'; if (painted === 'wall' || painted === 'palisade') return 'door'; }
+  if (PATH.has(painted)) return PASSAGE.has(now) ? now : OPENING[now] ?? painted;
+  // rails lead on like a path: over water on a bridge, through rock under a beam
+  if (painted === 'rails') return now === 'cavewall' || now === 'wall' ? 'minebeam' : WATER.has(now) || now === 'pit' ? 'bridge' : painted;
+  if (PATH.has(now) || now === 'door' || now === 'gate' || now === 'fencegate' || now === 'hedgearch') return ACROSS[painted] ?? painted;
+  if (now === 'rails') return ACROSS[painted] ? (painted === 'wall' || painted === 'palisade' || painted === 'cavewall' ? 'minebeam' : ACROSS[painted]) : painted;
+  // a stream through a wall: a barred arch; a wall across a stream the same
+  if (WATER.has(painted) && (now === 'wall' || now === 'citywall' || now === 'watergate')) return 'watergate';
+  if (WATER.has(now) && (painted === 'wall' || painted === 'citywall')) return 'watergate';
+  if (WATER.has(painted) && PASSAGE.has(now) && now !== 'stairs') return now === 'boardwalk' || now === 'steppingstones' ? now : 'bridge';
   return painted;
 }
 
@@ -47,7 +58,12 @@ export function smartPaint(data: HexSceneData, keys: HexKey[], tile: TileId): He
 type Ground = { id: string; cost: number | null } | undefined;
 export type Look = (k: HexKey) => Ground;
 /** Tiles that join up with others of the same family. */
-const FAMILY: Record<string, string> = { fence: 'fence', palisade: 'wall', wall: 'wall', cavewall: 'wall', citywall: 'wall', tower: 'wall', gate: 'wall', door: 'wall', ruinwall: 'wall', pillar: 'wall', hedge: 'hedge', stonewall: 'low', timberhouse: 'wall', townhouse: 'wall' };
+const FAMILY: Record<string, string> = { fence: 'fence', palisade: 'wall', wall: 'wall', cavewall: 'wall', citywall: 'wall', tower: 'wall', gate: 'wall', door: 'wall', ruinwall: 'wall', pillar: 'wall', hedge: 'hedge', stonewall: 'low', timberhouse: 'wall', townhouse: 'wall', watergate: 'wall', fencegate: 'fence', hedgearch: 'hedge', cottage: 'wall', barn: 'wall', shop: 'wall' };
+/** Do these two run into each other? Fences, low walls and hedges end at walls and houses; a garden gate fits all three. */
+const joins = (me: string, other: string) => { const a = FAMILY[me], b = FAMILY[other]; return !!a && !!b && (a === b || (a !== 'wall' && b === 'wall') || ((me === 'fencegate' || me === 'hedgearch' || other === 'fencegate' || other === 'hedgearch') && a !== 'wall' && b !== 'wall')); };
+/** Things that stand in the line of a wall, and things that lie along a way. */
+const IN_LINE = new Set(['door', 'gate', 'fencegate', 'hedgearch', 'watergate']);
+const ALONG = new Set(['bridge', 'pier', 'rails', 'minecart', 'boardwalk', 'minebeam', 'steppingstones']);
 export const JOINED = new Set(['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier']);
 /** Screen angle of a direction (0 = east, clockwise because y points down). */
 export const dirAngle = (d: number) => (-Math.PI / 3) * d;
@@ -59,15 +75,15 @@ export const dirAngle = (d: number) => (-Math.PI / 3) * d;
 export function linksOf(look: Look, k: HexKey): { links: number[]; angle: number | null } {
   const me = look(k)?.id ?? '';
   const around = neighbors(parseKey(k)).map((n) => look(hexKey(n)));
-  if (me === 'bridge' || me === 'pier') {
-    const solid = around.map((t) => (!t ? 0 : PATH.has(t.id) ? 3 : t.id === me ? 2 : t.cost !== null && !/water|shallow|lilies|boat/.test(t.id) ? 1 : 0));
+  if (ALONG.has(me)) {
+    const same = me === 'rails' || me === 'minecart' || me === 'minebeam' ? /^(rails|minecart|minebeam)$/ : null;
+    const solid = around.map((t) => (!t ? 0 : same?.test(t.id) ? 4 : PATH.has(t.id) ? 3 : t.id === me ? 2 : t.cost !== null && !/water|shallow|lilies|boat/.test(t.id) ? 1 : 0));
     let best = 0, dir: number | null = null;
     for (let d = 0; d < 3; d++) { const a = solid[d], b = solid[d + 3], s = a + b + (a && b ? 4 : 0); if (s > best) { best = s; dir = d; } }
     return { links: [], angle: dir === null ? null : dirAngle(dir) };
   }
-  const family = FAMILY[me];
-  const links = around.flatMap((t, d) => (t && family && (FAMILY[t.id] === family || (family !== 'wall' && FAMILY[t.id] === 'wall')) ? [d] : []));
-  if (me !== 'door' && me !== 'gate') return { links, angle: null };
+  const links = around.flatMap((t, d) => (t && joins(me, t.id) ? [d] : []));
+  if (!IN_LINE.has(me)) return { links, angle: null };
   // the wall runs between the two neighbours furthest apart
   let far = 0, pair: [number, number] | null = null;
   for (const a of links) for (const b of links) { const gap = Math.min((b - a + 6) % 6, (a - b + 6) % 6); if (gap > far) { far = gap; pair = [a, b]; } }
@@ -79,6 +95,24 @@ export function linksOf(look: Look, k: HexKey): { links: number[]; angle: number
 }
 /** Directions in which a neighbour passes the test. */
 export const beside = (look: Look, k: HexKey, test: (id: string) => boolean): number[] => neighbors(parseKey(k)).flatMap((n, d) => { const t = look(hexKey(n)); return t && test(t.id) ? [d] : []; });
+/** APEX 3.2 – things that stand on a floor: they take the ground of what is around them (a pillar on marble, a barrel on grass). */
+const STANDS = new Set('pillar statue table crates barrels bed altar brazier campfire counter bookshelf chest hearth forge weaponrack throne sarcophagus cage urns stall fountain lamppost bench planter banner well cart woodpile trough scarecrow dummy totem shrine tent bedroll ladder signpost brokenpillar pedestal candelabra desk wardrobe alchemy cauldron winerack harp globe loom bath feasttable stools wartable coffin skullpile treasure chains eggs ritual lever portal laundry coop doghouse oven noticeboard handcart coveredwagon sundial obelisk lionstatue equestrian belltower pavilion yurt cookpot supplies stakes watchpost catapult ballista ram archerytarget weaponpile stocks gallows crystals stalagmite bones web circle mushrooms rug anthill nest fencegate gate hedgearch fence palisade hedge stonewall'.split(' '));
+export const standsOn = (id: string) => STANDS.has(id);
+/** Furniture that belongs with its back to a wall. */
+const BACKED = new Set('bookshelf wardrobe winerack alchemy desk bed hearth weaponrack throne chest loom counter altar forge banner coop laundry noticeboard oven harp portal'.split(' '));
+/**
+ * Which way a thing faces (rotation about the vertical, 0 = towards the viewer): away from the wall behind it, in a row
+ * with its neighbours of the same kind, else on one of the six directions. null = as it comes.
+ */
+export function facing(id: string, look: Look, k: HexKey, roll: number): number | null {
+  if (!STANDS.has(id)) return null;
+  const dirs = (test: (n: string) => boolean) => beside(look, k, test).map(dirAngle);
+  const away = (l: number[]) => { const x = l.reduce((s, a) => s + Math.cos(a), 0), y = l.reduce((s, a) => s + Math.sin(a), 0); return Math.hypot(x, y) < 0.3 ? null : Math.atan2(-x, -y); };
+  if (BACKED.has(id)) { const w = away(dirs((n) => /wall|palisade|house|cottage|barn|shop/.test(n))); if (w !== null) return w; }
+  const row = dirs((n) => n === id);
+  if (row.length) return Math.atan2(-Math.sin(row[0]), Math.cos(row[0])) + (roll > 0.5 && row.length < 2 ? Math.PI : 0);
+  return Math.floor(roll * 6) * (Math.PI / 3) + Math.PI / 6;
+}
 export const isWall = (id: string) => WALLS.has(id);
 /** Living ground: what creeps over the edge of a path and up a wall. */
 export const isGreen = (id: string) => /grass|undergrowth|flowers|^tree$|pine|bush|orchard|birch|hedge|boulder|fence|stonewall|moss/.test(id);

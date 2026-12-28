@@ -11,6 +11,9 @@
  *    size (tiny … gargantuan), coloured by the creature;
  *  - a compact label (name, life bar, effect icons) floats above each figure.
  */
+import { TILES32 } from '../../campaign/tiles32';
+import type { Mover } from './figureRig';
+import type { RigFigure } from './rigHero';
 import * as THREE from 'three';
 import type { SceneToken } from './HexSceneMap';
 import { beastIcon } from './effectIcons';
@@ -75,7 +78,8 @@ const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0)
 
 export interface FigureParts { group: THREE.Group; card?: THREE.Object3D; wings?: THREE.Object3D[]; label: THREE.Sprite; height: number;
   /** APEX 2.3 – idle animation: the body (breathes, rests), the head pivot (looks), what kind of figure it is */
-  body: THREE.Object3D; head?: THREE.Object3D; animKind: 'humanoid' | 'creature' | 'flyer' | 'standee' | 'still' }
+  body: THREE.Object3D; head?: THREE.Object3D; animKind: 'humanoid' | 'creature' | 'flyer' | 'standee' | 'still';
+  /** APEX 3.2 – a figure with a skeleton: its movements */ mover?: Mover; moves?: RigFigure['moves'] }
 
 /** A figure: base, standee or miniature, label. `ringColor` marks the side / selection. */
 export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the land's colour (coats that blend in) */ tone?: string } = {}): FigureParts {
@@ -93,6 +97,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   const rim = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.03, 0.035, 8, 40), new THREE.MeshBasicMaterial({ color: ringColor }));
   rim.rotation.x = Math.PI / 2; rim.position.y = 0.12; g.add(rim);
   if (enemy?.elite) { const crown = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.12, 0.05, 8, 6), std(0xd8b25a, { metalness: 0.7, roughness: 0.3 })); crown.rotation.x = Math.PI / 2; crown.position.y = 0.13; g.add(crown); }
+  let mover: Mover | undefined, moves: RigFigure['moves'] | undefined;
   let card: THREE.Object3D | undefined;
   let wings: THREE.Object3D[] | undefined;
   let height = 2.1 * scale;
@@ -108,7 +113,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
     animKind = creature.flies ? 'flyer' : 'creature';
   } else if (look) {
     const riding = !!look.mount && look.mount !== 'none';
-    const lp = buildLowPoly(look);
+    const lp = buildLowPoly(look, hashText(enemy?.seed ?? tk.tokenId)); mover = lp.mover; moves = lp.moves;
     // enemies: the stat block's size class sets the height (a Small goblin is not shrunk twice); riders keep scale 1
     const k = riding ? 1 : enemy?.size ? scale / ancestryScale(look) : scale;
     lp.group.scale.setScalar(k);
@@ -127,7 +132,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
     wings = made.wings;
     height = made.height * scale;
   }
-  if (down) { body.rotation.z = Math.PI / 2.2; body.position.y = 0.3 * scale; body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'color' in m && !(o as THREE.Mesh).userData.keep) (o as THREE.Mesh).material = std(new THREE.Color(m.color).multiplyScalar(0.45)); }); }
+  if (down) { if (mover) mover.play(hashText(tk.tokenId) % 2 ? 'Death01' : 'Death02', { hold: true, from: 1 }); else { body.rotation.z = Math.PI / 2.2; body.position.y = 0.3 * scale; } body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'color' in m && !(o as THREE.Mesh).userData.keep) (o as THREE.Mesh).material = std(new THREE.Color(m.color).multiplyScalar(0.45)); }); }
   g.add(body);
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(tk), depthWrite: false, transparent: true }));
   label.scale.set(2.6, 0.65, 1);
@@ -136,7 +141,8 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   g.add(label);
   if (tk.target) { const tr = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.3, 0.04, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffd36b })); tr.rotation.x = Math.PI / 2; tr.position.y = 0.14; g.add(tr); }
   if (down) animKind = 'still';
-  return { group: g, card, wings, label, height, body, head, animKind };
+  mover?.update(0);
+  return { group: g, card, wings, label, height, body, head, animKind, ...(mover ? { mover, moves } : {}) };
 }
 
 /** Cardboard standee: the portrait in a framed card with a printed back. */
@@ -347,7 +353,9 @@ function webTexture(): THREE.Texture {
 
 const texCache = new Map<string, THREE.Texture>();
 /** Texture family of a tile's top surface. */
-export const surfaceOf = (id: string): string => (['stone', 'cavefloor', 'citywall', 'tower', 'hearth', 'forge', 'sarcophagus', 'bones', 'cage', 'throne'].includes(id) ? 'flag' : ['wood', 'bridge', 'pier', 'counter', 'bookshelf', 'chest', 'weaponrack', 'barn', 'cottage'].includes(id) ? 'planks' : ['cobbles', 'townhouse', 'timberhouse', 'shop', 'gate', 'stall', 'fountain', 'lamppost', 'bench', 'planter', 'grate', 'banner', 'well'].includes(id) ? 'cobbles' : id === 'marble' ? 'marble' : id === 'carpet' ? 'carpet' : ['sand', 'snow', 'ice'].includes(id) ? 'smooth' : ['dirt', 'mud', 'rubble', 'veggies', 'cart', 'woodpile', 'haystack', 'wheat', 'windmill', 'signpost', 'trough'].includes(id) ? 'earth' : 'grass');
+const FILL32: Record<string, string> = { '#8a5f36': 'planks', '#8d8a83': 'flag', '#5a544c': 'cave', '#8a8580': 'cobbles', '#8a6f4a': 'earth', '#6a5236': 'earth', '#d6bd85': 'smooth', '#c9b178': 'smooth', '#6a5a3a': 'earth', '#6a3a4a': 'planks', '#7a5a3a': 'earth', '#8f8a78': 'earth', '#4a3a5e': 'flag', '#77736c': 'grass', '#5f7a45': 'grass' };
+const SURF32 = new Map(TILES32.map((t) => [t[0], FILL32[t[4]] ?? 'grass']));
+export const surfaceOf = (id: string): string => SURF32.get(id) ?? (['cavefloor', 'rubble', 'rocks'].includes(id) ? 'cave' : ['stone', 'citywall', 'tower', 'hearth', 'forge', 'sarcophagus', 'bones', 'cage', 'throne'].includes(id) ? 'flag' : ['wood', 'bridge', 'pier', 'counter', 'bookshelf', 'chest', 'weaponrack', 'barn', 'cottage'].includes(id) ? 'planks' : ['cobbles', 'townhouse', 'timberhouse', 'shop', 'gate', 'stall', 'fountain', 'lamppost', 'bench', 'planter', 'grate', 'banner', 'well'].includes(id) ? 'cobbles' : id === 'marble' ? 'marble' : id === 'carpet' ? 'carpet' : ['sand', 'snow', 'ice'].includes(id) ? 'smooth' : ['dirt', 'mud', 'rubble', 'veggies', 'cart', 'woodpile', 'haystack', 'wheat', 'windmill', 'signpost', 'trough'].includes(id) ? 'earth' : 'grass');
 export function surfaceTexture(kind: string): THREE.Texture {
   const hit = texCache.get(kind);
   if (hit) return hit;
@@ -355,12 +363,19 @@ export function surfaceTexture(kind: string): THREE.Texture {
   const g = cv.getContext('2d')!;
   let s = kind.length * 977 + 13;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = kind === 'earth' || kind === 'grass' ? '#e2e2e0' : '#f0f0f0'; g.fillRect(0, 0, 256, 256);
   const speckle = (n: number, a: number) => { for (let i = 0; i < n; i++) { const v = 170 + Math.floor(rnd() * 85); g.fillStyle = `rgba(${v},${v},${v},${a})`; g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 3, 1 + rnd() * 3); } };
+  /** Broad soft patches, lighter and darker, that wrap round the edges. */
+  const soft = (n: number, r0: number, r1: number, dark: number, light: number) => { for (let i = 0; i < n; i++) { const x = rnd() * 256, y = rnd() * 256, r = r0 + rnd() * (r1 - r0), up = rnd() > 0.5, a = rnd() * (up ? light : dark); for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) { const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); const c = up ? '255,255,250' : '90,90,90'; gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`); g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); } } };
   if (kind === 'flag') {
-    for (let y = 0; y < 256; y += 64) for (let x = (y / 64) % 2 ? -32 : 0; x < 256; x += 64) { const v = 205 + Math.floor(rnd() * 40); g.fillStyle = `rgb(${v},${v},${v - 4})`; g.fillRect(x + 3, y + 3, 58, 58); }
-    g.strokeStyle = 'rgba(70,70,70,0.6)'; g.lineWidth = 3; for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
-    speckle(900, 0.4);
+    // laid flagstones: rows of different heights, slabs of different lengths, worn edges
+    g.fillStyle = '#8f8b83'; g.fillRect(0, 0, 256, 256);
+    for (let y = 0, r = 0; y < 256; r++) { const h = [46, 38, 52, 40, 44, 36][r % 6], hh = Math.min(h, 256 - y); let x = -((r * 37) % 60); while (x < 256) { const w = 44 + rnd() * 44, v = 214 + rnd() * 36, u = rnd() * 9; for (const ox of [0, 256]) { g.fillStyle = `rgb(${v},${v - u * 0.4},${v - u})`; g.beginPath(); g.roundRect(x + ox + 1.6, y + 1.6, w - 3.2, hh - 3.2, 5); g.fill(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x + ox + 5, y + 2.6); g.lineTo(x + ox + w - 6, y + 2.6); g.stroke(); } x += w; } y += hh; }
+    soft(40, 14, 50, 0.16, 0.14); speckle(700, 0.25);
+  } else if (kind === 'cave') {
+    soft(90, 14, 56, 0.24, 0.2);
+    for (let i = 0; i < 26; i++) { let x = rnd() * 256, y = rnd() * 256; g.strokeStyle = `rgba(60,56,50,${0.2 + rnd() * 0.25})`; g.lineWidth = 1 + rnd() * 1.6; g.beginPath(); g.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (rnd() - 0.5) * 34; y += (rnd() - 0.5) * 34; g.lineTo(x, y); } g.stroke(); }
+    for (let i = 0; i < 60; i++) { const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 4; g.fillStyle = 'rgba(50,46,40,.35)'; g.beginPath(); g.ellipse(x + 1, y + 1.5, r * 1.2, r, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(250,248,242,.5)'; g.beginPath(); g.ellipse(x, y, r * 1.1, r * 0.8, 0, 0, 7); g.fill(); }
   } else if (kind === 'planks') {
     for (let x = 0; x < 256; x += 32) { const v = 190 + Math.floor(rnd() * 50); g.fillStyle = `rgb(${v},${v - 10},${v - 25})`; g.fillRect(x + 1, 0, 30, 256); g.fillStyle = 'rgba(60,40,20,0.5)'; g.fillRect(x, 0, 2, 256); g.fillRect(x, Math.floor(rnd() * 256), 32, 2); }
     for (let i = 0; i < 120; i++) { g.strokeStyle = `rgba(90,60,30,${0.15 + rnd() * 0.15})`; g.beginPath(); const x = rnd() * 256; g.moveTo(x, 0); g.lineTo(x + (rnd() - 0.5) * 6, 256); g.stroke(); }
@@ -379,11 +394,14 @@ export function surfaceTexture(kind: string): THREE.Texture {
     for (let y = 0; y < 256; y += 9) { g.strokeStyle = `rgba(150,150,150,${0.1 + rnd() * 0.12})`; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x * 0.05 + y) * 3); g.stroke(); }
     speckle(500, 0.25);
   } else if (kind === 'earth') {
-    speckle(3500, 0.5);
-    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(110,100,90,${0.15 + rnd() * 0.25})`; g.beginPath(); g.arc(rnd() * 256, rnd() * 256, 2 + rnd() * 5, 0, Math.PI * 2); g.fill(); }
+    // trodden earth: long soft smears and a few small stones
+    soft(70, 18, 60, 0.10, 0.12);
+    for (let i = 0; i < 260; i++) { const x = rnd() * 256, y = rnd() * 256, l = 8 + rnd() * 26, v = rnd() > 0.5 ? 255 : 120; g.strokeStyle = `rgba(${v},${v},${v},${0.05 + rnd() * 0.07})`; g.lineWidth = 1 + rnd() * 3; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.5, y + (rnd() - 0.5) * 8, x + l, y + (rnd() - 0.5) * 6); g.stroke(); }
+    for (let i = 0; i < 34; i++) { const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 3; g.fillStyle = 'rgba(80,70,60,.28)'; g.beginPath(); g.ellipse(x + 1, y + 1.4, r * 1.2, r, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,252,244,.5)'; g.beginPath(); g.ellipse(x, y, r * 1.1, r * 0.85, 0, 0, 7); g.fill(); }
   } else {
-    speckle(2600, 0.45);
-    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(120,120,120,${0.08 + rnd() * 0.1})`; g.beginPath(); g.arc(rnd() * 256, rnd() * 256, 4 + rnd() * 14, 0, Math.PI * 2); g.fill(); }
+    // a meadow seen from above: broad soft patches and thousands of short brush strokes, light over dark
+    soft(60, 20, 70, 0.10, 0.10);
+    for (let i = 0; i < 2600; i++) { const x = rnd() * 256, y = rnd() * 256, l = 3 + rnd() * 7, a = -Math.PI / 2 + (rnd() - 0.5) * 1.5, up = i / 2600, v = up < 0.5 ? 140 : 255; g.strokeStyle = `rgba(${v},${v},${v - 10},${0.07 + rnd() * 0.1})`; g.lineWidth = 0.8 + rnd() * 1.1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

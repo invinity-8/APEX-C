@@ -1,8 +1,10 @@
-# Roadmap ab APEX 3.1
+# Roadmap ab APEX 3.2
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 und 3.1 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.2 (vor allem anderen)
+- **Bildrate der neuen 3D-Grafik auf euren Geräten prüfen**, besonders Laptops ohne Grafikkarte und Handys. Ohne eigene Wahl senkt die Karte die Qualität selbst, wenn es ruckelt.
+- Musik anhören und sagen, welche Stücke bleiben.
 - Preview-Deployment mit GM und zwei Spielern auf echten Geräten: ein Kampf über drei Runden.
 - Zeit pro Aktion in Vercel und im Browser messen. Ziel: Reaktion sofort, Bestätigung unter 300 ms.
 - Ruck beim Aufdecken neuer Felder in 3D: seit 3.1 bleiben die Grafikprogramme erhalten (längste Blockade in je einem Lauf 302 → 181 ms, Software-Grafik). Nächster Schritt, falls auf echten Geräten noch spürbar: nur neue Felder bauen.
@@ -26,6 +28,11 @@ Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTE
 - Ablegen und Weitergeben geht seit 3.1 im Inventar. Offen: dasselbe direkt auf der Karte und für den GM.
 
 ## AP 4 – Grafik
+- Tiere und Monster auf ein Skelett umstellen wie die Menschen. Passendes CC0-Material muss erst gesucht werden.
+- Gesichter und Haare auf das Niveau der Körper heben.
+- Kleinteile (Tische, Fässer, Karren) aus einem fertigen CC0-Paket statt aus eigenem Code.
+- Stadtmauern und Höhlenwände so glätten wie Häuser und dünne Mauern.
+- Dächer ausblenden, wenn eine Figur dahinter steht, wie jetzt schon beim Laub.
 - Nachbarschaftsregeln erweitern (`src/campaign/smartTiles.ts`): Ecken und Türme, Dächer über zusammenhängenden Böden, Treppen, Uferkanten, Fenster.
 - 3D-Mauern sind seit 3.1 durchgehend, wo sie ein Feld dick sind. Offen: massive Blöcke, Höhlenwände, Stadtmauern.
 - 2D: Lichtstimmung, Höhenschatten und Wetter wie in 3D.

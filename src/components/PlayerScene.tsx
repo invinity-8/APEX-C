@@ -1,3 +1,5 @@
+import { loadStandard, saveStandard, type Standard } from './attackChoice';
+import { againOf, lastActOf, loadLast, saveLast, type LastAct } from './again';
 import { play } from '../audio/sound';
 import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
@@ -49,8 +51,13 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   const [spellTargets, setSpellTargets] = useState<Array<{ kind: 'pc'; tokenId: string; name: string } | { kind: 'npc'; id: string; name: string }>>([]);
   useEffect(() => setSpellTargets([]), [ready]);
   // the readied attack is the character's default attack (right-click an enemy) – remembered on this device
-  useEffect(() => { if (!me?.id) return; try { const v = localStorage.getItem(`apex.defaultAttack.${me.id}`); if (v !== null) setReady({ kind: 'attack', index: Number(v) }); } catch { /* storage unavailable */ } }, [me?.id]);
-  useEffect(() => { if (!me?.id || ready?.kind !== 'attack') return; try { localStorage.setItem(`apex.defaultAttack.${me.id}`, String(ready.index)); } catch { /* storage unavailable */ } }, [me?.id, ready]);
+  // APEX 3.2 – the standard attack (★ in the attack menu): a right-click on an enemy uses it while nothing is in hand
+  const [standard, setStandardState] = useState<Standard | null>(null);
+  useEffect(() => { if (me?.id) setStandardState(loadStandard(me.id)); }, [me?.id]);
+  const setStandard = (s: Standard | null) => { if (!me) return; setStandardState(s); saveStandard(me.id, s); };
+  // … and the last thing done, for “Again”
+  const [last, setLast] = useState<LastAct | null>(null);
+  useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
   useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withSrdSpells(r.sheet.sheet)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
   // APEX 3.1 – a hex picked for something else than the own move (readied move)
   const [pick, setPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
@@ -61,18 +68,30 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   const [lastWalk, setLastWalk] = useState<{ x: number; y: number; spent: number; turn: string } | null>(null);
   const turnKey = game.view.sceneEncounter ? `${game.view.sceneEncounter.id}:${game.view.sceneEncounter.turnSerial ?? 0}` : '';
   const pendingRef = useRef(false);
+  const self = useRef<{ sceneAction: (input: Record<string, unknown>) => Promise<boolean>; move: (x: number, y: number, viaRightClick?: boolean, alt?: number) => Promise<boolean> } | null>(null);
+  // APEX 3.2 – a click while the server still answers is not lost: the newest one runs right afterwards
+  const queued = useRef<{ key: string; run: () => Promise<boolean>; done: (ok: boolean) => void } | null>(null);
+  const running = useRef('');
+  const later = (key: string, run: () => Promise<boolean>): Promise<boolean> => {
+    if (key === running.current) return Promise.resolve(false); // a double click on the same thing
+    queued.current?.done(false);
+    return new Promise((done) => { queued.current = { key, run, done }; });
+  };
+  const next = () => { const q = queued.current; queued.current = null; running.current = ''; if (q) setTimeout(() => void q.run().then(q.done), 40); };
   /** Sends a move; resolves true when the character arrived (not paused by an opportunity attack). */
   async function send(input: Record<string, unknown>): Promise<boolean> {
     if (pendingRef.current) return false;
+    running.current = `move:${String(input.x)},${String(input.y)}`;
     pendingRef.current = true; setPending(true);
     if (typeof input.x === 'number' && typeof input.y === 'number') setWalk({ x: input.x, y: input.y, from: Number(input.tokenVersion) || 0 });
     const before = scene?.motion?.tokens.find((t) => t.tokenId === me?.id) ?? scene?.spawn, spent = scene?.movement?.spent ?? 0;
     try { const r = await api.sceneMove(input); setUncertain(null); if (before && scene?.movement?.mode === 'turn') setLastWalk({ x: before.x, y: before.y, spent, turn: turnKey }); setMoveMode(false); if (!r.synced) game.online?.refresh(); if (r.paused) setWalk(null); return !r.paused; }
     catch (e) { setWalk(null); if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) setUncertain(input); else { setUncertain(null); game.online?.refresh(); } return false; }
-    finally { pendingRef.current = false; setPending(false); }
+    finally { pendingRef.current = false; setPending(false); next(); }
   }
   function move(x: number, y: number, viaRightClick = false, alt?: number): Promise<boolean> {
-    if (!scene?.scene || !me || (!moveMode && !viaRightClick) || uncertain || pendingRef.current) return Promise.resolve(false);
+    if (!scene?.scene || !me || (!moveMode && !viaRightClick) || uncertain) return Promise.resolve(false);
+    if (pendingRef.current) return viaRightClick ? later(`move:${x},${y}`, () => self.current!.move(x, y, true, alt)) : Promise.resolve(false);
     const token = scene.motion?.tokens.find(t => t.tokenId === me.id);
     return send({ action: 'move', requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: token?.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.scene.category === 'battle' ? scene.motion?.round ?? 0 : scene.motion?.hour ?? 0, x, y, ...(typeof alt === 'number' && scene.scene.category === 'battle' && (scene.movement?.fly || alt === 0) ? { alt } : {}) });
   }
@@ -110,12 +129,20 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     finally { pendingRef.current = false; setPending(false); }
   }
   async function sceneAction(input: Record<string, unknown>): Promise<boolean> {
-    if (!scene?.scene || pendingRef.current) return false;
+    if (!scene?.scene) return false;
+    const key = JSON.stringify(input);
+    if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
+    running.current = key;
     pendingRef.current = true; setPending(true);
-    try { const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); setLastWalk(null); if (!r.synced) game.online?.refresh(); return true; }
-    catch { game.online?.refresh(); return false; }
-    finally { pendingRef.current = false; setPending(false); }
+    try {
+      const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); setLastWalk(null); if (!r.synced) game.online?.refresh();
+      const again = me && lastActOf(input, { attacks: attacksNow, sheet: mySheet, figures: scene.figures ?? [] });
+      if (me && again) { setLast(again); saveLast(me.id, again); }
+      return true;
+    } catch { game.online?.refresh(); return false; }
+    finally { pendingRef.current = false; setPending(false); next(); }
   }
+  self.current = { sceneAction, move };
   function figureClick(id: string) {
     if (!me || moveMode) return;
     const f = (scene?.figures ?? []).find(x => x.kind === 'enemy' && x.id === id);
@@ -130,12 +157,15 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   const acting = category === 'battle' && (myTurn || free);
   const interaction: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
-    ready, setReady, setSpellTargets, act: (input) => sceneAction(input), move: (x, y, alt) => move(x, y, true, alt),
+    ready, setReady, standard, setStandard, token: game.view.tokens.find((t) => t.id === me.id)?.details,
+    setSpellTargets, act: (input) => sceneAction(input), move: (x, y, alt) => move(x, y, true, alt),
     openTargetMenu: (id) => setTarget(id), notify: setMessage,
     focusKey: myTurn && liveEncounter ? `${liveEncounter.id}:${liveEncounter.turnSerial ?? 0}` : null,
     dash: dashOptions(liveEncounter, pcActor(me.id), mv, mySheet, myTurn),
   });
 
+  // APEX 3.2 – “Again”: the same thing once more, or the same weapon / spell in hand when its target is gone
+  const again = !me || !last || category !== 'battle' ? null : againOf(last, { figures: scene.figures ?? [], attacks: attacksNow, sheet: mySheet, act: (input) => void sceneAction(input), hand: setReady });
   const mineUndo = scene.undo?.[0];
   const walked = lastWalk && lastWalk.turn === turnKey && mv ? mv.spent - lastWalk.spent : 0;
   const undo = category !== 'battle' || !me ? null
@@ -151,7 +181,7 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
         map={<SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
         dock={(bar) => <>
-          <PlayerCombat pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
+          <PlayerCombat again={again} standard={standard} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
           {pick && <p className="text-gold-200">Click the hex you want to go to. <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setPick(null)}>Cancel</button></p>}
           {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : 'your speed this turn'}.</p>}

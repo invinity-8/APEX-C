@@ -156,11 +156,12 @@ export function DowntimeGm({ notify, trigger }: { notify: (t: string, k?: 'error
   const [busy, setBusy] = useState(false);
   const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input); if (r.message) notify(r.message, 'info'); await load(); } catch (e) { notify(msg(e)); } finally { setBusy(false); } };
   if (!status) return null;
+  const away = (status.players ?? []).filter((x) => x.place === 'away').map((x) => x.name);
   return (
     <section className="panel space-y-2 p-4" data-testid="downtime-gm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="panel-title">Downtime</p>
-        <span className="text-xs text-marble-400">{status.active ? (status.mode === 'road' ? 'The party is at camp.' : 'Everyone is at home.') : 'The adventure is running.'}</span>
+        <span className="text-xs text-marble-400">{status.active ? (status.mode === 'road' ? 'The party is at camp.' : 'Downtime at home.') : 'The adventure is running.'}{status.active && away.length ? ` Not there: ${away.join(', ')}.` : ''}</span>
       </div>
       {!status.active ? (
         <div className="flex flex-wrap gap-2">
