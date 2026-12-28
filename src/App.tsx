@@ -22,6 +22,8 @@ import { hexKey, type HexKey } from './game/hex';
 import { explainReach, viewFullReach, viewReach } from './game/viewRules';
 import { visibleFrom, type Fog } from './game/visibility';
 import type { GameApi } from './state/gameApi';
+import { beginAction, commandLabel, endAction, noteError, noteInfo } from './state/actionFeed';
+import { ActionFeed } from './components/ActionFeed';
 import { phaseName } from './game/text';
 import { PlayersPanel } from './components/PlayersPanel';
 import { LootRollDock } from './components/LootRolls';
@@ -43,11 +45,6 @@ const CharacterPanel = lazy(() => import('./components/CharacterPanel').then((m)
 
 type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk';
 
-interface Toast {
-  id: number;
-  text: string;
-  kind: 'error' | 'info';
-}
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
 const FOLEY: Partial<Record<string, Sfx>> = { equipItem: 'equip', unequipSlot: 'equip', setWeaponSet: 'equip', setWeaponGrip: 'equip', setFigureGear: 'equip', invMoveItem: 'drop', invRemoveItem: 'drop', invSplitStack: 'drop', invMergeStack: 'drop', merchantBuy: 'coins', merchantSell: 'coins', lootRollChoose: 'coins', lootRollClaimExpired: 'coins' };
@@ -61,14 +58,14 @@ export default function App({ game }: { game: GameApi }) {
   const [selectedHex, setSelectedHex] = useState<HexKey | null>(null);
   const [placeMode, setPlaceMode] = useState(false);
   const [showPartyFog, setShowPartyFog] = useState(false);
-  const [toast, setToast] = useState<Toast | null>(null);
   const [screen, setScreen] = useState<View>('map');
   const [gmCharacter, setGmCharacter] = useState<string | null>(null);
   const mapRef = useRef<MapHandle>(null);
 
-  const notify = useCallback((text: string, kind: Toast['kind'] = 'error') => setToast({ id: Date.now(), text, kind }), []);
+  const notify = useCallback((text: string, kind: 'error' | 'info' = 'error') => (kind === 'error' ? noteError(text) : noteInfo('', text)), []);
   // APEX 2.11 – the Obelisk: the player's status follows the game view (a trial changes the scene and the state)
-  const obelisk = useObelisk(!!game.online && view.role !== 'gm', view);
+  // APEX 3.0: only a change of scene (a trial begins or ends) or the open tab asks again – not every action of everybody
+  const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : game.scene?.scene?.id ?? game.scene?.kind);
   const openObelisk = useCallback(() => setScreen('obelisk'), []);
   // APEX 2.13 – the campaign's colours and fonts (set by the GM) for everybody; remembered for the title page
   const themeKey = JSON.stringify(view.uiTheme ?? null);
@@ -82,21 +79,18 @@ export default function App({ game }: { game: GameApi }) {
   }, []);
   const inBattle = view.sceneEncounter?.status === 'active' || Object.values(gmState?.sceneEncounters ?? {}).some((e) => e?.status === 'active');
   useEffect(() => { setMusicMood(screen === 'map' ? (inBattle ? 'battle' : 'explore') : 'menu'); }, [screen, inBattle]);
-  useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 4200);
-    return () => clearTimeout(id);
-  }, [toast]);
 
   const run = useCallback(
     async (cmd: Command) => {
+      // APEX 3.0: shown the moment it is clicked, then confirmed (or refused) by the server
+      const note = beginAction(commandLabel(cmd.type));
       const res = await dispatch(cmd);
-      if (!res.ok) notify(res.error ?? 'The action failed.');
+      endAction(note, res.ok, res.ok ? undefined : res.error ?? 'The action failed.');
       // APEX 2.10: a little Foley for what the hands do (recorded sounds, see audio/sound.ts)
-      else { const sfx = FOLEY[cmd.type]; if (sfx) play(sfx); }
+      if (res.ok) { const sfx = FOLEY[cmd.type]; if (sfx) play(sfx); }
       return res;
     },
-    [dispatch, notify],
+    [dispatch],
   );
 
   // Clear the selection if the character no longer exists in the current view.
@@ -377,7 +371,7 @@ export default function App({ game }: { game: GameApi }) {
         />
       ),
     },
-    { id: 'legend', title: 'Legend', icon: '🗺', render: () => <LegendContent /> },
+    { id: 'legend', title: 'Legend', icon: '🗺', inactive: arenaOff, render: () => <LegendContent /> },
   );
   const role = isGm ? 'gm' : 'player';
   const defaults = useMemo(
@@ -411,17 +405,6 @@ export default function App({ game }: { game: GameApi }) {
             </div>
           )}
           {!isGm && <MovementPill token={view.tokens.find((t) => t.id === view.viewerId) ?? null} />}
-          {toast && (
-            <div
-              key={toast.id}
-              role="status"
-              className={`absolute top-12 left-1/2 z-30 max-w-[90%] -translate-x-1/2 rounded-lg border px-4 py-2 text-sm shadow-2xl ${
-                toast.kind === 'error' ? 'border-blood-400/60 bg-blood-600/90 text-white' : 'border-gold-400/50 bg-ink-900/95 text-gold-200'
-              }`}
-            >
-              {toast.text}
-            </div>
-          )}
         </>
   );
   const tabs: Array<{ id: View; label: string }> = [
@@ -438,6 +421,7 @@ export default function App({ game }: { game: GameApi }) {
 
   return (
     <div className="flex min-h-full flex-col lg:h-full">
+      <ActionFeed />
       {game.demo && (
         <div role="note" className="bg-arcane-500/25 px-4 py-1 text-center text-[12px] font-medium text-arcane-300">
           DEMO MODE – this game is stored only in this browser and is NOT shared with other players.
@@ -512,17 +496,6 @@ export default function App({ game }: { game: GameApi }) {
       </nav>
       {screen !== 'map' && (
         <div className="relative min-h-0 flex-1 overflow-y-auto">
-          {toast && (
-            <div
-              key={toast.id}
-              role="status"
-              className={`fixed top-24 left-1/2 z-40 max-w-[90%] -translate-x-1/2 rounded-lg border px-4 py-2 text-sm shadow-2xl ${
-                toast.kind === 'error' ? 'border-blood-400/60 bg-blood-600/90 text-white' : 'border-gold-400/50 bg-ink-900/95 text-gold-200'
-              }`}
-            >
-              {toast.text}
-            </div>
-          )}
           <Suspense fallback={<p className="p-6 text-sm text-marble-500">Loading…</p>}>
           {screen === 'obelisk' && game.online ? (
             isGm && state ? (

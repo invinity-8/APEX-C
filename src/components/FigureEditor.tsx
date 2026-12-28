@@ -4,6 +4,7 @@
  * part (◀ ▶ to flip through, or pick directly), colour swatches, presets and a dice button.
  */
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import {
   BODY_TYPES_3D, SHAPE_KEYS, SHAPE_LABELS, CLOTH_COLOURS, COLOUR_LABELS, DEFAULT_LOOK, EYE_COLOURS, FIGURE_PARTS, FIGURE_PRESETS, HAIR_COLOURS, lookFromPreset, METAL_COLOURS, PART_LABELS, partLabel, randomLook, SKIN_TONES,
   type FigureColourKey, type FigureLook, type FigurePartKey, type FigurePreset,
@@ -24,7 +25,9 @@ const SWATCHES: Record<FigureColourKey, readonly string[]> = { skin: SKIN_TONES,
 export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false, title = '3D figure', ring }: {
   value: FigureLook | null | undefined; onSave: (look: FigureLook | null) => void | Promise<void>; onCancel?: () => void; gm?: boolean; busy?: boolean; title?: string; ring?: string;
 }) {
-  const [look, setLook] = useState<FigureLook>(() => ({ ...DEFAULT_LOOK, ...(value ?? {}) }));
+  const [look, putLook] = useState<FigureLook>(() => ({ ...DEFAULT_LOOK, ...(value ?? {}) }));
+  const history = useEditHistory(look, putLook);
+  const setLook = (next: FigureLook | ((l: FigureLook) => FigureLook)) => { history.track(look); putLook(next); };
   const [tab, setTab] = useState(TABS[0].id);
   const [group, setGroup] = useState<'hero' | 'npc' | 'monster'>('hero');
   // APEX 2.8 – every preset as a man or a woman: the last preset and its seed, so switching re-dresses it
@@ -50,7 +53,8 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
           </Suspense>
           <div className="flex flex-wrap justify-center gap-1">
             <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLook(randomLook(Math.floor(Math.random() * 1e9), !gm))} data-testid="figure-random">🎲 Random</button>
-            <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLook({ ...DEFAULT_LOOK, ...(value ?? {}) })} disabled={!dirty}>↺ Undo</button>
+            <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLook({ ...DEFAULT_LOOK, ...(value ?? {}) })} disabled={!dirty} title="Back to the saved figure">↺ Reset</button>
+            <HistoryButtons history={history} />
           </div>
           <p className="max-w-[260px] text-center text-[10px] text-marble-500">Drag to turn · double-click: stop/start turning</p>
         </div>

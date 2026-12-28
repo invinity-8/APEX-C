@@ -19,7 +19,8 @@ import { CHARACTER_COMMANDS, type Command } from '../game/commands';
 import { buildGmView, type ViewModel } from '../game/visibility';
 import type { GmPayload, CampaignPayload, SheetPayload, UnchangedPayload } from '../server/protocol';
 import { withLookup, type Connection, type DispatchResult, type GameApi, type OnlineControls, type SheetApi, type SheetResult } from '../state/gameApi';
-import { api, ApiError, newRequestId } from './api';
+import { share } from '../state/share';
+import { api, ApiError, newRequestId, setViewSync } from './api';
 import { supabase } from './supabase';
 
 const ACTIVE_KEY = 'apex.online.activeCharacter';
@@ -165,7 +166,8 @@ export function useOnlineGame(
         setWorldNotice(`The Game Master switched to the world “${wname ?? 'Unnamed'}”.`);
       }
       worldRef.current = wid;
-      setPayload(p);
+      const next = p;
+      setPayload((prev) => share(prev, next)); // unchanged branches keep their identity (no needless rebuilds)
       sceneRevisionRef.current = p.role === 'player' ? p.scene?.assignmentRevision ?? 0 : 0;
       setError(null);
       markOk();
@@ -213,6 +215,22 @@ export function useOnlineGame(
   useEffect(() => {
     void refresh(true);
   }, [refresh]);
+
+  // Own scene actions: their answer carries the new view (see ViewSync in api.ts); live pings wait meanwhile.
+  const acting = useRef(0);
+  const pinged = useRef(0);
+  const settle = useCallback(() => {
+    acting.current = Math.max(0, acting.current - 1);
+    if (acting.current === 0 && pinged.current > versionRef.current) void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    setViewSync({
+      follow: () => ({ as: activeRef.current ?? undefined, hexes: hexesRef.current?.sig }),
+      begin: () => { acting.current += 1; },
+      end: (p) => { if (p && mounted.current) accept(p); settle(); },
+    });
+    return () => setViewSync(null);
+  }, [accept, settle]);
 
   /** After a lost response: ask the server whether the request id was committed (bounded, no re-send). */
   const verifyOutcome = useCallback(
@@ -295,7 +313,8 @@ export function useOnlineGame(
       .channel(syncTopic, { config: { broadcast: { self: false } } })
       .on('broadcast', { event: 'version' }, (msg) => {
         const v = Number((msg.payload as { version?: number } | undefined)?.version ?? 0);
-        if (v > versionRef.current) void refresh();
+        pinged.current = Math.max(pinged.current, v);
+        if (acting.current === 0 && v > versionRef.current) void refresh();
       })
       .on('broadcast', { event: 'sheet' }, () => setSheetRevision((r) => r + 1))
       .subscribe((status) => {
@@ -351,6 +370,7 @@ export function useOnlineGame(
       pendingRef.current.add(key);
       setPending([...pendingRef.current]);
       const requestId = newRequestId();
+      acting.current += 1;
       try {
         try {
           const v = await call(requestId);
@@ -378,11 +398,12 @@ export function useOnlineGame(
           return { ok: false, error: `${err.message} “${label}” was NOT saved – you can try again.` };
         }
       } finally {
+        settle();
         pendingRef.current.delete(key);
         if (mounted.current) setPending([...pendingRef.current]);
       }
     },
-    [markFailure, refresh, verifyOutcome],
+    [markFailure, refresh, settle, verifyOutcome],
   );
 
   const dispatch = useCallback(

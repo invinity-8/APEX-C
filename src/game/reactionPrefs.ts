@@ -4,16 +4,16 @@
  * I have a slot" and "ask only while I have more than one slot". The server leaves out the offers a character does
  * not want; the player's client answers "automatic" offers on its own.
  */
-export const REACTION_KINDS = ['opportunity', 'shield'] as const;
+export const REACTION_KINDS = ['opportunity', 'shield', 'ready'] as const;
 export type ReactionKind = (typeof REACTION_KINDS)[number];
 export const REACTION_MODES = ['ask', 'auto', 'never', 'askIfSlot', 'askIf2Slots'] as const;
 export type ReactionMode = (typeof REACTION_MODES)[number];
 export type ReactionPrefs = Partial<Record<ReactionKind, ReactionMode>>;
 
-export const REACTION_LABEL: Record<ReactionKind, string> = { opportunity: '⚡ Opportunity attack', shield: '🛡 Shield (spell)' };
+export const REACTION_LABEL: Record<ReactionKind, string> = { opportunity: '⚡ Opportunity attack', shield: '🛡 Shield (spell)', ready: '⏳ Readied action' };
 export const MODE_LABEL: Record<ReactionMode, string> = { ask: 'Ask me', auto: 'Always – automatically', never: 'Never ask', askIfSlot: 'Ask only while I have a spell slot', askIf2Slots: 'Ask only while I have 2+ spell slots' };
 /** Which modes make sense for a reaction (slot conditions only for spells). */
-export const modesFor = (k: ReactionKind): ReactionMode[] => (k === 'shield' ? [...REACTION_MODES] : ['ask', 'auto', 'never']);
+export const modesFor = (k: ReactionKind): ReactionMode[] => (k === 'shield' ? [...REACTION_MODES] : k === 'ready' ? ['ask', 'auto'] : ['ask', 'auto', 'never']);
 
 export const reactionMode = (prefs: ReactionPrefs | undefined, k: ReactionKind): ReactionMode => prefs?.[k] ?? 'ask';
 /**

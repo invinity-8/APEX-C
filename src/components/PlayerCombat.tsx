@@ -3,6 +3,9 @@
  * the standard actions (Dash, Disengage, Dodge …), a target menu when an enemy is clicked (weapon attacks with
  * range, spells with slot choice / upcasting) and the opportunity-attack prompt. The server checks every rule.
  */
+import { canHideFrom, offHandNow } from './pcInteraction';
+import { ammoLeft, ammoOf } from '../game/ammunition';
+import type { Item } from '../game/types';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { SceneSnapshot } from '../server/sceneRuntime';
@@ -13,6 +16,7 @@ import { parseRangeFt } from '../game/sceneCombat';
 import { hexAt } from '../campaign/hexScene';
 import { distance } from '../game/hex';
 import { flanks } from '../game/combatEffects';
+import { ReadyPanel, type ReadyWhat } from './ReadyPanel';
 import { spellCount, spellEffectOf, supportive } from '../game/spellEffects';
 import { battleFeatures } from '../game/classFeatures';
 import { CONDITION_TEXT, type ConditionId } from '../game/combatEffects';
@@ -23,12 +27,15 @@ const beastOptions = (sheet: CharacterSheet | null) => { const lvl = sheet ? wil
 import { parseArea } from '../campaign/hexArea';
 import { beastIcon } from './map/effectIcons';
 import { TargetStrip } from './TargetStrip';
+import { attackIcon, combatStatus, handHint } from './combatStatus';
 import { MODE_LABEL, REACTION_KINDS, REACTION_LABEL, modesFor, offerFor, reactionMode, type ReactionKind, type ReactionMode, type ReactionPrefs } from '../game/reactionPrefs';
 
 /** The attack or spell "in hand": its range is shown on the map, area spells are aimed with a right-click. */
 export type ReadyAction = { kind: 'attack'; index: number } | { kind: 'spell'; spellId: string; slotLevel: number } | null;
 
 interface Props {
+  /** The character (ammunition in the pack). */
+  token?: { inventory: Item[]; ammoOut?: string[] };
   snapshot: SceneSnapshot;
   encounter: SceneEncounter | null;
   tokenId: string;
@@ -55,6 +62,14 @@ interface Props {
   /** APEX 2.9 – the character's reaction settings and how to change them. */
   reactionPrefs?: ReactionPrefs;
   onReactionPref?: (kind: ReactionKind, mode: ReactionMode) => void;
+  /** APEX 3.0 – take back the last action (the GM approves). */
+  undo?: { label: string; asked: boolean; run: () => void } | null;
+  /** APEX 3.1 – pick a hex on the map (readied move). */
+  /** A hex is being picked right now. */
+  picking?: boolean;
+  pickSpot?: (done: (to: { x: number; y: number }) => void) => void;
+  /** The carried light: shown with the other actions. */
+  torch?: { on: boolean; toggle: () => void };
 }
 
 export function PlayerCombat(p: Props) {
@@ -70,7 +85,6 @@ export function PlayerCombat(p: Props) {
   const [bonus, setBonus] = useState(false);
   const [adv, setAdv] = useState<'' | 'adv' | 'dis'>('');
   const [smite, setSmite] = useState(0);
-  const [readyTrigger, setReadyTrigger] = useState('');
   const me2 = snapshot.self?.[tokenId];
   const hidden = !!me2?.effects.some((e) => e.key === 'hidden');
   const rogue = !!sheet?.abilities.some((x) => /sneak attack/i.test(x.name));
@@ -81,6 +95,7 @@ export function PlayerCombat(p: Props) {
   const [spellOpen, setSpellOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
   const reactions = snapshot.reactions ?? [];
+  const readied = me2?.readied;
   const melee = p.attacks.map((a, i) => ({ a, i })).filter(({ a }) => !parseRangeFt(`${a.range} ${a.notes}`).rangeFt);
   const [reactWith, setReactWith] = useState(0);
   const slots = sheet ? spellSlots(sheet) : [];
@@ -93,18 +108,35 @@ export function PlayerCombat(p: Props) {
   const moveLeft = p.movement ? Math.max(0, p.movement.allowance - p.movement.spent) : 0;
 
   const friends = figures.filter((x) => (x.kind === 'pc' && x.tokenId !== tokenId) || (x.kind === 'enemy' && x.side === 'ally'));
-  const actionCost = bonus ? 'bonus' : 'action';
   const hastedNow = !!me2?.effects.some((e) => e.key === 'haste') && !b.hasted;
-  const spentCost = bonus ? !!b.bonus : !!b.action;
-  /** Dash, Disengage, Hide, Use an Object: also possible with the extra action of Haste. */
-  const spentHaste = bonus ? !!b.bonus : !!b.action && !hastedNow;
   // APEX 2.6 – in your turn, buttons whose action / bonus action is spent disappear (instead of greying out)
   const turnLive = !!encounter && p.myTurn;
   const actionGone = turnLive && !!b.action && !hastedNow;
   const bonusGone = turnLive && !!b.bonus;
-  const standard = (id: string) => p.act({ action: 'standard', actor: { kind: 'pc', tokenId }, act: id, viaBonus: bonus });
+  // APEX 3.0 – with Cunning Action (and the like) Dash, Disengage and Hide take the bonus action by themselves once the action is spent
+  const cunning = !!sheet?.abilities.some((x) => /cunning action|step of the wind|nimble escape/i.test(x.name));
+  const viaBonus = (id: string) => !!encounter && cunning && !b.bonus && ['dash', 'disengage', 'hide'].includes(id) && (bonus || (!!b.action && !hastedNow));
+  const standard = (id: string) => p.act({ action: 'standard', actor: { kind: 'pc', tokenId }, act: id, viaBonus: viaBonus(id) });
+  const spentFor = (id: string) => (viaBonus(id) ? false : !!b.action && !(hastedNow && ['dash', 'disengage', 'hide', 'useObject'].includes(id)));
+  const hideNow = () => p.act({ action: 'hide', actor: { kind: 'pc', tokenId }, ...(hidden ? { off: true } : encounter ? { viaBonus: viaBonus('hide') } : {}) });
+  // things on the ground within reach
+  // APEX 3.1 – Ready: what can be prepared; an attack or a harmful spell needs its target when it goes off
+  const readiedSpell = readied?.kind === 'spell' ? spells.find((x) => x.name === readied.label) : undefined;
+  const needsTarget = !!readied && (readied.kind === 'attack' || (readied.kind === 'spell' && !!readiedSpell && !supportive(readiedSpell)));
+  const readyOptions: ReadyWhat[] = [
+    ...p.attacks.map((a, index): ReadyWhat => { const r = parseRangeFt(`${a.range} ${a.notes}`); return { kind: 'attack', index, label: a.name.replace(' (equipped)', ''), rangeFt: r.rangeFt ?? r.reachFt }; }),
+    ...spells.flatMap((sp): ReadyWhat[] => {
+      const plan = sheet ? planSpell(sheet, sp.id, slotFor(sp.id, sp.level), lvl) : { error: '' };
+      return 'error' in plan || plan.bonusAction || plan.reaction || /minute|hour/i.test(sp.castingTime) ? [] : [{ kind: 'spell', id: sp.id, level: sp.level, label: sp.name, rangeFt: plan.rangeFt ?? parseArea(`${sp.range} ${sp.description}`)?.sizeFt ?? 60, support: supportive(sp) }];
+    }),
+    { kind: 'move', label: 'Move', rangeFt: 30 }, { kind: 'other', label: 'Something else', rangeFt: 60 },
+  ];
+  const near = (snapshot.items ?? []).filter((it) => (feetTo(it) ?? 99) <= 5);
+  const mineLying = (snapshot.items ?? []).filter((it) => it.mine);
+  const toGather = mineLying.length + (me2?.ammoBack ?? 0);
+  // APEX 3.1 – who (of the enemies you see) would notice you hiding here
+  const watchers = canHideFrom(snapshot, me ?? null, figures);
   const readySpellNow = p.ready?.kind === 'spell' ? spells.find((x) => x.id === (p.ready as { spellId: string }).spellId) : undefined;
-  const defaultAttack = p.attacks.length ? 0 : -1;
   const castOn = (id: string, lv: number, t: { kind: 'pc'; tokenId: string } | { kind: 'npc'; id: string } | null) => p.act({ action: 'cast', tokenId, spellId: id, slotLevel: lv, ...(t ? { targets: [t] } : {}) });
 
   const spellRow = (id: string, withTarget: boolean) => {
@@ -143,8 +175,9 @@ export function PlayerCombat(p: Props) {
   const quickView = (q: QuickItem): QuickView | null => {
     if (q.k === 'attack') {
       const a = p.attacks[q.i]; if (!a) return null;
-      const r = parseRangeFt(`${a.range} ${a.notes}`);
-      return { icon: r.rangeFt ? '🏹' : '⚔', label: a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦'), title: `${a.name} · ${a.bonus} · ${a.damage}`, cost: 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct };
+      const at = attackIcon(a);
+      const off = !!encounter && offHandNow(a, b), kind = ammoOf(a.name), left = kind && p.token ? ammoLeft(p.token, kind) : null;
+      return { icon: at.icon, label: a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦'), title: `${a.name} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}\nClick to take it in hand, then right-click an enemy.${off ? '\nOff hand: now possible as your bonus action.' : ''}${left !== null ? `\n${left} ${kind!.label} left` : ''}`, reach: at.reach, ...(left !== null ? { badge: left } : {}), cost: off ? 'bonus' : 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct || left === 0 };
     }
     if (q.k === 'spell') {
       const sp = spells.find((x) => x.id === q.id); if (!sp) return null;
@@ -154,9 +187,9 @@ export function PlayerCombat(p: Props) {
     if (q.k === 'act') {
       const a = STANDARD_ACTIONS.find((x) => x.id === q.id);
       const label = q.id === 'hide' ? (hidden ? 'Unhide' : encounter ? 'Hide' : 'Sneak') : q.id === 'useObject' ? 'Object' : a?.label ?? q.id;
-      const used = q.id === 'dodge' || q.id === 'help' || q.id === 'search' ? spentCost : spentHaste;
+      const used = spentFor(q.id);
       const on = q.id === 'dash' ? !!b.dash : q.id === 'disengage' ? !!b.disengage : q.id === 'dodge' ? !!b.dodge : q.id === 'hide' ? hidden : false;
-      return { icon: { dash: '🏃', disengage: '↩', dodge: '🛡', hide: '🥷', search: '🔎', help: '🤝', useObject: '🧪' }[q.id] ?? '•', label, title: a?.text ?? label, cost: encounter ? actionCost : undefined, on, disabled: p.pending || (!!encounter && (!p.myTurn || (q.id !== 'hide' || !hidden) && used)) };
+      return { icon: { dash: '🏃', disengage: '↩', dodge: '🛡', hide: '🥷', search: '🔎', help: '🤝', useObject: '🧪' }[q.id] ?? '•', label, title: q.id === 'hide' ? HIDE_TEXT(hidden) + (!hidden && encounter ? (watchers.length ? `\nNot here: ${watchers.join(', ')} can see you.` : '\nNo enemy you see has a clear view of this spot.') : '') : q.id === 'search' ? SEARCH_TEXT : a?.text ?? label, cost: encounter ? (viaBonus(q.id) ? 'bonus' : 'action') : undefined, on, disabled: p.pending || (!!encounter && (!p.myTurn || (q.id !== 'hide' || !hidden) && used)) };
     }
     const f = features.find((x) => x.id === q.id); if (!f) return null;
     return { icon: FEATURE_ICONS[f.id] ?? (f.id === 'wildShape' ? '🐾' : f.target === 'ally' ? '✚' : '★'), label: f.name, title: f.text, cost: f.cost === 'free' ? undefined : f.cost, badge: f.current ?? undefined, disabled: p.pending || !canAct || f.current === 0, tone: 'feature' };
@@ -165,7 +198,7 @@ export function PlayerCombat(p: Props) {
     if (q.k === 'attack') return p.setReady(p.ready?.kind === 'attack' && p.ready.index === q.i ? null : { kind: 'attack', index: q.i });
     if (q.k === 'spell') { const sp = spells.find((x) => x.id === q.id); if (sp) p.setReady(p.ready?.kind === 'spell' && p.ready.spellId === sp.id ? null : { kind: 'spell', spellId: sp.id, slotLevel: slotFor(sp.id, sp.level) }); return; }
     if (q.k === 'act') {
-      if (q.id === 'hide') return p.act({ action: 'hide', actor: { kind: 'pc', tokenId }, ...(hidden ? { off: true } : encounter ? { viaBonus: bonus } : {}) });
+      if (q.id === 'hide') return hideNow();
       return standard(q.id);
     }
     const f = features.find((x) => x.id === q.id);
@@ -182,10 +215,11 @@ export function PlayerCombat(p: Props) {
     for (const r of reactions) {
       if (answered.current.has(r.id) || p.pending) continue;
       const slots = sheet ? spellSlots(sheet).reduce((n, x) => n + Math.max(0, x.current), 0) : 0;
-      if (offerFor(p.reactionPrefs, r.kind === 'shield' ? 'shield' : 'opportunity', slots) !== 'auto') continue;
-      if (r.kind !== 'shield' && !melee.length) continue;
+      if (offerFor(p.reactionPrefs, r.kind, slots) !== 'auto') continue;
+      if (r.kind === 'opportunity' && !melee.length) continue;
+      if (r.kind === 'ready' && readied?.kind === 'move') continue; // where to is the player's choice
       answered.current.add(r.id);
-      p.act({ action: 'reaction', offerId: r.id, accept: true, ...(r.kind !== 'shield' ? { attackIndex: melee[0].i } : {}) });
+      p.act({ action: 'reaction', offerId: r.id, accept: true, ...(r.kind === 'opportunity' ? { attackIndex: melee[0].i } : {}) });
     }
   }, [reactions, p.reactionPrefs, p.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -206,17 +240,40 @@ export function PlayerCombat(p: Props) {
     </span>
   );
 
+  const inHand = p.ready?.kind === 'attack' ? p.attacks[p.ready.index] : undefined;
+  const status = combatStatus({ encounter, actor, myTurn: p.myTurn, free: p.free, pending: p.pending, moveLeft, reaction: reactions.length > 0, hidden });
+  // APEX 3.0 – every action exists once: what lies on the bar is not repeated in the panel
+  const onBar = (q: QuickItem) => shownQuick.some((x) => sameQuick(x, q));
   const barNode = (
     <div className="battle-hotbar space-y-1.5 text-xs" data-testid="combat-bar">
       {reactions.filter((r) => r.kind === 'shield').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Shield" className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-400/70 bg-sky-500/15 px-2 py-1.5 text-sky-100" data-testid="shield-prompt">
+        <div key={r.id} role="alertdialog" aria-label="Shield" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-sky-400/70 px-2 py-1.5 text-sky-100" data-testid="shield-prompt">
           <span className="flex-1">🛡 <b>{r.target.name}</b> hits <b>{r.reactor.name}</b>. Cast <b>Shield</b> (reaction, +5 AC until your next turn – it may turn this hit into a miss)?</span>
           <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>Cast Shield</button>
           <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Take the hit</button>
         </div>
       ))}
-      {reactions.filter((r) => r.kind !== 'shield').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Opportunity attack" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/70 bg-amber-500/15 px-2 py-1.5 text-amber-100" data-testid="reaction-prompt">
+      {reactions.filter((r) => r.kind === 'ready').map((r) => (
+        <div key={r.id} role="alertdialog" aria-label="Readied action" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-gold-100" data-testid="ready-prompt">
+          {r.to ? <span className="flex-1">⏳ Waiting for the GM to confirm your readied move …</span> : <>
+            <span className="flex-1">⏳ <b>{r.target.name}</b> sets off your readied action{r.trigger ? ` (${r.trigger})` : ''}. Use your reaction: <b>{r.what}</b>?</span>
+            {readied?.kind === 'move'
+              ? <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'reaction', offerId: r.id, accept: true, to }))}>{p.picking ? 'Click a hex on the map …' : 'Choose where to go'}</button>
+              : <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })} data-testid="ready-yes">Do it: {r.what}</button>}
+            <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Keep waiting</button>
+          </>}
+        </div>
+      ))}
+      {readied && !reactions.some((r) => r.kind === 'ready') && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-700/70 bg-ink-900/80 px-2 py-1 text-gold-200" data-testid="readied">
+          <span className="flex-1">⏳ Readied: <b>{readied.label}</b> – when {readied.trigger}</span>
+          {needsTarget ? <span className="text-marble-400">Has it happened? Right-click the target.</span>
+            : readied.kind === 'move' ? <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'release', actor: { kind: 'pc', tokenId }, to }))}>Go now …</button>
+              : <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'release', actor: { kind: 'pc', tokenId } })}>Do it now</button>}
+        </div>
+      )}
+      {reactions.filter((r) => r.kind === 'opportunity').map((r) => (
+        <div key={r.id} role="alertdialog" aria-label="Opportunity attack" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-amber-400/70 px-2 py-1.5 text-amber-100" data-testid="reaction-prompt">
           <span className="flex-1">⚡ <b>{r.target.name}</b> leaves the reach of <b>{r.reactor.name}</b>. Use your reaction for an opportunity attack?</span>
           {melee.length > 1 && <select aria-label="Opportunity attack with" className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={reactWith} onChange={(e) => setReactWith(Number(e.target.value))}>{melee.map(({ a, i }) => <option key={i} value={i}>{a.name}</option>)}</select>}
           <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !melee.length} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true, attackIndex: melee.length > 1 ? reactWith : melee[0]?.i ?? 0 })}>Attack</button>
@@ -267,6 +324,13 @@ export function PlayerCombat(p: Props) {
         return <TargetStrip snapshot={snapshot} from={me ?? null} fromAlt={myAlt} side={sp && supportive(sp) ? 'party' : 'hostile'} rangeFt={rangeFt} onPick={p.onTargetFigure!} label={sp && supportive(sp) ? 'Allies' : 'Targets'} />;
       })()}
       <div className="hotbar-frame">
+        <div className={`combat-status is-${status.tone}`} role="status" data-testid="movement-status">
+          <b>{status.text}</b>
+          {p.pending ? <span className="combat-status-hint"><i className="action-spin" /> waiting for the server …</span> : (p.myTurn || p.free) && <span className="combat-status-hint">{handHint(readySpellNow ? { kind: 'spell', name: readySpellNow.name } : inHand ? { kind: 'attack', name: inHand.name.replace(' (equipped)', ''), reach: attackIcon(inHand).reach } : null)}</span>}
+          {near.length > 0 && canAct && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, itemId: near[0].id })} title={encounter && b.interact ? 'Your free interaction is used: this takes your action' : 'Free once per turn'} data-testid="pickup">✋ Pick up {near[0].name}{encounter && b.interact ? ' (action)' : ''}</button>}
+          {!encounter && toGather > 0 && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, all: true })} data-testid="gather">✋ Gather my {mineLying.length ? 'weapons' : 'ammunition'} ({toGather})</button>}
+          {p.undo && <button type="button" className={`status-chip${p.undo.asked ? ' is-asked' : ''}`} disabled={p.pending} onClick={p.undo.run} title={p.undo.asked ? 'Click to withdraw the request' : `${p.undo.label}\nThe GM decides whether it is taken back.`} data-testid="undo-last">{p.undo.asked ? '⏳ Waiting for the GM · withdraw' : '↶ Undo last action'}</button>}
+        </div>
         <div className="hotbar-economy">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {prefsNode}
@@ -287,7 +351,7 @@ export function PlayerCombat(p: Props) {
         </div>
         <div className="flex items-end gap-2">
           <QuickBar items={shownQuick} setItems={setQuick} render={quickView} onUse={useQuick} />
-          {p.onEndTurn && p.myTurn && <button type="button" className="hotbar-end" disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End<br />turn</button>}
+          {p.onEndTurn && p.myTurn && <button type="button" className={`hotbar-end${status.nothingLeft ? ' is-next' : ''}`} disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End<br />turn</button>}
         </div>
       </div>
     </div>
@@ -304,77 +368,50 @@ export function PlayerCombat(p: Props) {
           <span className="flex-1"><b>Wild Shape: {beast.formName}</b> · {beast.hp}/{beast.maxHp} beast HP · beast attacks, AC and speed · no spellcasting. At 0 beast HP you revert; extra damage carries over.</span>
         </div>
       )}
-      {(me2?.effects.length || me2?.concentration || me2?.readied) && (
+      {(me2?.effects.length || me2?.concentration) && (
         <div className="flex flex-wrap items-center gap-1" aria-label="Your conditions and effects" data-testid="my-effects">
           {me2?.concentration && <span className="rounded-full border border-arcane-300/70 bg-arcane-500/15 px-2 py-0.5 text-arcane-300" title="A new concentration spell ends it; damage forces a Constitution save">◎ Concentrating: {me2.concentration}</span>}
           {me2?.effects.map((e) => <span key={e.id} className="rounded-full border border-ink-500 bg-ink-800/80 px-2 py-0.5 text-marble-100" title={CONDITION_TEXT[e.key as ConditionId] ?? e.name}>{e.name}</span>)}
           {me2?.effects.some((e) => e.key === 'prone') && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'condition', target: { kind: 'pc', tokenId }, condition: 'prone', add: false })}>Stand up</button>}
-          {me2?.readied && <span className="rounded-full border border-gold-500/70 px-2 py-0.5 text-gold-200">⏳ Readied: {me2.readied.trigger} – right-click the target when it happens</span>}
         </div>
       )}
 
-      {/* action tiles */}
-      <div className="flex flex-wrap items-stretch gap-1.5" role="group" aria-label="Standard actions">
-        <Tile icon="⚔" label="Attack" cost="action" gone={actionGone && !b.attackAction} on={p.ready?.kind === 'attack'} disabled={!p.attacks.length || !canAct} title="Ready your first weapon – right-click an enemy to attack (walking into reach first)" onClick={() => p.setReady(p.ready?.kind === 'attack' ? null : { kind: 'attack', index: defaultAttack })} />
-        <Tile icon="✦" label="Cast spell" cost="action" gone={actionGone && bonusGone} on={spellOpen} disabled={!(sheet?.spells.length) || !!beast} title={beast ? `No spellcasting in Wild Shape (${beast.formName})` : 'Open the spellbook'} onClick={() => setSpellOpen((v) => !v)} testid="open-spells" badge={spells.length || undefined} />
-        {encounter && (['dash', 'disengage', 'dodge'] as const).map((id) => {
-          const a = STANDARD_ACTIONS.find((x) => x.id === id)!;
-          const active = id === 'dash' ? !!b.dash : id === 'disengage' ? !!b.disengage : !!b.dodge;
-          return <Tile key={id} drag={dragQuick({ k: 'act', id })} icon={ACTION_ICONS[id]} label={a.label} cost={actionCost} gone={turnLive && (id === 'dodge' ? spentCost : spentHaste)} on={active} disabled={p.pending || !p.myTurn || (id === 'dodge' ? spentCost : spentHaste)} title={a.text} onClick={() => standard(id)} testid={`act-${id}`} />;
+      {/* what is not on the bar – every action exists once (APEX 3.0) */}
+      <p className="combat-more-title">More actions <small>drag one onto the bar to keep it there; right-click a slot to take it off</small></p>
+      <div className="flex flex-wrap items-stretch gap-1.5" role="group" aria-label="More actions" data-testid="more-actions">
+        {!!sheet?.spells.length && <Tile icon="✦" label="Spellbook" on={spellOpen} disabled={!!beast} title={beast ? `No spellcasting in Wild Shape (${beast.formName})` : 'All your spells: take one in hand or drag it onto the bar'} onClick={() => setSpellOpen((v) => !v)} testid="open-spells" badge={spells.length || undefined} />}
+        {allQuick.filter((q) => q.k !== 'spell' && !(q.k === 'feature' && features.some((f) => f.id === q.id && (f.id === 'wildShape' || f.target === 'ally'))) && !onBar(q) && (encounter || q.k !== 'act' || q.id === 'hide' || q.id === 'search')).map((q) => {
+          const v = quickView(q);
+          return v && <Tile key={JSON.stringify(q)} drag={dragQuick(q)} icon={v.icon} label={v.label} cost={v.cost} on={v.on} disabled={v.disabled} title={v.title} onClick={() => useQuick(q)} testid={q.k === 'act' ? q.id : q.k === 'feature' ? `feature-${q.id}` : 'more-attack'} badge={v.badge ?? v.reach} tone={q.k === 'feature' ? 'forest' : undefined} />;
         })}
-        <Tile drag={dragQuick({ k: 'act', id: 'hide' })} icon="🥷" label={hidden ? 'Stop sneaking' : encounter ? 'Hide' : 'Sneak'} cost={encounter && !hidden ? actionCost : undefined} gone={turnLive && !hidden && spentCost} on={hidden} disabled={p.pending || (!!encounter && !hidden && !p.myTurn)} title={hidden ? 'Stop sneaking (you stay where you are)' : 'Stealth check; opponents notice you if their passive Perception reaches it. Attacking or casting reveals you.'} onClick={() => p.act({ action: 'hide', actor: { kind: 'pc', tokenId }, ...(hidden ? { off: true } : encounter ? { viaBonus: bonus } : {}) })} testid={encounter ? 'hide' : 'sneak'} />
-        <Tile drag={dragQuick({ k: 'act', id: 'search' })} icon="🔎" label="Search" cost={encounter ? actionCost : undefined} gone={turnLive && spentCost} disabled={p.pending || (!!encounter && (!p.myTurn || spentCost))} title="Wisdom (Perception) check against hidden creatures in sight" onClick={() => standard('search')} />
-        {encounter && <>
-          <Tile drag={dragQuick({ k: 'act', id: 'help' })} icon="🤝" label="Help" cost={actionCost} gone={turnLive && spentCost} disabled={p.pending || !p.myTurn || spentCost} title={STANDARD_ACTIONS.find((x) => x.id === 'help')!.text} onClick={() => standard('help')} />
-          <Tile drag={dragQuick({ k: 'act', id: 'useObject' })} icon="🧪" label="Use object" cost={actionCost} gone={turnLive && spentHaste} disabled={p.pending || !p.myTurn || spentHaste} title={STANDARD_ACTIONS.find((x) => x.id === 'useObject')!.text} onClick={() => standard('useObject')} />
-          <Tile icon="⏳" label="Ready" cost="action" gone={actionGone} on={readyOpen} disabled={p.pending || !p.myTurn || !!b.action} title="Prepare the chosen attack with a trigger; it uses your reaction" onClick={() => setReadyOpen((v) => !v)} />
-          <span className="mx-0.5 w-px self-stretch bg-ink-700" aria-hidden />
-          <Tile icon="◆" label="Bonus mode" gone={bonusGone} on={bonus} title="Take the next standard action as a bonus action (Cunning Action, off-hand attack …) – only if a feature allows it" onClick={() => setBonus((v) => !v)} />
-          <Tile icon="✧" label="Other bonus" cost="bonus" gone={bonusGone} disabled={p.pending || !p.myTurn || !!b.bonus} title="Mark the bonus action as used (feature, off-hand attack …)" onClick={() => p.act({ action: 'standard', actor: { kind: 'pc', tokenId }, act: 'bonusOther' })} />
-        </>}
+        {p.torch && <Tile icon={p.torch.on ? '🔥' : '🕯'} label={p.torch.on ? 'Put out light' : 'Light a torch'} on={p.torch.on} disabled={p.pending} title="A torch: bright light for 20 ft, dim light for another 20 ft – and everyone sees you" onClick={p.torch.toggle} testid="torch" />}
+        {encounter && <Tile icon="⏳" label="Ready …" cost="action" gone={actionGone} on={readyOpen} disabled={p.pending || !p.myTurn || !!b.action} title="Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later" onClick={() => setReadyOpen((v) => !v)} testid="ready" />}
+        {encounter && cunning && !b.action && <Tile icon="◆" label="As bonus action" gone={bonusGone} on={bonus} title="Cunning Action: the next Dash, Disengage or Hide costs the bonus action" onClick={() => setBonus((v) => !v)} />}
+        {encounter && <Tile icon="✧" label="Bonus used" cost="bonus" gone={bonusGone} disabled={p.pending || !p.myTurn || !!b.bonus} title="Mark your bonus action as used for something the app does not know" onClick={() => p.act({ action: 'standard', actor: { kind: 'pc', tokenId }, act: 'bonusOther' })} />}
       </div>
       {readyOpen && encounter && p.myTurn && !b.action && (
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-gold-700/60 bg-ink-900/70 p-1.5" aria-label="Ready an action">
-          <input className="w-64 rounded border border-ink-600 bg-ink-900 px-1.5 py-0.5" placeholder="Trigger (e.g. when the orc opens the door)" value={readyTrigger} onChange={(e) => setReadyTrigger(e.target.value)} />
-          <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !readyTrigger.trim() || p.ready?.kind !== 'attack'} title="Choose the attack in the hotbar first" onClick={() => { p.act({ action: 'ready', actor: { kind: 'pc', tokenId }, attackIndex: p.ready?.kind === 'attack' ? p.ready.index : 0, trigger: readyTrigger }); setReadyTrigger(''); setReadyOpen(false); }}>⏳ Ready {p.ready?.kind === 'attack' ? p.attacks[p.ready.index]?.name : 'the chosen attack'}</button>
-        </div>
+        <ReadyPanel options={readyOptions} first={p.ready?.kind === 'attack' ? p.ready.index : 0} pending={p.pending} concentrating={me2?.concentration} slotFor={slotFor}
+          foes={figures.filter((x) => x.kind === 'enemy' && x.side !== 'ally' && x.condition !== 'down').map((x) => ({ id: x.id, name: x.name, side: { kind: 'npc', id: x.id } }))}
+          friends={friends.map((x) => ({ id: x.id, name: x.name, side: x.kind === 'pc' ? { kind: 'pc', tokenId: x.tokenId } : { kind: 'npc', id: x.id } }))}
+          onReady={(input) => p.act({ action: 'ready', actor: { kind: 'pc', tokenId }, ...input })} onClose={() => setReadyOpen(false)} />
       )}
 
-      {features.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Class features" data-testid="features">
-          {features.map((f) => f.id === 'wildShape' ? (
+      {features.some((f) => f.id === 'wildShape' || f.target === 'ally') && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Class features with a choice" data-testid="features">
+          {features.filter((f) => f.id === 'wildShape' || f.target === 'ally').map((f) => f.id === 'wildShape' ? (
             <select key={f.id} aria-label="Wild Shape" className="h-14 rounded-lg border border-emerald-600/60 bg-ink-900 px-2 text-emerald-200" value="" disabled={p.pending || !canAct || f.current === 0} onChange={(e) => e.target.value && p.act({ action: 'feature', tokenId, feature: 'wildShape', formId: e.target.value })}>
               <option value="">🐾 Wild Shape ({f.current ?? f.max} left)…</option>
               {beastOptions(sheet).map((b) => <option key={b.id} value={b.id}>{b.name} · CR {b.cr} · AC {b.ac} · {b.hp} HP</option>)}
             </select>
-          ) : f.target === 'ally' ? (
+          ) : (
             <select key={f.id} aria-label={f.name} className="h-14 rounded-lg border border-forest-400/60 bg-ink-900 px-2 text-forest-300" value="" title={f.text} disabled={p.pending || !canAct || f.current === 0} onChange={(e) => { if (!e.target.value) return; const [kind, id] = e.target.value.split(':'); p.act({ action: 'feature', tokenId, feature: f.id, target: kind === 'pc' ? { kind: 'pc', tokenId: id } : { kind: 'npc', id }, ...(f.id === 'layOnHands' ? { amount: Math.max(1, Number(window.prompt('Hit points to restore?', '5')) || 5) } : {}) }); }}>
               <option value="">✚ {f.name} ({f.current ?? f.max} left)…</option>
               {f.id === 'layOnHands' && <option value={`pc:${tokenId}`}>yourself</option>}
               {figures.filter((x) => x.kind === 'pc' || x.side === 'ally').map((x) => <option key={x.id} value={x.kind === 'pc' ? `pc:${x.tokenId}` : `npc:${x.id}`}>{x.name}</option>)}
             </select>
-          ) : (
-            <Tile key={f.id} drag={dragQuick({ k: 'feature', id: f.id })} icon={FEATURE_ICONS[f.id] ?? '★'} label={f.name} disabled={p.pending || !canAct || f.current === 0} title={f.text} onClick={() => p.act({ action: 'feature', tokenId, feature: f.id })} testid={`feature-${f.id}`} badge={f.current ?? undefined} tone="forest" />
           ))}
         </div>
       )}
-
-      {/* hotbar: what is "in hand" – its range shows on the map, right-click uses it */}
-      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-ink-700 bg-ink-950/70 p-1.5" role="toolbar" aria-label="Ready an attack or spell" data-testid="ready-bar">
-        <span className="pr-1 text-[10px] uppercase tracking-wider text-marble-500">In hand</span>
-        {p.attacks.map((a, i) => {
-          const r = parseRangeFt(`${a.range} ${a.notes}`);
-          const on = p.ready?.kind === 'attack' && p.ready.index === i;
-          return <button key={`a${i}`} type="button" {...dragQuick({ k: 'attack', i })} className={`rounded-md border px-2 py-1 transition ${on ? 'border-gold-400 bg-gold-400/20 text-gold-200 shadow-[0_0_8px_rgba(var(--apex-accent-rgb),0.5)]' : 'border-ink-600 bg-ink-900 text-marble-100 hover:border-gold-500'}`} aria-pressed={on} title={`${a.bonus} · ${a.damage} · ${r.rangeFt ? `range ${r.rangeFt} ft` : `reach ${r.reachFt} ft`}`} onClick={() => p.setReady(on ? null : { kind: 'attack', index: i })}>{r.rangeFt ? '🏹' : '⚔'} {a.name.replace(' (equipped)', '')} <span className="text-[10px] text-marble-500">{a.bonus}</span></button>;
-        })}
-        {spells.map((sp) => {
-          const on = p.ready?.kind === 'spell' && p.ready.spellId === sp.id;
-          const help = supportive(sp);
-          const noSlot = sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0);
-          return <button key={sp.id} type="button" {...dragQuick({ k: 'spell', id: sp.id })} className={`rounded-md border px-2 py-1 transition ${on ? 'border-arcane-300 bg-arcane-500/25 text-arcane-300 shadow-[0_0_8px_rgba(122,99,194,0.6)]' : `border-ink-600 bg-ink-900 hover:border-arcane-300/70 ${help ? 'text-forest-300' : 'text-marble-100'}`} ${noSlot ? 'opacity-40' : ''}`} aria-pressed={on} title={`${sp.level ? `${ordinal(sp.level)} level` : 'cantrip'} · ${sp.range}${help ? ' · support' : ''}${noSlot ? ' · no slot left' : ''}`} onClick={() => p.setReady(on ? null : { kind: 'spell', spellId: sp.id, slotLevel: slotFor(sp.id, sp.level) })} data-testid="ready-spell"><LevelBadge level={sp.level} /> {help ? '✚' : '✦'} {sp.name}</button>;
-        })}
-      </div>
-      {!enemy && !p.ready && <p className="text-marble-500">Pick an attack or spell “in hand”, then right-click on the map (touch: tap to preview, press and hold to act). Right-click an enemy without one to see every option.</p>}
 
       {spellOpen && !enemy && (
         <Spellbook drag={(id) => dragQuick({ k: 'spell', id })} sheet={sheet} slots={slots} lvl={lvl} tokenId={tokenId} friends={friends} canAct={canAct} pending={p.pending} slotFor={slotFor}
@@ -391,13 +428,14 @@ export function PlayerCombat(p: Props) {
           </div>
           <div className="flex flex-wrap items-center gap-2 text-marble-300">
             <label>Roll <select aria-label="Advantage" className="rounded border border-ink-600 bg-ink-900 px-1" value={adv} onChange={(e) => setAdv(e.target.value as '' | 'adv' | 'dis')}><option value="">automatic</option><option value="adv">advantage (GM ruling)</option><option value="dis">disadvantage</option></select></label>
+            {encounter && !b.bonus && <label title="The second weapon, or a feature that allows it"><input type="checkbox" checked={bonus} onChange={(e) => setBonus(e.target.checked)} /> as bonus action (off-hand)</label>}
             {rogue && (
               <label title="Sneak Attack (once per turn, finesse or ranged weapon): with advantage – hidden, invisible, flanking, a prone/restrained target … – or an ally next to the target, and no disadvantage. The server checks it.">
                 <input type="checkbox" checked={sneakOn} onChange={(e) => setSneakOn(e.target.checked)} /> Sneak Attack{(() => { const why = sneakHint(snapshot, tokenId, enemy, hidden, me2?.effects ?? []); return why ? <b className="ml-1 text-emerald-300">possible: {why}</b> : <span className="ml-1 text-marble-500">(no advantage / ally next to the target)</span>; })()}
               </label>
             )}
             {canSmite && <label title="Spent only on a hit">Divine Smite <select aria-label="Smite slot" className="rounded border border-ink-600 bg-ink-900 px-1" value={smite} onChange={(e) => setSmite(Number(e.target.value))}><option value={0}>no</option>{slots.filter((x) => x.current > 0).map((x) => <option key={x.level} value={x.level}>{ordinal(x.level)} slot</option>)}</select></label>}
-            {me2?.readied && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => { p.act({ action: 'release', actor: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, ...(adv ? { adv } : {}) }); p.setTarget(null); }} data-testid="release">⏳ Release readied attack (reaction)</button>}
+            {needsTarget && !p.myTurn && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => { p.act({ action: 'release', actor: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, ...(adv ? { adv } : {}) }); p.setTarget(null); }} data-testid="release">⏳ Do it: {readied?.label} (reaction)</button>}
           </div>
           {(feetTo(enemy) ?? 99) <= 5 && (
             <div className="flex flex-wrap items-center gap-1.5 text-marble-300" data-testid="shove">
@@ -413,8 +451,8 @@ export function PlayerCombat(p: Props) {
               const ok = d === null || d <= (r.longRangeFt ?? r.rangeFt ?? r.reachFt);
               return (
                 <li key={i} className="flex flex-wrap items-center gap-1.5 rounded-md border border-ink-700 bg-ink-900/60 px-1.5 py-1">
-                  <span className="flex-1"><b className="text-marble-50">{r.rangeFt ? '🏹' : '⚔'} {a.name}</b> <span className="text-marble-300">{a.bonus} · {a.damage} · {r.rangeFt ? `range ${r.rangeFt}${r.longRangeFt ? `/${r.longRangeFt}` : ''} ft` : `reach ${r.reachFt} ft`}</span>{!ok && <span className="block text-[10px] text-rose-300">out of {r.rangeFt ? 'range' : 'reach'}</span>}</span>
-                  <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !canAct || !ok} onClick={() => { p.act({ action: 'strike', attacker: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, attackIndex: i, bonus, ...(adv ? { adv } : {}), ...(smite ? { smite } : {}), ...(rogue && !sneakOn ? { sneak: false } : {}) }); p.setTarget(null); }} data-testid="attack-option">
+                  <span className="flex-1"><b className="text-marble-50">{attackIcon(a).icon} {a.name}</b> <span className="text-marble-300">{a.bonus} · {a.damage} · {r.rangeFt ? `range ${r.rangeFt}${r.longRangeFt ? `/${r.longRangeFt}` : ''} ft` : `reach ${r.reachFt} ft`}</span>{!ok && <span className="block text-[10px] text-rose-300">out of {r.rangeFt ? 'range' : 'reach'}</span>}</span>
+                  <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !canAct || !ok} onClick={() => { p.act({ action: 'strike', attacker: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, attackIndex: i, bonus: bonus || (!!encounter && offHandNow(a, b)), ...(adv ? { adv } : {}), ...(smite ? { smite } : {}), ...(rogue && !sneakOn ? { sneak: false } : {}) }); p.setTarget(null); }} data-testid="attack-option">
                     Attack{bonus ? ' (bonus)' : ''}
                   </button>
                 </li>
@@ -435,12 +473,13 @@ export function PlayerCombat(p: Props) {
   );
 }
 
-const ACTION_ICONS: Record<string, string> = { dash: '🏃', disengage: '↩', dodge: '🛡' };
+const HIDE_TEXT = (hidden: boolean) => (hidden ? 'Stop sneaking (you stay where you are)' : 'Stealth check – only out of clear sight of every enemy (behind cover, in the dark). While hidden your next attack has advantage and enemies cannot target you; attacking, casting or being noticed ends it.');
+const SEARCH_TEXT = 'Perception check against hidden creatures near you: whoever you beat is revealed to the whole party.';
 const FEATURE_ICONS: Record<string, string> = { actionSurge: '⚡', secondWind: '❤', rage: '😤', bardicInspiration: '🎵', revertShape: '🐾' };
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 
 /** One big action button (icon, label, cost marker: ● action, ◆ bonus action). */
-function Tile({ icon, label, cost, on, disabled, title, onClick, testid, badge, tone, drag, gone }: { icon: string; label: string; cost?: 'action' | 'bonus'; on?: boolean; disabled?: boolean; /** APEX 2.6 – the action / bonus action it needs is spent this turn: not shown at all */ gone?: boolean; title?: string; onClick: () => void; testid?: string; badge?: number; tone?: 'forest'; drag?: { draggable: boolean; onDragStart: (e: DragEvent) => void } }) {
+function Tile({ icon, label, cost, on, disabled, title, onClick, testid, badge, tone, drag, gone }: { icon: string; label: string; cost?: 'action' | 'bonus'; on?: boolean; disabled?: boolean; /** APEX 2.6 – the action / bonus action it needs is spent this turn: not shown at all */ gone?: boolean; title?: string; onClick: () => void; testid?: string; badge?: number | string; tone?: 'forest'; drag?: { draggable: boolean; onDragStart: (e: DragEvent) => void } }) {
   if (gone && !on) return null;
   return (
     <button type="button" title={title} disabled={disabled} aria-pressed={on} onClick={onClick} data-testid={testid} {...drag}
@@ -604,14 +643,14 @@ function sneakHint(snapshot: SceneSnapshot, tokenId: string, enemy: NonNullable<
 // ---------------------------------------------------------------- quick bar (APEX 1.9)
 
 export type QuickItem = { k: 'attack'; i: number } | { k: 'spell'; id: string } | { k: 'act'; id: string } | { k: 'feature'; id: string };
-type QuickView = { icon: string; label: string; title: string; cost?: 'action' | 'bonus'; level?: number; on?: boolean; disabled?: boolean; badge?: number; tone?: 'spell' | 'support' | 'feature' };
+type QuickView = { icon: string; label: string; title: string; cost?: 'action' | 'bonus'; level?: number; on?: boolean; disabled?: boolean; badge?: number | string; reach?: string; tone?: 'spell' | 'support' | 'feature' };
 const QUICK_MIME = 'application/x-apex-quick';
 const QUICK_SLOTS = 14;
 function loadQuick(tokenId: string): Array<QuickItem | null> {
   try { const v = JSON.parse(localStorage.getItem(`apex.quickbar.${tokenId}`) ?? '[]'); return Array.isArray(v) ? v.slice(0, QUICK_SLOTS) : []; } catch { return []; }
 }
 function defaultQuick(all: QuickItem[]): Array<QuickItem | null> {
-  const pick = [...all.filter((q) => q.k === 'attack').slice(0, 2), ...all.filter((q) => q.k === 'spell').slice(0, 5), ...all.filter((q) => q.k === 'act' && ['dash', 'disengage', 'dodge', 'hide'].includes(q.id)), ...all.filter((q) => q.k === 'feature').slice(0, 3)];
+  const pick = [...all.filter((q) => q.k === 'attack').slice(0, 3), ...all.filter((q) => q.k === 'spell').slice(0, 4), ...all.filter((q) => q.k === 'act' && ['dash', 'disengage', 'dodge', 'hide', 'search'].includes(q.id)), ...all.filter((q) => q.k === 'feature').slice(0, 3)];
   return Array.from({ length: QUICK_SLOTS }, (_, i) => pick[i] ?? null);
 }
 const sameQuick = (a: QuickItem | null, b: QuickItem | null) => !!a && !!b && a.k === b.k && (a.k === 'attack' ? a.i === (b as { i: number }).i : (a as { id: string }).id === (b as { id: string }).id);
@@ -620,6 +659,14 @@ const sameQuick = (a: QuickItem | null, b: QuickItem | null) => !!a && !!b && a.
 function QuickBar({ items, setItems, render, onUse }: { items: Array<QuickItem | null>; setItems: (v: Array<QuickItem | null>) => void; render: (q: QuickItem) => QuickView | null; onUse: (q: QuickItem) => void }) {
   const [over, setOver] = useState<number | null>(null);
   const slots = Array.from({ length: QUICK_SLOTS }, (_, i) => items[i] ?? null);
+  // the second row shows only when it holds something – or while something is being dragged (more room for the map)
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    const on = (e: globalThis.DragEvent) => { if (e.dataTransfer?.types.includes(QUICK_MIME)) setTimeout(() => setDragging(true)); }, off = () => setDragging(false);
+    window.addEventListener('dragstart', on); window.addEventListener('dragend', off); window.addEventListener('drop', off);
+    return () => { window.removeEventListener('dragstart', on); window.removeEventListener('dragend', off); window.removeEventListener('drop', off); };
+  }, []);
+  const rows = dragging || slots.slice(7).some(Boolean) ? QUICK_SLOTS : 7;
   // keys 1–9 use the first nine slots (not while typing)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -644,7 +691,7 @@ function QuickBar({ items, setItems, render, onUse }: { items: Array<QuickItem |
   };
   return (
     <div className="hotbar-slots" role="toolbar" aria-label="Quick bar – drag actions, attacks and spells here" data-testid="quick-bar">
-      {slots.map((q, i) => {
+      {slots.slice(0, rows).map((q, i) => {
         const v = q ? render(q) : null;
         return (
           <button key={i} type="button" className={`hotbar-slot${v?.on ? ' is-on' : ''}${over === i ? ' is-over' : ''}${v?.tone ? ` tone-${v.tone}` : ''}`} disabled={!v || v.disabled} title={v ? `${v.title}\n(drag to move, right-click to remove)` : 'Empty – drag an action, attack or spell from the panel here'}
@@ -658,6 +705,7 @@ function QuickBar({ items, setItems, render, onUse }: { items: Array<QuickItem |
               {v.cost && <span aria-hidden className={`hotbar-cost ${v.cost}`} />}
               {v.level !== undefined && <span className="hotbar-level">{v.level ? ROMAN[v.level] : '∞'}</span>}
               {v.badge !== undefined && <span className="hotbar-badge">{v.badge}</span>}
+              {v.reach && <span className="hotbar-reach">{v.reach}</span>}
             </>}
             {i < 9 && <kbd className="hotbar-key" aria-hidden>{i + 1}</kbd>}
           </button>

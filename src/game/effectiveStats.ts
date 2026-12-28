@@ -16,6 +16,7 @@ import { walkingSpeed } from './resources.js';
 import { ELEMENTS, type Element } from './items/modifiers.js';
 import { initiativeBonus } from './sceneTurns.js';
 import { findBeast } from './beastCatalog.js';
+import { rangedRange, thrownRange } from './groundItems.js';
 
 export type StatsToken = Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'> & { currency?: Token['currency']; speedFt?: number };
 
@@ -80,7 +81,7 @@ export const targetAc = (sheet: CharacterSheet, token: StatsToken, rules?: ItemR
  * Attacks offered in scene combat: the equipped weapons of the active set (derived to-hit and damage, including
  * weapon modifiers) first, then the attacks written on the sheet. Indices are stable for a given sheet + equipment.
  */
-export function combatAttacks(sheet: CharacterSheet, token: StatsToken, rules: ItemRules = DEFAULT_ITEM_RULES, withOtherSet = true): Array<SheetAttack & { source: 'equipment' | 'sheet' | 'beast'; otherSet?: boolean }> {
+export function combatAttacks(sheet: CharacterSheet, token: StatsToken, rules: ItemRules = DEFAULT_ITEM_RULES, withOtherSet = true): Array<SheetAttack & AttackExtra & { source: 'equipment' | 'sheet' | 'beast'; otherSet?: boolean }> {
   // Wild Shape: the beast's attacks replace yours (equipment merges into the form)
   const beast = sheet.wildShape ? findBeast(undefined, sheet.wildShape.formId) : undefined;
   if (sheet.wildShape) return (beast?.attacks ?? []).map((a, i) => ({ id: `beast-${i}`, name: `${a.name} (${sheet.wildShape!.formName})`, bonus: a.toHit >= 0 ? `+${a.toHit}` : `${a.toHit}`, damage: a.damage, range: /(\d+\/\d+)\s*ft|reach\s*\d+/i.exec(a.notes ?? '')?.[0] ?? '5 ft', notes: a.notes ?? '', source: 'beast' as const }));
@@ -88,22 +89,43 @@ export function combatAttacks(sheet: CharacterSheet, token: StatsToken, rules: I
   // the inactive weapon set comes last (indices of the active list stay stable); using it switches weapons
   const eq = token.equipment;
   const other = withOtherSet && eq ? gearAttacks(sheet, { ...token, equipment: { ...eq, activeSet: eq.activeSet === 1 ? 2 : 1 } }, rules).map((a) => ({ ...a, id: `${a.id}-other`, name: a.name.replace(' (equipped)', ` (set ${eq.activeSet === 1 ? 'II' : 'I'})`), otherSet: true })) : [];
-  return [...base, ...sheet.attacks.map((a) => ({ ...a, source: 'sheet' as const })), ...other];
+  // APEX 3.0: the other ways to use the weapon in hand – with both hands, or thrown (last, so older indices stay valid)
+  return [...base, ...sheet.attacks.map((a) => ({ ...a, source: 'sheet' as const })), ...other, ...weaponUses(sheet, token, rules)];
 }
 
-function gearAttacks(sheet: CharacterSheet, token: StatsToken, rules: ItemRules): Array<SheetAttack & { source: 'equipment' }> {
-  const derived = deriveStats(sheet, token, rules);
-  const fromGear = derived.attacks.flatMap((a): Array<SheetAttack & { source: 'equipment' }> => {
-    if (a.toHit === null) return [];
-    const item = token.inventory.find((i) => i.id === a.itemId);
-    const props = a.properties;
-    const range = props.includes('ranged') ? '80/320 ft' : props.includes('thrown') ? '20/60 ft (thrown) · 5 ft' : props.includes('reach') ? 'Reach 10 ft' : '5 ft';
-    // flat bonus damage of weapon modifiers is folded into the damage modifier so the scene dice can roll it
-    const flat = [...a.damage.matchAll(/\+ (\d+) (physical|fire|cold|lightning)/g)].reduce((s, m) => s + Number(m[1]), 0);
-    const dice = /(\d{1,2}d\d{1,3})([+-]\d+)?/.exec(a.damage);
-    const mod = (dice?.[2] ? Number(dice[2]) : 0) + flat;
-    const damage = dice ? `${dice[1]}${mod ? (mod > 0 ? `+${mod}` : `${mod}`) : ''}${item?.equip?.damageType ? ` ${item.equip.damageType}` : ''}` : a.damage;
-    return [{ id: `eq-${a.slot}`, name: `${a.name} (equipped)`, bonus: a.toHit >= 0 ? `+${a.toHit}` : `${a.toHit}`, damage, range: props.includes('reach') ? 'Reach 10 ft' : range, notes: a.extra.join('; '), source: 'equipment' }];
+/** How an attack uses the weapon: `itemId` is set for weapons in hand; `thrown` leaves it on the map. */
+export interface AttackExtra { itemId?: string; thrown?: boolean; twoHanded?: boolean }
+
+/** “Spear (two-handed)” when the other hand is free, “Spear (throw)” for thrown weapons. */
+function weaponUses(sheet: CharacterSheet, token: StatsToken, rules: ItemRules): Array<SheetAttack & AttackExtra & { source: 'equipment' }> {
+  const slots = token.equipment?.slots ?? {};
+  return deriveStats(sheet, token, rules).attacks.flatMap((a) => {
+    const item = token.inventory.find((i) => i.id === a.itemId), e = item?.equip;
+    const base = gearAttack(a, item);
+    if (!e || !base || !e.damage) return [];
+    const withDice = (dice: string) => base.damage.replace(/^\d{1,2}d\d{1,3}/, dice);
+    const out: Array<SheetAttack & AttackExtra & { source: 'equipment' }> = [];
+    const off = a.slot === 'main1' ? slots.off1 : a.slot === 'main2' ? slots.off2 : 'none';
+    if (a.properties.includes('versatile') && e.versatileDamage && !a.twoHandedGrip && !off) out.push({ ...base, id: `eq-${a.slot}-two`, name: `${a.name} (two-handed)`, damage: withDice(e.versatileDamage), twoHanded: true });
+    if (a.properties.includes('thrown') && !a.properties.includes('ranged')) out.push({ ...base, id: `eq-${a.slot}-throw`, name: `${a.name} (throw)`, damage: withDice(e.damage), range: thrownRange(a.name), thrown: true });
+    return out;
   });
-  return fromGear;
+}
+
+type GearAttack = DerivedStats['attacks'][number];
+function gearAttack(a: GearAttack, item: StatsToken['inventory'][number] | undefined): (SheetAttack & AttackExtra & { source: 'equipment' }) | null {
+  if (a.toHit === null) return null;
+  const props = a.properties;
+  const dart = props.includes('ranged') && props.includes('thrown');
+  const range = dart ? thrownRange(a.name) : props.includes('ranged') ? rangedRange(a.name) : props.includes('reach') ? 'Reach 10 ft' : '5 ft';
+  // flat bonus damage of weapon modifiers is folded into the damage modifier so the scene dice can roll it
+  const flat = [...a.damage.matchAll(/\+ (\d+) (physical|fire|cold|lightning)/g)].reduce((s, m) => s + Number(m[1]), 0);
+  const dice = /(\d{1,2}d\d{1,3})([+-]\d+)?/.exec(a.damage);
+  const mod = (dice?.[2] ? Number(dice[2]) : 0) + flat;
+  const damage = dice ? `${dice[1]}${mod ? (mod > 0 ? `+${mod}` : `${mod}`) : ''}${item?.equip?.damageType ? ` ${item.equip.damageType}` : ''}` : a.damage;
+  return { id: `eq-${a.slot}`, name: `${a.name} (equipped)`, bonus: a.toHit >= 0 ? `+${a.toHit}` : `${a.toHit}`, damage, range, notes: a.extra.join('; '), source: 'equipment', itemId: a.itemId, ...(dart ? { thrown: true } : {}), ...(a.twoHandedGrip ? { twoHanded: true } : {}) };
+}
+
+function gearAttacks(sheet: CharacterSheet, token: StatsToken, rules: ItemRules): Array<SheetAttack & AttackExtra & { source: 'equipment' }> {
+  return deriveStats(sheet, token, rules).attacks.flatMap((a) => gearAttack(a, token.inventory.find((i) => i.id === a.itemId)) ?? []);
 }

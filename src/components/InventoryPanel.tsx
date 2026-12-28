@@ -8,6 +8,7 @@
  * short undo window, split and merge of plain stacks, clear "equipped" badges. Free-text items stay first-class:
  * "Old iron key wrapped in red cloth" needs no template.
  */
+import { HandOver } from './HandOver';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Command } from '../game/commands';
 import { SLOT_LABEL, equipmentOf, fmt, slotOfItem, suggestSlot, wornItems, type Equipment } from '../game/equipment';
@@ -251,6 +252,7 @@ export function InventoryPanel({ token, run, busy, rules = DEFAULT_ITEM_RULES, i
       ))}
 
       <WornCard
+        game={game}
         token={token}
         container={{ id: '__worn', name: 'Worn' }}
         items={worn.filter((w) => !pending[w.item.id]).map((w) => w.item)}
@@ -280,6 +282,7 @@ export function InventoryPanel({ token, run, busy, rules = DEFAULT_ITEM_RULES, i
           return (
             <ContainerCard
               key={c.id}
+              game={game}
               token={token}
               container={c}
               items={sorted(inside.filter(matches))}
@@ -319,6 +322,7 @@ export function InventoryPanel({ token, run, busy, rules = DEFAULT_ITEM_RULES, i
 }
 
 interface CardProps {
+  game?: GameApi;
   token: TokenView;
   container: { id: string; name: string };
   items: Item[];
@@ -808,6 +812,7 @@ function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Item; inac
             Split
           </button>
         )}
+        {!props.isGm && <HandOver scene={props.game?.scene} tokenId={token.id} item={item} refresh={() => props.game?.online?.refresh()} />}
         {mergeTarget && (
           <button className="text-marble-500 hover:text-gold-200" title={`Merge into the other “${mergeTarget.name}” stack`} onClick={() => void run({ type: 'invMergeStack', tokenId: token.id, itemId: item.id, rev, intoItemId: mergeTarget.id, intoRev: mergeTarget.rev ?? 0 })}>
             Merge stacks
@@ -855,7 +860,6 @@ function ItemActions(props: CardProps & { item: Item; close: () => void; onInspe
     rows.push({ label: 'Revoke (GM)', check: { ok: true }, act: () => props.onMode('revoke') });
     rows.push({ label: item.locked ? 'Lift GM restriction' : 'Restrict (no salvage/delete)', check: { ok: true }, act: () => (props.close(), void run({ type: 'gmSetItemLock', tokenId: token.id, itemId: item.id, locked: !item.locked })) });
   }
-  rows.push({ label: 'Send to player', check: { ok: false, reason: 'Player-to-player transfers arrive in a later update.' }, act: () => undefined });
   return (
     <div role="menu" aria-label={`Actions for ${item.name}`} className="mt-1.5 grid gap-1 rounded-lg border border-gold-700/40 bg-ink-950/90 p-1.5 text-xs sm:grid-cols-2">
       <button role="menuitem" className="rounded-md border border-ink-600 px-2 py-1 text-left text-marble-100 hover:border-gold-400/70 hover:bg-gold-400/10" onClick={props.onInspect}>Inspect</button>

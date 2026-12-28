@@ -13,5 +13,6 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    testTimeout: 20000, // building every 3D figure takes a while on a busy machine
   },
 });

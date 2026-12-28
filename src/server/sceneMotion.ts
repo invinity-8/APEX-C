@@ -5,7 +5,7 @@ import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, visionFor } fr
 import { enemiesOf, logCombat } from '../game/sceneCombat.js';
 import { pcAthletics } from '../game/perception.js';
 import { sceneContext } from './sceneRuntime.js';
-import { fallDamage, hazardHarm, pausedMoveOf, planAltitude, planInterruption, registerInterruption, rollPathChecks } from './sceneTurns.js';
+import { fallDamage, hazardHarm, pausedMoveOf, planAltitude, planInterruption, pauseText, registerInterruption, rollPathChecks } from './sceneTurns.js';
 import { heightLookup, hexAt, hexMovementCost, pathChecks, pathDrops } from '../campaign/hexScene.js';
 import { findBeast } from '../game/beastCatalog.js';
 import { effectsOf } from '../game/combatEffects.js';
@@ -93,7 +93,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
     ? (() => { const r = hexMovementCost(map, v.action === 'place' ? to : start, to, air.mode); return r.ok ? { ok: true as const, cost: v.action === 'place' ? r.cost : air.mode.fly ? flightCost(r.cost, air.verticalFt) : r.cost + air.verticalFt } : r; })()
     : movementCost(map, v.action === 'place' ? to : start, to);
   if (!checked.ok) return { status: 422, body: { error: checked.error } };
-  if (v.action === 'move' && !internal && pausedMoveOf(state!.state, scene.id, { kind: 'pc', tokenId: token.id })) return { status: 409, body: { error: 'Movement is paused for an opportunity attack – wait for the decision.' } };
+  if (v.action === 'move' && !internal && pausedMoveOf(state!.state, scene.id, { kind: 'pc', tokenId: token.id })) return { status: 409, body: { error: 'Movement is paused for a reaction – wait for the decision.' } };
   const category = scene.category as 'battle' | 'region';
   const mv0 = movementFor(state!.state, scene.id, category, token.id, user.role === 'gm', sheet, local);
   // in the air the flying speed is the budget (feet already spent count against it)
@@ -119,7 +119,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
       const z = (p: { x: number; y: number }, alt: number) => g(hexKeyAt(map, p)) * 5 + alt;
       const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p) => ({ ...p, z: z(p, endAltWanted) }))];
       stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'pc', tokenId: token.id }, points, declined);
-      if (stop) { dest = points[stop.stop]; cost = stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
+      if (stop) { dest = points[stop.stop]; cost = stop.last ? checked.cost : stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
       if (air && !air.mode.fly) {
         const checks = pathChecks(map, path.path, hexAt(map, start), air.mode);
         if (typeof checks === 'string') return { status: 422, body: { error: checks } };
@@ -140,7 +140,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   if (result.ok && battleHex && endAlt !== altitudeOf(state!.state, scene.id, actor)) await mutateState(user, repo, (s) => { const st = structuredClone(s); setAltitude(st, scene.id, actor, endAlt, speeds.fly ? (speeds as { flySource?: 'speed' | 'spell' }).flySource : undefined); return st; });
   if (result.ok && stop) {
     const pause = stop;
-    await mutateState(user, repo, (s) => registerInterruption(s, scene.id, { kind: 'pc', tokenId: token.id }, token.name, dest, to, pause.reactors, declined));
+    await mutateState(user, repo, (s) => registerInterruption(s, scene.id, { kind: 'pc', tokenId: token.id }, token.name, dest, to, pause, declined));
   }
   // APEX 2.0: jumping down cliffs on the walked part of the path (falling damage from 10 ft, prone)
   let jumped = '';
@@ -151,7 +151,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   if (result.ok && athletics.lines.length) await mutateState(user, repo, (s) => { const st = structuredClone(s); for (const l of athletics.lines) logCombat(st, scene.id, l); return st; });
   const fell = result.ok && athletics.fell ? ' ' + await hazardHarm(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, athletics.fell) : '';
   const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}` : '';
-  const message = stop ? `${token.name} stops – ${stop.reactors.map((r) => r.name).join(', ')} may make an opportunity attack. The move continues after the decision.${checksText}` : jumped || checksText ? `Movement saved.${checksText}${jumped}` : undefined;
+  const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText ? `Movement saved.${checksText}${jumped}` : undefined;
   return { status: result.ok ? 200 : 409, body: { ...result, ...(message ? { message, ...(stop ? { paused: true } : {}) } : {}), ...(result.ok ? { position: dest, spent: mv.spent + cost, allowance: mv.allowance, hourlyMilesAtBaseSpeed: scene.category === 'region' ? regionMilesPerHour(token.speedFt ?? 30) : undefined } : {}) } };
 }
 

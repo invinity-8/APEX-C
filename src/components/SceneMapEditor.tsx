@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { emptyMap, parseMap, type MapNode, type SceneMap } from '../campaign/maps';
 import { convertLegacyMap, newHexScene } from '../campaign/hexScene';
+import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import { HexSceneEditor } from './HexSceneEditor';
 import type { SceneDefinition } from '../server/scenes';
 import { api } from '../online/api';
@@ -34,7 +35,8 @@ export function SceneMapEditor({ scene, onSaved }: { scene: SceneDefinition; onS
     if (id) api.mapImage(id).then(r => { if (live) setBackgroundUrl(r.url); }).catch(e => { if (live) setMessage(String(e)); });
     return () => { live = false; };
   }, [map.backgroundAsset, map.playerBackgroundAsset, playerPreview]);
-  function change(patch: Partial<SceneMap> | SceneMap, replace = false) { setMap(old => (replace ? (patch as SceneMap) : { ...old, ...patch })); setDirty(true); if (!replace) setMessage(''); }
+  const history = useEditHistory(map, (m) => { setMap(m); setDirty(true); setMessage(''); });
+  function change(patch: Partial<SceneMap> | SceneMap, replace = false) { history.track(map); setMap(old => (replace ? (patch as SceneMap) : { ...old, ...patch })); setDirty(true); if (!replace) setMessage(''); }
   function nodeChange(patch: Partial<MapNode>) { change({ nodes: map.nodes.map(n => n.id === selected ? { ...n, ...patch } : n) }); }
   function point(event: PointerEvent<SVGSVGElement>) {
     const rect = svg.current!.getBoundingClientRect();
@@ -83,7 +85,7 @@ export function SceneMapEditor({ scene, onSaved }: { scene: SceneDefinition; onS
   const hexCategory = scene.category === 'battle' || scene.category === 'region';
   const saveBar = <div className="journal-toolbar"><button className="btn btn-ghost" disabled={!dirty || busy} onClick={() => void save()}>Save draft</button><button className="btn btn-gold" disabled={busy} onClick={() => void save(true)}>Publish definition</button></div>;
   if (map.hex) return <section className="scene-editor scene-editor-full" aria-label="Map editor">
-    <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setMessage} />
+    <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setMessage} history={history} />
     {message && <p role="status">{message}</p>}
     <p className="text-xs text-marble-400">{dirty ? 'Unsaved changes.' : 'Saved definition.'} Players only see the published version.</p>
     {saveBar}
@@ -97,7 +99,7 @@ export function SceneMapEditor({ scene, onSaved }: { scene: SceneDefinition; onS
     <div className="scene-editor-canvas-panel">
     <p>{scene.category} · {map.interval} movement · {dirty ? 'Unsaved changes' : 'Saved definition'}</p>
     {picture && <p className="text-xs text-marble-400">World and celestial maps are pictures with clickable locations: upload a PNG/JPG, place locations (name + description) and routes, then publish.</p>}
-    <div className="journal-toolbar" role="toolbar" aria-label="Map editor tools">{(picture ? ['select', 'location', 'label'] as const : ['select', 'location', 'label', 'spawn', 'wall', 'area'] as const).map(t => <button className="btn btn-ghost" key={t} disabled={playerPreview || busy} aria-pressed={tool === t} onClick={() => setTool(t)}>{t}</button>)}</div>
+    <div className="journal-toolbar" role="toolbar" aria-label="Map editor tools"><HistoryButtons history={history} disabled={busy} />{(picture ? ['select', 'location', 'label'] as const : ['select', 'location', 'label', 'spawn', 'wall', 'area'] as const).map(t => <button className="btn btn-ghost" key={t} disabled={playerPreview || busy} aria-pressed={tool === t} onClick={() => setTool(t)}>{t}</button>)}</div>
     <p>Choose a tool and click the map. Drag markers to move them. Scroll the map area to pan.</p>
     <label>Zoom <input type="range" min="0.4" max="2" step="0.1" value={zoom} onChange={e => setZoom(Number(e.target.value))} /></label>
     <label><input type="checkbox" checked={playerPreview} onChange={e => setPlayerPreview(e.target.checked)} /> Preview revealed map elements</label>

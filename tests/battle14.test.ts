@@ -136,8 +136,13 @@ describe('API: ranged attacks, hiding, Sneak Attack', () => {
     const goblin = st().sceneEnemies![scene.id][0];
     Object.assign(st().sceneEnemies![scene.id][0], { hp: 200, maxHp: 200 });
     await toTurn(`pc-${sinna}`);
+    // in plain sight nobody hides (APEX 3.0); a blinded goblin does not see her
+    const seen = await turn(scene.id, { action: 'hide', actor: { kind: 'pc', tokenId: sinna } }, 'hannah');
+    expect(seen.status).toBe(422);
+    addEffect(st(), scene.id, `npc-${goblin.id}`, { id: 'bl', name: 'Blinded', key: 'blinded', mods: {} } as never);
     const hide = await turn(scene.id, { action: 'hide', actor: { kind: 'pc', tokenId: sinna } }, 'hannah');
     expect(hide.status, JSON.stringify(hide.body)).toBe(200);
+    delete st().sceneEffects![scene.id][`npc-${goblin.id}`];
     expect(effectsOf(st(), scene.id, `pc-${sinna}`)[0]).toMatchObject({ key: 'hidden' });
     // the goblin (passive Perception 9) does not see her in its own sight; the GM full view shows her
     const gv = (await request('gm', 'scene-runtime', undefined, { focus: scene.id, view: goblin.id })).body as SceneSnapshot;

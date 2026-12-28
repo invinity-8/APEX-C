@@ -30,13 +30,17 @@ import { sizeScale } from './sizes';
 import { LEVEL, buildFigure, surfaceOf, surfaceTexture, tileProp } from './world3d';
 import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { SceneFx } from '../../game/sceneFx';
-import { FX_COLOR } from './CombatFx';
+import { actIcon, FX_COLOR } from './CombatFx';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
 import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
 import { fromPixel } from '../../game/hex';
 import { sceneTone } from '../../game/individual';
+import { SightFog } from './fog3d';
+import { edgeDetails, isThinWall, joinedProp } from './smart3d';
+import { GroundLayer, type GroundThing } from './ground3d';
+import type { MapGhost } from './HexSceneMap';
 
 /** World units: a hex has corner radius 1; one 5-ft level = one hex width high (true scale, LEVEL from world3d). */
 const BASE = 0.35;
@@ -80,6 +84,9 @@ interface Props {
   env?: { hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
   /** APEX 2.4 – sneaking: awareness rings of the opponents and (GM) spotted / heard marks. */
   stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
+  /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
+  ghosts?: MapGhost[];
+  items?: GroundThing[];
 }
 
 /** APEX 2.1 – 3D quality (per device): resolution, shadows, grass and animation. 'auto' picks by the device. */
@@ -93,7 +100,7 @@ interface Props {
  * contrast and a vignette – the dark-fantasy look of the setting. Runs after tone mapping, on display colours.
  */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uVignette: { value: 0.55 }, uSat: { value: 0.86 }, uContrast: { value: 1.08 } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uVignette: { value: 0.38 }, uSat: { value: 0.97 }, uContrast: { value: 1.04 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uVignette, uSat, uContrast; varying vec2 vUv;
 void main() {
@@ -148,9 +155,10 @@ export default function HexScene3D(p: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const three = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; ground: THREE.InstancedMesh[]; dynamic: THREE.Group; tokens: THREE.Group; overlay: THREE.Group; effects: THREE.Group; composer?: EffectComposer } | null>(null);
   /** Animated things: grass shader time, swaying crowns, water, running combat effects. */
-  const anim = useRef<{ time: { value: number }; crowns: THREE.Object3D[]; flames: THREE.Object3D[]; cards: THREE.Object3D[]; turnMarks: THREE.Object3D[]; wings: THREE.Object3D[]; water: THREE.MeshStandardMaterial[]; lights: THREE.PointLight[]; fauna: Critter[]; fx: Array<{ born: number; life: number; update: (age: number) => void; dispose: () => void }>; moves: Move[] }>({ time: { value: 0 }, crowns: [], flames: [], cards: [], turnMarks: [], wings: [], water: [], lights: [], fauna: [], fx: [], moves: [] });
+  const anim = useRef<{ time: { value: number }; crowns: THREE.Object3D[]; flames: THREE.Object3D[]; cards: THREE.Object3D[]; turnMarks: THREE.Object3D[]; wings: THREE.Object3D[]; water: THREE.MeshStandardMaterial[]; lights: THREE.Object3D[]; fauna: Critter[]; fx: Array<{ born: number; life: number; update: (age: number) => void; dispose: () => void }>; moves: Move[] }>({ time: { value: 0 }, crowns: [], flames: [], cards: [], turnMarks: [], wings: [], water: [], lights: [], fauna: [], fx: [], moves: [] });
   /** APEX 2.5 – where every figure stood last time (to walk it along its path when it moves). */
   const lastPos = useRef(new Map<string, { k: HexKey; alt: number; pos: THREE.Vector3 }>());
+  const walkedIds = useRef(new Map<string, string>());
   /** APEX 2.5 – the smooth ground surface (heights inside a hex for grass, markers …). */
   const terrainRef = useRef<Terrain | null>(null);
   const cam = useRef<Cam>({ tx: 0, tz: 0, yaw: 0.6, pitch: 0.95, dist: 26 });
@@ -165,7 +173,8 @@ export default function HexScene3D(p: Props) {
   qualityRef.current = quality;
   // any React update (camera move, hover, new tokens …) means: draw again; scene changes re-bake the shadows
   useEffect(() => { dirty.current = true; });
-  const [tick, setTick] = useState(0);
+  /** Camera moves only draw again – they no longer re-render the component (APEX 3.0). */
+  const redraw = () => { dirty.current = true; };
   const ox = p.map.width / 2, oy = p.map.height / 2;
   const height = useMemo(() => heightLookup(p.map), [p.map.hex]); // eslint-disable-line react-hooks/exhaustive-deps
   const tiles = useMemo(() => (p.map.hex ? decodeTiles(p.map.hex) : new Map<HexKey, TileDef>()), [p.map.hex]);
@@ -174,6 +183,9 @@ export default function HexScene3D(p: Props) {
     if (p.map.hex) hexesInRange(ORIGIN, p.map.hex.radius).forEach((h, i) => out.set(hexKey(h), p.fog ? p.fog[i] ?? 'v' : 'v'));
     return out;
   }, [p.map.hex, p.fog]);
+  // APEX 3.0 – the land is rebuilt when new ground is discovered; what is seen or only remembered is light (fog3d.ts)
+  const knownKey = p.fog ? p.fog.replace(/[^.]/g, 'k') : '';
+  const sightRef = useRef<SightFog | null>(null);
   const top = (k: HexKey) => BASE + height(k) * LEVEL;
   // APEX 2.1 – the map's colour scheme recolours ground, props and grass in 3D like on the 2D map
   const nodesKey = p.map.nodes.map((n) => `${n.id}:${Math.round(n.x)}:${Math.round(n.y)}:${n.kind}:${n.lightFt ?? ''}`).join('|');
@@ -201,6 +213,7 @@ export default function HexScene3D(p: Props) {
   useEffect(() => {
     const el = wrap.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.debug.checkShaderErrors = false; // asking the driver for its log blocks the page while a new material appears
     // APEX 1.9: sharper picture – at least 1.5× supersampling, filmic tone mapping, larger shadow map
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[readQuality()].ratio * Math.max(1, window.devicePixelRatio || 1)));
     renderer.shadowMap.autoUpdate = false; // shadows are re-baked only when the scene changes
@@ -227,7 +240,7 @@ export default function HexScene3D(p: Props) {
     scene.add(dynamic, tokens, overlay, effects, rim);
     three.current = { renderer, scene, camera, ground: [], dynamic, tokens, overlay, effects };
     if (import.meta.env.DEV) (window as unknown as { __apex3d?: unknown }).__apex3d = three.current; // dev: inspect the scene from tests
-    const resize = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); three.current?.composer?.setSize(w, h); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); setTick((t) => t + 1); };
+    const resize = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); three.current?.composer?.setSize(w, h); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); redraw(); };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
@@ -273,7 +286,7 @@ export default function HexScene3D(p: Props) {
     e.recolorFill?.(l);
     t.renderer.shadowMap.needsUpdate = true;
     dirty.current = true;
-    setTick((x) => x + 1);
+    redraw();
   }, [hourKey, weatherKey, p.map.mood, biome, season, snow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- APEX 2.5: the land beyond the map's edge and the horizon (per biome)
@@ -337,9 +350,22 @@ export default function HexScene3D(p: Props) {
   }, [quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- terrain columns (instanced) and props (walls, trees, boulders)
+  const builtOnce = useRef(false);
+  const ownMats = useRef<THREE.Material[]>([]);
+  const staleMats = useRef<THREE.Material[]>([]);
   useEffect(() => {
+    const build = () => {
     const t = three.current;
     if (!t || !p.map.hex) return;
+    const sight = (sightRef.current ??= new SightFog());
+    // free what the last build made (textures are shared and stay)
+    t.dynamic.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
+    // APEX 3.1: the materials of the last build live until the next one – freeing them at once also freed their shader
+    // programs, and every hex uncovered in the fog compiled all of them again
+    for (const m of staleMats.current) m.dispose();
+    staleMats.current = ownMats.current;
+    ownMats.current = [];
+    const mine = <M extends THREE.Material>(m: M): M => { ownMats.current.push(m); return sight.patch(m); };
     t.dynamic.clear();
     anim.current.crowns = []; anim.current.flames = []; anim.current.water = []; anim.current.lights = []; anim.current.fauna = [];
     for (const g of t.ground) { t.scene.remove(g); g.geometry.dispose(); }
@@ -368,11 +394,20 @@ export default function HexScene3D(p: Props) {
       if (!m) {
         const tex = surfaceTexture(fam === 'fog' || fam === 'skirt' ? 'earth' : fam);
         const sm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: fam === 'marble' ? 0.35 : fam === 'smooth' ? 0.6 : 0.92, metalness: 0.02, map: tex, ...(qcfg.shadow ? { bumpMap: tex, bumpScale: fam === 'marble' || fam === 'carpet' ? 0.6 : fam === 'cobbles' || fam === 'flag' ? 3.2 : 2.2 } : {}) });
-        groundSurface(sm);
+        groundSurface(sm); mine(sm);
         famMats.set(fam, sm); m = sm;
       }
       return m;
     };
+    // APEX 3.1 – a wall one hex thick is a real wall standing on the ground around it, not a hexagonal block
+    const known = new Set(keys);
+    const lookAt = (k: HexKey) => (known.has(k) ? tiles.get(k) : undefined);
+    const footing = new Map<HexKey, TileDef>();
+    for (const k of keys) if (tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) {
+      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !/door|gate|water|shallow|stairs/.test(x.id));
+      const count = (x: TileDef) => near.filter((y) => y.id === x.id).length;
+      footing.set(k, near.sort((a, b) => count(b) - count(a) || a.id.localeCompare(b.id))[0] ?? tiles.get(k)!);
+    }
     for (const [fam, list] of families) {
       const mesh = new THREE.InstancedMesh(geo, pickMat, list.length);
       list.forEach((k, i) => {
@@ -386,9 +421,11 @@ export default function HexScene3D(p: Props) {
         mesh.setMatrixAt(i, m4);
         col.set(pit ? '#141210' : tile.fill);
         if (recolor && !pit) recolor.color(col);
-        if (fogOf.get(k) === 'e') col.multiplyScalar(0.45); // remembered, not seen now
-        else col.offsetHSL(0, 0, (((parseKey(k).q * 7 + parseKey(k).r * 13) % 5) - 2) * 0.008);
-        cells.set(k, { top: h, family: fam, color: col.clone(), apart: wallTall > 0 || pit, wavy: fam === 'grass' || fam === 'earth' });
+        col.offsetHSL(0, 0, (((parseKey(k).q * 7 + parseKey(k).r * 13) % 5) - 2) * 0.008);
+        const under = footing.get(k);
+        if (under) { col.set(under.fill); if (recolor) recolor.color(col); }
+        const ground = under ? surfaceOf(under.id) : fam;
+        cells.set(k, { top: under ? top(k) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && (ground === 'grass' || ground === 'earth') });
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.userData.keys = list;
@@ -443,22 +480,28 @@ export default function HexScene3D(p: Props) {
       envRef.current.recolorFill = (l) => { fogMat.color.copy(unknownColour(l)); };
       if (envRef.current.light) envRef.current.recolorFill(envRef.current.light);
     }
-    const wallMat = side.clone(); wallMat.side = THREE.DoubleSide; wallMat.onBeforeCompile = side.onBeforeCompile;
+    const wallMat = side.clone(); wallMat.side = THREE.DoubleSide; wallMat.onBeforeCompile = side.onBeforeCompile; mine(wallMat);
     const terrain = buildTerrain(cells, LEVEL * 1.01, surfaceMat, wallMat, BASE - 0.6);
     terrainRef.current = terrain;
     for (const m of terrain.meshes.values()) t.dynamic.add(m);
     // props of every tile: trees, pines, bushes, rocks, furniture, fires, ruins … (merged below)
     const props = new THREE.Group();
+    // APEX 3.0 – props join up with their neighbours (only with known ground: nothing hidden shows)
+    const seen = new Set(keys);
+    const look = (k: HexKey) => (seen.has(k) ? tiles.get(k) : undefined);
     for (const k of keys) {
       const tile = tiles.get(k)!;
-      if (fogOf.get(k) === 'e' && !tile.blocksSight && !['pillar', 'statue', 'well', 'fountain', 'tower'].includes(tile.id)) continue; // remembered hexes keep their buildings and trees
       const h = parseKey(k);
       const rnd = (i: number) => { const v = Math.sin((h.q * 73.1 + h.r * 19.7 + i * 12.9898)) * 43758.5453; return v - Math.floor(v); };
+      const w = toWorld(center(h));
+      const edge = qcfg.shadow ? edgeDetails(tile.id, look, k, rnd) : null;
+      if (edge) { edge.position.set(w.x, top(k), w.z); props.add(edge); }
+      const joined = joinedProp(tile.id, look, k, rnd);
+      if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
       const prop = tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
-      const w = toWorld(center(h));
       prop.position.set(w.x, top(k), w.z);
-      prop.rotation.y = rnd(77) * Math.PI * 2;
+      prop.rotation.y = joined ? (joined.userData.turn as number) : rnd(77) * Math.PI * 2;
       props.add(prop);
     }
     // APEX 2.1 – performance: all static prop meshes are merged into one mesh per material (a few draw calls instead
@@ -468,6 +511,7 @@ export default function HexScene3D(p: Props) {
     for (const o of animated) t.dynamic.attach(o);
     // APEX 2.5 – colour scheme / season also on the swaying crowns
     if (recolor) for (const o of anim.current.crowns) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => recolor.material(x)) : recolor.material(m.material); });
+    for (const o of animated) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => sight.own(x)) : sight.own(m.material); });
     const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
     props.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -476,18 +520,18 @@ export default function HexScene3D(p: Props) {
       for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((g.attributes.position.count) * 2), 2));
       if (!g.attributes.normal) g.computeVertexNormals();
-      buckets.set(m.material, [...(buckets.get(m.material) ?? []), g]);
+      const list = buckets.get(m.material); if (list) list.push(g); else buckets.set(m.material, [g]);
     });
     for (const [material, list] of buckets) {
       const merged = mergeGeometries(list, false);
       list.forEach((g) => g.dispose());
       if (!merged) continue;
-      const mesh = new THREE.Mesh(merged, recolor ? recolor.material(material) : material);
+      const mesh = new THREE.Mesh(merged, sight.own(recolor ? recolor.material(material) : material));
       mesh.castShadow = mesh.receiveShadow = true;
       t.dynamic.add(mesh);
     }
     // APEX 1.9 – grass: swaying blades on grass and undergrowth (instanced, wind in the vertex shader)
-    const grassKeys = keys.filter((k) => /grass|undergrowth|plains|forest|tallgrass/.test(tiles.get(k)!.id) && fogOf.get(k) !== 'e');
+    const grassKeys = keys.filter((k) => /grass|undergrowth|plains|forest|tallgrass/.test(tiles.get(k)!.id));
     if (grassKeys.length && qcfg.grass > 0) {
       const per = qcfg.grass;
       const blade = new THREE.BufferGeometry();
@@ -503,6 +547,7 @@ export default function HexScene3D(p: Props) {
           transformed.x += sway * position.y * 2.2;
           transformed.z += sway * position.y * 1.1;`);
       };
+      mine(gmat);
       const grass = new THREE.InstancedMesh(blade, gmat, grassKeys.length * per);
       const gm = new THREE.Matrix4(), gc = new THREE.Color(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
       let n = 0;
@@ -532,20 +577,20 @@ export default function HexScene3D(p: Props) {
       if (!/deep|shallow|water|river/.test(tile.id)) continue;
       const pts = Array.from({ length: 6 }, (_, i) => corner(0, 0, 1, i));
       const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map((v) => new THREE.Vector2(v.x, v.y)))); g.rotateX(Math.PI / 2);
-      const wm = waterMaterial(new THREE.Color(tile.fill).offsetHSL(0, 0.1, 0.08), anim.current.time);
+      const wm = mine(waterMaterial(new THREE.Color(tile.fill).offsetHSL(0, 0.1, 0.08), anim.current.time));
       const m = new THREE.Mesh(g, wm); const w = toWorld(center(parseKey(k)));
       m.position.set(w.x, top(k) - 0.06, w.z); m.userData.phase = (parseKey(k).q + parseKey(k).r) * 0.7;
       wm.userData.phase = m.userData.phase;
       t.dynamic.add(m); anim.current.water.push(wm);
     }
     // APEX 2.3 – tiles that burn or glow light their surroundings (the nearest to the middle, as many as the quality allows)
-    const glowing = keys.filter((k) => tiles.get(k)!.light && fogOf.get(k) !== 'e').sort((x, y) => distance(parseKey(x), ORIGIN) - distance(parseKey(y), ORIGIN)).slice(0, qcfg.lights);
+    const glowing = keys.filter((k) => tiles.get(k)!.light).sort((x, y) => distance(parseKey(x), ORIGIN) - distance(parseKey(y), ORIGIN)).slice(0, qcfg.lights);
     for (const k of glowing) {
       const tile = tiles.get(k)!, w = toWorld(center(parseKey(k)));
       const fire = FLICKER.has(tile.id);
-      const l = new THREE.PointLight(new THREE.Color(fire ? '#ffa04a' : tile.accent ?? '#9fd8ff'), fire ? 3.2 : 2.0, ((tile.light ?? 15) / 5) * 1.73 * 1.6, 1.5);
+      const l = lampAt(new THREE.Color(fire ? '#ffa04a' : tile.accent ?? '#9fd8ff'), fire ? 3.2 : 2.0, ((tile.light ?? 15) / 5) * 1.73 * 1.6, 1.5);
       l.position.set(w.x, top(k) + (tile.id === 'lamppost' ? 2.4 : tile.id === 'lava' ? 0.4 : 1.1), w.z);
-      l.userData = { base: l.intensity, flicker: fire, phase: (parseKey(k).q * 7 + parseKey(k).r * 3) % 10 };
+      Object.assign(l.userData.lamp, { flicker: fire, phase: (parseKey(k).q * 7 + parseKey(k).r * 3) % 10 });
       t.dynamic.add(l); anim.current.lights.push(l);
     }
     // markers (lights, locations) as small glowing pins
@@ -601,26 +646,44 @@ export default function HexScene3D(p: Props) {
       const k = hexKey(hexAt(p.map, n));
       if (!tiles.has(k) || fogOf.get(k) === '.') continue;
       const w = toWorld(center(parseKey(k)));
-      const glow = new THREE.PointLight(0xffb54a, p.phase === 'day' ? 0.5 : 2.2, ((n.lightFt ?? 30) / 5) * 2, 1.6);
+      const glow = lampAt(0xffb54a, p.phase === 'day' ? 0.5 : 2.2, ((n.lightFt ?? 30) / 5) * 2, 1.6);
       glow.position.set(w.x, top(k) + 1.4, w.z);
       const flame = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffcf6b }));
       flame.position.copy(glow.position);
-      t.dynamic.add(glow, flame);
+      t.dynamic.add(glow, flame); anim.current.lights.push(glow);
     }
-    setTick((x) => x + 1);
-  }, [tiles, fogOf, height, p.gm, p.phase, quality, recolor, nodesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    t.renderer.shadowMap.needsUpdate = true;
+    builtOnce.current = true;
+    redraw();
+    };
+    // newly discovered ground appears when the figure has arrived – never in the middle of its walk
+    const now = performance.now();
+    const wait = builtOnce.current ? Math.max(0, ...anim.current.moves.map((m) => m.born + m.dur - now + 40)) : 0;
+    if (!wait) { build(); return; }
+    const timer = window.setTimeout(build, wait);
+    return () => window.clearTimeout(timer);
+  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, nodesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!p.map.hex) return;
+    (sightRef.current ??= new SightFog()).paint(p.map.hex.radius, fogOf, performance.now());
+    redraw();
+  }, [fogOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { sightRef.current?.dispose(); sightRef.current = null; }, []);
 
   // --- figures: upright markers with portrait / icon, name, life bar
-  const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : ''])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
+  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
     const t = three.current;
     if (!t) return;
-    t.tokens.children.forEach((c) => c.traverse((o) => { const m = (o as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined; if (m && (o as THREE.Sprite).isSprite) { m.map?.dispose(); m.dispose(); } }));
-    t.tokens.clear();
+    const discard = (c: THREE.Object3D) => { t.tokens.remove(c); c.traverse((o) => { const m = (o as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined; if (m && (o as THREE.Sprite).isSprite) { m.map?.dispose(); m.dispose(); } }); };
+    // APEX 3.0 – a figure is built again only when its looks change; a step, a hit or somebody else's turn keep it
+    const kept = new Map<string, THREE.Object3D>();
+    for (const c of [...t.tokens.children]) { const id = c.userData.tokenId as string; if (!kept.has(id)) kept.set(id, c); else discard(c); }
     anim.current.cards = []; anim.current.wings = []; anim.current.turnMarks = [];
     const stacks = new Map<HexKey, SceneToken[]>();
     for (const tk of p.tokens ?? []) { const k = hexKey(hexAt(p.map, tk)); stacks.set(k, [...(stacks.get(k) ?? []), tk]); }
-    let torchLights = 0;
     for (const [k, group] of stacks) {
       group.forEach((tk, i) => {
         const w = toWorld(center(parseKey(k)));
@@ -629,14 +692,19 @@ export default function HexScene3D(p: Props) {
         const enemy = tk.enemy;
         const ringColor = tk.tokenId === p.selectedTokenId ? 0xf3dc9a : enemy ? (enemy.ally ? 0x7fb8ff : 0xb3261e) : 0xe8d4a6;
         // APEX 2.0: a true-scale standee (portrait) or miniature on a base
-        const fig = buildFigure(tk, ringColor, { tone: sceneTone(p.map.palette) });
+        const key = JSON.stringify([lookKey(tk), ringColor, !!p.turnIds?.includes(tk.tokenId), p.phase, quality, sceneTone(p.map.palette), lift]);
+        const old = kept.get(tk.tokenId);
+        kept.delete(tk.tokenId);
+        const same = !!old && old.userData.key === key;
+        const fig: Fig = same ? (old!.userData.fig as Fig) : buildFigure(tk, ringColor, { tone: sceneTone(p.map.palette) });
         const g = fig.group;
-        g.position.set(w.x + off.x, y + lift, w.z + off.z);
+        if (old && !same) discard(old);
+        if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
+        if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { tokenId: tk.tokenId, idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { tokenId: tk.tokenId, key, fig, idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
         if (tk.sneaking) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
-        if (fig.card) anim.current.cards.push(fig.card);
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
         if (p.turnIds?.includes(tk.tokenId)) {
           const mark = new THREE.Group();
@@ -648,9 +716,8 @@ export default function HexScene3D(p: Props) {
           mark.position.y = fig.height + 0.55; mark.userData.baseY = mark.position.y;
           mark.renderOrder = 5;
           g.add(mark);
-          anim.current.turnMarks.push(mark);
+          g.userData.mark = mark;
         }
-        if (fig.wings) anim.current.wings.push(...fig.wings);
         if (lift > 0) {
           // flying: a shadow on the ground and a faint line down to it
           const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -659,6 +726,9 @@ export default function HexScene3D(p: Props) {
           line.position.y = -lift / 2;
           g.add(shadow, line);
         }
+        // an invisible, simple body to point at (testing the pointer against every triangle of a figure was slow)
+        const body = new THREE.Mesh(PICK_BODY, PICK_MAT); body.scale.set(Math.max(0.42, 0.42 * sizeScale(enemy?.size)), fig.height, Math.max(0.42, 0.42 * sizeScale(enemy?.size))); body.position.y = fig.height / 2; body.userData.pick = true;
+        g.add(body);
         t.tokens.add(g);
         // APEX 2.6 – a carried light (torch, lantern) in 3D too: a flame at the figure and a warm light around it
         if (tk.torch) {
@@ -666,23 +736,37 @@ export default function HexScene3D(p: Props) {
           const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 5), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
           stick.position.set(0.42, fig.height * 0.55, 0.15); flame.position.set(0.42, fig.height * 0.55 + 0.38, 0.15);
           g.add(stick, flame);
-          if (torchLights < Math.max(1, QUALITY[quality].lights)) {
-            torchLights++;
+          {
             const night = p.phase === 'night' ? 1 : p.phase === 'dusk' ? 0.6 : 0.15;
-            const light = new THREE.PointLight(0xffa64a, 0.6 + night * 2.6, 12, 1.6);
+            const light = lampAt(0xffa64a, 0.6 + night * 2.6, 12, 1.6);
             light.position.copy(flame.position).add(new THREE.Vector3(0, 0.2, 0));
             g.add(light);
+            g.userData.lit = light;
           }
         }
+        }
+        if (fig.card) anim.current.cards.push(fig.card);
+        if (fig.wings) anim.current.wings.push(...fig.wings);
+        if (g.userData.mark) anim.current.turnMarks.push(g.userData.mark as THREE.Object3D);
         // APEX 2.5 – movement animation: walk (or fly) the figure along its path from where it stood before
         const prev = lastPos.current.get(tk.tokenId);
-        const final = g.position.clone();
+        const final = new THREE.Vector3(w.x + off.x, y + lift, w.z + off.z);
         lastPos.current.set(tk.tokenId, { k, alt: tk.alt ?? 0, pos: final.clone() });
-        if (prev && prev.k !== k && distance(parseKey(prev.k), parseKey(k)) <= 40) {
+        // APEX 3.1 – the true way from the server (also for a creature stepping out of the fog)
+        if (tk.walk && tk.walk.path.length > 1 && walkedIds.current.get(tk.tokenId) !== tk.walk.id) {
+          walkedIds.current.set(tk.tokenId, tk.walk.id);
+          const n = tk.walk.path.length - 1, a0 = prev?.alt ?? tk.alt ?? 0;
+          const pts = tk.walk.path.map((s, i) => { if (i === n) return final; const sk = hexKey(hexAt(p.map, s)), ww = toWorld(center(parseKey(sk))); return new THREE.Vector3(ww.x, top(sk) + (a0 + ((tk.alt ?? 0) - a0) * i / n) / 5 * LEVEL, ww.z); });
+          g.position.copy(pts[0]);
+          g.userData.moving = true;
+          anim.current.moves = anim.current.moves.filter((m) => m.id !== tk.tokenId);
+          anim.current.moves.push({ id: tk.tokenId, obj: g, pts, born: performance.now(), dur: tk.walk.dur });
+          if (!(tk.alt ?? 0)) for (let j = 0; j < Math.min(6, n); j++) play('step', (j * tk.walk.dur) / n / 1000);
+        } else if (prev && prev.k !== k && distance(parseKey(prev.k), parseKey(k)) <= 40) {
           const fly = (tk.alt ?? 0) > 0 || prev.alt > 0;
           const r = hexMovementCost(p.map, hexCentre(p.map, parseKey(prev.k)), tk, { fly, climb: true });
           const mid = r.ok ? r.steps.slice(0, -1).map((s, i, all) => { const sk = hexKey(hexAt(p.map, s)); const ww = toWorld(center(parseKey(sk))); const f = (i + 1) / (all.length + 1); return new THREE.Vector3(ww.x, top(sk) + (prev.alt + ((tk.alt ?? 0) - prev.alt) * f) / 5 * LEVEL, ww.z); }) : [];
-          const pts = [prev.pos.clone(), ...mid, final];
+          const pts = [g.userData.moving ? g.position.clone() : prev.pos.clone(), ...mid, final];
           g.position.copy(pts[0]);
           g.userData.moving = true;
           anim.current.moves = anim.current.moves.filter((m) => m.id !== tk.tokenId);
@@ -692,7 +776,22 @@ export default function HexScene3D(p: Props) {
         }
       });
     }
+    for (const c of kept.values()) discard(c);
+    t.renderer.shadowMap.needsUpdate = true;
+    redraw();
   }, [tokenKey, height, p.phase, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  // --- APEX 3.0: last-seen figures (grey) and things on the ground
+  const groundLayer = useRef<GroundLayer | null>(null);
+  const groundKey = JSON.stringify([(p.ghosts ?? []).map((x) => [x.token.tokenId, Math.round(x.token.x), Math.round(x.token.y), x.ago]), p.items ?? []]);
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!groundLayer.current) { groundLayer.current = new GroundLayer(); t.scene.add(groundLayer.current.group); }
+    const at = (o: { x: number; y: number }) => { const k = hexKey(hexAt(p.map, o)); const w = toWorld(center(parseKey(k))); return new THREE.Vector3(w.x, top(k), w.z); };
+    groundLayer.current.show((p.ghosts ?? []).map((x) => ({ ghost: x, at: at(x.token) })), (p.items ?? []).map((x) => ({ item: x, at: at(x) })), sceneTone(p.map.palette));
+    redraw();
+  }, [groundKey, height, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { groundLayer.current?.dispose(); groundLayer.current = null; }, []);
   // --- APEX 2.4 sneaking: awareness rings on the ground (following the relief) and “!” / “?” above the watchers
   const stealthGroup = useRef<THREE.Group | null>(null);
   const stealthKey = JSON.stringify(p.stealth ?? null);
@@ -751,28 +850,44 @@ export default function HexScene3D(p: Props) {
   // shadows are baked, not drawn every frame: re-bake when terrain, figures, phase or quality change
   useEffect(() => { if (three.current) three.current.renderer.shadowMap.needsUpdate = true; }, [tokenKey, tiles, height, p.phase, quality]);
 
-  // --- overlays: reach area, hover, path preview, area preview
-  useEffect(() => {
+  // --- overlays. APEX 3.0: the reach area (big, changes once per move) and what follows the pointer are separate, and
+  // every area is ONE mesh – before, each hex was its own object and all were built again on every hover.
+  const overlayKit = () => {
     const t = three.current;
-    if (!t) return;
-    t.overlay.children.forEach((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
-    t.overlay.clear();
-    const disc = (k: HexKey, color: number, opacity: number, lift = 0.02, scale = 0.92) => {
-      const pts = Array.from({ length: 6 }, (_, i) => corner(0, 0, scale, i));
-      const s = new THREE.Shape(pts.map((q) => new THREE.Vector2(q.x, q.y)));
-      // with post-processing (bloom / AO) translucent fills wash out the dark ground (tone mapping after blending), so
-      // the overlay becomes an opaque hex rim instead – crisp and readable in every light
-      if (t.composer) { const inner = Array.from({ length: 6 }, (_, i) => corner(0, 0, scale * (opacity >= 0.4 ? 0.78 : 0.9), i)); s.holes.push(new THREE.Path(inner.map((q) => new THREE.Vector2(q.x, q.y)).reverse())); }
-      const g = new THREE.ShapeGeometry(s); g.rotateX(Math.PI / 2);
-      // APEX 2.5 – the marker follows the smooth ground (corners rise and fall with the slope)
+    if (!t) return null;
+    const group = new THREE.Group();
+    const discs = (keys: HexKey[], color: number, opacity: number, lift = 0.02, scale = 0.92) => {
+      if (!keys.length) return;
+      const rim = !!t.composer; // with post-processing translucent fills wash out the ground: a crisp hex rim instead
       const terr = terrainRef.current;
-      if (terr && lift < 0.5) { const pa = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < pa.count; i++) pa.setY(i, terr.surfaceY(k, pa.getX(i), pa.getZ(i)) - top(k)); pa.needsUpdate = true; }
-      const m = new THREE.Mesh(g, t.composer ? new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.18 + opacity * 0.9), side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }));
-      const w = toWorld(center(parseKey(k)));
-      m.position.set(w.x, top(k) + lift, w.z);
-      t.overlay.add(m);
+      const pos: number[] = [];
+      const inner = opacity >= 0.4 ? 0.78 : 0.9;
+      const c = Array.from({ length: 6 }, (_, i) => corner(0, 0, scale, i));
+      for (const k of keys) {
+        const w = toWorld(center(parseKey(k))), y0 = top(k);
+        // the marker follows the smooth ground (corners rise and fall with the slope)
+        const at = (x: number, z: number) => { const s = terr && lift < 0.5 ? terr.surfaceY(k, x, z) : 0; pos.push(w.x + x, (s || y0) + lift, w.z + z); };
+        for (let i = 0; i < 6; i++) {
+          const a = c[i], b = c[(i + 1) % 6];
+          if (rim) { at(a.x, a.y); at(b.x, b.y); at(a.x * inner, a.y * inner); at(a.x * inner, a.y * inner); at(b.x, b.y); at(b.x * inner, b.y * inner); }
+          else { at(0, 0); at(a.x, a.y); at(b.x, b.y); }
+        }
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      group.add(new THREE.Mesh(g, rim ? new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.18 + opacity * 0.9), side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false })));
     };
-    if (p.reach) for (const k of p.reach.keys()) if (tiles.has(k)) disc(k, 0xf3dc9a, 0.22);
+    /** Shows the group; the returned function takes it away again and frees it. */
+    const add = () => {
+      t.overlay.add(group); redraw();
+      return () => { t.overlay.remove(group); group.traverse((o) => { const m = o as THREE.Mesh; if (!(o as THREE.Sprite).isSprite) m.geometry?.dispose(); const mat = m.material as (THREE.Material & { map?: THREE.Texture | null }) | undefined; mat?.map?.dispose(); mat?.dispose?.(); }); redraw(); };
+    };
+    return { group, discs, add };
+  };
+  useEffect(() => {
+    const kit = overlayKit();
+    if (!kit) return;
+    const { group, discs, add } = kit;
+    if (p.reach) discs([...p.reach.keys()].filter((k) => tiles.has(k)), 0xf3dc9a, 0.22);
     // APEX 2.4 – flying reach: every point with horizontal path cost + climb/descent ≤ the movement left – a
     // glassy volume (a lens, widest at the current height) to aim into with Shift + wheel
     const flyAlt = p.flyAlt ?? null;
@@ -809,17 +924,23 @@ export default function HexScene3D(p: Props) {
         const m2 = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.55 }));
         m1.renderOrder = 3; m2.renderOrder = 4;
         caps.forEach((g) => g.dispose());
-        t.overlay.add(m1, m2);
+        group.add(m1, m2);
       }
     }
+    return add();
+  }, [p.reach, p.pathFrom?.x, p.pathFrom?.y, p.pathBudget, p.flyAlt, tiles, height, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const kit = overlayKit();
+    if (!kit || !hover) return;
+    const { group, discs, add } = kit;
     // APEX 2.0 – sight preview: from the hovered hex (where the figure could stand) to every opponent in sight –
     // white within the readied range, gold beyond it; hovering an opponent shows the line from the figure to it
     if (hover && p.sightSide && (p.sightFrom ?? null)) {
       const rules = sightRules(p.map);
       const opp = (p.tokens ?? []).filter((tk) => (p.sightSide === 'hostile' ? !!tk.enemy && !tk.enemy.ally : !tk.enemy || !!tk.enemy.ally) && tk.enemy?.condition !== 'down');
       const eyeOf = (k: HexKey, altFt = 0) => { const w = toWorld(center(parseKey(k))); return new THREE.Vector3(w.x, top(k) + (altFt / 5) * LEVEL + 1.7, w.z); };
-      const label = (text: string, at: THREE.Vector3, color: string) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(text, color, false), transparent: true, depthTest: false })); sp.scale.set(2.2, 0.55, 1); sp.position.copy(at); sp.renderOrder = 8; t.overlay.add(sp); };
-      const segment = (a: THREE.Vector3, b: THREE.Vector3, color: number, dashed: boolean) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), dashed ? new THREE.LineDashedMaterial({ color, dashSize: 0.35, gapSize: 0.25, depthTest: false, transparent: true }) : new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })); if (dashed) l.computeLineDistances(); l.renderOrder = 7; t.overlay.add(l); };
+      const label = (text: string, at: THREE.Vector3, color: string) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(text, color, false), transparent: true, depthTest: false })); sp.scale.set(2.2, 0.55, 1); sp.position.copy(at); sp.renderOrder = 8; group.add(sp); };
+      const segment = (a: THREE.Vector3, b: THREE.Vector3, color: number, dashed: boolean) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), dashed ? new THREE.LineDashedMaterial({ color, dashSize: 0.35, gapSize: 0.25, depthTest: false, transparent: true }) : new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })); if (dashed) l.computeLineDistances(); l.renderOrder = 7; group.add(l); };
       const self = hexKey(hexAt(p.map, p.sightFrom!));
       // APEX 2.4 – a flyer looks from its altitude (at the hovered hex: the aim height while it can fly)
       const myAlt = p.flyAlt ?? 0, hoverAlt = p.flyAlt !== null && p.flyAlt !== undefined ? (p.aimAlt ?? 0) || myAlt : 0;
@@ -847,20 +968,20 @@ export default function HexScene3D(p: Props) {
       }
     }
     if (hover) {
-      disc(hover, 0xffffff, 0.28, 0.04, 0.98);
+      discs([hover], 0xffffff, 0.28, 0.04, 0.98);
       const aim = p.aimAlt ?? 0;
       if (aim > 0) {
         // the aim height: a glowing hex in the air and a dashed line down to the ground
         const lift = (aim / 5) * LEVEL;
-        disc(hover, 0x7fd6ff, 0.45, lift, 0.9);
+        discs([hover], 0x7fd6ff, 0.45, lift, 0.9);
         const w = toWorld(center(parseKey(hover)));
         const pts = [new THREE.Vector3(w.x, top(hover), w.z), new THREE.Vector3(w.x, top(hover) + lift, w.z)];
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0x7fd6ff, dashSize: 0.25, gapSize: 0.18 }));
         line.computeLineDistances();
-        t.overlay.add(line);
+        group.add(line);
       }
       const area = p.areaAt ? p.areaAt(scenePoint(hover)) : null;
-      if (area) for (const k of area) disc(k, 0xff7828, 0.5, 0.05);
+      if (area) discs(area, 0xff7828, 0.5, 0.05);
       if (p.pathFrom && !area) {
         const flying = p.flyAlt !== null && p.flyAlt !== undefined && (p.flyAlt > 0 || (p.aimAlt ?? 0) > 0);
         const r = hexMovementCost(p.map, p.pathFrom, scenePoint(hover), flying ? { ...p.pathMode, fly: true } : p.pathMode);
@@ -887,22 +1008,21 @@ export default function HexScene3D(p: Props) {
             const to = runEnd(from), seg = pts.slice(from, to + 1);
             const col = [0xf6f1e2, 0xffa040, 0xff5a4a][band(costs[from + 1])];
             const curve = seg.length > 2 ? new THREE.CatmullRomCurve3(seg, false, 'centripetal', 0.2) : new THREE.LineCurve3(seg[0], seg[1]);
-            t.overlay.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(4, seg.length * 6), 0.07, 6, false), new THREE.MeshBasicMaterial({ color: col })));
+            group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(4, seg.length * 6), 0.07, 6, false), new THREE.MeshBasicMaterial({ color: col })));
             from = to;
           }
         }
       }
     }
-    setTick((x) => x + 1);
-    // APEX 2.6 – performance: rebuilt only when something it shows changes (not on every parent render)
-  }, [hover, p.reach, p.pathFrom?.x, p.pathFrom?.y, p.pathBudget, p.pathDash, !!p.areaAt, tiles, height, p.aimAlt, p.flyAlt, p.sightFrom?.x, p.sightFrom?.y, p.sightSide, p.lineRangeFt, tokenKey, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+    return add();
+  }, [hover, p.pathFrom?.x, p.pathFrom?.y, p.pathBudget, p.pathDash, !!p.areaAt, tiles, height, p.aimAlt, p.flyAlt, p.sightFrom?.x, p.sightFrom?.y, p.sightSide, p.lineRangeFt, tokenKey, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- camera focus (active turn) and first framing
   useEffect(() => {
     if (!p.map.hex) return;
     const r = p.map.hex.radius;
     cam.current.dist = Math.max(14, r * 2.4);
-    setTick((x) => x + 1);
+    redraw();
   }, [p.map.hex?.radius]); // eslint-disable-line react-hooks/exhaustive-deps
   const flyRaf = useRef(0);
   const flyTo = (w: { x: number; z: number }) => {
@@ -912,7 +1032,7 @@ export default function HexScene3D(p: Props) {
     const step = (now: number) => {
       const e = Math.min(1, (now - start) / 500), q = 1 - (1 - e) ** 3;
       cam.current.tx = from.tx + (w.x - from.tx) * q; cam.current.tz = from.tz + (w.z - from.tz) * q;
-      setTick((x) => x + 1);
+      redraw();
       if (e < 1) flyRaf.current = requestAnimationFrame(step);
     };
     flyRaf.current = requestAnimationFrame(step);
@@ -954,7 +1074,7 @@ export default function HexScene3D(p: Props) {
       // APEX 2.1 – render on demand: every frame only while something moves (effects, wind at medium/high, at most
       // the quality's frame rate); a still scene costs nothing
       const cfg = QUALITY[qualityRef.current];
-      const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0;
+      const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
       const animate = cfg.fps > 0;
       if (!dirty.current && !busy && !animate) return;
       if (!dirty.current && !busy && now - last < 1000 / cfg.fps) return;
@@ -969,6 +1089,7 @@ export default function HexScene3D(p: Props) {
       for (const w of a.wings) { if (w.userData.flapZ) w.rotation.z = Math.sin(sec * 6 + w.id) * (w.userData.amp as number) * (w.userData.side as number); else w.rotation.x = Math.sin(sec * 7 + w.id) * 0.6 * (w.userData.side as number); }
       // APEX 2.3 – idle life: breathing, weight shift, turning to the nearest opponent, creatures resting until approached
       idleStep(t.tokens, sec);
+      if (poseStep(t.tokens, now)) dirty.current = true;
       faunaStep(a.fauna, t.tokens, sec);
       // standees turn towards the camera (around the vertical axis)
       const camPos = t.camera.position;
@@ -998,7 +1119,7 @@ export default function HexScene3D(p: Props) {
       t.camera.position.set(cx, cy, cz);
       t.camera.lookAt(c.tx, camY.current + 1, c.tz);
       if (Math.abs(ty - camY.current) > 0.01) dirty.current = true;
-      for (const l of a.lights) if (l.userData.flicker) l.intensity = (l.userData.base as number) * (0.8 + 0.2 * Math.sin(sec * 11 + (l.userData.phase as number)) * Math.sin(sec * 6.7 + (l.userData.phase as number) * 1.7));
+      lampStep(t.scene, LAMPS[qualityRef.current], [...t.tokens.children.flatMap((c) => (c.userData.lit ? [c.userData.lit as THREE.Object3D] : [])), ...a.lights], sec);
       if (t.composer) t.composer.render(); else t.renderer.render(t.scene, t.camera);
       t.renderer.shadowMap.needsUpdate = false;
     };
@@ -1013,7 +1134,7 @@ export default function HexScene3D(p: Props) {
     const list = p.fx ?? [];
     if (!t) return;
     if (!seenFx.current) { const newest = Math.max(0, ...list.map((f) => f.at)); seenFx.current = new Set(list.filter((f) => newest - f.at > 3000).map((f) => f.id)); }
-    const fresh = list.filter((f) => !seenFx.current!.has(f.id)).sort((a, b) => a.at - b.at);
+    const fresh = list.filter((f) => f.kind !== 'move' && !seenFx.current!.has(f.id)).sort((a, b) => a.at - b.at);
     const now = performance.now();
     const posOf = (actor?: string) => {
       if (!actor) return null;
@@ -1027,6 +1148,14 @@ export default function HexScene3D(p: Props) {
       const color = new THREE.Color(FX_COLOR[f.element] ?? '#ffffff');
       const to = posOf(f.to) ?? (f.hexes?.length ? (() => { const k = f.hexes![Math.floor(f.hexes!.length / 2)]; const w = toWorld(center(parseKey(k))); return new THREE.Vector3(w.x, top(k) + 1, w.z); })() : null);
       const from = posOf(f.from);
+      // APEX 3.1 – the figures act: strike, shoot, cast, take the blow
+      const figureOf = (actor?: string) => (actor ? t.tokens.children.find((c) => c.userData.tokenId === actor.replace(/^(pc|npc)-/, '')) : undefined);
+      const doer = figureOf(f.from), victim = f.to !== f.from ? figureOf(f.to) : undefined;
+      if (doer) {
+        if (victim && !doer.userData.moving) { doer.rotation.y = Math.atan2(victim.position.x - doer.position.x, victim.position.z - doer.position.z); yawMemory.set(doer.userData.tokenId as string, doer.rotation.y); }
+        doer.userData.pose = { kind: f.kind === 'act' || f.kind === 'heal' || f.kind === 'buff' || f.kind === 'area' || (f.ranged && f.element !== 'physical') ? 'cast' : f.ranged ? 'shoot' : 'strike', born } satisfies Pose;
+      }
+      if (victim && (f.kind === 'hit' || f.kind === 'crit' || f.kind === 'miss')) victim.userData.pose = { kind: f.kind === 'miss' ? 'dodge' : 'flinch', born: born + (f.ranged ? 420 : 180) } satisfies Pose;
       const objs: THREE.Object3D[] = [];
       const add = (o: THREE.Object3D) => { t.effects.add(o); objs.push(o); return o; };
       let update: (k: number) => void = () => undefined;
@@ -1056,7 +1185,7 @@ export default function HexScene3D(p: Props) {
         burst.position.copy(to);
         parts.push((k) => { const q = Math.max(0, (k - 0.2) / 0.5); burst.scale.setScalar(0.4 + q * (f.kind === 'crit' ? 2.6 : 1.8)); (burst.material as THREE.MeshBasicMaterial).opacity = q > 0 && q < 1 ? 0.5 * (1 - q) : 0; });
       }
-      const text = f.kind === 'miss' ? 'Miss' : f.kind === 'resist' ? 'Resisted' : f.kind === 'heal' ? `+${f.amount ?? ''}` : f.kind === 'buff' ? `✦ ${f.label ?? ''}` : f.kind === 'debuff' ? `✧ ${f.label ?? ''}` : f.kind === 'area' ? '' : `${f.kind === 'crit' ? 'CRIT ' : ''}−${f.amount ?? 0}`;
+      const text = f.kind === 'act' ? `${actIcon(f.label)} ${f.label ?? ''}` : f.kind === 'miss' ? 'Miss' : f.kind === 'resist' ? 'Resisted' : f.kind === 'heal' ? `+${f.amount ?? ''}` : f.kind === 'buff' ? `✦ ${f.label ?? ''}` : f.kind === 'debuff' ? `✧ ${f.label ?? ''}` : f.kind === 'area' ? '' : `${f.kind === 'crit' ? 'CRIT ' : ''}−${f.amount ?? 0}`;
       if (to && text) {
         const tc = f.kind === 'miss' || f.kind === 'resist' ? '#cfc8bb' : f.kind === 'heal' ? '#7cf0a7' : f.kind === 'crit' ? '#ffd76a' : f.kind === 'buff' ? '#ffe6a3' : f.kind === 'debuff' ? '#d6b8ff' : f.element === 'physical' ? '#ff6b5a' : `#${color.getHexString()}`;
         const spr = add(new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(text, tc, f.kind === 'crit'), transparent: true, depthTest: false, opacity: 0 }))) as THREE.Sprite;
@@ -1079,7 +1208,7 @@ export default function HexScene3D(p: Props) {
     const r = t.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.current.setFromCamera(ndc, t.camera);
-    const hitTok = ray.current.intersectObjects(t.tokens.children, true)[0];
+    const hitTok = ray.current.intersectObjects(t.tokens.children.flatMap((c) => c.children.filter((o) => o.userData.pick)), false)[0];
     if (hitTok) { let o: THREE.Object3D | null = hitTok.object; while (o && !o.userData.tokenId) o = o.parent; if (o) return { token: o.userData.tokenId as string, hex: hexKey(hexAt(p.map, { x: (o.position.x * HEX_SIZE) + ox, y: (o.position.z * HEX_SIZE) + oy })) }; }
     const hits = ray.current.intersectObjects(t.ground.filter((g) => !g.userData.noPick), false); // props are see-through for picking (merged meshes)
     const hit = hits[0];
@@ -1093,6 +1222,8 @@ export default function HexScene3D(p: Props) {
   // --- controls
   const drag = useRef<{ button: number; x: number; y: number; moved: boolean } | null>(null);
   // APEX 2.6 – touch: one finger pans, two fingers pinch to zoom, twist to orbit and move up/down to tilt
+  const hoverRaf = useRef(0);
+  const hoverAt = useRef<{ clientX: number; clientY: number } | null>(null);
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; a: number; my: number } | null>(null);
   const twoFinger = () => { const [a, b] = [...touches.current.values()]; return { d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x), my: (a.y + b.y) / 2 }; };
@@ -1115,7 +1246,7 @@ export default function HexScene3D(p: Props) {
         c.yaw -= da;
         c.pitch = Math.max(0.12, Math.min(1.5, c.pitch + (now.my - was.my) * 0.004));
         pinch.current = now;
-        setTick((x) => x + 1);
+        redraw();
         return;
       }
     }
@@ -1134,11 +1265,14 @@ export default function HexScene3D(p: Props) {
         c.tx -= (dx * Math.cos(c.yaw) + dy * Math.sin(c.yaw)) * s;
         c.tz -= (-dx * Math.sin(c.yaw) + dy * Math.cos(c.yaw)) * s;
       }
-      setTick((x) => x + 1);
+      redraw();
       return;
     }
-    const k = pick(e).hex ?? null;
-    if (k !== hover) setHover(k);
+    // at most one look per frame
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    if (hoverRaf.current) { hoverAt.current = at; return; }
+    hoverAt.current = at;
+    hoverRaf.current = requestAnimationFrame(() => { hoverRaf.current = 0; if (!hoverAt.current || drag.current) return; const k = pick(hoverAt.current).hex ?? null; setHover((h) => (h === k ? h : k)); });
   };
   const onPointerUp = (e: React.PointerEvent) => {
     if (e.pointerType === 'touch') {
@@ -1169,7 +1303,7 @@ export default function HexScene3D(p: Props) {
   };
   useEffect(() => {
     const el = wrap.current!;
-    const wheel = (e: WheelEvent) => { if (e.shiftKey) return; e.preventDefault(); cam.current.dist = Math.max(5, Math.min(140, cam.current.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12))); setTick((x) => x + 1); };
+    const wheel = (e: WheelEvent) => { if (e.shiftKey) return; e.preventDefault(); cam.current.dist = Math.max(5, Math.min(140, cam.current.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12))); redraw(); };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
   }, []);
@@ -1182,35 +1316,68 @@ export default function HexScene3D(p: Props) {
       '+': () => { c.dist = Math.max(5, c.dist / 1.15); }, '-': () => { c.dist = Math.min(140, c.dist * 1.15); }, '0': () => { c.tx = 0; c.tz = 0; c.yaw = 0.6; c.pitch = 0.95; },
     };
     const f = map[e.key];
-    if (f) { e.preventDefault(); f(); setTick((x) => x + 1); }
+    if (f) { e.preventDefault(); f(); redraw(); }
   };
   const hoverInfo = hover ? tiles.get(hover) : undefined;
-  void tick;
 
   return (
     <div className="relative h-full w-full select-none" style={{ minHeight: 360 }}>
       <div ref={wrap} className="absolute inset-0 touch-none outline-none focus-visible:ring-2 focus-visible:ring-gold-400/50" tabIndex={0} role="application" data-testid="hex-scene-3d"
         aria-label={`${p.label}. 3D map. WASD or drag to pan, middle mouse button to orbit and tilt, mouse wheel zooms, Q/E orbit, R/F tilt, double-click a figure to centre it.`}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(e) => { touches.current.delete(e.pointerId); pinch.current = null; drag.current = null; }} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { setHover(null); over.current = false; }} onDoubleClick={onDouble} onContextMenu={onContext} onAuxClick={(e) => e.preventDefault()} onKeyDown={onKey} />
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(e) => { touches.current.delete(e.pointerId); pinch.current = null; drag.current = null; }} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { hoverAt.current = null; setHover(null); over.current = false; }} onDoubleClick={onDouble} onContextMenu={onContext} onAuxClick={(e) => e.preventDefault()} onKeyDown={onKey} />
       {hover && hoverInfo && (
         <div className="pointer-events-none absolute bottom-3 right-3 rounded-md border border-ink-600 bg-ink-950/90 px-2 py-1 text-xs text-marble-100" style={{ bottom: "auto", top: "5rem" }} data-testid="hover-3d">
           <b>{hoverInfo.label}</b> · height {Math.round(height(hover) * (p.map.unitsPerCell || 5))} ft{hoverInfo.cost === null ? ' · impassable' : hoverInfo.cost > 1 ? ' · difficult' : ''}{p.reach?.has(hover) ? ` · reachable` : ''}
           <FigureHoverCard tokens={(p.tokens ?? []).filter((t) => hexKey(hexAt(p.map, t)) === hover)} />
         </div>
       )}
-      <div className="absolute right-3 top-12 flex items-center gap-1 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" role="group" aria-label="3D quality">
-        <span title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ 3D</span>
+      <details className="absolute right-2 top-11 z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" aria-label="3D quality">
+        <summary className="cursor-pointer list-none text-right" title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ {quality}</summary>
+        <div className="flex flex-col gap-0.5 py-0.5" role="group">
         {(['low', 'medium', 'high', 'ultra'] as const).map((v) => <button key={v} type="button" aria-pressed={quality === v} className={`rounded px-1 ${quality === v ? 'bg-gold-500/25 text-gold-100' : 'hover:text-gold-200'}`} onClick={() => setQuality(v)} data-testid={`quality-${v}`}>{v}</button>)}
-      </div>
+        </div>
+      </details>
       <div className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-marble-500">WASD / left drag: pan · middle button: orbit · wheel: zoom · double-click figure: centre · right-click: act</div>
     </div>
   );
 }
 
+/**
+ * APEX 3.0 – a fixed set of real lights. The graphics card compiles every material again whenever the NUMBER of lights
+ * changes: lighting one torch froze the picture. Torches, fires and lamps are now only places; the same few real lights
+ * go to them (carried ones first), unused ones stay dark.
+ */
+const LAMPS: Record<Quality3D, number> = { low: 2, medium: 5, high: 8, ultra: 10 };
+interface Lamp { color: THREE.Color; intensity: number; distance: number; decay: number; flicker?: boolean; phase?: number }
+function lampAt(color: THREE.ColorRepresentation, intensity: number, distanceTo: number, decay: number): THREE.Object3D {
+  const o = new THREE.Object3D();
+  o.userData.lamp = { color: new THREE.Color(color), intensity, distance: distanceTo, decay } satisfies Lamp;
+  return o;
+}
+const lampPools = new WeakMap<THREE.Scene, THREE.PointLight[]>();
+function lampStep(scene: THREE.Scene, count: number, places: THREE.Object3D[], sec: number) {
+  let pool = lampPools.get(scene);
+  if (!pool || pool.length !== count) {
+    pool?.forEach((l) => scene.remove(l));
+    pool = Array.from({ length: count }, () => { const l = new THREE.PointLight(0xffffff, 0, 1, 1.6); scene.add(l); return l; });
+    lampPools.set(scene, pool);
+  }
+  pool.forEach((l, i) => {
+    const at = places[i], d = at?.userData.lamp as Lamp | undefined;
+    if (!at || !d) { l.intensity = 0; return; }
+    at.getWorldPosition(l.position);
+    l.color.copy(d.color); l.distance = d.distance; l.decay = d.decay;
+    const ph = d.phase ?? 0;
+    l.intensity = d.flicker ? d.intensity * (0.8 + 0.2 * Math.sin(sec * 11 + ph) * Math.sin(sec * 6.7 + ph * 1.7)) : d.intensity;
+  });
+}
+type Fig = ReturnType<typeof buildFigure>;
+const PICK_BODY = new THREE.CylinderGeometry(1, 1, 1, 8);
+const PICK_MAT = new THREE.MeshBasicMaterial({ visible: false });
 type Move = { id: string; obj: THREE.Object3D; pts: THREE.Vector3[]; born: number; dur: number };
 /** One frame of a figure walking along its path; false when it has arrived. */
 function stepMove(m: Move, now: number): boolean {
-  const e = Math.min(1, (now - m.born) / m.dur);
+  const e = Math.max(0, Math.min(1, (now - m.born) / m.dur));
   const f = e * (m.pts.length - 1), i = Math.min(m.pts.length - 2, Math.floor(f)), u = f - i;
   const a = m.pts[i], b = m.pts[i + 1];
   m.obj.position.lerpVectors(a, b, u);
@@ -1256,6 +1423,28 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
     const ground = c.spots.reduce((b, sp) => (Math.hypot(sp.x - o.position.x, sp.z - o.position.z) < Math.hypot(b.x - o.position.x, b.z - o.position.z) ? sp : b), c.spots[0]).y;
     o.position.y = ground + (c.behaviour === 'hop' ? Math.abs(Math.sin(sec * 9 + c.phase)) * 0.3 : 0);
   }
+}
+/** APEX 3.1 – a short pose of a figure: a lunge, the recoil of a shot, a raised spell, a flinch, a dodge. */
+type Pose = { kind: 'strike' | 'shoot' | 'cast' | 'flinch' | 'dodge'; born: number };
+const POSE_MS = { strike: 420, shoot: 380, cast: 640, flinch: 340, dodge: 380 };
+/** Adds the pose on top of the idle animation; true while one is running. */
+function poseStep(tokens: THREE.Group, now: number): boolean {
+  let any = false;
+  for (const c of tokens.children) {
+    const pose = c.userData.pose as Pose | undefined, body = (c.userData.fig as Fig | undefined)?.body;
+    if (!pose || !body) continue;
+    const e = (now - pose.born) / POSE_MS[pose.kind];
+    const base = (c.userData.poseBase as { x: number; z: number; rx: number } | undefined) ?? (c.userData.poseBase = { x: body.position.x, z: body.position.z, rx: body.rotation.x });
+    if (e < 0) { any = true; continue; }
+    const idle = !!c.userData.idle && (c.userData.idle as Idle).kind !== 'still';
+    const rx = idle ? body.rotation.x : base.rx;
+    if (e >= 1) { body.position.x = base.x; body.position.z = base.z; body.rotation.x = rx; delete c.userData.pose; delete c.userData.poseBase; continue; }
+    any = true;
+    const s = Math.sin(e * Math.PI);
+    const [fwd, side, tilt] = pose.kind === 'strike' ? [e < 0.25 ? -0.5 * e : 0.62 * s, 0, 0.32 * s] : pose.kind === 'shoot' ? [-0.16 * s, 0, -0.14 * s] : pose.kind === 'cast' ? [0.05 * s, 0, -0.2 * s] : pose.kind === 'flinch' ? [-0.26 * s, 0, -0.3 * s] : [0, 0.34 * s, 0];
+    body.position.z = base.z + fwd; body.position.x = base.x + side; body.rotation.x = rx + tilt;
+  }
+  return any;
 }
 let idleTick = 0;
 const yawMemory = new Map<string, number>();

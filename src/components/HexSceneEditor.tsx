@@ -33,6 +33,8 @@ import {
   RELIEF_STYLES,
   type ReliefStyle,
 } from '../campaign/hexScene';
+import { HistoryButtons, type EditHistory } from '../state/editHistory';
+import { smartPaint } from '../campaign/smartTiles';
 import { loadPictureForSampling } from '../campaign/pictureSampling';
 import { ORIGIN, hexKey, hexesInRange, parseKey, type HexKey } from '../game/hex';
 import type { SceneDefinition } from '../server/scenes';
@@ -51,6 +53,7 @@ export function HexSceneEditor({
   busy,
   setMessage,
   player = false,
+  history,
 }: {
   scene: SceneDefinition;
   map: SceneMap;
@@ -59,6 +62,8 @@ export function HexSceneEditor({
   setMessage: (m: string) => void;
   /** APEX 2.12 – a player shaping their hideout: no enemy groups, no spawn moving. */
   player?: boolean;
+  /** APEX 3.0 – undo / redo of the draft. */
+  history: EditHistory;
 }) {
   const [tool, setTool] = useState<Tool>('brush');
   // APEX 2.2 – the editor's 3D view (remembered per device): see heights, structures and markers while painting
@@ -75,7 +80,8 @@ export function HexSceneEditor({
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 100000));
   const [importRadius, setImportRadius] = useState(map.hex?.radius ?? 10);
   const [crop, setCrop] = useState(true);
-  const [undo, setUndo] = useState<SceneMap | null>(null);
+  // APEX 3.0 – tiles react to their neighbours while painting (path + wall = door …)
+  const [smart, setSmart] = useState(true);
   const [importing, setImporting] = useState(false);
   const current = map.nodes.find((n) => n.id === selected);
   // APEX 2.1 – enemy groups: drag a group onto the map (or pick one and click a hex) to place a hidden spawn marker
@@ -118,8 +124,8 @@ export function HexSceneEditor({
       if (next.heights !== map.hex.heights) change({ hex: next });
       return;
     }
-    const next = paintHexes(map.hex, keys, terrain);
-    if (next.terrain !== map.hex.terrain) change({ hex: next });
+    const next = smart ? smartPaint(map.hex, keys, terrain) : paintHexes(map.hex, keys, terrain);
+    if (next.terrain !== map.hex.terrain || next.heights !== map.hex.heights) change({ hex: next });
   }
   function nodeChange(patch: Partial<MapNode>) {
     change({ nodes: map.nodes.map((n) => (n.id === selected ? { ...n, ...patch } : n)) });
@@ -152,7 +158,6 @@ export function HexSceneEditor({
     setTool('select');
   }
   function generate() {
-    setUndo(map);
     const next = replaceTerrain(map, set === 'battle' ? generateBattleScene(preset, radius, seed) : generateHexScene(preset, radius, seed));
     // APEX 2.3 – living biomes: the layout's animals replace earlier animal markers
     const fauna = set === 'battle' && withFauna ? faunaNodes(next, preset, seed) : [];
@@ -166,8 +171,7 @@ export function HexSceneEditor({
     try {
       const picture = await loadPictureForSampling(file);
       const data = sampleImageToHex(picture.pixels, picture.width, picture.height, importRadius, crop, set);
-      setUndo(map);
-      change(replaceTerrain(map, data), true);
+        change(replaceTerrain(map, data), true);
       setMessage(`${file.name} was sampled into ${data.terrain.replace(/\./g, '').length} hexes (radius ${data.radius}). Colours are matched to the nearest ${set === 'battle' ? '5-ft tile' : 'Arena terrain'} – paint corrections with the brush, then save.`);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
@@ -195,6 +199,7 @@ export function HexSceneEditor({
           {scene.category} · Arena hex engine · {map.unitsPerCell} {map.unit} per hex
         </p>
         <div className="journal-toolbar" role="toolbar" aria-label="Hex map tools">
+          <HistoryButtons history={history} disabled={busy} />
           {visibleTools.map((t) => (
             <button key={t} type="button" className="btn btn-ghost" aria-pressed={tool === t} disabled={busy} onClick={() => setTool(t)}>
               {TOOL_LABEL[t]}
@@ -217,6 +222,9 @@ export function HexSceneEditor({
             <label className="hex-brush-size">
               <input type="checkbox" checked={brush === 1} onChange={(e) => setBrush(e.target.checked ? 1 : 0)} /> Large brush
             </label>
+            {set === 'battle' && <label className="hex-brush-size" title="A path through a wall becomes a door, over water a bridge, up a hill a ramp; a wall across a path leaves a door">
+              <input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} data-testid="smart-brush" /> Smart neighbours
+            </label>}
           </div>
         )}
         {tool === 'height' && (
@@ -335,9 +343,6 @@ export function HexSceneEditor({
             <button type="button" className="btn btn-ghost" onClick={() => setSeed((s) => (s + 1) >>> 0)}>
               Next seed
             </button>
-            <button type="button" className="btn btn-ghost" disabled={!undo} onClick={() => (undo && change(undo, true), setUndo(null), setMessage('Previous terrain restored.'))}>
-              Undo
-            </button>
           </div>
         </fieldset>
         {set === 'battle' && (
@@ -351,8 +356,8 @@ export function HexSceneEditor({
             <label>
               Strength · {reliefStrength} <input type="range" min={1} max={5} value={reliefStrength} onChange={(e) => setReliefStrength(Number(e.target.value))} />
             </label>
-            <button type="button" className="btn btn-ghost" onClick={() => { if (!map.hex) return; setUndo(map); change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((r) => r.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }} data-testid="apply-relief">⛰ Apply relief</button>
-            {map.hex?.heights && <button type="button" className="btn btn-ghost" title="Turns 5-ft stairs into gentle ramps of 1-ft steps; cliffs stay cliffs, water and houses stay level" onClick={() => { if (!map.hex) return; setUndo(map); change({ hex: smoothHeights(map.hex) }); setMessage('Slopes smoothed in 1-ft steps. Undo restores the previous heights.'); }} data-testid="smooth-relief">〰 Smooth slopes (1-ft steps)</button>}
+            <button type="button" className="btn btn-ghost" onClick={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((r) => r.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }} data-testid="apply-relief">⛰ Apply relief</button>
+            {map.hex?.heights && <button type="button" className="btn btn-ghost" title="Turns 5-ft stairs into gentle ramps of 1-ft steps; cliffs stay cliffs, water and houses stay level" onClick={() => { if (!map.hex) return; change({ hex: smoothHeights(map.hex) }); setMessage('Slopes smoothed in 1-ft steps. Undo restores the previous heights.'); }} data-testid="smooth-relief">〰 Smooth slopes (1-ft steps)</button>}
           </fieldset>
         )}
         {battleScene && set === 'battle' && !player && (

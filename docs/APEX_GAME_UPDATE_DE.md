@@ -1322,3 +1322,85 @@ Details und Tabellen: `docs/game/ITEMIZATION_BALANCE.md` §17.
   - 648 Tests grün, Build grün.
   - Emblem und Figuren im Browser gerendert.
 - **Nicht geprüft:** echte Datenbank, Handys.
+
+## APEX 3.0 – Schnell, klar, rückgängig
+
+Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_FEEDBACK_DE.md). Wie es weitergeht: [ROADMAP_DE.md](ROADMAP_DE.md).
+
+- **Tempo:**
+  - Der Server liest pro Aktion jeden Datensatz nur einmal und schickt den neuen Stand gleich mit. Aus fünf bis sieben Anfragen pro Aktion werden eine bis zwei.
+  - Die 3D-Karte baut Gelände und Figuren nicht mehr nach jeder Aktion neu auf.
+  - Beim Laufen setzt sich die Figur sofort in Bewegung.
+- **Klarheit im Kampf:**
+  - Eine Statuszeile sagt, wer dran ist, was übrig ist und was ein Rechtsklick jetzt tut.
+  - Jede Aktion gibt es einmal: auf der Leiste oder unter „More actions“.
+  - Eigene Symbole und Reichweiten für einhändig, beidhändig, geworfen und geschossen.
+  - Die Arena-Legende erscheint nicht mehr auf Kampfkarten; die Karte hat mehr Platz.
+- **Undo:**
+  - Editoren für Karte, Hideout, Figur, Gegner und Persönlichkeit haben Undo und Redo (Strg+Z, Strg+Umschalt+Z).
+  - Im Kampf fragt „Undo last action“ den GM. Der GM kann letzte Aktionen auch selbst zurücknehmen. Neuere Änderungen anderer bleiben erhalten.
+- **Regeln:**
+  - Vielseitige Waffen haben beidhändig ihren größeren Würfel, sofern die zweite Hand frei ist.
+  - Wurfwaffen verlassen die Hand, liegen am Ziel und werden mit Rechtsklick oder „Pick up“ aufgehoben. Das ist einmal pro Zug frei, danach kostet es die Aktion.
+  - Verstecken geht nur außerhalb klarer Sicht der Gegner.
+- **Zuletzt gesehen:** Verschwindet eine Kreatur aus der Sicht, bleibt eine graue Figur mit „?“ stehen, im Kampf drei Runden lang.
+- **Karten:**
+  - „Smart neighbours“ im Editor: Ein Weg durch eine Mauer wird zur Tür, über Wasser zur Brücke, einen Hang hinauf zur Rampe. Zäune, Hecken und Mauern verbinden sich.
+  - 2D: weiche Wegränder, Mauerschatten, Kreaturenbilder, Ring um die Figur am Zug.
+  - 3D: Efeu, Blumen und Mauerkronen an passenden Kanten, wärmere Farben, weicher Sichtnebel.
+- **Daten:** keine Migration.
+
+**Messung** (Mock-Server, 150 ms Netzverzögerung, Software-Grafik, gleiche Maschine; 3.0 fünf Läufe, 2.13 ein Lauf)
+
+| Aktion | 2.13 sichtbar | 3.0 sichtbar | Anfragen 2.13 → 3.0 | Längste Blockade 2.13 → 3.0 |
+|---|---|---|---|---|
+| Laufen | 878 ms | 290–433 ms | 6 → 1–2 | 151 → 266–320 ms |
+| Zug beenden | 689 ms | 9–121 ms (Rückmeldung), etwa 330 ms bestätigt | 7 → 1 | 159 → 113–122 ms |
+| Fackel | 701 ms | 450–799 ms | 5 → 1 | 2480 → 138–155 ms |
+
+- Die Fackel ist bis zur Bestätigung im Schnitt nicht schneller geworden, aber der Stillstand von 2,5 Sekunden ist weg.
+- Beim Laufen ist die längste einzelne Blockade gestiegen: Werden neue Felder aufgedeckt, baut die 3D-Karte Gelände (etwa 75 ms) und kompiliert neues Material. Siehe AP 0 in der Roadmap.
+- Rechenzeit auf dem Server mit simulierten 12 ms pro Datenbankzugriff: Bewegung 314 → 82 ms, Angriff 277 → 69 ms, Zugende 224 → 54 ms.
+
+**Geprüft**
+- 674 Tests und Produktions-Build grün.
+- Im Browser (Mock-Server) mit Spieler und GM, 2D und 3D: Speerwurf, Undo-Anfrage, Freigabe, zuletzt gesehene Figur.
+- Karteneditor in 2D: Mauer, Weg wird Tür, Undo, Redo-Knopf, Strg+Z.
+
+**Nicht geprüft / offen**
+- Echte Datenbank, Vercel-Deployment, echte Grafikkarten und Handys.
+- Aufheben ist durch Tests abgedeckt, im Browser aber nicht durchgeklickt.
+- Undo in Hideout-, Figuren-, Gegner- und Persönlichkeits-Editor ist eingebaut, aber nicht im Browser geprüft.
+
+## APEX 3.1 – Ready Action und Gegnerzüge zum Zuschauen
+
+- **Ready Action** (unter „More actions“): Was, wann und bei wem, mit einem Satz als Vorschau („When an enemy comes within 5 ft: Longsword“).
+  - Vorbereiten lassen sich Angriff, Zauber, Bewegung und freier Text. Auslöser: Gegner kommt nah, bewegt sich, greift an oder zaubert, eigene Worte.
+  - Die App erkennt den Auslöser, hält die Bewegung des Gegners an und fragt. Bei eigenen Worten löst der Spieler selbst aus.
+  - Kosten nach Regel: Aktion jetzt, Reaktion beim Auslösen. Ein Zauber verbraucht den Slot sofort und hält Konzentration. Ungenutztes verfällt am Beginn des nächsten eigenen Zuges.
+  - Eine vorbereitete **Bewegung** eines Spielers bestätigt der GM mit einem Klick. Die Datenbank lässt Figuren außerhalb des eigenen Zuges nur vom GM setzen; das wurde bewusst nicht umgangen.
+  - Auch Gegner können Angriffe vorbereiten. Spieler sehen nur, dass etwas vorbereitet ist.
+- **Gegnerzüge:** Bewegungen und Angriffe laufen nacheinander ab, auf dem wirklich gegangenen Weg. Dazu Ausfallschritt, Haltung, Symbol und ein Satz über der Karte („Black wolf moves 10 ft“). Kommt viel auf einmal, läuft es schneller. Bei reduzierter Bewegung im System entfällt die Wiedergabe.
+- **Regeln:**
+  - Deckung (+2 oder +5 auf RK und Geschicklichkeitswürfe gegen Flächen) durch Mauern, Kisten, andere Kreaturen. Sie steht vor dem Klick am Mauszeiger.
+  - Loading, Heavy für kleine Völker, Reach bei Gelegenheitsangriffen, Zweiwaffenkampf: Nach dem Angriff schlägt die Nebenhand als Bonusaktion.
+  - Munition: Pfeile, Bolzen, Kugeln und Nadeln im Inventar werden mitgezählt, nach dem Kampf ist die Hälfte einsammelbar. Wer keine Munition im Inventar führt, schießt weiter ohne Zählung.
+  - Der Hide-Knopf nennt die Gegner, die einen gerade sehen.
+- **Inventar und Karte:** Gegenstände auf das eigene Feld legen („Lay down“) oder einer Figur daneben geben („Give to …“).
+- **GM-Ansicht im Kampf:** Angriffe, Flächen, Rufe, Verstecken und Zugende gibt es nur noch in der Aktionsleiste. Seltenes steht unter „More actions…“.
+- **3D:** Steinmauern laufen gerade durch, mit Mauerwerk, Eckpfeilern und passenden Torbögen. Beim Aufdecken neuer Felder werden Grafikprogramme nicht mehr neu übersetzt.
+- **Daten:** keine Migration. Neue Felder im Spielstand: `sceneAmmo`, `ammoOut` je Figur.
+
+**Messung** (Mock-Server, Software-Grafik, je ein Lauf, daher nur ein Anhaltspunkt): längste Blockade beim Laufen mit Aufdecken 302 → 181 ms.
+
+**Geprüft**
+- 699 Tests, Typprüfung und Produktions-Build grün.
+- Im Browser (Mock-Server):
+  - Ready-Angriff als Spieler in 2D und 3D samt Abfrage und Wiedergabe der Gegnerzüge.
+  - Ready-Bewegung mit Bestätigung durch den GM, Ready eines Gegners.
+  - Pfeilzähler, Hide-Hinweis, Ablegen eines Gegenstands, neue Mauern in 3D.
+
+**Nicht geprüft / offen**
+- Echte Datenbank, Vercel-Deployment, echte Grafikkarten, Handys und mehrere Spieler gleichzeitig.
+- Nur durch Tests abgedeckt, nicht durchgeklickt: vorbereitete Zauber, Zweiwaffenkampf, Weitergeben, Einsammeln der Munition.
+- Deckung liest die App aus der Karte. Sonderfälle entscheidet der GM mit „roll with advantage/disadvantage“ oder von Hand.

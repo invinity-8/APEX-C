@@ -11,6 +11,8 @@ import { stealthWatch } from '../game/stealth';
 import { TimeDial, useWorldMinute } from './TimeDial';
 import { hourOf, weatherMix } from '../game/worldTime';
 import type { TokenView } from '../game/visibility';
+import { actorOfFigure, useStage } from '../state/stage';
+import { useLastSeen } from '../state/lastSeen';
 import { creatureEmoji, figureIcons, moraleIcons } from './map/effectIcons';
 
 const HexScene3D = lazy(() => import('./map/HexScene3D'));
@@ -60,9 +62,14 @@ const memoReach = memoLast((m: Parameters<typeof hexReach>[0], o: { x: number; y
 const memoWatch = memoLast((m: Parameters<typeof stealthWatch>[0], f: Parameters<typeof stealthWatch>[1], l: Parameters<typeof stealthWatch>[2]) => `${mapSig(m as never)}|${l}|${JSON.stringify(f.map((x) => [x.id, x.x, x.y, x.alt, x.condition, x.perception, (x.effects ?? []).filter((e) => e.key === 'hidden').map((e) => e.value ?? e.name)]))}`, stealthWatch);
 
 /** The same filtered renderer is used by assigned players and exact GM player previews. */
-export function SceneSurface({ snapshot, tokenId, name = 'You', color = '#8bb5dc', tokenLabels, onDestination, tokenViews = [], reachBudget = null, gm = false, onFigureClick, targets, selectedId = null, interaction = {}, compact = false, turnIds }: { snapshot: SceneSnapshot; tokenId?: string; name?: string; color?: string; tokenLabels?: Array<{ tokenId: string; name: string; color: string }>; onDestination?: (x: number, y: number) => void; tokenViews?: TokenView[]; /** Remaining movement (feet/miles) – shows the gold reach area on hex scenes. */ reachBudget?: number | null; gm?: boolean; /** Click on another character or an enemy (id: token id or enemy id). */ onFigureClick?: (id: string) => void; /** Highlighted figure ids (attack mode). */ targets?: string[]; /** GM: the selected figure (token or NPC id). */ selectedId?: string | null; /** APEX 1.2 right-click, previews, camera focus. */ interaction?: SceneInteraction; /** APEX 1.9: inside the battle layout – the map only, no title. */ compact?: boolean; /** APEX 2.12 – who is on turn (token or enemy ids). */ turnIds?: string[] }) {
+export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#8bb5dc', tokenLabels, onDestination, tokenViews = [], reachBudget = null, gm = false, onFigureClick, targets, selectedId = null, interaction = {}, compact = false, turnIds, fight = null }: { snapshot: SceneSnapshot; tokenId?: string; name?: string; color?: string; tokenLabels?: Array<{ tokenId: string; name: string; color: string }>; onDestination?: (x: number, y: number) => void; tokenViews?: TokenView[]; /** Remaining movement (feet/miles) – shows the gold reach area on hex scenes. */ reachBudget?: number | null; gm?: boolean; /** Click on another character or an enemy (id: token id or enemy id). */ onFigureClick?: (id: string) => void; /** Highlighted figure ids (attack mode). */ targets?: string[]; /** GM: the selected figure (token or NPC id). */ selectedId?: string | null; /** APEX 1.2 right-click, previews, camera focus. */ interaction?: SceneInteraction; /** APEX 1.9: inside the battle layout – the map only, no title. */ compact?: boolean; /** APEX 2.12 – who is on turn (token or enemy ids). */ turnIds?: string[]; /** APEX 3.0 – the running initiative (how long last-seen figures stay). */ fight?: { id: string; round: number; participants: Array<{ id: string }> } | null }) {
+  // APEX 3.1 – what the creatures did plays one after the other (positions and wounds follow the picture)
+  const stage = useStage(real, { ...Object.fromEntries(tokenViews.map((t) => [`pc-${t.id}`, t.name])), ...(tokenId && !gm ? { [`pc-${tokenId}`]: name } : {}) });
+  const snapshot = stage.figures === real.figures && stage.fx === real.fx && stage.vitals === real.vitals ? real : { ...real, ...(real.figures ? { figures: stage.figures } : {}), ...(stage.vitals ? { vitals: stage.vitals } : {}), fx: stage.fx };
   const [url, setUrl] = useState<string | null>(null);
   const zoom = useMapZoom();
+  // APEX 3.0 – creatures that went out of sight stay as grey figures where they were last seen (players only)
+  const lastSeen = useLastSeen(gm ? null : snapshot, fight);
   const [info, setInfo] = useState<string | null>(null);
   // APEX 1.8: 2D or 3D battle map (remembered per device)
   const [view3d, setView3dState] = useState(() => { try { return localStorage.getItem('apex.map.view3d') === '1'; } catch { return false; } });
@@ -79,11 +86,10 @@ export function SceneSurface({ snapshot, tokenId, name = 'You', color = '#8bb5dc
     const list = snapshot.fx ?? [];
     if (!heard.current) { heard.current = new Set(list.map((f) => f.id)); return; } // what happened before we came stays quiet
     const now = Date.now();
-    for (const f of list) {
-      if (heard.current.has(f.id)) continue;
-      heard.current.add(f.id);
-      if (now - f.at < 6000) setTimeout(() => playFx(f), Math.max(0, f.at - now));
-    }
+    list.filter((f) => !heard.current!.has(f.id)).forEach((f, i) => {
+      heard.current!.add(f.id);
+      if (now - f.at < 30_000 && f.kind !== 'move' && f.kind !== 'act') setTimeout(() => playFx(f), i * 220);
+    });
   }, [snapshot.fx]);
   const mouse = useRef({ x: 0, y: 0 });
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -143,19 +149,22 @@ export function SceneSurface({ snapshot, tokenId, name = 'You', color = '#8bb5dc
       const marker = tokenLabels?.find(t => t.tokenId === p.tokenId);
       return { tokenId: p.tokenId, x: p.x, y: p.y, name: marker?.name ?? (category === 'world' ? 'Party' : name), color: marker?.color ?? color, view: view(p.tokenId), torch: !gm && p.tokenId === tokenId && !!snapshot.torch } as SceneToken;
     });
-    const tokens: SceneToken[] = [...own, ...figures.map(f => ({
+    const figureToken = (f: (typeof figures)[number]): SceneToken => ({
       tokenId: f.kind === 'pc' ? f.tokenId! : f.id, x: f.x, y: f.y, name: f.name, color: f.color, torch: f.torch,
       view: f.tokenId ? view(f.tokenId) : undefined,
       // APEX 2.12 – other characters' looks come with the figure (the viewer's own view may not hold their token)
       ...(f.kind === 'pc' && f.look ? { look: f.look } : {}),
       enemy: f.kind === 'enemy' ? { icon: creatureEmoji(`${f.breed ?? ''} ${f.name}`, f.icon), ally: f.side === 'ally', elite: f.elite, condition: f.condition, hp: f.hp, maxHp: f.maxHp, tempHp: f.tempHp, size: f.size, build: f.build, look: f.look, breed: f.breed, creature: f.creature, sex: f.sex, seed: f.seed, ...(f.ac !== undefined ? { ac: f.ac } : {}) } : undefined,
+      ...(stage.walks[actorOfFigure(f)] ? { walk: stage.walks[actorOfFigure(f)] } : {}),
       target: !!targets?.includes(f.kind === 'pc' ? f.tokenId! : f.id),
       ...((f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) ?? []).some((e) => e.key === 'hidden') ? { sneaking: true } : {}),
       badges: [f.concentration ? `◎ ${f.concentration}` : '', ...(f.effects ?? []).map((e) => (e.key === 'hidden' ? `🥷 ${e.name}` : e.name))].filter(Boolean).join(' · ') || undefined,
       icons: [...figureIcons(f.effects, f.concentration), ...moraleIcons(f.morale)],
       ...(f.alt ? { alt: f.alt } : {}),
       ...(f.kind === 'pc' && snapshot.vitals?.[f.tokenId!] ? { vitals: snapshot.vitals[f.tokenId!] } : {}),
-    }))].map((t) => {
+    });
+    const ghosts = lastSeen.map((g) => ({ token: figureToken(g.figure), ago: Math.max(0, (fight?.round ?? 0) - g.round) }));
+    const tokens: SceneToken[] = [...own, ...figures.map(figureToken)].map((t) => {
       // the viewer's own characters: effects from `self`, hit points from `vitals`
       const mine = snapshot.self?.[t.tokenId];
       return { ...t, ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
@@ -177,15 +186,16 @@ export function SceneSurface({ snapshot, tokenId, name = 'You', color = '#8bb5dc
           <button type="button" role="menuitem" className="map-menu-cancel" onClick={() => setMenu(null)}>✕ Cancel (Esc)</button>
         </div>}
         {category === 'battle' && snapshot.clock?.world && <div className="scene-clock-badge" data-testid="scene-clock"><TimeDial world={snapshot.clock.world} weather={snapshot.clock.weather} weatherFx={snapshot.clock.weatherFx} size={96} /></div>}
-        {stealth && view3d && <div className="stealth-legend" data-testid="stealth-legend">🥷 Sneaking – rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = it would notice your Stealth when it sees you · <b style={{ color: '#f3dc9a' }}>dashed</b> = you beat its passive Perception</div>}
+        {category === 'battle' && stage.caption && <div key={stage.caption.id} className={`stage-caption is-${stage.caption.tone}`} role="status" data-testid="stage-caption">{stage.caption.text}</div>}
+        {stealth && <div className="stealth-legend" data-testid="stealth-legend">🥷 Sneaking – rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = it would notice your Stealth when it sees you · <b style={{ color: '#f3dc9a' }}>dashed</b> = you beat its passive Perception</div>}
         {category === 'battle' && (aimAlt > 0 || snapshot.movement?.fly) && <div className="aim-level" data-testid="aim-level" title="Shift + mouse wheel: aim height for flying and spell centres">⇕ Aim {aimAlt} ft{aimAlt ? '' : ' (ground)'} <small>Shift+wheel</small>{aimAlt > 0 && <button type="button" onClick={() => setAimAlt(0)} aria-label="Back to the ground">×</button>}</div>}
         {category === 'battle' && <button type="button" className="map-view-toggle" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="toggle-3d" title={view3d ? 'Back to the 2D map' : '3D view: hold the middle mouse button to orbit and tilt'}>{view3d ? '⬢ 2D' : '⛰ 3D'}</button>}
         {view3d && category === 'battle' ? (
           <Suspense fallback={<p className="p-4 text-marble-300">Loading 3D view…</p>}>
-            <HexScene3D map={map} label={title} tokens={tokens} gm={gm} fog={snapshot.fog} phase={phase} selectedTokenId={selectedId ?? tokenId ?? null} turnIds={turnIds} reach={reachArea} onTokenClick={onFigureClick} onHexClick={onDestination ? (_k, p) => onDestination(p.x, p.y) : undefined} onHexContext={interaction.onHexContext || interaction.menuAt ? hexContext : undefined} onTokenContext={interaction.onTokenContext ? tokenContext : undefined} pathDash={interaction.pathDash} onHoverHex={interaction.intentAt ? setHoverHex : undefined} pathFrom={interaction.pathFrom} pathBudget={interaction.pathBudget} pathMode={interaction.moveMode} areaAt={interaction.areaAt} focus={interaction.focus} aimAlt={aimAlt} flyAlt={snapshot.movement?.fly ? snapshot.movement.alt ?? 0 : null} stealth={stealth} env={{ ...(worldMinute !== null ? { hour: hourOf(worldMinute) } : {}), weather: weatherMix(snapshot.clock?.weather, snapshot.clock?.weatherFx), season: snapshot.clock?.world?.season, snow: snapshot.clock?.world?.snow }} fx={snapshot.fx} sightFrom={interaction.sightFrom} sightSide={interaction.sightSide} lineRangeFt={interaction.lineRangeFt} />
+            <HexScene3D map={map} ghosts={ghosts} items={snapshot.items} label={title} tokens={tokens} gm={gm} fog={snapshot.fog} phase={phase} selectedTokenId={selectedId ?? tokenId ?? null} turnIds={turnIds} reach={reachArea} onTokenClick={onFigureClick} onHexClick={onDestination ? (_k, p) => onDestination(p.x, p.y) : undefined} onHexContext={interaction.onHexContext || interaction.menuAt ? hexContext : undefined} onTokenContext={interaction.onTokenContext ? tokenContext : undefined} pathDash={interaction.pathDash} onHoverHex={interaction.intentAt ? setHoverHex : undefined} pathFrom={interaction.pathFrom} pathBudget={interaction.pathBudget} pathMode={interaction.moveMode} areaAt={interaction.areaAt} focus={interaction.focus} aimAlt={aimAlt} flyAlt={snapshot.movement?.fly ? snapshot.movement.alt ?? 0 : null} stealth={stealth} env={{ ...(worldMinute !== null ? { hour: hourOf(worldMinute) } : {}), weather: weatherMix(snapshot.clock?.weather, snapshot.clock?.weatherFx), season: snapshot.clock?.world?.season, snow: snapshot.clock?.world?.snow }} fx={snapshot.fx} sightFrom={interaction.sightFrom} sightSide={interaction.sightSide} lineRangeFt={interaction.lineRangeFt} />
           </Suspense>
         ) : (
-          <HexSceneMap map={map} label={title} tokens={tokens} gm={gm} fog={snapshot.fog} phase={phase} selectedTokenId={selectedId ?? tokenId ?? null} reach={reachArea} onTokenClick={onFigureClick} onHexClick={onDestination ? (_k, p) => onDestination(p.x, p.y) : undefined} onHexContext={interaction.onHexContext || interaction.menuAt ? hexContext : undefined} onTokenContext={interaction.onTokenContext ? tokenContext : undefined} pathDash={interaction.pathDash} onHoverHex={interaction.intentAt ? setHoverHex : undefined} pathFrom={interaction.pathFrom} pathBudget={interaction.pathBudget} pathMode={interaction.moveMode} lineFrom={interaction.lineFrom} lineRangeFt={interaction.lineRangeFt} sightFrom={interaction.sightFrom} sightSide={interaction.sightSide} areaAt={interaction.areaAt} focus={interaction.focus} fx={snapshot.fx} aimAlt={aimAlt} />
+          <HexSceneMap map={map} ghosts={ghosts} items={snapshot.items} turnIds={turnIds} stealth={stealth} label={title} tokens={tokens} gm={gm} fog={snapshot.fog} phase={phase} selectedTokenId={selectedId ?? tokenId ?? null} reach={reachArea} onTokenClick={onFigureClick} onHexClick={onDestination ? (_k, p) => onDestination(p.x, p.y) : undefined} onHexContext={interaction.onHexContext || interaction.menuAt ? hexContext : undefined} onTokenContext={interaction.onTokenContext ? tokenContext : undefined} pathDash={interaction.pathDash} onHoverHex={interaction.intentAt ? setHoverHex : undefined} pathFrom={interaction.pathFrom} pathBudget={interaction.pathBudget} pathMode={interaction.moveMode} lineFrom={interaction.lineFrom} lineRangeFt={interaction.lineRangeFt} sightFrom={interaction.sightFrom} sightSide={interaction.sightSide} areaAt={interaction.areaAt} focus={interaction.focus} fx={snapshot.fx} aimAlt={aimAlt} />
         )}
       </div>
     </section>;

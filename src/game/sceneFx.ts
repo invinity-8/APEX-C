@@ -11,7 +11,11 @@ export interface SceneFx {
   id: string;
   /** Epoch milliseconds. */
   at: number;
-  kind: 'hit' | 'crit' | 'miss' | 'heal' | 'buff' | 'debuff' | 'resist' | 'area';
+  kind: 'hit' | 'crit' | 'miss' | 'heal' | 'buff' | 'debuff' | 'resist' | 'area' | 'move' | 'act';
+  /** APEX 3.1 – move: the way the creature really took (start first), so clients can walk the figure along it. */
+  path?: Array<{ x: number; y: number }>;
+  /** Move: the hidden creature is not drawn for this viewer beyond the path. */
+  gone?: boolean;
   from?: string;
   to?: string;
   /** Area: centre and size. */
@@ -27,7 +31,7 @@ export interface SceneFx {
   ranged?: boolean;
 }
 
-const KEEP = 24;
+const KEEP = 40;
 const MAX_AGE_MS = 20_000;
 
 const ELEMENTS: FxElement[] = ['fire', 'cold', 'lightning', 'thunder', 'radiant', 'necrotic', 'acid', 'poison', 'psychic', 'force'];
@@ -51,3 +55,24 @@ export function pushFx(state: GameState, sceneId: string, events: Array<Omit<Sce
 
 /** Events still worth animating for a snapshot. */
 export const recentFx = (state: Pick<GameState, 'sceneFx'>, sceneId: string, now = Date.now()) => (state.sceneFx?.[sceneId] ?? []).filter((f) => now - f.at < MAX_AGE_MS);
+
+/**
+ * What one player may see of the events (APEX 3.1). `seen`: creatures in view now. A move shows only the points in
+ * sight; a creature that walked out of view still shows the part before it (`gone`), an unnoticed sneaking one nothing.
+ */
+export function fxFor(list: SceneFx[], seen: Set<string>, inSight: (p: { x: number; y: number }) => boolean, sneaking: (actor: string) => boolean): SceneFx[] {
+  return list.flatMap((f): SceneFx[] => {
+    if (f.kind === 'move') {
+      if (!f.to || !f.path) return [];
+      if (!seen.has(f.to) && sneaking(f.to)) return [];
+      const path = f.path.filter(inSight);
+      if (!path.length) return [];
+      // the distance would tell how far it went on unseen
+      const whole = path.length === f.path.length;
+      return [{ ...f, path, ...(whole ? {} : { amount: undefined }), ...(seen.has(f.to) ? {} : { gone: true }) }];
+    }
+    if (f.to && !seen.has(f.to)) return [];
+    if (f.from && !seen.has(f.from)) return f.to ? [{ ...f, from: undefined }] : [];
+    return [f];
+  });
+}

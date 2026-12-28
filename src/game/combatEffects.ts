@@ -16,6 +16,7 @@
  * save (DC 10 or half the damage, whichever is higher) – on a failure every effect of that spell ends.
  */
 import type { GameState } from './types.js';
+import { heldSpell } from './ready.js';
 
 export type ConditionId =
   | 'blinded' | 'charmed' | 'deafened' | 'frightened' | 'grappled' | 'incapacitated' | 'invisible' | 'paralyzed' | 'petrified' | 'poisoned' | 'prone' | 'restrained' | 'stunned' | 'unconscious';
@@ -163,6 +164,13 @@ export function endConcentration(state: GameState, sceneId: string, actor: strin
   const conc = { ...(state.sceneConcentration?.[sceneId] ?? {}) };
   delete conc[actor];
   state.sceneConcentration = { ...(state.sceneConcentration ?? {}), [sceneId]: conc };
+  // APEX 3.1 – a readied spell is held with concentration: without it the spell is gone
+  const ready = state.sceneReadied?.[sceneId]?.[actor];
+  if (ready?.kind === 'spell' && c.spell === heldSpell(ready.label)) {
+    const rest = { ...state.sceneReadied![sceneId] };
+    delete rest[actor];
+    state.sceneReadied = { ...state.sceneReadied, [sceneId]: rest };
+  }
   return c.spell;
 }
 export function startConcentration(state: GameState, sceneId: string, actor: string, spell: string): string | null {
@@ -176,6 +184,8 @@ export const concentrationDc = (damage: number) => Math.max(10, Math.floor(damag
 // ---------------------------------------------------------------- attack roll modifiers
 
 export interface AttackContext {
+  /** A small creature swings a heavy weapon (APEX 3.1). */
+  heavy?: boolean;
   attacker: string;
   target: string;
   melee: boolean;
@@ -204,6 +214,7 @@ export function attackMods(state: Pick<GameState, 'sceneEffects' | 'sceneEncount
   }
   if (ctx.flanking) adv.push('flanking');
   if (ctx.longRange) dis.push('long range');
+  if (ctx.heavy) dis.push('heavy weapon, small creature');
   if (!ctx.melee && ctx.hostileAdjacent) dis.push('ranged attack with a hostile within 5 ft');
   if (ctx.manual === 'adv') adv.push('GM / situational');
   if (ctx.manual === 'dis') dis.push('GM / situational');
