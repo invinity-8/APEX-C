@@ -8,6 +8,7 @@ import { useMapZoom } from './map/MapStage';
 import { HexSceneMap, type SceneToken } from './map/HexSceneMap';
 import { hexReach } from '../campaign/hexScene';
 import { stealthWatch } from '../game/stealth';
+import { NEAR_LABEL } from '../game/alertness';
 import { TimeDial, useWorldMinute } from './TimeDial';
 import { hourOf, weatherMix } from '../game/worldTime';
 import type { TokenView } from '../game/visibility';
@@ -178,7 +179,10 @@ export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#
     });
     // APEX 2.4 – sneaking: awareness rings of the opponents (everyone), spotted / heard marks (GM only)
     const watch = category === 'battle' && snapshot.clock ? memoWatch(map, figures.map((f) => ({ ...f, effects: f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) })), snapshot.clock.lighting) : null;
-    const stealth = watch && watch.rings.length ? { rings: watch.rings, ...(gm ? { marks: watch.marks } : {}) } : null;
+    const levels = gm && !fight ? snapshot.alert?.level ?? {} : {};
+    const wary = figures.flatMap((f) => (f.kind === 'enemy' && levels[f.id] ? [{ id: f.id, x: f.x, y: f.y, ...(f.alt ? { alt: f.alt } : {}), level: levels[f.id], temper: snapshot.alert?.temper[f.id] ?? ('watchful' as const) }] : []));
+    const heard = category === 'battle' ? snapshot.heard ?? [] : [];
+    const stealth = (watch && watch.rings.length) || heard.length || wary.length ? { rings: watch?.rings ?? [], ...(gm && watch ? { marks: watch.marks } : {}), ...(heard.length ? { heard } : {}), ...(wary.length ? { wary } : {}) } : null;
     const reachOrigin = interaction.reachFrom ?? point;
     const reachArea = reachOrigin && reachBudget !== null && reachBudget > 0 ? memoReach(map, reachOrigin, reachBudget, interaction.moveMode) : null;
     // Scene-local light: region night like the Arena; battle lighting dim/dark.
@@ -194,7 +198,8 @@ export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#
         </div>}
         {category === 'battle' && snapshot.clock?.world && <div className="scene-clock-badge" data-testid="scene-clock"><TimeDial world={snapshot.clock.world} weather={snapshot.clock.weather} weatherFx={snapshot.clock.weatherFx} size={96} /></div>}
         {category === 'battle' && stage.caption && <div key={stage.caption.id} className={`stage-caption is-${stage.caption.tone}`} role="status" data-testid="stage-caption">{stage.caption.text}</div>}
-        {stealth && <div className="stealth-legend" data-testid="stealth-legend">🥷 Sneaking – rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = it would notice your Stealth when it sees you · <b style={{ color: '#f3dc9a' }}>dashed</b> = you beat its passive Perception</div>}
+        {!!heard.length && <div className="heard-legend" role="status" data-testid="heard-legend">👂 {heard.slice(0, 3).map((h, i) => <span key={i}><b>{h.sound}</b> <i>({NEAR_LABEL[h.near]})</i></span>)}</div>}
+        {!!stealth?.rings.length && <div className="stealth-legend" data-testid="stealth-legend">🥷 Sneaking – rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = it would notice your Stealth when it sees you · <b style={{ color: '#f3dc9a' }}>dashed</b> = you beat its passive Perception</div>}
         {category === 'battle' && (aimAlt > 0 || snapshot.movement?.fly) && <div className="aim-level" data-testid="aim-level" title="Shift + mouse wheel: aim height for flying and spell centres">⇕ Aim {aimAlt} ft{aimAlt ? '' : ' (ground)'} <small>Shift+wheel</small>{aimAlt > 0 && <button type="button" onClick={() => setAimAlt(0)} aria-label="Back to the ground">×</button>}</div>}
         {category === 'battle' && <button type="button" className="map-view-toggle" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="toggle-3d" title={view3d ? 'Back to the 2D map' : '3D view: hold the middle mouse button to orbit and tilt'}>{view3d ? '⬢ 2D' : '⛰ 3D'}</button>}
         {view3d && category === 'battle' ? (

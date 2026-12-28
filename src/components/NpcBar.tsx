@@ -3,6 +3,7 @@
  * bar: action economy, its attacks (the chosen one is the default for right-clicks), area abilities, war cries,
  * Dash / Disengage / Dodge / Hide, the target strip and End turn.
  */
+import { TEMPERS, TEMPER_LABEL, temperOf } from '../game/alertness';
 import { speedWith } from '../game/combatEffects';
 import { MOODS, MOOD_LABEL, TACTICS, TACTIC_LABEL, defaultProfile } from '../game/enemyAi';
 import { STYLE_LABEL, creaturePersonality, isLeader, moraleText, rallyAmount } from '../game/morale';
@@ -103,7 +104,9 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
                   const pers = 'fearless' in npc && npc.fearless ? { ...pers0, style: 'horde' as const } : pers0;
                   const text = moraleText(pers, npc.morale);
                   const tone = npc.morale?.surrendered ? 'text-sky-300' : npc.morale?.broken ? 'text-blood-400' : (npc.morale?.fatigue ?? 0) > 0 ? 'text-amber-300' : 'text-marble-400';
+                  const usual = temperOf(pers, { tactic, mood }, block?.type ?? '');
                   return <>
+                    {!live && npc.side !== 'ally' && <select aria-label="Before the fight" title="How it reacts before the fight when it notices the party" className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={npc.temper ?? ''} disabled={busy} onChange={(e) => act({ action: 'alert', id: npc.id, temper: e.target.value || null })} data-testid="npc-temper"><option value="">{TEMPER_LABEL[usual]} (default)</option>{TEMPERS.map((t) => <option key={t} value={t}>{TEMPER_LABEL[t]}</option>)}</select>}
                     <span className={`rounded border border-ink-700 px-1 py-0.5 ${tone}`} title={`${STYLE_LABEL[pers.style]} · hidden from the players`} data-testid="npc-morale">{pers.style === 'horde' ? '🧟' : npc.morale?.surrendered ? '🏳' : npc.morale?.broken ? '🏃' : (npc.morale?.fatigue ?? 0) > 0 ? '😟' : '🙂'} {text}</span>
                     {isLeader(pers) && <button type="button" className="rounded border border-gold-400/50 px-1.5 py-0.5 text-gold-100 hover:bg-gold-500/20 disabled:opacity-40" disabled={busy || !myTurn || (live && !!b.bonus)} title={`Rally (bonus action): wavering comrades it sees within 30 ft lose ${rallyAmount(pers)} fatigue; the broken come back`} onClick={() => act({ action: 'npcRally', id: npc.id })} data-testid="npc-rally">⚑ Rally</button>}
                   </>;

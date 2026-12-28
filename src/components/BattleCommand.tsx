@@ -11,6 +11,7 @@ import type { SceneEnemy } from '../game/sceneCombat';
 import { CONDITIONS, CONDITION_TEXT, type ConditionId } from '../game/combatEffects';
 import { STANDARD_ACTIONS, budgetOf, isActiveActor, npcActor, pcActor } from '../game/sceneActions';
 import { bearingArrow, stealthWatch } from '../game/stealth';
+import { TEMPER_LABEL, waryText } from '../game/alertness';
 
 export type FigureRef = { kind: 'pc'; id: string } | { kind: 'npc'; id: string };
 export type BattleMode = null | 'move' | 'attack';
@@ -61,10 +62,12 @@ export function BattleCommand(p: Props) {
         <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.busy} onClick={() => p.act({ action: 'partySneak', on: false })}>Stop sneaking</button>
         <span className="ml-2 border-l border-ink-700 pl-2" />
         <button type="button" className={`btn px-2 py-0.5 ${p.aiOn ? 'btn-gold' : 'btn-ghost'}`} aria-pressed={!!p.aiOn} disabled={p.busy} title="Enemy AI: NPCs move, attack and end their turns by themselves (each by its tactic and mood – set per creature in its bar). Off: you steer them." onClick={() => p.act({ action: 'ai', on: !p.aiOn })} data-testid="ai-toggle">🤖 Enemy AI: {p.aiOn ? 'on' : 'off'}</button>
+        {!encounter && snapshot.alert && <button type="button" className={`btn px-2 py-0.5 ${snapshot.alert.off ? 'btn-ghost' : 'btn-gold'}`} aria-pressed={!snapshot.alert.off} disabled={p.busy} title="Before the fight: enemies look and listen with every move of the party. By their temper they attack, hide or run – initiative starts by itself. Off: nothing happens until you start initiative." onClick={() => p.act({ action: 'alert', on: !!snapshot.alert!.off })} data-testid="alert-toggle">👂 Enemies notice: {snapshot.alert.off ? 'off' : 'on'}</button>}
         {p.view !== 'all' && <span className="text-marble-500">grey hexes are out of sight{p.view.startsWith('pc-') || !VIEW_LABEL[p.view] ? '' : ' for everyone in this group'}</span>}
       </div>
 
       <StealthAlerts snapshot={snapshot} busy={p.busy} act={p.act} />
+      {!encounter && <Tension snapshot={snapshot} />}
 
       {!!reactions.length && (
         <ul className="space-y-1" aria-label="Reaction prompts" data-testid="gm-reactions">
@@ -128,6 +131,22 @@ export function BattleCommand(p: Props) {
         </div>
       )}
     </section>
+  );
+}
+
+/** APEX 3.3 – before the fight: which enemies have noticed something, and which characters hear whom. */
+function Tension({ snapshot }: { snapshot: SceneSnapshot }) {
+  const a = snapshot.alert, figs = snapshot.figures ?? [];
+  if (!a || a.off) return null;
+  const name = (id: string) => figs.find((f) => f.id === id || f.tokenId === id)?.name ?? 'somebody';
+  const wary = Object.entries(a.level).filter(([id, n]) => n > 0 && figs.some((f) => f.id === id)).sort((x, y) => y[1] - x[1]);
+  const heard = new Map<string, string[]>(); for (const h of a.heard) heard.set(h.by, [...new Set([...(heard.get(h.by) ?? []), name(h.from)])]);
+  if (!wary.length && !heard.size) return null;
+  return (
+    <div className="space-y-0.5 rounded border border-red-400/30 bg-red-500/5 px-2 py-1" data-testid="tension" aria-label="Tension">
+      {wary.slice(0, 6).map(([id, n]) => { const t = a.temper[id] ?? 'watchful', w = waryText({ level: n, temper: t }); return <div key={id} className="flex items-center gap-2"><b style={{ color: w.color }}>{w.text}</b><span className="text-marble-100">{name(id)}</span><span className="text-marble-400">{TEMPER_LABEL[t]}</span></div>; })}
+      {[...heard].map(([by, list]) => <div key={by} className="text-marble-300">👂 {name(by)} hears {list.join(', ')}</div>)}
+    </div>
   );
 }
 

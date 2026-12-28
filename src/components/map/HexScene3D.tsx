@@ -49,6 +49,7 @@ import { dirAngle, facing, isWall, isWallish, linksOf, standsOn } from '../../ca
 import { biomeHasSky, biomeOf, buildBackdrop, landColour, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
+import { rimEdges, waryText, type HeardView, type Wary } from '../../game/alertness';
 import { fromPixel } from '../../game/hex';
 import { individualOf, sceneTone } from '../../game/individual';
 import { applyCoat } from './coat3d';
@@ -100,7 +101,7 @@ interface Props {
   /** APEX 2.5 – time of day (hours), weather, season and snow of the scene. */
   env?: { /** APEX 3.3 – light the GM set by hand; the time of day only counts without it. */ light?: 'bright' | 'dim' | 'dark'; hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
   /** APEX 2.4 – sneaking: awareness rings of the opponents and (GM) spotted / heard marks. */
-  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
+  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
   /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
   ghosts?: MapGhost[];
   items?: GroundThing[];
@@ -969,6 +970,7 @@ export default function HexScene3D(p: Props) {
     if (!t) return;
     if (!stealthGroup.current) { stealthGroup.current = new THREE.Group(); t.scene.add(stealthGroup.current); }
     const grp = stealthGroup.current;
+    if (grp.parent !== t.scene) t.scene.add(grp); // the scene was built anew
     grp.children.forEach((o) => { o.traverse((c) => { const m = c as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material & { map?: THREE.Texture | null }; mat?.map?.dispose(); mat?.dispose?.(); }); });
     grp.clear();
     const st = p.stealth;
@@ -996,6 +998,27 @@ export default function HexScene3D(p: Props) {
         sp.scale.set(2.4, 0.6, 1); sp.position.set(c.x + rad * 0.7, groundAt(c.x + rad * 0.7, c.z - rad * 0.7) + 0.6, c.z - rad * 0.7); sp.renderOrder = 8;
         grp.add(sp);
       }
+      // APEX 3.3 – something is heard there: a red veil rises where the sight ends
+      const seenNow = (k: HexKey) => tiles.has(k) && (!p.fog || fogOf.get(k) === 'v');
+      for (const h of st.heard ?? []) {
+        const pos: number[] = [], al: number[] = [], up = 1.1 + h.near * 0.75;
+        for (const { k, d } of rimEdges(h.rim, seenNow)) {
+          const high = isWallish(tiles.get(k)!.id) ? 3.5 : 0, c = toWorld(center(parseKey(k))), a = (-Math.PI / 3) * d, y = top(k) + 0.04 + high, e1 = { x: c.x + Math.cos(a - Math.PI / 6), z: c.z + Math.sin(a - Math.PI / 6) }, e2 = { x: c.x + Math.cos(a + Math.PI / 6), z: c.z + Math.sin(a + Math.PI / 6) };
+          pos.push(e1.x, y, e1.z, e2.x, y, e2.z, e2.x, y + up, e2.z, e1.x, y, e1.z, e2.x, y + up, e2.z, e1.x, y + up, e1.z); al.push(1, 1, 0, 1, 0, 0);
+        }
+        if (!pos.length) continue;
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aA', new THREE.Float32BufferAttribute(al, 1));
+        const veil = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: anim.current.time, uK: { value: 0.4 + h.near * 0.18 }, uF: { value: 1.6 + h.near * 1.1 } },
+          vertexShader: 'attribute float aA; varying float vA; varying vec3 vP; void main(){ vA = aA; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: 'uniform float uT, uK, uF; varying float vA; varying vec3 vP; void main(){ float w = 0.75 + 0.25 * sin(uT * uF) + 0.12 * sin(vP.x * 2.1 + vP.z * 1.7 - uT * 2.0); gl_FragColor = vec4(vec3(1.0, 0.16, 0.08) * w, pow(vA, 1.6) * uK * w); }' }));
+        veil.renderOrder = 7; veil.userData.heard = h.near; grp.add(veil);
+      }
+      // APEX 3.3 (GM) – how much each enemy has noticed
+      for (const w of st.wary ?? []) {
+        const k = hexKey(hexAt(p.map, w)), c = toWorld(center(parseKey(k))), t2 = waryText(w);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(t2.text, t2.color, true), transparent: true, depthTest: false }));
+        sp.scale.set(3, 0.7, 1); sp.position.set(c.x, top(k) + ((w.alt ?? 0) / 5) * LEVEL + 3.7, c.z); sp.renderOrder = 9; grp.add(sp);
+      }
       for (const m of st.marks ?? []) {
         const k = hexKey(hexAt(p.map, m)); const c = toWorld(center(parseKey(k)));
         const y = top(k) + ((m.alt ?? 0) / 5) * LEVEL + 3.1;
@@ -1014,7 +1037,7 @@ export default function HexScene3D(p: Props) {
       }
     }
     dirty.current = true;
-  }, [stealthKey, tiles, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stealthKey, tiles, height, p.stealth?.heard?.length ? p.fog : '']); // eslint-disable-line react-hooks/exhaustive-deps
 
   // shadows are baked, not drawn every frame: re-bake when terrain, figures, phase or quality change
   useEffect(() => { if (three.current) three.current.renderer.shadowMap.needsUpdate = true; }, [tokenKey, tiles, height, p.phase, quality]);

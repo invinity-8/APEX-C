@@ -27,6 +27,7 @@ import { useHexViewport } from './useHexViewport';
 import { useFigurePictures } from './useFigurePictures';
 import { sceneTone } from '../../game/individual';
 import type { AwarenessRing, StealthMark } from '../../game/stealth';
+import { rimEdges, waryText, type HeardView, type Wary } from '../../game/alertness';
 
 import type { FigureLook, FigureSex } from '../../game/figure';
 
@@ -68,7 +69,7 @@ interface Props {
   turnIds?: string[];
   ghosts?: MapGhost[];
   items?: Array<{ id: string; name: string; x: number; y: number; mine?: boolean }>;
-  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
+  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
   map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
@@ -465,6 +466,8 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
             {selectedHex && byKey[selectedHex] && <HexOutline k={selectedHex} color="#e8d4a6" width={3} />}
             {hover && hover !== selectedHex && <HexOutline k={hover} color="rgba(255,255,255,0.75)" width={1.6} />}
             {tokens.filter((t) => t.torch).map((t) => { const c = center(hexAt(map, t)); return <circle key={`torch-${t.tokenId}`} cx={c.x} cy={c.y} r={HEX_SIZE * 8 * 1.6} fill="url(#scene-light-glow)" pointerEvents="none" opacity={phase === 'day' ? 0.2 : 0.85} />; })}
+            {stealth?.heard?.map((h, i) => <g key={`hr-${i}`} className={`heard-rim is-near-${h.near}`} pointerEvents="none" data-testid="heard-rim">{[13, 5].map((w) => <path key={w} strokeWidth={w} d={rimEdges(h.rim, (k) => !!byKey[k] && byKey[k].fog === 'visible').map(({ k, d }) => { const c = center(parseKey(k)), a = (-Math.PI / 3) * d, pt = (o: number) => `${(c.x + Math.cos(a + o) * HEX_SIZE).toFixed(1)},${(c.y + Math.sin(a + o) * HEX_SIZE).toFixed(1)}`; return `M${pt(-Math.PI / 6)}L${pt(Math.PI / 6)}`; }).join('')} />)}</g>)}
+            {stealth?.wary?.map((w) => { const c = center(hexAt(map, w)), t = waryText(w); return <text key={`wa-${w.id}`} x={c.x} y={c.y - HEX_SIZE * 1.05} textAnchor="middle" fontSize={13} fontWeight={700} fill={t.color} stroke="#000" strokeWidth={3} paintOrder="stroke" pointerEvents="none" data-testid="wary">{t.text}</text>; })}
             {stealth?.rings.map((r, i) => { const c = center(hexAt(map, r)); const rad = (r.ft / (map.unitsPerCell || 5)) * HEX_SIZE * Math.sqrt(3); return <g key={`st-${i}`} pointerEvents="none" data-testid="awareness-ring"><circle cx={c.x} cy={c.y} r={rad} fill={r.danger ? 'rgba(255,90,74,.05)' : 'none'} stroke={r.danger ? '#ff5a4a' : '#f3c86a'} strokeOpacity={0.75} strokeWidth={2} strokeDasharray={r.danger ? undefined : '9 7'} /><text x={c.x} y={c.y - rad - 4} textAnchor="middle" fontSize={10} fill={r.danger ? '#ff9a8a' : '#f3dc9a'} stroke="#000" strokeWidth={3} paintOrder="stroke">👁 {r.passive} · {r.ft} ft</text></g>; })}
             {[...items.reduce((m, it) => { const k = hexKey(hexAt(map, it)); return m.set(k, [...(m.get(k) ?? []), it]); }, new Map<HexKey, typeof items>())].map(([k, list]) => { const c = center(parseKey(k)), mine = list.some((i) => i.mine); return (
               <g key={`it-${k}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" data-testid="ground-item">

@@ -959,3 +959,16 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .hotbar-again > span { font-size: 1.1rem; line-height: 1; } .hotbar-again small { font-size: .55rem; text-transform: uppercase; letter-spacing: .08em; color: var(--color-gold-400); }
 .hotbar-again b { font-size: .6rem; line-height: 1.1; font-weight: 600; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .hotbar-again:hover { filter: brightness(1.2); }
+
+/* APEX 3.3 – noises at the rim of the sight */
+.heard-rim path { fill: none; stroke: #ff3a22; stroke-linecap: round; opacity: .35; }
+.heard-rim path + path { stroke: #ff8a6a; opacity: .9; }
+.heard-rim { animation: heard-pulse 2.6s ease-in-out infinite; }
+.heard-rim.is-near-2 { animation-duration: 1.8s; }
+.heard-rim.is-near-3 { animation-duration: 1.1s; }
+@keyframes heard-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .heard-rim { animation: none; } }
+.heard-legend { position: absolute; top: .6rem; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; flex-wrap: wrap; justify-content: center; gap: .15rem .7rem; max-width: min(34rem, calc(100% - 8rem)); padding: .3rem .8rem; border-radius: 1rem; border: 1px solid rgba(255,110,80,.55); background: rgba(34,12,10,.88); color: #ffd9cf; font: 500 .78rem/1.35 Inter, sans-serif; pointer-events: none; }
+.heard-legend i { color: #e8a595; font-style: normal; }
+.explore-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; padding: .3rem .55rem; border-radius: .6rem; border: 1px solid rgba(var(--apex-accent-rgb),.35); background: rgba(14,17,22,.75); }
+.explore-bar p { margin: 0; flex: 1 1 14rem; color: #b9b3a6; font-size: .74rem; line-height: 1.35; }

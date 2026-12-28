@@ -96,15 +96,15 @@ export const soundOf = (name: string, type: string): string => {
   if (has(/skeleton/)) return 'the click of dry bones';
   if (has(/ghost|specter|wraith|shadow|banshee|will-o/)) return 'a cold whisper';
   if (has(/ooze|pudding|jelly|slime|cube/)) return 'something wet dragging itself along';
-  if (has(/spider|insect|beetle|scorpion|centipede|ant\b|ankheg|swarm/)) return 'skittering of many legs';
+  if (has(/spider|insect|beetle|scorpion|centipede|\bants?\b|ankheg|swarm/)) return 'skittering of many legs';
   if (has(/snake|serpent|naga|yuan|lizard|crocodile/)) return 'hissing and scales over stone';
   if (has(/construct|golem|animated|gargoyle/)) return 'grinding of stone and metal';
   if (has(/wolf|dog|hound|hyena|jackal|worg|mastiff|fox/)) return 'growling and sniffing';
-  if (has(/bat|bird|raven|eagle|owl|hawk|vulture|harpy|griffon|stirge/)) return 'the beat of wings';
+  if (has(/\bbats?\b|bird|raven|eagle|\bowls?\b|hawk|vulture|harpy|griffon|stirge/)) return 'the beat of wings';
   if (has(/dragon|drake|wyvern/)) return 'a deep, slow breath';
   if (has(/giant|ogre|troll|ettin|cyclops/)) return 'heavy footsteps';
   if (has(/horse|deer|elk|goat|cow|sheep|boar|pig/)) return 'hooves and snorting';
-  if (has(/humanoid|goblin|orc|kobold|bandit|cult/)) return 'hushed voices and footsteps';
+  if (has(/humanoid|goblin|\borc|kobold|bandit|cult/)) return 'hushed voices and footsteps';
   if (has(/plant|fungus|myconid|treant/)) return 'creaking and rustling leaves';
   if (has(/beast/)) return 'rustling and heavy breathing';
   return 'something moving';
@@ -125,3 +125,13 @@ export function rimOf(from: Axial, to: Axial, visible: (k: HexKey) => boolean, s
 }
 /** What a player's map shows of the noises: no names, no ids, no places – only the rim, how near, and the sound. */
 export interface HeardView { rim: HexKey[]; near: 1 | 2 | 3; sound: string; search?: boolean }
+/** The edges of the rim that face the dark, as pairs of hex corners (hex size 1, relative to the map's middle). */
+export function rimEdges(rim: HexKey[], visible: (k: HexKey) => boolean): Array<{ k: HexKey; d: number }> {
+  return rim.flatMap((k) => neighbors(parseKey(k)).flatMap((n, d) => (visible(hexKey(n)) ? [] : [{ k, d }])));
+}
+/** GM: the attention of one enemy on the map. */
+export interface Wary { id: string; x: number; y: number; alt?: number; level: number; temper: Temper }
+export const waryText = (w: Pick<Wary, 'level' | 'temper'>) => {
+  const limit = LIMIT[w.temper], share = Number.isFinite(limit) ? w.level / limit : w.level / 100;
+  return { text: `${share >= 1 ? '❗' : w.level >= WARY ? '❓' : '👂'} ${Math.round(Math.min(1, share) * 100)} %`, color: share >= 0.8 ? '#ff6a4a' : w.level >= WARY ? '#ffd36a' : '#d8e0e8' };
+};
