@@ -23,7 +23,35 @@ export const canRig = (look: FigureLook) => !!rigData() && look.body !== 'skelet
 
 export interface RigFigure extends LowPolyFigure { mover: Mover; /** movements for this figure's weapon */ moves: { idle: string; guard: string; walk: string; strike: string[]; shoot: string; cast: string } }
 
+/** What is the same for everybody with this look (kept, so a wound does not mean sewing all clothes again). */
+interface Pattern { meshes: Array<[THREE.BufferGeometry, THREE.Material]>; bind: THREE.Matrix4[]; inverse: THREE.Matrix4[]; scale: number; height: number; headUp: number; pelvis0: number }
+const patterns = new Map<string, Pattern>(); const KEEP = 48;
+
 export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
+  const key = JSON.stringify(look); let p = patterns.get(key);
+  if (p) patterns.delete(key); else p = sew(look);
+  patterns.set(key, p); if (patterns.size > KEEP) patterns.delete(patterns.keys().next().value as string);
+  const rig = rigData()!, bones = BONES.map((n) => { const b = new THREE.Bone(); b.name = n; return b; }), body = new THREE.Group();
+  bones.forEach((b, i) => { const up = rig.parents[i], l = up < 0 ? p.bind[i].clone() : p.inverse[up].clone().multiply(p.bind[i]); l.decompose(b.position, b.quaternion, b.scale); (up < 0 ? body : bones[up]).add(b); });
+  const skeleton = new THREE.Skeleton(bones, p.inverse.map((m) => m.clone()));
+  for (const [g, m] of p.meshes) { const mesh = new THREE.SkinnedMesh(g, m); mesh.bind(skeleton, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; body.add(mesh); }
+  body.scale.setScalar(p.scale);
+  const group = new THREE.Group(); group.add(body);
+  const moves = movesFor(look, seed), mover = new Mover(rig, bones, new THREE.Vector3().setFromMatrixPosition(p.bind[0]), p.pelvis0, moves.idle, new Map(), (Math.abs(seed) % 97) / 97);
+  group.updateMatrixWorld(true);
+  const head = new THREE.Object3D(); head.position.set(0, p.headUp, 0); bones[boneIndex('Head')].add(head);
+  return { group, height: p.height, head, mover, moves };
+}
+
+/** How somebody stands and fights, by what is in the hands. */
+function movesFor(look: FigureLook, seed: number): RigFigure['moves'] {
+  const shield = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off), heavy = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'scythe'].includes(look.main), magic = ['staff', 'wand'].includes(look.main) || look.off === 'orb' || look.off === 'book', none = look.main === 'none', archer = look.main === 'bow';
+  if (look.body === 'zombie') return { idle: 'Zombie_Idle_Loop', guard: 'Zombie_Idle_Loop', walk: 'Zombie_Walk_Fwd_Loop', strike: ['Zombie_Scratch'], shoot: 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
+  return { idle: look.main === 'torch' || look.main === 'staff' ? 'Idle_Torch_Loop' : ['Idle_Loop', 'Idle_LookAround_Loop', 'Idle_Loop'][Math.floor(Math.abs(seed)) % 3], guard: archer || none ? 'Idle_Loop' : shield ? 'Idle_Shield_Loop' : look.main === 'staff' ? 'Idle_Torch_Loop' : magic ? 'Spell_Simple_Idle_Loop' : 'Sword_Idle', walk: 'Walk_Loop',
+    strike: none ? ['Punch_Cross'] : heavy ? ['Sword_Heavy_A', 'Sword_Attack'] : ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack'], shoot: archer ? 'Bow_Shoot' : magic ? 'Spell_Simple_Shoot' : 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
+}
+
+function sew(look: FigureLook): Pattern {
   const rig = rigData()!, H = heroParts(look), src: RigBody = rig.bodies[H.fem ? 'female' : 'male'];
   const { anc, build, mats } = H, shp = look.shape ?? {}, armoured = ['chain', 'scale', 'plate'].includes(look.torso);
   const at0 = (n: BoneName) => new THREE.Vector3().setFromMatrixPosition(src.bind[boneIndex(n)]);
@@ -128,7 +156,7 @@ export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
   const front = (y: number, side: number) => { let best = 0; for (const v of verts) if (v.arm < 0 && Math.abs(v.p.y - y) < 0.03 && Math.abs(v.p.x) < 0.05) best = side > 0 ? Math.max(best, v.p.z) : Math.min(best, v.p.z); return best; };
   const girth = (y: number) => { let x = 0; for (const v of verts) if (v.arm < 0 && Math.abs(v.p.y - y) < 0.025) x = Math.max(x, Math.abs(v.p.x)); return x; };
   const HIP = legs(hip), KNEE = pos('calf_l').y, WAIST = legs(waist);
-  const iP = boneIndex('pelvis'), iTL = boneIndex('thigh_l'), iTR = boneIndex('thigh_r'), iCL = boneIndex('calf_l'), iCR = boneIndex('calf_r'), iS = boneIndex('spine_03'), iS1 = boneIndex('spine_01');
+  const iP = boneIndex('pelvis'), iTL = boneIndex('thigh_l'), iTR = boneIndex('thigh_r'), iCL = boneIndex('calf_l'), iCR = boneIndex('calf_r'), iS = boneIndex('spine_03');
   /** Rings of cloth from `y0` to `y1`; `arc` < 2π leaves it open (coat in front, cloak round the back). */
   const cloth = (m: THREE.Material, y0: number, y1: number, r0: [number, number], r1: [number, number], o: { z0?: number; z1?: number; folds?: number; depth?: number; arc?: number; centre?: number; back?: boolean; hem?: number } = {}) => {
     const a = acc(m), rings = 12, seg2 = 36, arc = o.arc ?? Math.PI * 2, mid = o.centre ?? 0, grid: V[][] = [];
@@ -200,30 +228,13 @@ export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
   const upright = look.main === 'staff' || look.main === 'torch';
   inHand(H.main, archer || upright ? 'l' : 'r', archer ? Math.PI / 2 : 0); if (!archer) inHand(H.off, upright ? 'r' : 'l');
 
-  // ---------------------------------------------------------------- skeleton and meshes
-  const bones = BONES.map((n) => { const b = new THREE.Bone(); b.name = n; return b; });
-  const rootBone = new THREE.Group();
-  bones.forEach((b, i) => { const p = rig.parents[i], l = p < 0 ? bind[i].clone() : bind[p].clone().invert().multiply(bind[i]); l.decompose(b.position, b.quaternion, b.scale); if (p < 0) rootBone.add(b); else bones[p].add(b); });
-  const skeleton = new THREE.Skeleton(bones, bind.map((m) => m.clone().invert())), body3 = new THREE.Group(); body3.add(rootBone);
+  const meshes: Pattern['meshes'] = [];
   for (const [m, a] of accs) {
     if (!a.pos.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2)); g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(a.ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(a.jw, 4));
-    const mesh = new THREE.SkinnedMesh(g, m); mesh.bind(skeleton, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; body3.add(mesh);
+    meshes.push([g, m]);
   }
-  const S = anc.s * (1 + (shp.height ?? 0) * 0.07) * UNIT; body3.scale.setScalar(S);
-  const group = new THREE.Group(); group.add(body3);
-
-  // ---------------------------------------------------------------- how it stands and fights
-  const undead = look.body === 'zombie', shield = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off), heavy = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'scythe'].includes(look.main), magic = ['staff', 'wand'].includes(look.main) || look.off === 'orb' || look.off === 'book', none = look.main === 'none';
-  const calm = ['Idle_Loop', 'Idle_LookAround_Loop', 'Idle_Loop'][Math.floor(Math.abs(seed)) % 3];
-  const moves: RigFigure['moves'] = undead ? { idle: 'Zombie_Idle_Loop', guard: 'Zombie_Idle_Loop', walk: 'Zombie_Walk_Fwd_Loop', strike: ['Zombie_Scratch'], shoot: 'OverhandThrow', cast: 'Spell_Simple_Shoot' }
-    : { idle: look.main === 'torch' || look.main === 'staff' ? 'Idle_Torch_Loop' : calm, guard: archer ? 'Idle_Loop' : shield ? 'Idle_Shield_Loop' : magic ? 'Spell_Simple_Idle_Loop' : none ? 'Idle_Loop' : 'Sword_Idle', walk: 'Walk_Loop', strike: none ? ['Punch_Cross'] : heavy ? ['Sword_Heavy_A', 'Sword_Attack'] : ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack'], shoot: archer ? 'Bow_Shoot' : magic ? 'Spell_Simple_Shoot' : 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
-  const lean = new Map<number, THREE.Quaternion>(), bow = anc.hunch ?? 0;
-  if (bow && !undead) { lean.set(iS1, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), bow * 0.0)); }
-  const mover = new Mover(rig, bones, pos('pelvis'), pelvis.y, moves.idle, lean, (Math.abs(seed) % 97) / 97);
-  group.updateMatrixWorld(true);
-  const headPivot = new THREE.Object3D(); headPivot.position.set(0, H.hr * hs * 0.78, 0); bones[boneIndex('Head')].add(headPivot);
-  const height = (headBone.y + H.hr * hs * 0.78 + H.hatH) * S;
-  return { group, height, head: headPivot, mover, moves };
+  const scale = anc.s * (1 + (shp.height ?? 0) * 0.07) * UNIT, headUp = H.hr * hs * 0.78;
+  return { meshes, bind, inverse: bind.map((m) => m.clone().invert()), scale, headUp, pelvis0: pelvis.y, height: (headBone.y + headUp + H.hatH) * scale };
 }
 export type { HeroParts };
