@@ -4,16 +4,21 @@
  * by step; a wall drawn across a path leaves a door. Drawing: `linksOf` tells walls, fences, doors and bridges where
  * they continue, so both map views can join them. Pure and deterministic.
  */
-import { neighbors, hexKey, parseKey, type HexKey } from '../game/hex.js';
+import { neighbors, hexKey, hexesInRange, distance, parseKey, type Axial, type HexKey } from '../game/hex.js';
 import { decodeTiles, heightLookup, paintHexes, setHeights, tileSetOf, type HexSceneData, type TileId } from './hexScene.js';
 
+import { BACKED33, OPENINGS, STANDS33, WALL_KINDS } from './tiles33.js';
+
 const PATH = new Set(['dirt', 'cobbles', 'gravelpath']);
-const FLOOR = new Set(['stone', 'wood', 'marble', 'carpet', 'cavefloor', 'dirt', 'cobbles']);
-const WALLS = new Set(['wall', 'palisade', 'cavewall', 'citywall']);
-const OPENING: Record<string, TileId> = { wall: 'door', palisade: 'door', cavewall: 'cavefloor', citywall: 'gate', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'boardwalk', lilies: 'steppingstones', pit: 'bridge', lava: 'bridge', fence: 'fencegate', stonewall: 'fencegate', hedge: 'hedgearch', vines: 'fencegate' };
+const FLOOR = new Set(['darkwood', 'parquet', 'checkered', 'mosaic', 'terracotta', 'brickfloor', 'strawfloor', 'stone', 'wood', 'marble', 'carpet', 'cavefloor', 'dirt', 'cobbles']);
+const WALLS = new Set(['wall', 'palisade', 'cavewall', 'citywall', 'timberwall', 'logwall', 'crackedwall', 'window', 'stainedglass', 'portcullis']);
+/** Walls and everything set into them (doors, windows, bars): the border of a room. */
+const WALLISH = new Set([...WALLS, ...WALL_KINDS, ...OPENINGS, 'gate', 'bars', 'celldoor', 'tower', 'ruinwall', 'watergate', 'cottage', 'barn', 'timberhouse', 'townhouse', 'shop']);
+export const isWallish = (id: string) => WALLISH.has(id);
+const OPENING: Record<string, TileId> = { wall: 'door', timberwall: 'door', logwall: 'door', bars: 'celldoor', railing: 'fencegate', palisade: 'door', cavewall: 'cavefloor', citywall: 'gate', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'boardwalk', lilies: 'steppingstones', pit: 'bridge', lava: 'bridge', fence: 'fencegate', stonewall: 'fencegate', hedge: 'hedgearch', vines: 'fencegate' };
 /** What a way already here becomes when this is painted over it. */
-const ACROSS: Record<string, TileId> = { citywall: 'gate', wall: 'door', palisade: 'door', fence: 'fencegate', stonewall: 'fencegate', vines: 'fencegate', hedge: 'hedgearch', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'boardwalk', cavewall: 'minebeam' };
-const PASSAGE = new Set(['door', 'gate', 'bridge', 'stairs', 'fencegate', 'hedgearch', 'boardwalk', 'steppingstones', 'minebeam']);
+const ACROSS: Record<string, TileId> = { citywall: 'gate', wall: 'door', timberwall: 'door', logwall: 'door', bars: 'celldoor', palisade: 'door', fence: 'fencegate', stonewall: 'fencegate', vines: 'fencegate', hedge: 'hedgearch', deep: 'bridge', shallow: 'bridge', canalwater: 'bridge', swampwater: 'boardwalk', cavewall: 'minebeam' };
+const PASSAGE = new Set(['doubledoor', 'irondoor', 'archway', 'curtainway', 'celldoor', 'door', 'gate', 'bridge', 'stairs', 'fencegate', 'hedgearch', 'boardwalk', 'steppingstones', 'minebeam']);
 const WATER = new Set(['deep', 'shallow', 'canalwater', 'swampwater']);
 export const isPath = (id: string | undefined) => !!id && PATH.has(id);
 
@@ -23,7 +28,7 @@ export function smartTile(now: string | undefined, painted: TileId): TileId {
   if (PATH.has(painted)) return PASSAGE.has(now) ? now : OPENING[now] ?? painted;
   // rails lead on like a path: over water on a bridge, through rock under a beam
   if (painted === 'rails') return now === 'cavewall' || now === 'wall' ? 'minebeam' : WATER.has(now) || now === 'pit' ? 'bridge' : painted;
-  if (PATH.has(now) || now === 'door' || now === 'gate' || now === 'fencegate' || now === 'hedgearch') return ACROSS[painted] ?? painted;
+  if (PATH.has(now) || now === 'door' || OPENINGS.includes(now) && now !== 'window' && now !== 'stainedglass' && now !== 'crackedwall' || now === 'gate' || now === 'fencegate' || now === 'hedgearch') return ACROSS[painted] ?? painted;
   if (now === 'rails') return ACROSS[painted] ? (painted === 'wall' || painted === 'palisade' || painted === 'cavewall' ? 'minebeam' : ACROSS[painted]) : painted;
   // a stream through a wall: a barred arch; a wall across a stream the same
   if (WATER.has(painted) && (now === 'wall' || now === 'citywall' || now === 'watergate')) return 'watergate';
@@ -58,13 +63,13 @@ export function smartPaint(data: HexSceneData, keys: HexKey[], tile: TileId): He
 type Ground = { id: string; cost: number | null } | undefined;
 export type Look = (k: HexKey) => Ground;
 /** Tiles that join up with others of the same family. */
-const FAMILY: Record<string, string> = { fence: 'fence', palisade: 'wall', wall: 'wall', cavewall: 'wall', citywall: 'wall', tower: 'wall', gate: 'wall', door: 'wall', ruinwall: 'wall', pillar: 'wall', hedge: 'hedge', stonewall: 'low', timberhouse: 'wall', townhouse: 'wall', watergate: 'wall', fencegate: 'fence', hedgearch: 'hedge', cottage: 'wall', barn: 'wall', shop: 'wall' };
+const FAMILY: Record<string, string> = { fence: 'fence', palisade: 'wall', wall: 'wall', cavewall: 'wall', citywall: 'wall', tower: 'wall', gate: 'wall', door: 'wall', ruinwall: 'wall', pillar: 'wall', hedge: 'hedge', stonewall: 'low', timberhouse: 'wall', townhouse: 'wall', watergate: 'wall', fencegate: 'fence', hedgearch: 'hedge', cottage: 'wall', barn: 'wall', shop: 'wall', timberwall: 'wall', logwall: 'wall', doubledoor: 'wall', irondoor: 'wall', archway: 'wall', curtainway: 'wall', portcullis: 'wall', window: 'wall', stainedglass: 'wall', crackedwall: 'wall', bars: 'wall', celldoor: 'wall', railing: 'low' };
 /** Do these two run into each other? Fences, low walls and hedges end at walls and houses; a garden gate fits all three. */
 const joins = (me: string, other: string) => { const a = FAMILY[me], b = FAMILY[other]; return !!a && !!b && (a === b || (a !== 'wall' && b === 'wall') || ((me === 'fencegate' || me === 'hedgearch' || other === 'fencegate' || other === 'hedgearch') && a !== 'wall' && b !== 'wall')); };
 /** Things that stand in the line of a wall, and things that lie along a way. */
-const IN_LINE = new Set(['door', 'gate', 'fencegate', 'hedgearch', 'watergate']);
+const IN_LINE = new Set([...OPENINGS, 'celldoor', 'door', 'gate', 'fencegate', 'hedgearch', 'watergate']);
 const ALONG = new Set(['bridge', 'pier', 'rails', 'minecart', 'boardwalk', 'minebeam', 'steppingstones']);
-export const JOINED = new Set(['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier']);
+export const JOINED = new Set(['timberwall', 'logwall', 'bars', 'celldoor', 'railing', ...OPENINGS, 'fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier']);
 /** Screen angle of a direction (0 = east, clockwise because y points down). */
 export const dirAngle = (d: number) => (-Math.PI / 3) * d;
 
@@ -96,10 +101,11 @@ export function linksOf(look: Look, k: HexKey): { links: number[]; angle: number
 /** Directions in which a neighbour passes the test. */
 export const beside = (look: Look, k: HexKey, test: (id: string) => boolean): number[] => neighbors(parseKey(k)).flatMap((n, d) => { const t = look(hexKey(n)); return t && test(t.id) ? [d] : []; });
 /** APEX 3.2 – things that stand on a floor: they take the ground of what is around them (a pillar on marble, a barrel on grass). */
-const STANDS = new Set('pillar statue table crates barrels bed altar brazier campfire counter bookshelf chest hearth forge weaponrack throne sarcophagus cage urns stall fountain lamppost bench planter banner well cart woodpile trough scarecrow dummy totem shrine tent bedroll ladder signpost brokenpillar pedestal candelabra desk wardrobe alchemy cauldron winerack harp globe loom bath feasttable stools wartable coffin skullpile treasure chains eggs ritual lever portal laundry coop doghouse oven noticeboard handcart coveredwagon sundial obelisk lionstatue equestrian belltower pavilion yurt cookpot supplies stakes watchpost catapult ballista ram archerytarget weaponpile stocks gallows crystals stalagmite bones web circle mushrooms rug anthill nest fencegate gate hedgearch fence palisade hedge stonewall'.split(' '));
+const STANDS = new Set('pillar statue table crates barrels bed altar brazier campfire counter bookshelf chest hearth forge weaponrack throne sarcophagus cage urns stall fountain lamppost bench planter banner well cart woodpile trough scarecrow dummy totem shrine tent bedroll ladder signpost brokenpillar pedestal candelabra desk wardrobe alchemy cauldron winerack harp globe loom bath feasttable stools wartable coffin skullpile treasure chains eggs ritual lever portal laundry coop doghouse oven noticeboard handcart coveredwagon sundial obelisk lionstatue equestrian belltower pavilion yurt cookpot supplies stakes watchpost catapult ballista ram archerytarget weaponpile stocks gallows crystals stalagmite bones web circle mushrooms rug anthill nest fencegate gate hedgearch fence palisade hedge stonewall'.split(' ').concat(STANDS33));
 export const standsOn = (id: string) => STANDS.has(id);
+const ringAt = (c: Axial, d: number) => hexesInRange(c, d).filter((h) => distance(c, h) === d);
 /** Furniture that belongs with its back to a wall. */
-const BACKED = new Set('bookshelf wardrobe winerack alchemy desk bed hearth weaponrack throne chest loom counter altar forge banner coop laundry noticeboard oven harp portal'.split(' '));
+const BACKED = new Set('bookshelf wardrobe winerack alchemy desk bed hearth weaponrack throne chest loom counter altar forge banner coop laundry noticeboard oven harp portal'.split(' ').concat(BACKED33));
 /**
  * Which way a thing faces (rotation about the vertical, 0 = towards the viewer): away from the wall behind it, in a row
  * with its neighbours of the same kind, else on one of the six directions. null = as it comes.
@@ -108,8 +114,14 @@ export function facing(id: string, look: Look, k: HexKey, roll: number): number 
   if (!STANDS.has(id)) return null;
   const dirs = (test: (n: string) => boolean) => beside(look, k, test).map(dirAngle);
   const away = (l: number[]) => { const x = l.reduce((s, a) => s + Math.cos(a), 0), y = l.reduce((s, a) => s + Math.sin(a), 0); return Math.hypot(x, y) < 0.3 ? null : Math.atan2(-x, -y); };
-  if (BACKED.has(id)) { const w = away(dirs((n) => /wall|palisade|house|cottage|barn|shop/.test(n))); if (w !== null) return w; }
+  if (BACKED.has(id)) { const w = away(dirs((n) => isWallish(n) && !/door|archway|curtainway|^gate/.test(n))); if (w !== null) return w; }
   const row = dirs((n) => n === id);
+  // APEX 3.3 – pews look at the altar (or whoever preaches), chairs at the table next to them
+  if (id === 'pew' || id === 'chairs') {
+    const me = parseKey(k), goal = id === 'chairs' ? /table|desk|counter/ : /^(altar|pulpit|throne|bloodaltar|organ)$/; let to: { x: number; y: number } | null = null;
+    for (let d = 1; d <= (id === 'pew' ? 16 : 1) && !to; d++) for (const h of ringAt(me, d)) if (goal.test(look(hexKey(h))?.id ?? '')) { to = { x: h.q - me.q + (h.r - me.r) / 2, y: (h.r - me.r) * 0.866 }; break; }
+    if (to) { if (id === 'chairs') return Math.atan2(to.x, to.y); const a = row.length ? row[0] : Math.round(Math.atan2(to.y, to.x) / (Math.PI / 3) + 1.5) * (Math.PI / 3), f = Math.atan2(-Math.sin(a), Math.cos(a)); return Math.sin(f) * to.x + Math.cos(f) * to.y >= 0 ? f : f + Math.PI; }
+  }
   if (row.length) return Math.atan2(-Math.sin(row[0]), Math.cos(row[0])) + (roll > 0.5 && row.length < 2 ? Math.PI : 0);
   return Math.floor(roll * 6) * (Math.PI / 3) + Math.PI / 6;
 }

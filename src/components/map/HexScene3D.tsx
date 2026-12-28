@@ -34,11 +34,17 @@ import { actIcon, FX_COLOR } from './CombatFx';
 import { masonry } from './propMats';
 import { loadRig, rigData, type Mover } from './figureRig';
 import { beastsReady, loadBeasts } from './beastRig';
+import { loadProps, mergeKit, propsReady } from './kitProps';
+import { kitProp, type Ctx } from './props33';
+import { RUGS, buildRug, rugGroups } from './rugs3d';
+import { WALL_TALL } from './walls33';
+import { INDOOR, findBuildings } from '../../campaign/rooms';
 import { growOn, GROWS, rockLook } from './flora3d';
-import { buildHouse, clusters, isHouse } from './houses3d';
+import { mergeByMaterial } from './merge3d';
+import { buildHouse, buildRoof, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
-import { facing, isWall, standsOn } from '../../campaign/smartTiles';
+import { dirAngle, facing, isWall, isWallish, linksOf, standsOn } from '../../campaign/smartTiles';
 import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
@@ -55,7 +61,7 @@ const BASE = 0.35;
 const toWorld = (px: { x: number; y: number }) => ({ x: px.x / HEX_SIZE, z: px.y / HEX_SIZE });
 
 interface Props {
-  map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'mood'> & { nodes: MapNode[] };
+  map: Pick<SceneMap, 'roofs' | 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'mood'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
   gm?: boolean;
@@ -201,6 +207,7 @@ export default function HexScene3D(p: Props) {
     return out;
   }, [p.map.hex, p.fog]);
   // APEX 3.0 – the land is rebuilt when new ground is discovered; what is seen or only remembered is light (fog3d.ts)
+  const roofsKey = JSON.stringify(p.map.roofs ?? null);
   const knownKey = p.fog ? p.fog.replace(/[^.]/g, 'k') : '';
   const sightRef = useRef<SightFog | null>(null);
   // APEX 3.2 – the plants and rocks arrive a moment later; the map is built again with them
@@ -208,6 +215,11 @@ export default function HexScene3D(p: Props) {
   useEffect(() => (people ? undefined : loadRig(() => setPeople(true))), [people]);
   const [beasts, setBeasts] = useState(beastsReady());
   useEffect(() => (beasts ? undefined : loadBeasts(() => setBeasts(true))), [beasts]);
+  // APEX 3.3 – furniture and wares; roofs over rooms (open where someone is inside)
+  const [kit, setKit] = useState(propsReady);
+  useEffect(() => (kit ? undefined : loadProps(() => setKit(true))), [kit]);
+  const [roofs, setRoofs] = useState<'auto' | 'on' | 'off'>(() => { try { const v = localStorage.getItem('apex.3d.roofs'); if (v === 'on' || v === 'off') return v; } catch { /* private mode */ } return 'auto'; });
+  const roofList = useRef<Array<{ obj: THREE.Object3D; inside: Set<HexKey> }>>([]);
   const [plants, setPlants] = useState(natureReady);
   useEffect(() => (plants ? undefined : loadNature(() => setPlants(true))), [plants]);
   const top = (k: HexKey) => BASE + height(k) * LEVEL;
@@ -443,8 +455,17 @@ export default function HexScene3D(p: Props) {
     const known = new Set(keys);
     const lookAt = (k: HexKey) => (known.has(k) ? tiles.get(k) : undefined);
     const footing = new Map<HexKey, TileDef>();
-    for (const k of keys) if ((tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) || isHouse(tiles.get(k)!.id) || standsOn(tiles.get(k)!.id)) {
-      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !standsOn(x.id) && !/door|gate|water|shallow|stairs|table|bed|pier|bridge|boardwalk|rails|stones|minebeam|lilies/.test(x.id));
+    for (const k of keys) if (isThinWall(tiles.get(k)!.id, lookAt, k) || RUGS.has(tiles.get(k)!.id) || isHouse(tiles.get(k)!.id) || standsOn(tiles.get(k)!.id)) {
+      const floorsNear = (r: number) => hexesInRange(parseKey(k), r).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !standsOn(x.id) && !RUGS.has(x.id) && !isWallish(x.id) && !/door|gate|water|shallow|stairs|table|bed|pier|bridge|boardwalk|rails|stones|minebeam|lilies/.test(x.id));
+      let near = floorsNear(1).length ? floorsNear(1) : floorsNear(2);
+      // furniture takes the floor of its own room, never the land behind the wall
+      if (!isWallish(tiles.get(k)!.id)) {
+        const seen2 = new Set([k]); let ring2 = [k]; near = [];
+        for (let i = 0; i < 5 && !near.length && ring2.length; i++) { const next: HexKey[] = []; for (const a of ring2) for (const n of neighbors(parseKey(a)).map(hexKey)) { const x = lookAt(n); if (!x || seen2.has(n) || isWallish(x.id)) continue; seen2.add(n); next.push(n); if (x.cost !== null && !standsOn(x.id) && !RUGS.has(x.id) && !/water|shallow|stairs|pier|bridge|boardwalk|rails|stones|minebeam|lilies/.test(x.id)) near.push(x); } ring2 = next; }
+        if (!near.length) near = floorsNear(1);
+      }
+      // APEX 3.3 – under a house wall lies the land outside; the floor inside is laid up to the wall below
+      if (isThinWall(tiles.get(k)!.id, lookAt, k) && near.some((x) => !INDOOR.has(x.id))) near = near.filter((x) => !INDOOR.has(x.id));
       const count = (x: TileDef) => near.filter((y) => y.id === x.id).length;
       footing.set(k, near.sort((a, b) => count(b) - count(a) || a.id.localeCompare(b.id))[0] ?? tiles.get(k)!);
     }
@@ -468,7 +489,7 @@ export default function HexScene3D(p: Props) {
         const bed = water && !/bridge|pier/.test(tile.id);
         if (bed) { col.set(/deep|canal/.test(tile.id) ? '#3c5a55' : /swamp/.test(tile.id) ? '#4d5030' : '#a5946a'); if (recolor) recolor.color(col); }
         const ground = under ? surfaceOf(under.id) : bed ? 'earth' : fam;
-        cells.set(k, { top: under ? top(k) : bed ? top(k) - (/deep|canal/.test(tile.id) ? 0.62 : 0.34) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && !bed && (ground === 'grass' || ground === 'earth'), kind: kindOf(under?.id ?? tile.id), rank: rankOf(ground) });
+        cells.set(k, { top: under ? top(k) : bed ? top(k) - (/deep|canal/.test(tile.id) ? 0.62 : 0.34) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && !bed && (ground === 'grass' || ground === 'earth'), kind: kindOf(under?.id ?? tile.id), rank: under && isThinWall(tile.id, lookAt, k) ? 0 : rankOf(ground) });
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.userData.keys = list;
@@ -527,6 +548,22 @@ export default function HexScene3D(p: Props) {
     const terrain = buildTerrain(cells, LEVEL * 1.01, surfaceMat, wallMat, BASE - 0.6);
     terrainRef.current = terrain;
     for (const m of terrain.meshes.values()) t.dynamic.add(m);
+    // APEX 3.3 – floors run on to the wall: the inner part of every wall hex takes the floor of the room next to it
+    {
+      const inner = new Map<string, { pos: number[]; col: number[] }>(), fc = new THREE.Color();
+      for (const k of keys) {
+        if (!isThinWall(tiles.get(k)!.id, lookAt, k)) continue;
+        const ns = neighbors(parseKey(k)).map(hexKey), w = toWorld(center(parseKey(k))), cs = terrain.corners(k), y = top(k) + 0.014, links = new Set(linksOf(lookAt, k).links);
+        const inside = (d: number) => { const n = ns[(d + 6) % 6], t2 = footing.get(n) ?? lookAt(n); return t2 && !isWallish(lookAt(n)?.id ?? '') && INDOOR.has(t2.id) ? t2 : null; };
+        const lay = (f: TileDef, pts: Array<{ x: number; z: number }>) => { const fam = surfaceOf(f.id), b = inner.get(fam) ?? { pos: [], col: [] }; inner.set(fam, b); fc.set(f.fill); if (recolor) recolor.color(fc); for (const q of pts) { b.pos.push(q.x, y, q.z); b.col.push(fc.r, fc.g, fc.b); } };
+        for (let i = 0; i < 6; i++) {
+          const d = (6 - i) % 6, a = cs[i], b = cs[(i + 1) % 6], m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, own = inside(d);
+          if (own && !links.has(d)) lay(own, [w, b, a]);
+          else if (links.has(d) || !own) { const l = inside(d + 1), r = inside(d - 1); if (links.has(d)) { if (l && !links.has((d + 1) % 6)) lay(l, [w, m, a]); if (r && !links.has((d + 5) % 6)) lay(r, [w, b, m]); } }
+        }
+      }
+      for (const [fam, b] of inner) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); const m = new THREE.Mesh(g, surfaceMat(fam)); m.receiveShadow = true; t.dynamic.add(m); }
+    }
     // props of every tile: trees, pines, bushes, rocks, furniture, fires, ruins … (merged below)
     const props = new THREE.Group();
     // APEX 3.0 – props join up with their neighbours (only with known ground: nothing hidden shows)
@@ -547,14 +584,29 @@ export default function HexScene3D(p: Props) {
         if (GROWS.has(tile.id)) continue;
       }
       if (isHouse(tile.id)) continue; // whole houses below
+      if (kit && RUGS.has(tile.id)) continue; // laid as whole rugs below
       const joined = joinedProp(tile.id, look, k, rnd);
       if (joined?.userData.empty) continue;
       if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
-      const prop = tileProp(tile.id, tile.fill, rnd, anim.current);
+      const turn = joined ? (joined.userData.turn as number) : facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
+      const prop = kitProp(tile.id, rnd, anim.current, surroundings(tile.id, look, k, turn)) ?? tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
       prop.position.set(w.x, top(k), w.z);
-      prop.rotation.y = joined ? (joined.userData.turn as number) : facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
+      prop.rotation.y = turn;
       props.add(prop);
+    }
+    // APEX 3.3 – rugs that lie as one piece, and roofs over rooms that stand in the open
+    const spot = (k: HexKey) => { const w = toWorld(center(parseKey(k))); return { x: w.x, z: w.z, y: top(k) }; };
+    if (kit) for (const { id, group } of rugGroups(keys, look)) props.add(buildRug(id, group, spot, look, parseKey(group[0]).q * 7 + parseKey(group[0]).r * 13));
+    roofList.current = [];
+    const known3 = new Map(keys.map((k) => [k, tiles.get(k)!]));
+    const covered = [...findBuildings(known3).filter((b) => b.roof).map((b) => ({ all: [...b.rooms.flat(), ...b.walls.filter((k) => !isHouse(tiles.get(k)!.id))], inside: b.rooms.flat() })), ...(p.map.roofs ?? []).map((r) => ({ all: r.map(([q, rr]) => hexKey({ q, r: rr })), inside: r.filter((x) => x[2] !== 1).map(([q, rr]) => hexKey({ q, r: rr })) }))];
+    const roofed = new Set<HexKey>();
+    for (const b of covered) {
+      if (!b.all.length || b.all.some((k) => roofed.has(k))) continue; b.all.forEach((k) => roofed.add(k));
+      const eave = Math.max(...b.all.map((k) => BASE + height(k) * LEVEL)) + WALL_TALL, obj = mergeByMaterial(buildRoof(b.all, eave, parseKey(b.all[0]).q * 31 + b.all.length));
+      obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = sight.own(recolor ? recolor.material(m.material as THREE.Material) : m.material as THREE.Material); m.userData.roof = true; } });
+      t.dynamic.add(obj); roofList.current.push({ obj, inside: new Set(b.inside) });
     }
     // APEX 3.2 – neighbouring hexes of one kind of building are one house
     for (const group of clusters(keys.filter((k) => isHouse(tiles.get(k)!.id)), (a, b) => tiles.get(a)!.id === tiles.get(b)!.id && Math.abs(top(a) - top(b)) < 0.6)) props.add(buildHouse(tiles.get(group[0])!.id, group, Math.max(...group.map(top)), look, masonry()));
@@ -567,6 +619,7 @@ export default function HexScene3D(p: Props) {
     // APEX 2.5 – colour scheme / season also on the swaying crowns
     if (recolor) for (const o of anim.current.crowns) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => recolor.material(x)) : recolor.material(m.material); });
     for (const o of animated) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => sight.own(x)) : sight.own(m.material); });
+    const furniture = mergeKit(props, (m) => sight.own(m)); if (furniture) t.dynamic.add(furniture);
     const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
     props.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -743,7 +796,7 @@ export default function HexScene3D(p: Props) {
     if (!wait) { build(); return; }
     const timer = window.setTimeout(build, wait);
     return () => window.clearTimeout(timer);
-  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, nodesKey, plants, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, nodesKey, plants, beasts, kit, roofsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!p.map.hex) return;
@@ -865,6 +918,13 @@ export default function HexScene3D(p: Props) {
     t.renderer.shadowMap.needsUpdate = true;
     redraw();
   }, [tokenKey, height, p.phase, quality, people, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
+  // APEX 3.3 – a roof opens when someone of the party is under it (players: when they see inside); the GM can lift all roofs
+  const under = JSON.stringify((p.tokens ?? []).filter((tk) => !tk.enemy || tk.tokenId === p.selectedTokenId || p.turnIds?.includes(tk.tokenId)).map((tk) => hexKey(hexAt(p.map, tk))));
+  useEffect(() => {
+    const at = new Set(JSON.parse(under) as HexKey[]);
+    for (const r of roofList.current) r.obj.visible = roofs === 'on' || (roofs === 'auto' && ![...r.inside].some((k) => at.has(k) || (p.fog !== undefined && !p.gm && fogOf.get(k) === 'v')));
+    dirty.current = true;
+  }, [under, roofs, fogOf, tiles, height, kit, roofsKey, plants, quality, nodesKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 3.0: last-seen figures (grey) and things on the ground
   const groundLayer = useRef<GroundLayer | null>(null);
   const groundKey = JSON.stringify([(p.ghosts ?? []).map((x) => [x.token.tokenId, Math.round(x.token.x), Math.round(x.token.y), x.ago]), p.items ?? []]);
@@ -1421,6 +1481,7 @@ export default function HexScene3D(p: Props) {
           <FigureHoverCard tokens={(p.tokens ?? []).filter((t) => hexKey(hexAt(p.map, t)) === hover)} />
         </div>
       )}
+      {roofList.current.length > 0 && <button type="button" className="absolute right-2 top-[4.4rem] z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300 hover:text-gold-200" title="Roofs: open where the party is · always shown · always lifted" onClick={() => { const v = roofs === 'auto' ? 'off' : roofs === 'off' ? 'on' : 'auto'; setRoofs(v); try { localStorage.setItem('apex.3d.roofs', v); } catch { /* private mode */ } }} data-testid="roofs">⌂ {roofs === 'auto' ? 'roofs' : roofs === 'on' ? 'roofs on' : 'roofs off'}</button>}
       <details className="absolute right-2 top-11 z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" aria-label="3D quality">
         <summary className="cursor-pointer list-none text-right" title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ {quality}</summary>
         <div className="flex flex-col gap-0.5 py-0.5" role="group">
@@ -1726,4 +1787,14 @@ function textTexture(text: string, color: string, big: boolean): THREE.Texture {
   g.fillStyle = color; g.fillText(text, 256, 66);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** APEX 3.3 – what a piece of furniture needs to know: how far the wall behind it is, and whether its row goes on. */
+function surroundings(id: string, look: (k: HexKey) => TileDef | undefined, k: HexKey, turn: number): Ctx {
+  const ns = neighbors(parseKey(k)).map(hexKey), at = (a: number) => (d: number) => Math.cos(dirAngle(d) - a);
+  const behind = [0, 1, 2, 3, 4, 5].filter((d) => at(-turn - Math.PI / 2)(d) > 0.8 && isWallish(look(ns[d])?.id ?? ''));
+  const thick = (d: number) => { const n = ns[d], t = look(n)!.id; return !isThinWall(t, look, n) ? null : t === 'timberwall' ? 0.19 : t === 'logwall' ? 0.22 : 0.41; };
+  const back = behind.length ? Math.min(...behind.map((d) => { const t = thick(d); return t === null ? 0.87 : (behind.length > 1 ? 1.5 : 1.732) - t; })) : 0;
+  const same = (a: number) => [0, 1, 2, 3, 4, 5].some((d) => at(a)(d) > 0.95 && look(ns[d])?.id === id);
+  return { back, left: same(-turn + Math.PI), right: same(-turn) };
 }

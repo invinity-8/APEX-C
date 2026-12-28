@@ -12,6 +12,7 @@
  *  - a compact label (name, life bar, effect icons) floats above each figure.
  */
 import { TILES32 } from '../../campaign/tiles32';
+import { TILES33 } from '../../campaign/tiles33';
 import type { Mover } from './figureRig';
 import type { RigFigure } from './rigHero';
 import * as THREE from 'three';
@@ -358,6 +359,8 @@ const texCache = new Map<string, THREE.Texture>();
 /** Texture family of a tile's top surface. */
 const FILL32: Record<string, string> = { '#8a5f36': 'planks', '#8d8a83': 'flag', '#5a544c': 'cave', '#8a8580': 'cobbles', '#8a6f4a': 'earth', '#6a5236': 'earth', '#d6bd85': 'smooth', '#c9b178': 'smooth', '#6a5a3a': 'earth', '#6a3a4a': 'planks', '#7a5a3a': 'earth', '#8f8a78': 'earth', '#4a3a5e': 'flag', '#77736c': 'grass', '#5f7a45': 'grass' };
 const SURF32 = new Map(TILES32.map((t) => [t[0], FILL32[t[4]] ?? 'grass']));
+const FLOOR33: Record<string, string> = { darkwood: 'planks', parquet: 'parquet', checkered: 'checker', mosaic: 'mosaic', terracotta: 'terracotta', brickfloor: 'brick', strawfloor: 'straw' };
+for (const t of TILES33) SURF32.set(t[0], FLOOR33[t[0]] ?? FILL32[t[4]] ?? (/cloth|7a|8a4|4a5a/.test(t[4]) ? 'planks' : 'grass'));
 export const surfaceOf = (id: string): string => SURF32.get(id) ?? (['cavefloor', 'rubble', 'rocks'].includes(id) ? 'cave' : ['stone', 'citywall', 'tower', 'hearth', 'forge', 'sarcophagus', 'bones', 'cage', 'throne'].includes(id) ? 'flag' : ['wood', 'bridge', 'pier', 'counter', 'bookshelf', 'chest', 'weaponrack', 'barn', 'cottage'].includes(id) ? 'planks' : ['cobbles', 'townhouse', 'timberhouse', 'shop', 'gate', 'stall', 'fountain', 'lamppost', 'bench', 'planter', 'grate', 'banner', 'well'].includes(id) ? 'cobbles' : id === 'marble' ? 'marble' : id === 'carpet' ? 'carpet' : ['sand', 'snow', 'ice'].includes(id) ? 'smooth' : ['dirt', 'mud', 'rubble', 'veggies', 'cart', 'woodpile', 'haystack', 'wheat', 'windmill', 'signpost', 'trough'].includes(id) ? 'earth' : 'grass');
 export function surfaceTexture(kind: string): THREE.Texture {
   const hit = texCache.get(kind);
@@ -384,6 +387,21 @@ export function surfaceTexture(kind: string): THREE.Texture {
     for (let i = 0; i < 120; i++) { g.strokeStyle = `rgba(90,60,30,${0.15 + rnd() * 0.15})`; g.beginPath(); const x = rnd() * 256; g.moveTo(x, 0); g.lineTo(x + (rnd() - 0.5) * 6, 256); g.stroke(); }
   } else if (kind === 'cobbles') {
     for (let i = 0; i < 70; i++) { const v = 190 + Math.floor(rnd() * 55); g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, 14 + rnd() * 8, 11 + rnd() * 6, rnd() * 3, 0, Math.PI * 2); g.fill(); g.strokeStyle = 'rgba(60,60,60,0.55)'; g.lineWidth = 2.5; g.stroke(); }
+  } else if (kind === 'parquet') {
+    // herringbone: short boards laid at right angles
+    g.fillStyle = '#c9b08a'; g.fillRect(0, 0, 256, 256); const bw = 16, bl = 64;
+    for (let y = -4; y < 20; y++) for (let x = -4; x < 8; x++) for (const side of [0, 1]) { const v = 200 + rnd() * 50; g.save(); g.translate(x * bl + (y % 4) * bw + (side ? bl : 0), y * bw); if (side) g.rotate(Math.PI / 2); for (const ox of [0]) { g.fillStyle = `rgb(${v},${v - 14},${v - 34})`; g.fillRect(ox + 0.7, 0.7, bl - 1.4, bw - 1.4); for (let i = 0; i < 4; i++) { g.fillStyle = `rgba(90,60,30,${rnd() * 0.16})`; g.fillRect(ox + 2, 2 + i * 3.4, bl - 4, 0.8); } } g.restore(); }
+  } else if (kind === 'checker') {
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const dark = (x + y) % 2, v = dark ? 62 + rnd() * 14 : 238 + rnd() * 14; g.fillStyle = `rgb(${v},${v - 3},${v - 8})`; g.fillRect(x * 64, y * 64, 64, 64); g.strokeStyle = 'rgba(70,64,56,.55)'; g.lineWidth = 1.5; g.strokeRect(x * 64 + 0.7, y * 64 + 0.7, 62.6, 62.6); for (let i = 0; i < 3; i++) { g.strokeStyle = dark ? 'rgba(200,195,185,.10)' : 'rgba(120,112,100,.16)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x * 64 + rnd() * 64, y * 64); g.bezierCurveTo(x * 64 + rnd() * 64, y * 64 + 20, x * 64 + rnd() * 64, y * 64 + 40, x * 64 + rnd() * 64, y * 64 + 64); g.stroke(); } }
+  } else if (kind === 'mosaic') {
+    g.fillStyle = '#6f675a'; g.fillRect(0, 0, 256, 256); const pal = ['#f0e8d6', '#e2d3b2', '#4f7f98', '#a8523c', '#d8b25a', '#3a4f5f'];
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const dx = (x % 16) - 7.5, dy = (y % 16) - 7.5, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx), c = r > 7.6 ? pal[1] : r > 6.4 ? pal[2] : r > 5.2 ? pal[0] : r > 2.4 ? (Math.sin(a * 8) > 0 ? pal[3] : pal[4]) : pal[5]; g.fillStyle = c; g.globalAlpha = 0.86 + rnd() * 0.14; g.fillRect(x * 8 + 0.6, y * 8 + 0.6, 6.8, 6.8); } g.globalAlpha = 1;
+  } else if (kind === 'terracotta') {
+    g.fillStyle = '#a49a8e'; g.fillRect(0, 0, 256, 256); for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) { const v = 205 + rnd() * 48; g.fillStyle = `rgb(${v},${v - 8},${v - 14})`; g.beginPath(); g.roundRect(x * 42.67 + 1.4, y * 42.67 + 1.4, 39.8, 39.8, 3); g.fill(); g.fillStyle = 'rgba(255,240,225,.14)'; g.fillRect(x * 42.67 + 4, y * 42.67 + 3, 34, 3); } soft(20, 14, 40, 0.10, 0.10);
+  } else if (kind === 'brick') {
+    g.fillStyle = '#b9b0a4'; g.fillRect(0, 0, 256, 256); for (let y = 0; y < 12; y++) for (let x = -1; x < 6; x++) { const v = 190 + rnd() * 60; g.fillStyle = `rgb(${v},${v - 10},${v - 16})`; g.fillRect(x * 51.2 + (y % 2) * 25.6 + 1.2, y * 21.33 + 1.2, 48.8, 18.9); } soft(24, 12, 36, 0.14, 0.08);
+  } else if (kind === 'straw') {
+    soft(30, 20, 50, 0.12, 0.12); for (let i = 0; i < 900; i++) { const x = rnd() * 256, y = rnd() * 256, a = rnd() * 6.283, l = 8 + rnd() * 18, v = rnd() > 0.35 ? '255,240,190' : '110,85,40'; g.strokeStyle = `rgba(${v},${0.35 + rnd() * 0.4})`; g.lineWidth = 1 + rnd(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
   } else if (kind === 'marble') {
     g.fillStyle = '#fafafa'; g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 14; i++) { g.strokeStyle = `rgba(150,150,160,${0.2 + rnd() * 0.3})`; g.lineWidth = 1 + rnd() * 2; g.beginPath(); let x = rnd() * 256, y = 0; g.moveTo(x, y); while (y < 256) { x += (rnd() - 0.5) * 30; y += 12; g.lineTo(x, y); } g.stroke(); }

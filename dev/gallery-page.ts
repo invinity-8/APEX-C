@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { TILESETS, tileDef } from '../src/campaign/hexScene';
 import { tileProp } from '../src/components/map/world3d';
+import { hasRecipe, kitProp } from '../src/components/map/props33';
+import { loadProps, mergeKit } from '../src/components/map/kitProps';
+import { BACKED33 } from '../src/campaign/tiles33';
 import { buildLowPoly } from '../src/components/map/lowpoly';
 import { FIGURE_PRESETS, lookFromPreset } from '../src/game/figure';
 
@@ -20,6 +23,9 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
     for (const c of (ids[0] === 'species' ? Object.keys(S.SPECIES) : ids.length ? ids : Object.keys(C.CREATURES)).map((id) => ({ id })).filter(() => true)) { const m = C.buildCreature(c.id, undefined, false); if (m) { if (move && m.mover) { m.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) m.mover.update(Number(at ?? 1) / 20); } const g = new THREE.Group(); g.add(m.group); m.group.updateMatrixWorld(true); const bx = new THREE.Box3(); m.group.traverse((o) => { const q = o as THREE.SkinnedMesh; if (q.isSkinnedMesh) { q.computeBoundingBox(); bx.union(q.boundingBox!.clone().applyMatrix4(q.matrixWorld)); } else if ((o as THREE.Mesh).isMesh) bx.expandByObject(o); }); const z = bx.getSize(new THREE.Vector3()); m.group.scale.multiplyScalar(2.3 / Math.max(Math.min(z.x, z.z * 1.3), z.y, z.z)); m.group.rotation.y = 0.75; g.userData.h = 1.7; items.push({ name: c.id, obj: g }); } }
   } else if (what === 'tiles') {
+    await new Promise<void>((ok) => { loadProps(ok); });
+    // “kit:2/4” – the second quarter of the tiles built from the packs
+    const part = /^kit:(\d+)\/(\d+)$/.exec(ids[0] ?? ''); if (part) { const l = TILESETS.battle.filter((t) => hasRecipe(t.id)).map((t) => t.id), n = Math.ceil(l.length / Number(part[2])); ids = l.slice((Number(part[1]) - 1) * n, Number(part[1]) * n); }
     for (const t of TILESETS.battle) {
       if (ids.length && !ids.includes(t.id)) continue;
       const variants = ids.length && ids.length < 12 ? 4 : 1;
@@ -28,7 +34,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
         const g = new THREE.Group();
         const base = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.1, 6), new THREE.MeshStandardMaterial({ color: tileDef('battle', t.id)!.fill, roughness: 1 })); base.position.y = -0.05; base.receiveShadow = true;
         g.add(base);
-        const p = tileProp(t.id, t.fill, rnd, anim); if (p) { p.rotation.y = 0.5; g.add(p); } else if (!ids.length) continue;
+        const p = kitProp(t.id, rnd, anim, { back: 0, left: false, right: false }) ?? tileProp(t.id, t.fill, rnd, anim); if (p) { p.rotation.y = 0.42; g.add(p); if (BACKED33.includes(t.id)) { const w = new THREE.Mesh(new THREE.BoxGeometry(2, 2.9, 0.1), new THREE.MeshStandardMaterial({ color: '#cbbd9a' })); w.position.set(0, 1.45, -0.86); w.receiveShadow = true; const h = new THREE.Group(); h.rotation.y = 0.42; h.add(w); g.add(h); } g.updateMatrixWorld(true); const k = mergeKit(g); if (k) g.add(k); } else if (!ids.length) continue;
         items.push({ name: t.id, obj: g });
       }
     }

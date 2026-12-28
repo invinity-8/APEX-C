@@ -14,6 +14,8 @@ export interface SceneMap {
   palette?: ScenePalette;
   /** APEX 2.1 – 3D mood (light, sky, fog); absent = the time of day. */
   mood?: SceneMood;
+  /** APEX 3.3 – player view only (never stored): footprints of houses a player has seen from outside; [q, r, 1 = wall]. */
+  roofs?: Array<Array<[number, number, number]>>;
 }
 export function emptyMap(category: string): SceneMap {
   return { width: 1200, height: 800, grid: category === 'battle' ? 'square' : category === 'region' ? 'hex' : 'none', cell: 50,

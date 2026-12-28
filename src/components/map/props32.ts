@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { clothMat, masonry, std, stoneMat, woodMat } from './propMats';
 
 type R = (i: number) => number;
-interface Anim { crowns: THREE.Object3D[]; flames: THREE.Object3D[] }
-class Kit {
+export interface Anim { crowns: THREE.Object3D[]; flames: THREE.Object3D[] }
+export class Kit {
   g = new THREE.Group();
-  constructor(public r: R, private anim: Anim) {}
+  constructor(public r: R, public anim: Anim) {}
   put(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s: [number, number, number] = [1, 1, 1], to: THREE.Object3D = this.g) { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(...s); o.castShadow = o.receiveShadow = true; to.add(o); return o; }
   box(m: THREE.Material, w: number, h: number, d: number, x = 0, y = 0, z = 0, ry = 0, rz = 0, rx = 0) { return this.put(new THREE.BoxGeometry(w, h, d), m, x, y, z, rx, ry, rz); }
   cyl(m: THREE.Material, a: number, b: number, h: number, x = 0, y = 0, z = 0, rx = 0, rz = 0, n = 12) { return this.put(new THREE.CylinderGeometry(a, b, h, n), m, x, y, z, rx, 0, rz); }
