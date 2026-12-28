@@ -502,6 +502,8 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   const aiEncounter = shownScene && game.gmState?.sceneEncounters?.[shownScene.id]?.status === 'active' ? game.gmState.sceneEncounters[shownScene.id] : null;
   const aiActor = aiOn && aiEncounter ? activeActors(aiEncounter).find((a) => a.startsWith('npc-') && aiControlled(a.slice(4))) : undefined;
   const aiReaction = aiOn && (snapshot?.reactions ?? []).some((r) => r.reactor.kind === 'npc' && aiControlled(r.reactor.id));
+  // APEX 3.1 – a hex picked for a character's readied move
+  const [spotPick, setSpotPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
   const [aiTick, setAiTick] = useState(0);
   const aiSceneId = shownScene?.id;
   useEffect(() => {
@@ -1018,7 +1020,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
               turnIds={gmEncounter ? activeActors(gmEncounter).map((a) => a.slice(a.indexOf('-') + 1)) : undefined}
               gm
               selectedId={selected?.id ?? null}
-              onDestination={enemyMode ? enemyClick : placeMode ? placeToken : battleMode === 'move' && selected ? battleMove : undefined}
+              onDestination={spotPick ? (x, y) => { const q = spotPick; setSpotPick(null); q.done({ x, y }); } : enemyMode ? enemyClick : placeMode ? placeToken : battleMode === 'move' && selected ? battleMove : undefined}
               onFigureClick={figureClick}
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}
@@ -1028,18 +1030,19 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
                 <UndoPanel records={snapshot.undo ?? []} busy={busy} decide={(id, accept) => sceneTurn({ action: 'undoDecide', id, accept })} />
                 <SpawnMarkers sceneId={shownScene.id} markers={shownScene.map.nodes.filter((n) => n.kind === 'enemies')} busy={busy} onSpawned={(m) => { setNotice(m); }} />
                 <EncounterPanel sceneId={shownScene.id} partySizeDefault={Object.keys(snapshot.pcMovement ?? {}).length} library={[]} busy={busy} onPlaced={(m) => { setNotice(m); }} />
-                {selected?.kind === 'npc' && (() => { const npc = gmEnemies.find((e) => e.id === selected.id); return npc ? <NpcBar target={bar} snapshot={snapshot} encounter={gmEncounter} npc={npc} busy={busy} act={sceneTurn} aiOn={aiOn} library={enemyLibrary} attack={npcAttack} setAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} onTarget={(id) => battle.interaction.onTokenContext?.(id)} /> : null; })()}
+                {selected?.kind === 'npc' && (() => { const npc = gmEnemies.find((e) => e.id === selected.id); return npc ? <NpcBar key={npc.id} readied={game.gmState?.sceneReadied?.[shownScene.id]?.[`npc-${npc.id}`]} target={bar} snapshot={snapshot} encounter={gmEncounter} npc={npc} busy={busy} act={sceneTurn} aiOn={aiOn} library={enemyLibrary} attack={npcAttack} setAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} onTarget={(id) => battle.interaction.onTokenContext?.(id)} /> : null; })()}
                 {shownScene.category === 'battle' && shownScene.map.hex && (
               <BattleCommand snapshot={snapshot} encounter={gmEncounter} enemies={gmEnemies} view={view} setView={setView} selected={selected} setSelected={(r) => (setSelected(r), setAreaMode(null), setNpcAttack(0))} mode={battleMode} setMode={setBattleMode} busy={busy} act={sceneTurn} aiOn={aiOn} loadAttacks={loadAttacks} pcAttack={pcAttack} setPcAttack={setPcAttack} npcAttack={npcAttack} setNpcAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} adv={gmAdv} setAdv={setGmAdv} />
             )}
                 {shownScene.category === 'battle' && selected?.kind === 'pc' && (() => {
               const fig = (snapshot.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === selected.id);
               const mv = snapshot.pcMovement?.[selected.id];
-              const pcSnapshot = { ...snapshot, reactions: [], self: { [selected.id]: { effects: fig?.effects ?? [], concentration: fig?.concentration } } };
+              const pcReadied = game.gmState?.sceneReadied?.[shownScene.id]?.[`pc-${selected.id}`];
+              const pcSnapshot = { ...snapshot, reactions: [], self: { [selected.id]: { effects: fig?.effects ?? [], concentration: fig?.concentration, ...(pcReadied ? { readied: { ...pcReadied, label: pcReadied.label ?? 'attack', when: pcReadied.when ?? 'custom' } } : {}) } } };
               return (
                 <div data-testid="gm-pc-panel">
                   <p className="px-1 text-[11px] text-marble-400">Acting for <b className="text-gold-200">{fig?.name ?? 'character'}</b> – same panel as the player; right-click on the map like the player.</p>
-                  <PlayerCombat snapshot={pcSnapshot} encounter={gmEncounter} tokenId={selected.id} sheet={pcSheet} attacks={pcAttacksNow} myTurn={!!gmEncounter && isActiveActor(gmEncounter, `pc-${selected.id}`)} free={!gmEncounter} pending={busy} act={(input) => void sceneTurnP(input)} target={pcMenu} setTarget={setPcMenu} ready={pcReady} setReady={setPcReady} spellTargets={pcTargets} setSpellTargets={setPcTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} onTargetFigure={(id) => battle.interaction.onTokenContext?.(id)} barTarget={bar} onEndTurn={gmEncounter ? () => void sceneTurnP({ action: 'endTurn', encounterId: gmEncounter.id, turnSerial: gmEncounter.turnSerial ?? 0, actor: `pc-${selected.id}` }) : undefined} />
+                  <PlayerCombat pickSpot={(done) => { setSpotPick({ done }); setNotice('Click the hex to go to.'); }} snapshot={pcSnapshot} encounter={gmEncounter} tokenId={selected.id} sheet={pcSheet} attacks={pcAttacksNow} myTurn={!!gmEncounter && isActiveActor(gmEncounter, `pc-${selected.id}`)} free={!gmEncounter} pending={busy} act={(input) => void sceneTurnP(input)} target={pcMenu} setTarget={setPcMenu} ready={pcReady} setReady={setPcReady} spellTargets={pcTargets} setSpellTargets={setPcTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} onTargetFigure={(id) => battle.interaction.onTokenContext?.(id)} barTarget={bar} onEndTurn={gmEncounter ? () => void sceneTurnP({ action: 'endTurn', encounterId: gmEncounter.id, turnSerial: gmEncounter.turnSerial ?? 0, actor: `pc-${selected.id}` }) : undefined} />
                 </div>
               );
             })()}
@@ -1054,7 +1057,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
               turnIds={gmEncounter ? activeActors(gmEncounter).map((a) => a.slice(a.indexOf('-') + 1)) : undefined}
               gm
               selectedId={selected?.id ?? null}
-              onDestination={enemyMode ? enemyClick : placeMode ? placeToken : battleMode === 'move' && selected ? battleMove : undefined}
+              onDestination={spotPick ? (x, y) => { const q = spotPick; setSpotPick(null); q.done({ x, y }); } : enemyMode ? enemyClick : placeMode ? placeToken : battleMode === 'move' && selected ? battleMove : undefined}
               onFigureClick={figureClick}
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}

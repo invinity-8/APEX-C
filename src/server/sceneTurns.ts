@@ -24,6 +24,7 @@ import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, sheetOf, visionFor
 import { spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
 import { effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
+export { incapacitated };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
 import { areaHexes, parseArea, type AreaSpec } from '../campaign/hexArea.js';
@@ -33,6 +34,8 @@ import { addEnemy, enemyCarriesLight, setEnemyLight, setEnemySex, torchesOf, ene
 import { activeEncounter } from '../game/sceneTurns.js';
 import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup } from '../campaign/hexScene.js';
 import { continuePcMove, placePc } from './sceneMotion.js';
+import { consumeReady, prepareReady, readyOffer, readyOnAttack, readyOnMove, releaseReady } from './readyAction.js';
+import type { ReadiedAction } from '../game/ready.js';
 import { lineOfSight, sightRules } from '../campaign/hexVision.js';
 import { distance, hexKey } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
@@ -58,7 +61,7 @@ const d20 = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 20) + 1;
 
 type Mutation = (state: GameState) => { ok: true; state: GameState; message?: string } | { ok: false; error: string };
 
-async function mutate(user: AuthUser, repo: Repo, fn: Mutation): Promise<SceneResult> {
+export async function mutate(user: AuthUser, repo: Repo, fn: Mutation): Promise<SceneResult> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const stored = await repo.loadState(user.campaignId);
     if (!stored) return { status: 409, body: { error: 'The campaign has not been initialised yet.' } };
@@ -468,28 +471,13 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     });
   }
   if (v.action === 'ready') {
-    // Ready: uses the action now; the readied attack is released later with the reaction (until the next turn)
-    const who = sideOf(v.actor);
-    if (!who || !controls(user, who) || typeof v.trigger !== 'string') return { status: 400, body: { error: 'Invalid readied action.' } };
-    const attackIndex = Number.isSafeInteger(v.attackIndex) ? (v.attackIndex as number) : 0;
-    return mutate(user, repo, (s) => {
-      const r = takeStandardAction(s, sceneId, actorOf(who), nameOf(s, sceneId, who), 'ready', false, user.role === 'gm');
-      if (!r.ok) return r;
-      const serial = r.state.sceneEncounters?.[sceneId]?.turnSerial ?? 0;
-      r.state.sceneReadied = { ...(r.state.sceneReadied ?? {}), [sceneId]: { ...(r.state.sceneReadied?.[sceneId] ?? {}), [actorOf(who)]: { kind: 'attack', attackIndex, trigger: (v.trigger as string).trim().slice(0, 120) || 'when a creature comes into reach', readiedSerial: serial } } };
-      const text = `${nameOf(s, sceneId, who)} readies an attack: “${(v.trigger as string).trim().slice(0, 120)}”.`;
-      logCombat(r.state, sceneId, text);
-      return { ok: true, state: r.state, message: text };
-    });
+    return prepareReady(user, repo, scene, v);
   }
   if (v.action === 'release') {
-    // the trigger happened: the readied attack uses the reaction
-    const who = sideOf(v.actor), target = sideOf(v.target);
-    if (!who || !target) return { status: 400, body: { error: 'Invalid release.' } };
-    const stored = await repo.loadState(user.campaignId);
-    const ready = stored?.state.sceneReadied?.[sceneId]?.[actorOf(who)];
-    if (!ready) return { status: 409, body: { error: 'Nothing is readied.' } };
-    return strikeRequest(user, repo, scene, who, target, ready.attackIndex, false, v.adv, undefined, true);
+    // the trigger happened: the readied action uses the reaction
+    const who = sideOf(v.actor), target = v.target ? sideOf(v.target) : null;
+    if (!who || (v.target && !target)) return { status: 400, body: { error: 'Invalid release.' } };
+    return releaseReady(user, repo, scene, who, target, v);
   }
   if (v.action === 'condition') {
     // GM: add/remove a condition; players may only stand up from prone (it costs movement – the GM rules it)
@@ -661,7 +649,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
 }
 
 const die = (sides: number) => (crypto.getRandomValues(new Uint32Array(1))[0] % Math.max(1, sides)) + 1;
-const inReach = (map: SceneMap, from: { x: number; y: number; z?: number }, to: { x: number; y: number; z?: number }, reachFt: number, rangeFt?: number) => {
+export const inReach = (map: SceneMap, from: { x: number; y: number; z?: number }, to: { x: number; y: number; z?: number }, reachFt: number, rangeFt?: number) => {
   const d = feetBetween(map)(from, to);
   const sight = sightRules(map);
   const ground = groundFt(map);
@@ -673,9 +661,9 @@ const inReach = (map: SceneMap, from: { x: number; y: number; z?: number }, to: 
 // ---------------------------------------------------------------- combat actions (APEX 1.1)
 
 type Ctx = SceneViewContext & { sceneId?: string };
-type Side = { kind: 'pc'; tokenId: string } | { kind: 'npc'; id: string };
-const actorOf = (s: Side) => (s.kind === 'pc' ? pcActor(s.tokenId) : npcActor(s.id));
-const sideOf = (x: unknown): Side | null => {
+export type Side = { kind: 'pc'; tokenId: string } | { kind: 'npc'; id: string };
+export const actorOf = (s: Side) => (s.kind === 'pc' ? pcActor(s.tokenId) : npcActor(s.id));
+export const sideOf = (x: unknown): Side | null => {
   const o = x as { kind?: unknown; tokenId?: unknown; id?: unknown } | null;
   if (o?.kind === 'pc' && typeof o.tokenId === 'string' && o.tokenId.length <= 64) return { kind: 'pc', tokenId: o.tokenId };
   if (o?.kind === 'npc' && typeof o.id === 'string' && o.id.length <= 64) return { kind: 'npc', id: o.id };
@@ -683,7 +671,7 @@ const sideOf = (x: unknown): Side | null => {
 };
 
 /** Everybody on the battle map as rule figures (positions, side, melee reach). */
-async function battleFigures(ctx: Ctx, sceneId: string, map: SceneMap): Promise<Figure[]> {
+export async function battleFigures(ctx: Ctx, sceneId: string, map: SceneMap): Promise<Figure[]> {
   const state = ctx.state!;
   const pcs = await ctx.pcs!(sceneId, map);
   const ground = groundFt(map);
@@ -707,7 +695,7 @@ export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: 
 /** Ground height in feet under a point (5-ft levels). */
 const groundFt = (map: SceneMap) => { const h = heightLookup(map); return (p: { x: number; y: number }) => h(hexKeyAt(map, p)) * 5; };
 /** Feet between two points – 3D when they carry a height `z` (the larger of horizontal and vertical, APEX 1.9). */
-const feetBetween = (map: SceneMap) => { const ground = groundFt(map); return (a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }) => distance3d(distance(hexAt(map, a), hexAt(map, b)) * 5, a.z ?? ground(a), b.z ?? ground(b)); };
+export const feetBetween = (map: SceneMap) => { const ground = groundFt(map); return (a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }) => distance3d(distance(hexAt(map, a), hexAt(map, b)) * 5, a.z ?? ground(a), b.z ?? ground(b)); };
 
 /** Visual feedback of one attack roll (APEX 1.6). */
 const strikeFx = (strike: Pick<Strike, 'name' | 'kind' | 'damageType' | 'reachFt'>, attacker: Side | undefined, target: string, roll: { hit: boolean; crit?: boolean; damage: number }): Omit<SceneFx, 'id' | 'at'> => ({
@@ -718,7 +706,7 @@ const strikeFx = (strike: Pick<Strike, 'name' | 'kind' | 'damageType' | 'reachFt
 interface Strike { name: string; bonus: number; damage: { count: number; sides: number; mod: number }; reachFt: number; rangeFt?: number; label?: string; kind?: 'melee' | 'ranged' | 'spell'; damageType?: string; longRangeFt?: number; finesse?: boolean; /** the attack uses the inactive weapon set: switch to it */ switchSet?: boolean; /** APEX 3.0 – thrown: this item leaves the hand and lies on the map */ thrownItem?: string }
 
 /** Attack numbers of an attacker: a character's attack (equipment + sheet) or an NPC's attack. */
-async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | undefined): Promise<Strike | string> {
+export async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | undefined): Promise<Strike | string> {
   const state = ctx.state!;
   if (attacker.kind === 'npc') {
     const e = enemiesOf(state, ctx.sceneId!).find((x) => x.id === attacker.id && !x.defeated);
@@ -886,13 +874,13 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
   return { text, hit: roll.hit, apply: (s) => { const st = structuredClone(s); pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
 }
 
-const positionOf = (figures: Figure[], s: Side) => figures.find((f) => (s.kind === 'pc' ? f.kind === 'pc' && f.id === s.tokenId : f.kind === 'npc' && f.id === s.id));
-const nameOf = (state: GameState, sceneId: string, s: Side) => (s.kind === 'pc' ? state.tokens[s.tokenId]?.name : enemiesOf(state, sceneId).find((e) => e.id === s.id)?.name) ?? 'Creature';
+export const positionOf = (figures: Figure[], s: Side) => figures.find((f) => (s.kind === 'pc' ? f.kind === 'pc' && f.id === s.tokenId : f.kind === 'npc' && f.id === s.id));
+export const nameOf = (state: GameState, sceneId: string, s: Side) => (s.kind === 'pc' ? state.tokens[s.tokenId]?.name : enemiesOf(state, sceneId).find((e) => e.id === s.id)?.name) ?? 'Creature';
 
 /** Who may command an attacker: the GM always, a player only their own character. */
-const controls = (user: AuthUser, s: Side) => user.role === 'gm' || (s.kind === 'pc' && user.tokenIds.includes(s.tokenId));
+export const controls = (user: AuthUser, s: Side) => user.role === 'gm' || (s.kind === 'pc' && user.tokenIds.includes(s.tokenId));
 
-async function playerInScene(user: AuthUser, repo: Repo, sceneId: string) {
+export async function playerInScene(user: AuthUser, repo: Repo, sceneId: string) {
   return user.role === 'gm' || (await repo.sceneRuntime!.assignment(user.campaignId, user.id))?.scene_id === sceneId;
 }
 
@@ -900,7 +888,7 @@ async function playerInScene(user: AuthUser, repo: Repo, sceneId: string) {
  * An attack on the battle map: a character (player on its turn, or the GM) or an NPC (GM) attacks a target.
  * Uses the Attack action (Extra Attack allows several) or, with `bonus`, the bonus action.
  */
-async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker: Side, target: Side, attackIndex: number | undefined, viaBonus: boolean, adv?: unknown, smite?: number, asReaction = false, sneakWanted?: boolean): Promise<SceneResult> {
+export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker: Side, target: Side, attackIndex: number | undefined, viaBonus: boolean, adv?: unknown, smite?: number, asReaction = false, sneakWanted?: boolean): Promise<SceneResult> {
   const econ = asReaction ? 'reaction' : viaBonus ? 'bonus' : 'attack';
   const map = parseMap(scene.published_metadata);
   if (!map?.hex || scene.category !== 'battle') return { status: 400, body: { error: 'Attacks happen on battle maps.' } };
@@ -933,7 +921,7 @@ async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker:
   });
   const extras = await attackExtras(ctx, map, attacker, target, strike, melee, mods, figures, sheet, smite, sneakWanted !== false);
   if (typeof extras === 'string') return { status: 422, body: { error: extras } };
-  const r = await rollAgainst(user, repo, ctx, from.name, strike, target, viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker });
+  const r = await rollAgainst(user, repo, ctx, from.name, strike, target, asReaction ? ' (readied, reaction)' : viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker });
   if (typeof r === 'string') return { status: 404, body: { error: r } };
   // Divine Smite: the slot is spent only when the attack hits
   if (extras.smiteSlot && r.hit && attacker.kind === 'pc' && sheet) {
@@ -943,8 +931,11 @@ async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker:
   return mutate(user, repo, (s) => {
     const st = r.apply(s);
     const err = useEconomy(st.sceneEncounters?.[scene.id]?.status === 'active' ? st.sceneEncounters[scene.id] : null, actorOf(attacker), econ, { gm: user.role === 'gm', attacksAllowed: allowed, haste: econ === 'attack' && hasted(st, scene.id, actorOf(attacker)) });
-    if (asReaction && st.sceneReadied?.[scene.id]?.[actorOf(attacker)]) { const r = { ...st.sceneReadied[scene.id] }; delete r[actorOf(attacker)]; st.sceneReadied = { ...st.sceneReadied, [scene.id]: r }; }
     if (err) return { ok: false, error: err };
+    if (asReaction) {
+      if (!st.sceneReadied?.[scene.id]?.[actorOf(attacker)]) return { ok: false, error: 'Nothing is readied.' };
+      consumeReady(st, scene.id, actorOf(attacker));
+    }
     for (const id of mods.onceUsed) removeEffect(st, scene.id, actorOf(attacker), id);
     if (reveal(st, scene.id, actorOf(attacker))) logCombat(st, scene.id, `${from.name} is no longer hidden (attacked).`);
     extras.after(st);
@@ -965,12 +956,13 @@ async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker:
         logCombat(st, scene.id, thrown.trim());
       }
     }
+    readyOnAttack(st, scene.id, map, figures, actorOf(attacker));
     if (st.sceneEncounters?.[scene.id]) st.sceneEncounters[scene.id].version++;
     return { ok: true, state: st, message: r.text + thrown };
   });
 }
 
-type Scene = NonNullable<Awaited<ReturnType<NonNullable<Repo['sceneRuntime']>['scene']>>>;
+export type Scene = NonNullable<Awaited<ReturnType<NonNullable<Repo['sceneRuntime']>['scene']>>>;
 
 /** Old request shape: a character attacks an enemy. */
 async function attackRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
@@ -1019,6 +1011,7 @@ async function standardRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
     if (!r.ok && search && !activeEncounter(s, scene.id)) r = { ok: true, state: structuredClone(s) }; // searching is free outside initiative
     if (r.ok && search) { for (const a of search.found) reveal(r.state, scene.id, a); r.message = search.lines.join(' '); }
     if (r.ok && r.message) logCombat(r.state, scene.id, r.message);
+    if (r.ok) pushFx(r.state, scene.id, [{ kind: 'act', from: actorOf(actor), to: actorOf(actor), label: STANDARD_ACTIONS.find((a) => a.id === v.act)?.label ?? String(v.act), element: 'arcane' }]);
     return r;
   });
 }
@@ -1041,7 +1034,7 @@ async function saveOf(ctx: Ctx, who: Side, ability: AbilityKey): Promise<number>
  * every target, areas hit everyone inside, healing heals, buffs/conditions/marks become effects – concentration
  * spells start concentration (ending the previous one).
  */
-async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
+export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>, held?: ReadiedAction): Promise<SceneResult> {
   if (typeof v.tokenId !== 'string' || typeof v.spellId !== 'string' || !Number.isSafeInteger(v.slotLevel)) return { status: 400, body: { error: 'Invalid spell.' } };
   const caster: Side = { kind: 'pc', tokenId: v.tokenId };
   const casterActor = actorOf(caster);
@@ -1056,7 +1049,8 @@ async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
   const sheet = await sheetOf(ctx, v.tokenId);
   if (sheet.wildShape) return { status: 409, body: { error: `No spellcasting in Wild Shape (${sheet.wildShape.formName}).` } };
   const lvl = characterLevel(sheet);
-  const plan = planSpell(sheet, v.spellId, v.slotLevel as number, lvl);
+  // a readied spell already paid its slot when it was readied
+  const plan = planSpell(held ? { ...sheet, resources: sheet.resources.map((x) => (/slot/i.test(x.name) ? { ...x, current: Math.max(1, x.current) } : x)) } : sheet, v.spellId, v.slotLevel as number, lvl);
   if ('error' in plan) return { status: 422, body: { error: plan.error } };
   const def = spellEffectOf(plan.spell);
   const figures = await battleFigures(ctx, scene.id, map);
@@ -1078,11 +1072,11 @@ async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
     const reach = inReach(map, me, f!, Math.max(5, plan.rangeFt));
     if (!reach.ok) return { status: 422, body: { error: `${f!.name} is out of range or not in line of sight (${reach.distanceFt} ft, ${plan.spell.name}: ${plan.rangeFt} ft).` } };
   }
-  const kind = plan.reaction ? 'reaction' : plan.bonusAction ? 'bonus' : 'action';
+  const kind = held || plan.reaction ? 'reaction' : plan.bonusAction ? 'bonus' : 'action';
   const pre = useEconomy(activeEncounter(structuredClone(ctx.state), scene.id), casterActor, kind, { gm: user.role === 'gm' });
   if (pre) return { status: 409, body: { error: pre } };
   // the slot is spent first – a failed sheet write (changed elsewhere) stops the cast
-  if (plan.slotLevel) {
+  if (plan.slotLevel && !held) {
     const saved = await repo.saveSheet(user.campaignId, v.tokenId, spendSlot(sheet, plan.slotLevel), row?.version ?? 0, user.id);
     if (saved === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } };
   }
@@ -1093,7 +1087,7 @@ async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
   const casterName = ctx.state.tokens[v.tokenId].name;
   const slotText = plan.slotLevel ? ` (${ordinal(plan.slotLevel)}-level slot${plan.slotLevel > plan.spell.level ? ', upcast' : ''})` : ' (cantrip)';
   const conc = plan.spell.concentration || CONCENTRATION_SPELLS.has(plan.spell.name.trim().toLowerCase());
-  const lines: string[] = [`${casterName} casts ${plan.spell.name}${slotText}${conc ? ' – concentration' : ''}.`];
+  const lines: string[] = [`${casterName} casts ${plan.spell.name}${slotText}${held ? ' – readied, with the reaction' : ''}${conc ? ' – concentration' : ''}.`];
   const steps: Array<(st: GameState) => GameState> = [];
   const dmg = plan.damage ? parseDamage(plan.damage) : null;
   const area = parseArea(`${plan.spell.range} ${plan.spell.description}`);
@@ -1235,9 +1229,14 @@ async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, casterActor, kind, { gm: user.role === 'gm' });
     if (err) return { ok: false, error: err };
+    if (held) {
+      if (!st.sceneReadied?.[scene.id]?.[casterActor]) return { ok: false, error: 'Nothing is readied.' };
+      consumeReady(st, scene.id, casterActor);
+    }
     if (conc) { const old = startConcentration(st, scene.id, casterActor, plan.spell.name); if (old) lines.push(`(${old} ends.)`); }
     if (!plan.reaction && reveal(st, scene.id, casterActor)) lines.push(`${casterName} is no longer hidden.`);
     for (const step of steps) st = step(st);
+    readyOnAttack(st, scene.id, map, figures, casterActor);
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') { spend(enc, casterActor, { last: 'spell' }); enc.version++; }
     logCombat(st, scene.id, lines.join(' '));
@@ -1254,7 +1253,7 @@ function rollDice(d: { count: number; sides: number; mod: number }) {
  * Path check for opportunity attacks (battle map, initiative): where the move must stop because a hostile may
  * react. `points` = start followed by every entered hex. Returns null when the move can run to the end.
  */
-export async function planInterruption(repo: Repo, campaignId: string, sceneId: string, map: SceneMap, mover: Side, points: Array<{ x: number; y: number }>, declined: string[] = []): Promise<{ stop: number; reactors: Figure[] } | null> {
+export async function planInterruption(repo: Repo, campaignId: string, sceneId: string, map: SceneMap, mover: Side, points: Array<{ x: number; y: number }>, declined: string[] = []): Promise<Interruption | null> {
   const ctx = { ...(await sceneContext(repo, campaignId)), sceneId };
   if (!ctx.state || !activeEncounter(ctx.state, sceneId)) return null;
   const figures = await battleFigures(ctx, sceneId, map);
@@ -1262,20 +1261,31 @@ export async function planInterruption(repo: Repo, campaignId: string, sceneId: 
   if (!me) return null;
   // APEX 2.9: characters who never want to be asked for an opportunity attack are not offered one
   const never = Object.entries(ctx.state.tokens).filter(([, t]) => offerFor(t.reactionPrefs, 'opportunity') === 'skip').map(([id]) => pcActor(id));
-  return firstOpportunity({ ...me, ...points[0] }, points, figures.filter((f) => f !== me), feetBetween(map), activeEncounter(ctx.state, sceneId), [...declined, ...never]);
+  const leaves = firstOpportunity({ ...me, ...points[0] }, points, figures.filter((f) => f !== me), feetBetween(map), activeEncounter(ctx.state, sceneId), [...declined, ...never]);
+  // APEX 3.1: a readied action whose trigger the mover sets off on the way
+  const ready = readyOnMove(ctx.state, sceneId, map, me, points, figures, declined);
+  return ready && (!leaves || ready.stop <= leaves.stop) ? { ...ready, kind: 'ready', last: ready.stop === points.length - 1 } : leaves && { ...leaves, kind: 'opportunity' };
 }
+/** Where a move is interrupted, by whom and why. `last`: the mover had arrived anyway (nothing left to continue). */
+export interface Interruption { stop: number; reactors: Figure[]; kind: 'opportunity' | 'ready'; last?: boolean }
+export const pauseText = (name: string, stop: Interruption) => { const who = stop.reactors.map((r) => r.name).join(', '); return stop.kind === 'ready' ? `${name} ${stop.last ? 'arrives' : 'stops'} – ${who} may use a readied action.` : `${name} stops – ${who} may make an opportunity attack.`; };
 
 /** Stores the offers and the paused move (state write). */
-export function registerInterruption(state: GameState, sceneId: string, mover: Side, moverName: string, stopAt: { x: number; y: number }, to: { x: number; y: number }, reactors: Figure[], declined: string[]): GameState {
+export function registerInterruption(state: GameState, sceneId: string, mover: Side, moverName: string, stopAt: { x: number; y: number }, to: { x: number; y: number }, stop: Interruption, declined: string[]): GameState {
   const st = structuredClone(state);
   const e = activeEncounter(st, sceneId);
   const moveId = `mv-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
   const target = { kind: mover.kind, id: mover.kind === 'pc' ? mover.tokenId : mover.id, name: moverName };
-  addOffers(st, sceneId, reactors.map((r) => ({ id: `ro-${crypto.randomUUID().slice(0, 8)}`, kind: 'opportunity' as const, reactor: { kind: r.kind, id: r.id, name: r.name }, target, turnSerial: e?.turnSerial ?? 0, at: now, from: stopAt, moveId })));
+  const reactors = stop.reactors;
+  if (stop.kind === 'ready') {
+    addOffers(st, sceneId, reactors.map((r) => readyOffer(st, sceneId, r, target, stopAt, stop.last ? undefined : moveId)));
+    logCombat(st, sceneId, `${moverName} sets off a readied action.`);
+  } else addOffers(st, sceneId, reactors.map((r) => ({ id: `ro-${crypto.randomUUID().slice(0, 8)}`, kind: 'opportunity' as const, reactor: { kind: r.kind, id: r.id, name: r.name }, target, turnSerial: e?.turnSerial ?? 0, at: now, from: stopAt, moveId })));
+  if (stop.last) { if (e) st.sceneEncounters![sceneId].version++; return st; }
   const pending = (st.scenePendingMoves?.[sceneId] ?? []).filter((m) => m.turnSerial === (e?.turnSerial ?? 0));
   st.scenePendingMoves = { ...(st.scenePendingMoves ?? {}), [sceneId]: [...pending, { id: moveId, mover: target, to, declined, turnSerial: e?.turnSerial ?? 0 }].slice(-10) };
-  for (const r of reactors) logCombat(st, sceneId, `${moverName} leaves the reach of ${r.name} – movement paused for an opportunity attack (reaction).`);
+  if (stop.kind === 'opportunity') for (const r of reactors) logCombat(st, sceneId, `${moverName} leaves the reach of ${r.name} – movement paused for an opportunity attack (reaction).`);
   if (e) st.sceneEncounters![sceneId].version++;
   return st;
 }
@@ -1295,7 +1305,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   const e = activeEncounter(state, scene.id);
   const actor = npcActor(npc.id);
   if (e && !isActiveActor(e, actor)) return { status: 409, body: { error: `Wait for ${npc.name}'s turn – only the creature whose turn it is can move.` } };
-  if (pausedMoveOf(state, scene.id, { kind: 'npc', id: npc.id }) && !declined.length) return { status: 409, body: { error: 'Decide the opportunity attack first.' } };
+  if (pausedMoveOf(state, scene.id, { kind: 'npc', id: npc.id }) && !declined.length) return { status: 409, body: { error: 'Decide the reaction first.' } };
   // APEX 1.9: flying (altitude) and climbing
   const speeds = npcSpeeds(npc, effectsOf(state, scene.id, actor));
   const air = planAltitude(map, npc, at, altitudeOf(state, scene.id, actor), alt, speeds);
@@ -1318,7 +1328,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   const athletics = rollPathChecks(checks, npc.abilities ? Math.floor((npc.abilities.str - 10) / 2) : 0, npc.name, stop ? stop.stop : Infinity);
   if (athletics.stop !== null) stop = null;
   const dest = athletics.stop !== null ? points[athletics.stop] : stop ? points[stop.stop] : path.to;
-  const cost = athletics.stop !== null ? (athletics.stop === 0 ? 0 : path.steps[athletics.stop - 1].cost) : stop ? (stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost) : total;
+  const cost = athletics.stop !== null ? (athletics.stop === 0 ? 0 : path.steps[athletics.stop - 1].cost) : stop && !stop.last ? (stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost) : total;
   const endAlt = stop && stop.stop === 0 ? air.from : air.to;
   // APEX 2.0: jumping down cliffs on the way (walking only)
   const walkedTo = athletics.stop !== null ? athletics.stop : stop ? stop.stop : path.path.length;
@@ -1333,10 +1343,12 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') spend(enc, actor, { moved: (budgetOf(enc, actor).moved ?? 0) + cost });
     setAltitude(st, scene.id, actor, endAlt, speeds.flySource);
-    if (stop) st = registerInterruption(st, scene.id, { kind: 'npc', id: npc.id }, npc.name, dest, path.to, stop.reactors, declined);
+    // APEX 3.1: the way it really took, so that every client can walk the figure along it
+    if (cost > 0) pushFx(st, scene.id, [{ kind: 'move', to: actor, path: points.slice(0, walkedTo + 1).map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })), amount: cost, element: 'physical' }]);
+    if (stop) st = registerInterruption(st, scene.id, { kind: 'npc', id: npc.id }, npc.name, dest, path.to, stop, declined);
     for (const l of athletics.lines) logCombat(st, scene.id, l);
     const climbText = athletics.lines.length ? ` ${athletics.lines.join(' ')}` : '';
-    return { ok: true, state: st, message: stop ? `${npc.name} stops – ${stop.reactors.map((r) => r.name).join(', ')} may make an opportunity attack.${climbText}` : `${npc.name} ${air.verb} ${cost} ft${endAlt ? ` (${endAlt} ft above the ground)` : ''}.${climbText}` };
+    return { ok: true, state: st, message: stop ? `${pauseText(npc.name, stop)}${climbText}` : `${npc.name} ${air.verb} ${cost} ft${endAlt ? ` (${endAlt} ft above the ground)` : ''}.${climbText}` };
   });
   if (moved.status === 200 && athletics.fell) { const t = await hazardHarm(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.fell); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   if (moved.status === 200) for (const ft of drops) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, ft, 'jumps down a cliff'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
@@ -1356,7 +1368,10 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   if (offer.kind === 'shield') return shieldDecision(user, repo, ctx, scene, offer, v.accept);
   if (v.accept && incapacitated(ctx.state, scene.id, actorOf(reactor))) return { status: 409, body: { error: `${offer.reactor.name} is incapacitated.` } };
   let result: SceneResult;
-  if (!v.accept) {
+  if (offer.kind === 'ready') {
+    result = v.accept ? await releaseReady(user, repo, scene, reactor, target, offer.to && user.role === 'gm' ? { ...v, to: offer.to } : v)
+      : await mutate(user, repo, (s) => { const st = structuredClone(s); dropOffer(st, scene.id, offer.id); if (reactor.kind === 'pc') logCombat(st, scene.id, `${offer.reactor.name} keeps waiting.`); return { ok: true, state: st, message: 'The readied action stays ready.' }; });
+  } else if (!v.accept) {
     result = await mutate(user, repo, (s) => { const st = structuredClone(s); dropOffer(st, scene.id, offer.id); logCombat(st, scene.id, `${offer.reactor.name} lets ${offer.target.name} go.`); return { ok: true, state: st, message: 'Reaction skipped.' }; });
   } else {
     const strike = await strikeOf(ctx, reactor, Number.isSafeInteger(v.attackIndex) ? (v.attackIndex as number) : undefined);
@@ -1369,6 +1384,7 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
       if (!reactionsOf(s, scene.id).some((o) => o.id === offer.id)) return { ok: false, error: 'This reaction is no longer available.' };
       const st = r.apply(s);
       dropOffer(st, scene.id, offer.id);
+      if (st.sceneReactions?.[scene.id]) st.sceneReactions = { ...st.sceneReactions, [scene.id]: st.sceneReactions[scene.id].filter((o) => !(o.kind === 'ready' && o.reactor.id === offer.reactor.id)) }; // one reaction only
       const e = st.sceneEncounters?.[scene.id];
       const err = useEconomy(e?.status === 'active' ? e : null, actorOf(reactor), 'reaction', { gm: user.role === 'gm' });
       if (err) return { ok: false, error: err };
@@ -1382,7 +1398,7 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   if (!after || reactionsOf(after.state, scene.id).some((o) => o.moveId === offer.moveId)) return result;
   const pending = (after.state.scenePendingMoves?.[scene.id] ?? []).find((m) => m.id === offer.moveId);
   if (!pending) return result;
-  const declined = [...pending.declined, ...reactionsOf(ctx.state, scene.id).filter((o) => o.moveId === offer.moveId).map((o) => (o.reactor.kind === 'pc' ? pcActor(o.reactor.id) : npcActor(o.reactor.id)))];
+  const declined = [...pending.declined, ...reactionsOf(ctx.state, scene.id).filter((o) => o.moveId === offer.moveId).map((o) => `${o.kind === 'ready' ? 'ready:' : ''}${o.reactor.kind === 'pc' ? pcActor(o.reactor.id) : npcActor(o.reactor.id)}`)];
   await mutate(user, repo, (s) => { const st = structuredClone(s); st.scenePendingMoves = { ...(st.scenePendingMoves ?? {}), [scene.id]: (st.scenePendingMoves?.[scene.id] ?? []).filter((m) => m.id !== pending.id) }; return { ok: true, state: st }; });
   const map = parseMap(scene.published_metadata)!;
   let cont: SceneResult;
@@ -1494,6 +1510,7 @@ async function npcAreaRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   const point = { x: raw.x, y: raw.y, z: groundFt(map)(raw) + (typeof raw.alt === 'number' && Number.isFinite(raw.alt) ? Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round(raw.alt / 5) * 5)) : 0) };
   const npcAt = { x: npc.x, y: npc.y, z: groundFt(map)(npc) + altitudeOf(ctx.state!, scene.id, npcActor(npc.id)) };
   if (area.rangeFt && feetBetween(map)(npcAt, point) > area.rangeFt) return { status: 422, body: { error: `Out of range (${area.rangeFt} ft).` } };
+  const figuresNow = await battleFigures(ctx, scene.id, map);
   const pre = useEconomy(activeEncounter(structuredClone(ctx.state!), scene.id), npcActor(npc.id), 'action', { gm: true });
   if (pre) return { status: 409, body: { error: pre } };
   const r = await resolveArea(user, repo, ctx, map, npcAt, point, { name: area.name, area: { shape: area.shape, sizeFt: area.sizeFt }, save: area.save, dc: area.dc, damage: area.damage, damageType: area.damageType, source: npc.name, condition: area.condition, sourceActor: npcActor(npc.id) });
@@ -1503,6 +1520,7 @@ async function npcAreaRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     const err = useEconomy(e?.status === 'active' ? e : null, npcActor(npc.id), 'action', { gm: true });
     if (err) return { ok: false, error: err };
     const me = enemiesOf(st, scene.id).find((x) => x.id === npc.id);
+    readyOnAttack(st, scene.id, map, figuresNow, npcActor(npc.id));
     if (me) me.areaUsed = { ...(me.areaUsed ?? {}), [area.name]: (me.areaUsed?.[area.name] ?? 0) + 1 };
     if (e) e.version++;
     return { ok: true, state: st, message: r.lines.join(' ') };
@@ -1941,7 +1959,7 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
   const call = (input: Record<string, unknown>) => sceneTurnRequest(user, 'POST', { sceneId, ...input }, repo);
   // opportunity attacks offered to AI creatures: take them (the cowardly let go)
   const offers = reactionsOf(state, sceneId);
-  const mine = offers.find((o) => o.reactor.kind === 'npc' && aiControls(state, sceneId, enemiesOf(state, sceneId).find((e) => e.id === o.reactor.id)));
+  const mine = offers.find((o) => o.reactor.kind === 'npc' && (o.kind !== 'ready' || state.sceneReadied?.[sceneId]?.[npcActor(o.reactor.id)]?.kind === 'attack') && aiControls(state, sceneId, enemiesOf(state, sceneId).find((e) => e.id === o.reactor.id)));
   if (mine) {
     const e = enemiesOf(state, sceneId).find((x) => x.id === mine.reactor.id)!;
     const accept = mine.kind !== 'shield' && aiProfileOf(state, e).mood !== 'cowardly' && !e.morale?.broken && !e.morale?.surrendered && personalityFor(state, e).traits.mercy < 7;

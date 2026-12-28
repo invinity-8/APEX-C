@@ -15,11 +15,15 @@ import type { SceneEnemy } from '../game/sceneCombat';
 import { npcAttacks } from '../game/sceneCombat';
 import { budgetOf, isActiveActor, reactionUsed } from '../game/sceneActions';
 import { TargetStrip } from './TargetStrip';
+import { ReadyPanel, type ReadyTarget, type ReadyWhat } from './ReadyPanel';
+import type { ReadiedAction } from '../game/ready';
 
-export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, setAttack, areaMode, setAreaMode, onTarget, aiOn = false, library = [] }: {
+export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, setAttack, areaMode, setAreaMode, onTarget, aiOn = false, library = [], readied }: {
+  /** APEX 3.1 – what this creature has readied. */ readied?: ReadiedAction;
   target: HTMLElement | null; snapshot: SceneSnapshot; encounter: SceneEncounter | null; npc: SceneEnemy; busy: boolean; /** APEX 2.7 – enemy AI on this scene, and the stat blocks (default behaviour). */ aiOn?: boolean; library?: StatBlock[];
   act: (input: Record<string, unknown>) => void; attack: number; setAttack: (i: number) => void; areaMode: number | null; setAreaMode: (i: number | null) => void; onTarget: (id: string) => void;
 }) {
+  const [readyOpen, setReadyOpen] = useState(false);
   const [shove, setShove] = useState<'push' | 'prone' | null>(null);
   if (!target) return null;
   const actor = `npc-${npc.id}`;
@@ -27,6 +31,7 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
   const myTurn = !encounter || isActiveActor(encounter, actor);
   const attacks = npcAttacks(npc);
   const fig = (snapshot.figures ?? []).find((f) => f.kind === 'enemy' && f.id === npc.id);
+  const foes: ReadyTarget[] = (snapshot.figures ?? []).filter((f) => f.condition !== 'down' && ((f.kind === 'pc' || f.side === 'ally') !== (npc.side === 'ally'))).map((f) => ({ id: f.id, name: f.name, side: f.kind === 'pc' ? { kind: 'pc', tokenId: f.tokenId } : { kind: 'npc', id: f.id } }));
   const chosen = attacks[attack];
   const rangeFt = chosen ? (chosen.kind === 'melee' ? chosen.reachFt : chosen.longRangeFt ?? chosen.rangeFt ?? chosen.reachFt) : null;
   // APEX 2.6 – in its turn, slots whose action / bonus action is spent disappear
@@ -50,6 +55,13 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
         act({ action: 'shove', attacker: { kind: 'npc', id: npc.id }, target: f?.kind === 'pc' ? { kind: 'pc', tokenId: id } : { kind: 'npc', id }, mode: shove });
         setShove(null);
       }} />}
+      {readied && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-700/70 bg-ink-900/80 px-2 py-1 text-gold-200" data-testid="npc-readied">
+        <span className="flex-1">⏳ Readied: <b>{readied.label}</b> – when {readied.trigger} <span className="text-marble-500">(the players only see that it waits)</span></span>
+        {readied.kind === 'attack'
+          ? <select aria-label="Release the readied attack at" className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value="" disabled={busy} onChange={(e) => { const f = foes.find((x) => x.id === e.target.value); if (f) act({ action: 'release', actor: { kind: 'npc', id: npc.id }, target: f.side }); }}><option value="">Do it now against …</option>{foes.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
+          : <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => act({ action: 'release', actor: { kind: 'npc', id: npc.id } })}>Do it now</button>}
+      </div>}
+      {readyOpen && live && !b.action && <ReadyPanel options={[...attacks.map((a, index): ReadyWhat => ({ kind: 'attack', index, label: a.name, rangeFt: a.kind === 'melee' ? a.reachFt : a.rangeFt ?? a.reachFt })), { kind: 'other', label: 'Something else', rangeFt: 60 }]} first={attack} foes={foes} pending={busy} onReady={(input) => act({ action: 'ready', actor: { kind: 'npc', id: npc.id }, ...input })} onClose={() => setReadyOpen(false)} />}
       <div className="hotbar-frame">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <b className="font-display text-gold-200">{npc.name}</b>
@@ -111,6 +123,7 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
             {slot('push', '✋', 'Shove push', { on: shove === 'push', cost: 'action', gone: !attacksLeft, disabled: !myTurn, title: 'Then pick the target in the strip above: Athletics contest, push 5 ft (off an edge: it falls)', onClick: () => setShove(shove === 'push' ? null : 'push') })}
             {slot('prone', '⤓', 'Shove prone', { on: shove === 'prone', cost: 'action', gone: !attacksLeft, disabled: !myTurn, title: 'Then pick the target in the strip above: Athletics contest, knock prone', onClick: () => setShove(shove === 'prone' ? null : 'prone') })}
             {slot('light', !!fig?.torch ? '🔥' : '🕯', !!fig?.torch ? 'Light out' : 'Carry light', { on: !!fig?.torch, title: `${npc.darkvisionFt ? `Darkvision ${npc.darkvisionFt} ft` : 'No darkvision'} – a carried light shows 30 ft around it (and shows it to others)`, onClick: () => act({ action: 'torch', enemyId: npc.id, on: !!!fig?.torch }) })}
+            {encounter && slot('ready', '⏳', 'Ready …', { on: readyOpen, cost: 'action', gone: actionGone, disabled: !myTurn, title: 'Prepare an attack for a trigger (action now, reaction later)', onClick: () => setReadyOpen((v) => !v) })}
             {slot('hide', '🥷', 'Hide', { cost: 'action', gone: actionGone, disabled: !!encounter && !myTurn, onClick: () => act({ action: 'hide', actor: { kind: 'npc', id: npc.id } }) })}
           </div>
           {encounter && myTurn && <button type="button" className="hotbar-end" disabled={busy} onClick={() => act({ action: 'endTurn', encounterId: encounter.id, turnSerial: encounter.turnSerial ?? 0, actor })} data-testid="npc-end-turn">End<br />turn</button>}

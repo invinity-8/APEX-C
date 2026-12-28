@@ -110,8 +110,8 @@ export function BattleCommand(p: Props) {
         <ul className="space-y-1" aria-label="Reaction prompts" data-testid="gm-reactions">
           {reactions.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 rounded border border-amber-400/60 bg-amber-500/10 px-2 py-1 text-amber-100">
-              <span className="flex-1">{r.kind === 'shield' ? <>🛡 <b>{r.reactor.name}</b> may cast <b>Shield</b> against <b>{r.target.name}</b>'s hit (the player decides; the GM may too).</> : <>⚡ <b>{r.reactor.name}</b> may make an opportunity attack against <b>{r.target.name}</b> (reaction).</>}</span>
-              <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.busy} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>Attack</button>
+              <span className="flex-1">{r.kind === 'shield' ? <>🛡 <b>{r.reactor.name}</b> may cast <b>Shield</b> against <b>{r.target.name}</b>'s hit (the player decides; the GM may too).</> : r.kind === 'ready' ? r.to ? <>👣 <b>{r.reactor.name}</b> wants to use the readied move now – allow it?</> : <>⏳ <b>{r.target.name}</b> sets off the readied action of <b>{r.reactor.name}</b>: <b>{r.what}</b>{r.trigger ? ` (${r.trigger})` : ''}{r.reactor.kind === 'pc' ? ' – the player decides; the GM may too' : ''}.</> : <>⚡ <b>{r.reactor.name}</b> may make an opportunity attack against <b>{r.target.name}</b> (reaction).</>}</span>
+              <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.busy} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>{r.kind === 'ready' ? (r.to ? 'Allow' : 'Do it') : r.kind === 'shield' ? 'Cast Shield' : 'Attack'}</button>
               <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.busy} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Skip</button>
             </li>
           ))}

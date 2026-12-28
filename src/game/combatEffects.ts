@@ -16,6 +16,7 @@
  * save (DC 10 or half the damage, whichever is higher) – on a failure every effect of that spell ends.
  */
 import type { GameState } from './types.js';
+import { heldSpell } from './ready.js';
 
 export type ConditionId =
   | 'blinded' | 'charmed' | 'deafened' | 'frightened' | 'grappled' | 'incapacitated' | 'invisible' | 'paralyzed' | 'petrified' | 'poisoned' | 'prone' | 'restrained' | 'stunned' | 'unconscious';
@@ -163,6 +164,13 @@ export function endConcentration(state: GameState, sceneId: string, actor: strin
   const conc = { ...(state.sceneConcentration?.[sceneId] ?? {}) };
   delete conc[actor];
   state.sceneConcentration = { ...(state.sceneConcentration ?? {}), [sceneId]: conc };
+  // APEX 3.1 – a readied spell is held with concentration: without it the spell is gone
+  const ready = state.sceneReadied?.[sceneId]?.[actor];
+  if (ready?.kind === 'spell' && c.spell === heldSpell(ready.label)) {
+    const rest = { ...state.sceneReadied![sceneId] };
+    delete rest[actor];
+    state.sceneReadied = { ...state.sceneReadied, [sceneId]: rest };
+  }
   return c.spell;
 }
 export function startConcentration(state: GameState, sceneId: string, actor: string, spell: string): string | null {

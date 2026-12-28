@@ -15,7 +15,8 @@ import type { AuthUser, Repo } from './repo.js';
 import type { SceneCategory, SceneResult } from './scenes.js';
 import { carriedLights, clockFor, figuresFor, fogMap, motionShape, movementFor, parseStoredSheet, sheetOf, visionFor, withArrivalSlots, type SceneFigure, type SceneViewContext, type ViewerMovement } from './sceneLocal.js';
 import { ENEMY_TEMPLATES, enemiesOf, torchesOf, type CombatLogEntry } from '../game/sceneCombat.js';
-import { recentFx, type SceneFx } from '../game/sceneFx.js';
+import { fxFor, recentFx, type SceneFx } from '../game/sceneFx.js';
+import { hiddenOf } from '../game/combatEffects.js';
 import { reactionsOf, type ReactionOffer } from '../game/sceneActions.js';
 import { fogString, sceneVision } from '../campaign/hexVision.js';
 import { hexKey, hexesInRange } from '../game/hex.js';
@@ -41,7 +42,7 @@ export interface SceneSnapshot {
   /** Open reaction prompts this viewer decides (GM: all; player: their characters'). */
   reactions?: ReactionOffer[];
   /** APEX 1.3: the viewer's own characters: effects, concentration and readied action. */
-  self?: Record<string, { effects: Array<{ id: string; name: string; key: string; note?: string }>; concentration?: string; readied?: { trigger: string; attackIndex?: number } }>;
+  self?: Record<string, { effects: Array<{ id: string; name: string; key: string; note?: string }>; concentration?: string; readied?: { trigger: string; attackIndex?: number; kind: string; label: string; when: string } }>;
   /** GM focus: movement left per character. */
   pcMovement?: Record<string, ViewerMovement>;
   /** GM vision mode the fog was computed for ('all' = no fog). */
@@ -115,7 +116,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
     // combat feedback only between creatures this viewer can see (or its own characters)
     const seen = new Set([...user.tokenIds.map((id) => `pc-${id}`), ...extra.figures.map((f) => (f.kind === 'pc' ? `pc-${f.tokenId}` : `npc-${f.id}`))]);
-    extra.fx = recentFx(ctx.state, s.id).filter((f) => (!f.to || seen.has(f.to)) && (!f.from || seen.has(f.from) || !!f.to)).map((f) => (f.from && !seen.has(f.from) ? { ...f, from: undefined } : f));
+    extra.fx = fxFor(recentFx(ctx.state, s.id), seen, (p) => !visible || visible.has(hexKeyAt(full, p)), (a) => !!hiddenOf(ctx.state!, s.id, a));
     // APEX 3.0: thrown weapons on hexes in sight (own ones always), and the viewer's newest action that can be taken back
     const items = groundItems(ctx.state, s.id).filter((g) => !visible || (g.owner && user.tokenIds.includes(g.owner)) || visible.has(hexKeyAt(full, g))).map((g) => groundView(g, user.tokenIds));
     if (items.length) extra.items = items;
@@ -125,7 +126,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
       const fxl = (ctx.state!.sceneEffects?.[s.id]?.[`pc-${id}`] ?? []).map((e) => ({ id: e.id, name: e.name, key: e.key }));
       const c = ctx.state!.sceneConcentration?.[s.id]?.[`pc-${id}`];
       const r = ctx.state!.sceneReadied?.[s.id]?.[`pc-${id}`];
-      return [id, { effects: fxl, ...(c ? { concentration: c.spell } : {}), ...(r ? { readied: { trigger: r.trigger, attackIndex: r.attackIndex } } : {}) }];
+      return [id, { effects: fxl, ...(c ? { concentration: c.spell } : {}), ...(r ? { readied: { trigger: r.trigger, attackIndex: r.attackIndex, kind: r.kind, label: r.label ?? 'attack', when: r.when ?? 'custom' } } : {}) }];
     }));
     const tokenId = user.tokenIds.find(id => ctx.state!.tokens[id]);
     if (tokenId) extra.movement = movementFor(ctx.state, s.id, s.category as 'battle' | 'region', tokenId, user.role === 'gm', await sheetOf(ctx, tokenId), local);

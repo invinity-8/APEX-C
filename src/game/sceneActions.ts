@@ -169,8 +169,13 @@ export function takeStandardAction(prev: GameState, sceneId: string, actor: stri
 
 export interface ReactionOffer {
   id: string;
-  /** opportunity attack, or Shield against a hit (pending hit id in `hitId`). */
-  kind: 'opportunity' | 'shield';
+  /** opportunity attack, Shield against a hit (pending hit id in `hitId`), or a readied action whose trigger happened. */
+  kind: 'opportunity' | 'shield' | 'ready';
+  /** Readied action: what would be done. */
+  what?: string;
+  trigger?: string;
+  /** Readied move of a player: where to – the GM confirms it (only the GM may place a figure out of turn). */
+  to?: { x: number; y: number };
   hitId?: string;
   /** Who may react: an NPC (GM decides) or a character (its player decides; the GM may too). */
   reactor: { kind: 'pc' | 'npc'; id: string; name: string };
@@ -240,8 +245,7 @@ export interface PendingHit {
   turnSerial: number;
 }
 
-/** A readied action (Ready): released with the reaction before the creature's next turn. */
-export interface ReadiedAction { kind: 'attack' | 'spell'; attackIndex?: number; spellId?: string; slotLevel?: number; trigger: string; readiedSerial: number }
+export type { ReadiedAction } from './ready.js';
 
 /** A move that waits for opportunity attacks; it continues when every offer of it is decided. */
 export interface PendingMove { id: string; mover: { kind: 'pc' | 'npc'; id: string }; to: { x: number; y: number }; declined: string[]; turnSerial: number }

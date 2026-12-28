@@ -832,3 +832,10 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .turn-ring { animation: turn-ring 1.8s ease-in-out infinite; }
 @keyframes turn-ring { 50% { stroke-opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .turn-ring, .hotbar-end.is-next { animation: none; } }
+
+/* APEX 3.1 – what a creature is doing right now, over the map */
+.stage-caption { position: absolute; left: 50%; top: .6rem; z-index: 24; transform: translateX(-50%); max-width: min(80%, 34rem); padding: .3rem .85rem; border-radius: 999px; border: 1px solid rgba(232,212,166,.5); background: rgba(16,13,10,.86); color: #f3e7c8; font: 600 .82rem/1.3 Inter, sans-serif; text-align: center; pointer-events: none; animation: stage-in .18s ease-out both; }
+.stage-caption.is-attack { border-color: rgba(255,120,100,.85); color: #ffd9d0; }
+.stage-caption.is-move { border-color: rgba(143,196,232,.7); }
+@keyframes stage-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+@media (prefers-reduced-motion: reduce) { .stage-caption { animation: none; } }

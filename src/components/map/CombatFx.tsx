@@ -13,6 +13,8 @@ export const FX_COLOR: Record<FxElement, string> = {
   fire: '#ff6a2a', cold: '#8fdcff', lightning: '#ffe14d', thunder: '#a9b8ff', radiant: '#fff1a8', necrotic: '#9a6bff',
   acid: '#a6e34a', poison: '#6ccf5a', psychic: '#ff7ad9', force: '#c9a7ff', physical: '#f1ece2', heal: '#6fe39b', arcane: '#b9a8e3',
 };
+/** What a creature does without hitting anybody (Dash, Dodge, Hide …). */
+export const actIcon = (label = '') => (/dash/i.test(label) ? '🏃' : /disengage/i.test(label) ? '↩' : /dodge/i.test(label) ? '🛡' : /hide|sneak/i.test(label) ? '🥷' : /search/i.test(label) ? '🔎' : /help/i.test(label) ? '🤝' : /ready/i.test(label) ? '⏳' : '✦');
 const LIFE_MS = 2200;
 const STAGGER_MS = 220;
 
@@ -27,7 +29,7 @@ export function CombatFx({ fx, posOf }: { fx: SceneFx[]; posOf: (actor: string) 
       const newest = Math.max(0, ...fx.map((f) => f.at));
       seen.current = new Set(fx.filter((f) => newest - f.at > 3000).map((f) => f.id));
     }
-    const fresh = fx.filter((f) => !seen.current!.has(f.id)).sort((a, b) => a.at - b.at);
+    const fresh = fx.filter((f) => f.kind !== 'move' && !seen.current!.has(f.id)).sort((a, b) => a.at - b.at);
     if (!fresh.length) return;
     for (const f of fresh) seen.current.add(f.id);
     const now = Date.now();
@@ -56,8 +58,8 @@ function FxItem({ f, posOf }: { f: Live; posOf: (actor: string) => { x: number; 
   const streak = !!from && !!to && !melee && (f.kind !== 'resist' || !!f.ranged) && Math.hypot(to.x - from.x, to.y - from.y) > HEX_SIZE;
   const len = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
   const impact = streak ? 260 : 0;
-  const text = f.kind === 'miss' ? 'Miss' : f.kind === 'resist' ? (f.amount ? `${f.amount}` : 'Resisted') : f.kind === 'heal' ? `+${f.amount ?? ''}` : f.kind === 'buff' ? `✦ ${f.amount ? `+${f.amount} ` : ''}${f.label ?? ''}` : f.kind === 'debuff' ? `✧ ${f.label ?? ''}` : f.kind === 'area' ? '' : `${f.kind === 'crit' ? 'CRIT ' : ''}−${f.amount ?? 0}`;
-  const textColor = f.kind === 'miss' || f.kind === 'resist' ? '#cfc8bb' : f.kind === 'heal' ? '#7cf0a7' : f.kind === 'crit' ? '#ffd76a' : f.kind === 'buff' ? '#ffe6a3' : f.kind === 'debuff' ? '#d6b8ff' : f.element === 'physical' ? '#ff6b5a' : color;
+  const text = f.kind === 'act' ? `${actIcon(f.label)} ${f.label ?? ''}` : f.kind === 'miss' ? 'Miss' : f.kind === 'resist' ? (f.amount ? `${f.amount}` : 'Resisted') : f.kind === 'heal' ? `+${f.amount ?? ''}` : f.kind === 'buff' ? `✦ ${f.amount ? `+${f.amount} ` : ''}${f.label ?? ''}` : f.kind === 'debuff' ? `✧ ${f.label ?? ''}` : f.kind === 'area' ? '' : `${f.kind === 'crit' ? 'CRIT ' : ''}−${f.amount ?? 0}`;
+  const textColor = f.kind === 'act' ? '#f0e2bd' : f.kind === 'miss' || f.kind === 'resist' ? '#cfc8bb' : f.kind === 'heal' ? '#7cf0a7' : f.kind === 'crit' ? '#ffd76a' : f.kind === 'buff' ? '#ffe6a3' : f.kind === 'debuff' ? '#d6b8ff' : f.element === 'physical' ? '#ff6b5a' : color;
   return (
     <g>
       {f.kind === 'area' && f.hexes && (
@@ -84,7 +86,7 @@ function FxItem({ f, posOf }: { f: Live; posOf: (actor: string) => { x: number; 
           {f.kind === 'heal' && [-0.35, 0, 0.35].map((dx, i) => <circle key={i} className="fx-sparkle" style={d(impact + i * 120)} cx={dx * HEX_SIZE} cy={0} r={2.5} fill="#bfffd6" />)}
           {f.kind === 'miss' && <path className="fx-whoosh" style={d(impact)} d={`M${-HEX_SIZE * 0.7},${HEX_SIZE * 0.2} q${HEX_SIZE * 0.7},${-HEX_SIZE * 0.6} ${HEX_SIZE * 1.4},0`} fill="none" stroke="#e8e2d6" strokeOpacity={0.7} strokeWidth={2} strokeDasharray="4 4" />}
           {text && (
-            <text className={f.kind === 'crit' ? 'fx-float fx-float-crit' : 'fx-float'} style={d(impact)} y={-HEX_SIZE * 0.55} textAnchor="middle" fontSize={f.kind === 'crit' ? 20 : f.kind === 'buff' || f.kind === 'debuff' ? 11 : 16} fontWeight={800} fill={textColor} stroke="#000" strokeWidth={3.5} paintOrder="stroke" fontFamily="Cinzel, Georgia, serif" data-testid="fx-text">
+            <text className={f.kind === 'crit' ? 'fx-float fx-float-crit' : 'fx-float'} style={d(impact)} y={-HEX_SIZE * 0.55} textAnchor="middle" fontSize={f.kind === 'crit' ? 20 : f.kind === 'act' || f.kind === 'buff' || f.kind === 'debuff' ? 11 : 16} fontWeight={800} fill={textColor} stroke="#000" strokeWidth={3.5} paintOrder="stroke" fontFamily="Cinzel, Georgia, serif" data-testid="fx-text">
               {text}
             </text>
           )}

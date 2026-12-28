@@ -11,7 +11,8 @@
  */
 import { orderParticipants } from './sceneOperations.js';
 import { activeActors, blockOf } from './sceneActions.js';
-import { onTurnStart } from './combatEffects.js';
+import { concentrationOf, endConcentration, onTurnStart } from './combatEffects.js';
+import { heldSpell } from './ready.js';
 import type { GameState, SceneClockState, SceneEncounter, SceneEncounterParticipant } from './types.js';
 
 import { SKIES, WEATHER_FX, weatherMix, weatherText, type Weather, type WeatherFx } from './worldTime.js';
@@ -98,15 +99,30 @@ export function endTurn(prev: GameState, sceneId: string, encounterId: string, t
   // the new active creatures get their reaction back (5e: it refreshes at the start of your turn); effects that
   // last "until the start of its next turn" end, turn-counted effects tick, readied actions lapse
   const endedFx: string[] = [];
+  let lapsed = '';
   for (const id of blockOf(enc)) {
     if (enc.reactions?.[id] !== undefined) { const { [id]: _r, ...rest } = enc.reactions; void _r; enc.reactions = rest; }
     endedFx.push(...onTurnStart(state, sceneId, id));
-    if (state.sceneReadied?.[sceneId]?.[id]) { const r = { ...state.sceneReadied[sceneId] }; delete r[id]; state.sceneReadied = { ...state.sceneReadied, [sceneId]: r }; }
+    const ready = state.sceneReadied?.[sceneId]?.[id];
+    if (ready) {
+      dropReadied(state, sceneId, id);
+      lapsed += ` The readied ${ready.label ?? 'action'} of ${enc.participants.find((p) => p.id === id)?.name ?? 'a creature'} lapses.`;
+    }
   }
   void endedFx;
   enc.version++;
   const names = blockOf(enc).map((id) => enc.participants.find((p) => p.id === id)?.name).join(' & ');
-  return { ok: true, state, message: `${names}'s turn${enc.turnIndex === 0 ? ` · round ${enc.round}` : ''}.` };
+  return { ok: true, state, message: `${names}'s turn${enc.turnIndex === 0 ? ` · round ${enc.round}` : ''}.${lapsed}` };
+}
+
+/** Takes a readied action away; a spell that was held ends its concentration. */
+export function dropReadied(state: GameState, sceneId: string, actor: string) {
+  const ready = state.sceneReadied?.[sceneId]?.[actor];
+  if (!ready) return;
+  const rest = { ...state.sceneReadied![sceneId] };
+  delete rest[actor];
+  state.sceneReadied = { ...state.sceneReadied, [sceneId]: rest };
+  if (ready.kind === 'spell' && concentrationOf(state, sceneId, actor)?.spell === heldSpell(ready.label)) endConcentration(state, sceneId, actor);
 }
 
 export function endInitiative(prev: GameState, sceneId: string): Result {
@@ -117,6 +133,7 @@ export function endInitiative(prev: GameState, sceneId: string): Result {
   enc.status = 'ended';
   enc.version++;
   enc.turnSerial = (enc.turnSerial ?? 0) + 1;
+  for (const id of Object.keys(state.sceneReadied?.[sceneId] ?? {})) dropReadied(state, sceneId, id);
   return { ok: true, state, message: 'Initiative ended – free movement.' };
 }
 

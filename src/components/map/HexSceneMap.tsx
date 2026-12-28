@@ -52,6 +52,8 @@ export interface SceneToken {
   icons?: Array<{ icon: string; name: string; tone: 'conc' | 'bad' | 'good' }>;
   /** APEX 1.9 – altitude above the ground in feet (flying). */
   alt?: number;
+  /** APEX 3.1 – the way it is walking right now (the stage, see state/stage.ts). */
+  walk?: { id: string; path: Array<{ x: number; y: number }>; dur: number };
   /** APEX 2.4 – hidden / sneaking: the 3D figure crouches. */
   sneaking?: boolean;
   /** APEX 1.6 – hit points of a character (life bar under the figure). */
@@ -120,7 +122,7 @@ const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
 export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
-  const { tokens, moving } = useAnimatedTokens(targetTokens, map);
+  const { tokens, moving } = useAnimatedTokens(targetTokens, map, fx);
   const reducedMotion = usePrefersReducedMotion();
   // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
   const pictures = useFigurePictures(targetTokens, sceneTone(map.palette));
@@ -617,7 +619,9 @@ export type { Axial };
  * Smooth movement: when a figure's position changes it glides along its path (≈ 160 ms per hex, at most 1.6 s)
  * instead of jumping. Returns the tokens at their animated positions and the ids currently moving.
  */
-function useAnimatedTokens(tokens: SceneToken[], map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell'>) {
+function useAnimatedTokens(tokens: SceneToken[], map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell'>, fx: SceneFx[] = []) {
+  const walked = useRef(new Map<string, string>());
+  const struck = useRef<Set<string> | null>(null);
   const shown = useRef(new Map<string, { x: number; y: number }>());
   const anim = useRef(new Map<string, { pts: Array<{ x: number; y: number }>; t0: number; dur: number }>());
   const [, setFrame] = useState(0);
@@ -627,6 +631,11 @@ function useAnimatedTokens(tokens: SceneToken[], map: Pick<SceneMap, 'width' | '
     const prev = shown.current.get(t.tokenId);
     const a = anim.current.get(t.tokenId);
     const target = a ? a.pts[a.pts.length - 1] : prev;
+    // APEX 3.1: the true way sent by the server – also for a creature that steps out of the fog
+    if (t.walk && walked.current.get(t.tokenId) !== t.walk.id) {
+      walked.current.set(t.tokenId, t.walk.id);
+      if (!reduced && t.walk.path.length > 1) { anim.current.set(t.tokenId, { pts: t.walk.path, t0: now, dur: t.walk.dur }); if (!prev) shown.current.set(t.tokenId, t.walk.path[0]); continue; }
+    }
     if (prev && target && (Math.abs(target.x - t.x) > 0.5 || Math.abs(target.y - t.y) > 0.5) && !reduced) {
       const start = a ? positionAt(a, now) : prev;
       const path = map.hex ? hexMovementCost(map, start, t) : null;
@@ -635,6 +644,20 @@ function useAnimatedTokens(tokens: SceneToken[], map: Pick<SceneMap, 'width' | '
       anim.current.set(t.tokenId, { pts, t0: now, dur: Math.min(1600, Math.max(250, (pts.length - 1) * 160)) });
     }
     if (!prev) shown.current.set(t.tokenId, { x: t.x, y: t.y });
+  }
+  // APEX 3.1: whoever strikes lunges at the target, whoever shoots or casts recoils a little
+  if (!struck.current) struck.current = new Set(fx.map((f) => f.id));
+  for (const f of fx) {
+    if (struck.current.has(f.id)) continue;
+    struck.current.add(f.id);
+    if (!f.from || !f.to || f.from === f.to || reduced || !['hit', 'crit', 'miss', 'debuff', 'resist'].includes(f.kind)) continue;
+    const id = f.from.replace(/^(pc|npc)-/, ''), other = f.to.replace(/^(pc|npc)-/, '');
+    const a = tokens.find((t) => t.tokenId === id), b = tokens.find((t) => t.tokenId === other);
+    const len = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+    if (!a || !b || !len || anim.current.has(id)) continue;
+    const by = (f.ranged ? -0.22 : 0.62) * HEX_SIZE / len;
+    const out = { x: a.x + (b.x - a.x) * by, y: a.y + (b.y - a.y) * by };
+    anim.current.set(id, { pts: [{ x: a.x, y: a.y }, out, { x: a.x, y: a.y }], t0: now, dur: 340 });
   }
   const active = anim.current.size > 0;
   useEffect(() => {

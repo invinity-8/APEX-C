@@ -13,6 +13,7 @@ import { parseRangeFt } from '../game/sceneCombat';
 import { hexAt } from '../campaign/hexScene';
 import { distance } from '../game/hex';
 import { flanks } from '../game/combatEffects';
+import { ReadyPanel, type ReadyWhat } from './ReadyPanel';
 import { spellCount, spellEffectOf, supportive } from '../game/spellEffects';
 import { battleFeatures } from '../game/classFeatures';
 import { CONDITION_TEXT, type ConditionId } from '../game/combatEffects';
@@ -58,6 +59,8 @@ interface Props {
   onReactionPref?: (kind: ReactionKind, mode: ReactionMode) => void;
   /** APEX 3.0 – take back the last action (the GM approves). */
   undo?: { label: string; asked: boolean; run: () => void } | null;
+  /** APEX 3.1 – pick a hex on the map (readied move). */
+  pickSpot?: (done: (to: { x: number; y: number }) => void) => void;
   /** The carried light: shown with the other actions. */
   torch?: { on: boolean; toggle: () => void };
 }
@@ -75,7 +78,6 @@ export function PlayerCombat(p: Props) {
   const [bonus, setBonus] = useState(false);
   const [adv, setAdv] = useState<'' | 'adv' | 'dis'>('');
   const [smite, setSmite] = useState(0);
-  const [readyTrigger, setReadyTrigger] = useState('');
   const me2 = snapshot.self?.[tokenId];
   const hidden = !!me2?.effects.some((e) => e.key === 'hidden');
   const rogue = !!sheet?.abilities.some((x) => /sneak attack/i.test(x.name));
@@ -86,6 +88,7 @@ export function PlayerCombat(p: Props) {
   const [spellOpen, setSpellOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
   const reactions = snapshot.reactions ?? [];
+  const readied = me2?.readied;
   const melee = p.attacks.map((a, i) => ({ a, i })).filter(({ a }) => !parseRangeFt(`${a.range} ${a.notes}`).rangeFt);
   const [reactWith, setReactWith] = useState(0);
   const slots = sheet ? spellSlots(sheet) : [];
@@ -110,6 +113,17 @@ export function PlayerCombat(p: Props) {
   const spentFor = (id: string) => (viaBonus(id) ? false : !!b.action && !(hastedNow && ['dash', 'disengage', 'hide', 'useObject'].includes(id)));
   const hideNow = () => p.act({ action: 'hide', actor: { kind: 'pc', tokenId }, ...(hidden ? { off: true } : encounter ? { viaBonus: viaBonus('hide') } : {}) });
   // things on the ground within reach
+  // APEX 3.1 – Ready: what can be prepared; an attack or a harmful spell needs its target when it goes off
+  const readiedSpell = readied?.kind === 'spell' ? spells.find((x) => x.name === readied.label) : undefined;
+  const needsTarget = !!readied && (readied.kind === 'attack' || (readied.kind === 'spell' && !!readiedSpell && !supportive(readiedSpell)));
+  const readyOptions: ReadyWhat[] = [
+    ...p.attacks.map((a, index): ReadyWhat => { const r = parseRangeFt(`${a.range} ${a.notes}`); return { kind: 'attack', index, label: a.name.replace(' (equipped)', ''), rangeFt: r.rangeFt ?? r.reachFt }; }),
+    ...spells.flatMap((sp): ReadyWhat[] => {
+      const plan = sheet ? planSpell(sheet, sp.id, slotFor(sp.id, sp.level), lvl) : { error: '' };
+      return 'error' in plan || plan.bonusAction || plan.reaction || /minute|hour/i.test(sp.castingTime) ? [] : [{ kind: 'spell', id: sp.id, level: sp.level, label: sp.name, rangeFt: plan.rangeFt ?? parseArea(`${sp.range} ${sp.description}`)?.sizeFt ?? 60, support: supportive(sp) }];
+    }),
+    { kind: 'move', label: 'Move', rangeFt: 30 }, { kind: 'other', label: 'Something else', rangeFt: 60 },
+  ];
   const near = (snapshot.items ?? []).filter((it) => (feetTo(it) ?? 99) <= 5);
   const mineLying = (snapshot.items ?? []).filter((it) => it.mine);
   const readySpellNow = p.ready?.kind === 'spell' ? spells.find((x) => x.id === (p.ready as { spellId: string }).spellId) : undefined;
@@ -190,10 +204,11 @@ export function PlayerCombat(p: Props) {
     for (const r of reactions) {
       if (answered.current.has(r.id) || p.pending) continue;
       const slots = sheet ? spellSlots(sheet).reduce((n, x) => n + Math.max(0, x.current), 0) : 0;
-      if (offerFor(p.reactionPrefs, r.kind === 'shield' ? 'shield' : 'opportunity', slots) !== 'auto') continue;
-      if (r.kind !== 'shield' && !melee.length) continue;
+      if (offerFor(p.reactionPrefs, r.kind, slots) !== 'auto') continue;
+      if (r.kind === 'opportunity' && !melee.length) continue;
+      if (r.kind === 'ready' && readied?.kind === 'move') continue; // where to is the player's choice
       answered.current.add(r.id);
-      p.act({ action: 'reaction', offerId: r.id, accept: true, ...(r.kind !== 'shield' ? { attackIndex: melee[0].i } : {}) });
+      p.act({ action: 'reaction', offerId: r.id, accept: true, ...(r.kind === 'opportunity' ? { attackIndex: melee[0].i } : {}) });
     }
   }, [reactions, p.reactionPrefs, p.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -227,7 +242,26 @@ export function PlayerCombat(p: Props) {
           <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Take the hit</button>
         </div>
       ))}
-      {reactions.filter((r) => r.kind !== 'shield').map((r) => (
+      {reactions.filter((r) => r.kind === 'ready').map((r) => (
+        <div key={r.id} role="alertdialog" aria-label="Readied action" className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 bg-gold-500/15 px-2 py-1.5 text-gold-100" data-testid="ready-prompt">
+          {r.to ? <span className="flex-1">⏳ Waiting for the GM to confirm your readied move …</span> : <>
+            <span className="flex-1">⏳ <b>{r.target.name}</b> sets off your readied action{r.trigger ? ` (${r.trigger})` : ''}. Use your reaction: <b>{r.what}</b>?</span>
+            {readied?.kind === 'move'
+              ? <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'reaction', offerId: r.id, accept: true, to }))}>Choose where to go</button>
+              : <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })} data-testid="ready-yes">Do it: {r.what}</button>}
+            <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Keep waiting</button>
+          </>}
+        </div>
+      ))}
+      {readied && !reactions.some((r) => r.kind === 'ready') && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-700/70 bg-ink-900/80 px-2 py-1 text-gold-200" data-testid="readied">
+          <span className="flex-1">⏳ Readied: <b>{readied.label}</b> – when {readied.trigger}</span>
+          {needsTarget ? <span className="text-marble-400">Has it happened? Right-click the target.</span>
+            : readied.kind === 'move' ? <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'release', actor: { kind: 'pc', tokenId }, to }))}>Go now …</button>
+              : <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'release', actor: { kind: 'pc', tokenId } })}>Do it now</button>}
+        </div>
+      )}
+      {reactions.filter((r) => r.kind === 'opportunity').map((r) => (
         <div key={r.id} role="alertdialog" aria-label="Opportunity attack" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/70 bg-amber-500/15 px-2 py-1.5 text-amber-100" data-testid="reaction-prompt">
           <span className="flex-1">⚡ <b>{r.target.name}</b> leaves the reach of <b>{r.reactor.name}</b>. Use your reaction for an opportunity attack?</span>
           {melee.length > 1 && <select aria-label="Opportunity attack with" className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={reactWith} onChange={(e) => setReactWith(Number(e.target.value))}>{melee.map(({ a, i }) => <option key={i} value={i}>{a.name}</option>)}</select>}
@@ -323,12 +357,11 @@ export function PlayerCombat(p: Props) {
           <span className="flex-1"><b>Wild Shape: {beast.formName}</b> · {beast.hp}/{beast.maxHp} beast HP · beast attacks, AC and speed · no spellcasting. At 0 beast HP you revert; extra damage carries over.</span>
         </div>
       )}
-      {(me2?.effects.length || me2?.concentration || me2?.readied) && (
+      {(me2?.effects.length || me2?.concentration) && (
         <div className="flex flex-wrap items-center gap-1" aria-label="Your conditions and effects" data-testid="my-effects">
           {me2?.concentration && <span className="rounded-full border border-arcane-300/70 bg-arcane-500/15 px-2 py-0.5 text-arcane-300" title="A new concentration spell ends it; damage forces a Constitution save">◎ Concentrating: {me2.concentration}</span>}
           {me2?.effects.map((e) => <span key={e.id} className="rounded-full border border-ink-500 bg-ink-800/80 px-2 py-0.5 text-marble-100" title={CONDITION_TEXT[e.key as ConditionId] ?? e.name}>{e.name}</span>)}
           {me2?.effects.some((e) => e.key === 'prone') && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'condition', target: { kind: 'pc', tokenId }, condition: 'prone', add: false })}>Stand up</button>}
-          {me2?.readied && <span className="rounded-full border border-gold-500/70 px-2 py-0.5 text-gold-200">⏳ Readied: {me2.readied.trigger} – right-click the target when it happens</span>}
         </div>
       )}
 
@@ -341,15 +374,15 @@ export function PlayerCombat(p: Props) {
           return v && <Tile key={JSON.stringify(q)} drag={dragQuick(q)} icon={v.icon} label={v.label} cost={v.cost} on={v.on} disabled={v.disabled} title={v.title} onClick={() => useQuick(q)} testid={q.k === 'act' ? q.id : q.k === 'feature' ? `feature-${q.id}` : 'more-attack'} badge={v.badge ?? v.reach} tone={q.k === 'feature' ? 'forest' : undefined} />;
         })}
         {p.torch && <Tile icon={p.torch.on ? '🔥' : '🕯'} label={p.torch.on ? 'Put out light' : 'Light a torch'} on={p.torch.on} disabled={p.pending} title="A torch: bright light for 20 ft, dim light for another 20 ft – and everyone sees you" onClick={p.torch.toggle} testid="torch" />}
-        {encounter && <Tile icon="⏳" label="Ready attack" cost="action" gone={actionGone} on={readyOpen} disabled={p.pending || !p.myTurn || !!b.action} title="Prepare the attack in hand with a trigger; it uses your reaction" onClick={() => setReadyOpen((v) => !v)} />}
+        {encounter && <Tile icon="⏳" label="Ready …" cost="action" gone={actionGone} on={readyOpen} disabled={p.pending || !p.myTurn || !!b.action} title="Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later" onClick={() => setReadyOpen((v) => !v)} testid="ready" />}
         {encounter && cunning && !b.action && <Tile icon="◆" label="As bonus action" gone={bonusGone} on={bonus} title="Cunning Action: the next Dash, Disengage or Hide costs the bonus action" onClick={() => setBonus((v) => !v)} />}
         {encounter && <Tile icon="✧" label="Bonus used" cost="bonus" gone={bonusGone} disabled={p.pending || !p.myTurn || !!b.bonus} title="Mark your bonus action as used for something the app does not know" onClick={() => p.act({ action: 'standard', actor: { kind: 'pc', tokenId }, act: 'bonusOther' })} />}
       </div>
       {readyOpen && encounter && p.myTurn && !b.action && (
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-gold-700/60 bg-ink-900/70 p-1.5" aria-label="Ready an action">
-          <input className="w-64 rounded border border-ink-600 bg-ink-900 px-1.5 py-0.5" placeholder="Trigger (e.g. when the orc opens the door)" value={readyTrigger} onChange={(e) => setReadyTrigger(e.target.value)} />
-          <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !readyTrigger.trim() || p.ready?.kind !== 'attack'} title="Choose the attack in the hotbar first" onClick={() => { p.act({ action: 'ready', actor: { kind: 'pc', tokenId }, attackIndex: p.ready?.kind === 'attack' ? p.ready.index : 0, trigger: readyTrigger }); setReadyTrigger(''); setReadyOpen(false); }}>⏳ Ready {p.ready?.kind === 'attack' ? p.attacks[p.ready.index]?.name : 'the chosen attack'}</button>
-        </div>
+        <ReadyPanel options={readyOptions} first={p.ready?.kind === 'attack' ? p.ready.index : 0} pending={p.pending} concentrating={me2?.concentration} slotFor={slotFor}
+          foes={figures.filter((x) => x.kind === 'enemy' && x.side !== 'ally' && x.condition !== 'down').map((x) => ({ id: x.id, name: x.name, side: { kind: 'npc', id: x.id } }))}
+          friends={friends.map((x) => ({ id: x.id, name: x.name, side: x.kind === 'pc' ? { kind: 'pc', tokenId: x.tokenId } : { kind: 'npc', id: x.id } }))}
+          onReady={(input) => p.act({ action: 'ready', actor: { kind: 'pc', tokenId }, ...input })} onClose={() => setReadyOpen(false)} />
       )}
 
       {features.some((f) => f.id === 'wildShape' || f.target === 'ally') && (
@@ -391,7 +424,7 @@ export function PlayerCombat(p: Props) {
               </label>
             )}
             {canSmite && <label title="Spent only on a hit">Divine Smite <select aria-label="Smite slot" className="rounded border border-ink-600 bg-ink-900 px-1" value={smite} onChange={(e) => setSmite(Number(e.target.value))}><option value={0}>no</option>{slots.filter((x) => x.current > 0).map((x) => <option key={x.level} value={x.level}>{ordinal(x.level)} slot</option>)}</select></label>}
-            {me2?.readied && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => { p.act({ action: 'release', actor: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, ...(adv ? { adv } : {}) }); p.setTarget(null); }} data-testid="release">⏳ Release readied attack (reaction)</button>}
+            {needsTarget && !p.myTurn && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => { p.act({ action: 'release', actor: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, ...(adv ? { adv } : {}) }); p.setTarget(null); }} data-testid="release">⏳ Do it: {readied?.label} (reaction)</button>}
           </div>
           {(feetTo(enemy) ?? 99) <= 5 && (
             <div className="flex flex-wrap items-center gap-1.5 text-marble-300" data-testid="shove">
