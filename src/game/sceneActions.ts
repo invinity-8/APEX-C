@@ -54,6 +54,10 @@ export interface TurnBudget {
   surged?: boolean;
   /** APEX 1.6 – the extra action of Haste was used (one weapon attack, Dash, Disengage, Hide or Use an Object). */
   hasted?: boolean;
+  /** APEX 3.0 – the free object interaction of the turn (pick up or draw one thing). */
+  interact?: boolean;
+  /** APEX 3.0 – feet given back this turn (a move was taken back). */
+  refund?: number;
 }
 
 /** Participant id of a character / NPC in the encounter. */

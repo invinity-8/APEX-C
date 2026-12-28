@@ -11,8 +11,10 @@
  * All changes are compare-and-swap writes of the game state; scene movement re-checks the turn
  * inside the database transaction.
  */
-import { combatAttacks, effectiveStats, targetAc } from '../game/effectiveStats.js';
+import { combatAttacks, effectiveStats, targetAc, type AttackExtra } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
+import { dropRecord, keepRecord, revertOps, undoRecords } from '../game/undo.js';
+import { groundItems, takeGroundItem, throwItem } from '../game/groundItems.js';
 import { endInitiative, endTurn, initiativeBonus, joinInitiative, setClock, type InitiativeEntry } from '../game/sceneTurns.js';
 import { orderParticipants } from '../game/sceneOperations.js';
 import type { GameState } from '../game/types.js';
@@ -445,6 +447,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'reaction') return reactionRequest(user, repo, scene, v);
   if (v.action === 'feature') return featureRequest(user, repo, scene, v);
   if (v.action === 'hide') return hideRequest(user, repo, scene, v);
+  if (v.action === 'undo' || v.action === 'undoMove' || v.action === 'undoDecide') return undoRequest(user, repo, scene, v);
+  if (v.action === 'pickup') return pickupRequest(user, repo, scene, v);
   if (v.action === 'partySneak') {
     // GM: the whole party sneaks (everyone rolls Stealth) or stops sneaking
     if (user.role !== 'gm') return { status: 403, body: { error: 'Only the GM starts a party sneak.' } };
@@ -711,7 +715,7 @@ const strikeFx = (strike: Pick<Strike, 'name' | 'kind' | 'damageType' | 'reachFt
   label: strike.name, element: elementOf(`${strike.damageType ?? ''} ${strike.name}`, strike.kind === 'spell'), ranged: strike.kind === 'ranged' || strike.kind === 'spell' || strike.reachFt > 10,
 });
 
-interface Strike { name: string; bonus: number; damage: { count: number; sides: number; mod: number }; reachFt: number; rangeFt?: number; label?: string; kind?: 'melee' | 'ranged' | 'spell'; damageType?: string; longRangeFt?: number; finesse?: boolean; /** the attack uses the inactive weapon set: switch to it */ switchSet?: boolean }
+interface Strike { name: string; bonus: number; damage: { count: number; sides: number; mod: number }; reachFt: number; rangeFt?: number; label?: string; kind?: 'melee' | 'ranged' | 'spell'; damageType?: string; longRangeFt?: number; finesse?: boolean; /** the attack uses the inactive weapon set: switch to it */ switchSet?: boolean; /** APEX 3.0 – thrown: this item leaves the hand and lies on the map */ thrownItem?: string }
 
 /** Attack numbers of an attacker: a character's attack (equipment + sheet) or an NPC's attack. */
 async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | undefined): Promise<Strike | string> {
@@ -728,10 +732,11 @@ async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | undefine
   const attack = withShillelagh(combatAttacks(sheet, state.tokens[attacker.tokenId], itemRulesOf(state)), sheet, !sheet.wildShape && effectsOf(state, ctx.sceneId!, pcActor(attacker.tokenId)).some((e) => e.key === 'shillelagh'))[attackIndex ?? 0];
   if (!attack) return 'Choose an attack from your character sheet.';
   const switchSet = !!(attack as { otherSet?: boolean }).otherSet;
+  const use = attack as AttackExtra;
   const bonus = parseBonus(attack.bonus), damage = parseDamage(attack.damage);
   if (bonus === null || !damage) return `“${attack.name}” has no readable attack bonus or damage (e.g. +5, 1d8+3). Resolve it by hand.`;
   const range = parseRangeFt(`${attack.range} ${attack.notes}`);
-  return { name: attack.name, bonus, damage, reachFt: range.reachFt, rangeFt: range.rangeFt, ...(range.longRangeFt ? { longRangeFt: range.longRangeFt } : {}), kind: range.rangeFt ? 'ranged' : 'melee', damageType: /(bludgeoning|piercing|slashing|fire|cold|lightning|thunder|acid|poison|necrotic|radiant|force|psychic)/i.exec(attack.damage)?.[1]?.toLowerCase(), finesse: /finesse|dagger|rapier|shortsword|scimitar|whip/i.test(`${attack.name} ${attack.notes}`), ...(switchSet ? { switchSet: true } : {}) };
+  return { name: attack.name, bonus, damage, reachFt: range.reachFt, rangeFt: range.rangeFt, ...(range.longRangeFt ? { longRangeFt: range.longRangeFt } : {}), kind: range.rangeFt ? 'ranged' : 'melee', damageType: /(bludgeoning|piercing|slashing|fire|cold|lightning|thunder|acid|poison|necrotic|radiant|force|psychic)/i.exec(attack.damage)?.[1]?.toLowerCase(), finesse: /finesse|dagger|rapier|shortsword|scimitar|whip/i.test(`${attack.name} ${attack.notes}`), ...(switchSet ? { switchSet: true } : {}), ...(use.thrown && use.itemId ? { thrownItem: use.itemId } : {}) };
 }
 
 /**
@@ -948,8 +953,20 @@ async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker:
       const t = st.tokens[attacker.tokenId];
       if (t?.equipment) { t.equipment = { ...t.equipment, activeSet: t.equipment.activeSet === 1 ? 2 : 1 }; logCombat(st, scene.id, `${t.name} switches to weapon set ${t.equipment.activeSet === 1 ? 'I' : 'II'}.`); }
     }
+    // APEX 3.0: a thrown weapon lies where the target stands until someone picks it up
+    let thrown = '';
+    if (strike.thrownItem && attacker.kind === 'pc') {
+      const enc = activeEncounter(st, scene.id), mine = actorOf(attacker);
+      const what = st.tokens[attacker.tokenId]?.inventory.find((i) => i.id === strike.thrownItem)?.name;
+      if (what) {
+        const { drew } = throwItem(st, scene.id, attacker.tokenId, strike.thrownItem, { x: to.x, y: to.y }, () => `gi-${crypto.randomUUID().slice(0, 8)}`, !enc || !budgetOf(enc, mine).interact);
+        if (drew && enc) spend(st.sceneEncounters![scene.id], mine, { interact: true });
+        thrown = ` The ${what} lies next to ${to.name}${drew ? ` – ${from.name} draws another one` : ''}.`;
+        logCombat(st, scene.id, thrown.trim());
+      }
+    }
     if (st.sceneEncounters?.[scene.id]) st.sceneEncounters[scene.id].version++;
-    return { ok: true, state: st, message: r.text };
+    return { ok: true, state: st, message: r.text + thrown };
   });
 }
 
@@ -1655,6 +1672,139 @@ async function featureRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
  * outside initiative it is free. `off` stops sneaking. Opponents notice a hidden creature when their passive
  * Perception reaches the Stealth total (vision is filtered on the server) or when they Search.
  */
+/**
+ * APEX 3.0 – take back an action. Players ask (`undo` for their newest recorded action, `undoMove` for their last walk);
+ * the GM answers with `undoDecide` or takes back any record directly.
+ */
+async function undoRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
+  if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
+  const gm = user.role === 'gm';
+  if (v.action === 'undoMove') {
+    if (typeof v.tokenId !== 'string' || ![v.x, v.y, v.ft].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0) || (v.ft as number) > 1000) return { status: 400, body: { error: 'Invalid move.' } };
+    if (!controls(user, { kind: 'pc', tokenId: v.tokenId })) return { status: 403, body: { error: 'This is not your character.' } };
+    const tokenId = v.tokenId;
+    return mutate(user, repo, (s) => {
+      const st = structuredClone(s);
+      const name = st.tokens[tokenId]?.name ?? 'The character';
+      keepRecord(st, scene.id, { id: `u-${crypto.randomUUID().slice(0, 12)}`, by: user.id, label: `${name} moved ${Math.round(v.ft as number)} ft.`, at: Date.now(), ops: [], move: { tokenId, x: v.x as number, y: v.y as number, ft: v.ft as number }, asked: true });
+      return { ok: true, state: st, message: 'The GM was asked to take your move back.' };
+    });
+  }
+  if (typeof v.id !== 'string') return { status: 400, body: { error: 'Invalid request.' } };
+  const id = v.id;
+  if (v.action === 'undo' && !gm) return mutate(user, repo, (s) => {
+    const st = structuredClone(s);
+    const r = undoRecords(st, scene.id).find((x) => x.id === id && x.by === user.id);
+    if (!r) return { ok: false, error: 'This action can no longer be taken back.' };
+    if (v.cancel === true) { delete r.asked; return { ok: true, state: st, message: 'Request withdrawn.' }; }
+    r.asked = true;
+    return { ok: true, state: st, message: `The GM was asked to take back: ${r.label}` };
+  });
+  if (!gm) return { status: 403, body: { error: 'Only the GM decides this.' } };
+  const stored = await repo.loadState(user.campaignId);
+  const r = stored ? undoRecords(stored.state, scene.id).find((x) => x.id === id) : undefined;
+  if (!r) return { status: 409, body: { error: 'This action can no longer be taken back.' } };
+  if (v.action === 'undoDecide' && v.accept !== true) return mutate(user, repo, (s) => {
+    const st = structuredClone(s);
+    const x = undoRecords(st, scene.id).find((y) => y.id === id);
+    if (x?.move) dropRecord(st, scene.id, id); else if (x) delete x.asked;
+    logCombat(st, scene.id, `The GM lets it stand: ${r.label}`);
+    return { ok: true, state: st, message: 'It stands.' };
+  });
+  if (r.move) {
+    const placed = await placePc(user, repo, scene.id, r.move.tokenId, r.move);
+    if (placed.status !== 200) return placed;
+  }
+  let kept = 0;
+  const res = await mutate(user, repo, (s) => {
+    const st = structuredClone(s);
+    const x = undoRecords(st, scene.id).find((y) => y.id === id);
+    if (!x) return { ok: false, error: 'This action was already taken back.' };
+    kept = revertOps(st, x.ops);
+    const e = activeEncounter(st, scene.id);
+    if (x.move && e) spend(st.sceneEncounters![scene.id], pcActor(x.move.tokenId), { refund: (budgetOf(e, pcActor(x.move.tokenId)).refund ?? 0) + x.move.ft });
+    dropRecord(st, scene.id, id);
+    if (st.sceneEncounters?.[scene.id]) st.sceneEncounters[scene.id].version++;
+    logCombat(st, scene.id, `↶ Taken back: ${r.label}`);
+    return { ok: true, state: st, message: `Taken back: ${r.label}` };
+  });
+  if (res.status !== 200) return res;
+  for (const sh of r.sheets ?? []) for (let i = 0; i < 4; i++) {
+    const row = await repo.loadSheet(user.campaignId, sh.tokenId);
+    const sheet = parseStoredSheet(row?.data);
+    kept += revertOps(sheet, sh.ops);
+    if ((await repo.saveSheet(user.campaignId, sh.tokenId, sheet, row?.version ?? 0, user.id)) !== null) break;
+  }
+  if (kept) (res.body as { message: string }).message += ' (Some of it had already changed again and was left as it is.)';
+  return res;
+}
+
+/** Whether an opponent sees this character clearly: in line of sight, and near enough for the light. */
+async function watchedBy(ctx: Ctx, sceneId: string, map: SceneMap, who: Side): Promise<boolean> {
+  const state = ctx.state!;
+  const figures = await battleFigures(ctx, sceneId, map);
+  const me = positionOf(figures, who);
+  if (!me || effectsOf(state, sceneId, actorOf(who)).some((e) => e.key === 'invisible')) return false;
+  const lighting = clockFor(state, sceneId).lighting;
+  const lit = who.kind === 'pc' && torchesOf(state, sceneId).includes(who.tokenId);
+  return figures.some((f) => {
+    if (f.down || f.side === me.side || f.kind !== 'npc' || incapacitated(state, sceneId, npcActor(f.id)) || effectsOf(state, sceneId, npcActor(f.id)).some((e) => e.key === 'blinded')) return false;
+    const e = enemiesOf(state, sceneId).find((x) => x.id === f.id);
+    const dark = Math.max(e?.darkvisionFt ?? 0, statBlock(state, e?.templateId ?? '')?.darkvisionFt ?? 0);
+    const ft = lit || lighting === 'bright' ? 600 : lighting === 'dim' ? Math.max(30, dark) : Math.max(5, dark);
+    return inReach(map, f, me, ft).ok;
+  });
+}
+
+/** APEX 3.0 – pick up an item from the map (`itemId`), or outside initiative all of the character's own thrown weapons (`all`). */
+async function pickupRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
+  if (typeof v.tokenId !== 'string' || (v.all !== true && typeof v.itemId !== 'string')) return { status: 400, body: { error: 'Invalid item.' } };
+  const who: Side = { kind: 'pc', tokenId: v.tokenId };
+  if (!controls(user, who)) return { status: 403, body: { error: 'This is not your character.' } };
+  if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
+  const map = parseMap(scene.published_metadata);
+  const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
+  if (!map?.hex || !ctx.state) return { status: 409, body: { error: 'Campaign unavailable.' } };
+  const me = positionOf(await battleFigures(ctx, scene.id, map), who);
+  if (!me) return { status: 404, body: { error: 'Your character is not on the map.' } };
+  const actor = actorOf(who);
+  return mutate(user, repo, (s) => {
+    const st = structuredClone(s);
+    const t = st.tokens[who.tokenId as string];
+    const e = activeEncounter(st, scene.id);
+    const near = (g: { x: number; y: number }) => feetBetween(map)(g, me) <= 5;
+    if (incapacitated(st, scene.id, actor)) return { ok: false, error: `${me.name} is incapacitated.` };
+    if (v.all === true) {
+      if (e) return { ok: false, error: 'During initiative you pick up one weapon at a time, from a neighbouring hex.' };
+      const mine = groundItems(st, scene.id).filter((g) => g.owner === who.tokenId);
+      if (!mine.length) return { ok: false, error: 'None of your weapons lies on this map.' };
+      const names = mine.map((g) => takeGroundItem(st, scene.id, g.id, t)!.name);
+      const text = `${me.name} gathers ${names.join(', ')}.`;
+      logCombat(st, scene.id, text);
+      return { ok: true, state: st, message: text };
+    }
+    const g = groundItems(st, scene.id).find((x) => x.id === v.itemId);
+    if (!g) return { ok: false, error: 'Someone else already took it.' };
+    if (!near(g)) return { ok: false, error: `The ${g.item.name} is ${feetBetween(map)(g, me)} ft away – go next to it first.` };
+    let cost = '';
+    if (e) {
+      const enc = st.sceneEncounters![scene.id];
+      if (!isActiveActor(enc, actor)) return { ok: false, error: 'Wait for your turn – only the creature whose turn it is can act.' };
+      if (!budgetOf(enc, actor).interact) spend(enc, actor, { interact: true });
+      else {
+        const err = useEconomy(enc, actor, 'action', { gm: user.role === 'gm', haste: hasted(st, scene.id, actor) });
+        if (err) return { ok: false, error: 'You already picked up something this turn; a second item needs your action, which is used.' };
+        cost = ' (action – the free interaction was used)';
+      }
+      enc.version++;
+    }
+    const got = takeGroundItem(st, scene.id, g.id, t)!;
+    const text = `${me.name} picks up the ${got.name}${got.inHand ? ' and has it in hand again' : ''}${cost}.`;
+    logCombat(st, scene.id, text);
+    return { ok: true, state: st, message: text };
+  });
+}
+
 async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
   const who = sideOf(v.actor);
   if (!who) return { status: 400, body: { error: 'Invalid creature.' } };
@@ -1671,6 +1821,11 @@ async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
   else { const e = enemiesOf(ctx.state, scene.id).find((x) => x.id === who.id); if (!e) return { status: 404, body: { error: 'Creature not found.' } }; bonus = npcStealth(e); cunning = /nimble escape/i.test(statBlock(ctx.state, e.templateId)?.traits.map((t) => t.name).join(' ') ?? ''); }
   const viaBonus = v.viaBonus === true;
   if (viaBonus && !cunning && user.role !== 'gm') return { status: 422, body: { error: 'Hiding as a bonus action needs Cunning Action.' } };
+  // APEX 3.0 (SRD): nobody hides from a creature that sees them clearly
+  if (who.kind === 'pc' && user.role !== 'gm' && activeEncounter(ctx.state, scene.id)) {
+    const map = parseMap(scene.published_metadata);
+    if (map?.hex && (await watchedBy(ctx, scene.id, map, who))) return { status: 422, body: { error: 'An enemy sees you clearly. Break its line of sight first (behind a wall, a tree or in the dark) – then Hide.' } };
+  }
   const d = die(20), total = d + bonus;
   return mutate(user, repo, (s) => {
     const st = structuredClone(s);
@@ -1684,7 +1839,7 @@ async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
     addEffect(st, scene.id, actor, hiddenEffect(total, () => `fx-${crypto.randomUUID().slice(0, 8)}`));
     const text = `${name} ${e ? 'hides' : 'sneaks'}: Stealth d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total}.`;
     logCombat(st, scene.id, text);
-    return { ok: true, state: st, message: text };
+    return { ok: true, state: st, message: `${text} Enemies with a passive Perception up to ${total - 1} do not notice you until you attack, cast or stop sneaking.` };
   });
 }
 

@@ -450,6 +450,10 @@ export interface GameState {
   /** Scene enemies (GM-placed), carried lights and the bounded combat log, per scene. */
   sceneEnemies?: Record<string, import('./sceneCombat.js').SceneEnemy[]>;
   sceneLights?: Record<string, string[]>;
+  /** APEX 3.0 – what the last actions changed, to take one back (scene id → records, newest last). */
+  sceneUndo?: Record<string, import('./undo.js').UndoRecord[]>;
+  /** APEX 3.0 – thrown weapons lying on battle maps (scene id → items). */
+  sceneItems?: Record<string, import('./groundItems.js').GroundItem[]>;
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;

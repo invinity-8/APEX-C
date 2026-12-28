@@ -18,6 +18,7 @@ import { newHexScene } from '../campaign/hexScene.js';
 import { sceneTemplate } from '../campaign/templates.js';
 import { bestiary } from '../game/bestiary.js';
 import { enemiesOf } from '../game/sceneCombat.js';
+import { groundItems, takeGroundItem } from '../game/groundItems.js';
 import { sheetLevel } from '../game/progression.js';
 import { parseStoredSheet } from './sceneLocal.js';
 import { placeArrivals, rememberCurrentVision, sceneTurnRequest } from './sceneTurns.js';
@@ -73,9 +74,11 @@ async function editSheet(repo: Repo, user: AuthUser, tokenId: string, fn: (s: Re
   return false;
 }
 
-const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneReactions', 'sceneEffects', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves'] as const;
+const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneReactions', 'sceneEffects', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneUndo'] as const;
 /** Drops everything the trial's scene left in the shared state (enemies, effects, log …). */
 function forgetScene(s: GameState, sceneId: string) {
+  // thrown weapons go back to their owners
+  for (const g of groundItems(s, sceneId)) { const t = g.owner ? s.tokens[g.owner] : undefined; if (t) { s.tokens[t.id] = structuredClone(t); takeGroundItem(s, sceneId, g.id, s.tokens[t.id]); } }
   for (const k of SCENE_KEYS) {
     const m = s[k] as Record<string, unknown> | undefined;
     if (m && sceneId in m) { const { [sceneId]: _gone, ...rest } = m; (s as unknown as Record<string, unknown>)[k] = rest; }

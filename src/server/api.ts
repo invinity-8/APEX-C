@@ -18,6 +18,7 @@
  *  - Commands are re-validated by executeCommand() against the latest stored state and written
  *    with optimistic locking (version check) – concurrent writes cannot overwrite each other.
  */
+import { withUndoRecorder, type UndoRecorder } from './undoRecorder.js';
 import { createDemoState, MAX_RADIUS, MIN_RADIUS } from '../data/demo.js';
 import { CHARACTER_COMMANDS, executeCommand, validateMove, type Command } from '../game/commands.js';
 import { SCENE_OPERATION_COMMANDS, type SceneOperationCommand } from '../game/sceneOperations.js';
@@ -197,11 +198,13 @@ function trimHexes(payload: CampaignPayload, known: string | undefined): unknown
  * APEX 3.0 – a confirmed scene action answers with the new view of the campaign (GM: also the focused scene).
  * Before, every action cost a second (GM: a third and fourth) request before anything moved on the screen.
  */
-async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, run: (body: unknown) => Promise<ApiResponse>): Promise<ApiResponse> {
+async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, undo: UndoRecorder, run: (body: unknown) => Promise<ApiResponse>): Promise<ApiResponse> {
   const { follow: wanted, ...body } = isObj(req.body) ? req.body : ({} as Record<string, unknown>);
   const follow = followOf(wanted);
   if (req.method === 'POST') cached.warmScene(user.campaignId, user.id, typeof body.sceneId === 'string' && /^[0-9a-f-]{36}$/i.test(body.sceneId) ? body.sceneId : undefined);
+  undo.start(user, body);
   const res = await run(isObj(req.body) ? body : req.body);
+  await undo.finish(cached.repo).catch(() => undefined); // the action counts even when its record is lost
   if (!follow || res.status !== 200 || !isObj(res.body)) return res;
   try {
     const repo = cached.repo;
@@ -216,7 +219,8 @@ async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, 
 }
 
 export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResponse> {
-  const cached = withRequestCache(withLegacyReader(rawRepo));
+  const undo = withUndoRecorder(withLegacyReader(rawRepo));
+  const cached = withRequestCache(undo.repo);
   const repo = cached.repo;
   try {
     if (req.method === 'GET' && req.op === 'version') return ok(readBuildInfo(process.env, APP_VERSION, null)); // no DB access
@@ -237,8 +241,8 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'journal') return await journalRequest(user, req.method, req.query, req.body, repo.journalStore, repo);
     if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);
-    if (req.op === 'scene-motion') return req.method === 'POST' ? await sceneAction(user, req, cached, (b) => motionRequest(user, 'POST', b, repo, req.query)) : await motionRequest(user, req.method, req.body, repo, req.query);
-    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, (b) => sceneTurnRequest(user, req.method, b, repo));
+    if (req.op === 'scene-motion') return req.method === 'POST' ? await sceneAction(user, req, cached, undo, (b) => motionRequest(user, 'POST', b, repo, req.query)) : await motionRequest(user, req.method, req.body, repo, req.query);
+    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, undo, (b) => sceneTurnRequest(user, req.method, b, repo));
     if (req.op === 'scene-travel') return await travelRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'sanctuary') return await sanctuaryRequest(user, req.method, req.body, repo);
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
