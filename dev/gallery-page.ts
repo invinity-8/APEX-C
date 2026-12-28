@@ -18,6 +18,10 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
       const pl = new N.Planter(), m = N.natureModel(n)!; pl.add(n, 0, 0, 0, 0.4, 2 / Math.max(0.6, m.height), new THREE.Color(/Pine|Thick/.test(n) ? '#3f7a3c' : /Birch/.test(n) ? '#c7a23a' : /Cherry/.test(n) ? '#f2a9c0' : '#6fa03c'));
       const g = new THREE.Group(); for (const x of pl.build({ time: { value: 0 }, rock: 'moss', leaves: 1, sway: false, shadow: true, own: (q) => q })) g.add(x); g.userData.h = 2; items.push({ name: `${n} ${m.height.toFixed(1)}`, obj: g });
     }
+  } else if (what === 'heads') {
+    // faces close up: “heads <out> villager,noble 8” – eight faces per figure
+    const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); });
+    for (const id of ids.length ? ids : ['villager']) for (let i = 0; i < (columns || 8); i++) { const p = FIGURE_PRESETS.find((x) => x.id === id)!, look = { ...lookFromPreset(p, i * 31 + 5), faceNo: i * 7 + 1, hat: 'none' as const }; void F; const f = buildLowPoly(look), g = new THREE.Group(); g.add(f.group); f.group.updateMatrixWorld(true); const h = new THREE.Vector3(); (f.head ?? f.group).getWorldPosition(h); f.group.position.set(-h.x, 1 - h.y, -h.z); g.userData.h = 0.62; g.userData.close = true; items.push({ name: `${id} ${i * 7 + 1}`, obj: g }); }
   } else if (what === 'creatures') {
     const C = await import('../src/components/map/creatures3d'), B = await import('../src/components/map/beastRig'), S = await import('../src/components/map/species3d'); await new Promise<void>((ok) => { B.loadBeasts(ok); });
     const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
@@ -57,7 +61,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     if (it.obj) s.add(it.obj);
     const box = new THREE.Box3().setFromObject(it.obj!), h = it.obj!.userData.h ?? Math.max(what === 'tiles' ? 1.6 : 2, box.max.y);
     const cam = new THREE.PerspectiveCamera(28, cw / ch, 0.1, 100); const d = Math.max(step * 1.7, h * 2.6) * (what === 'tiles' ? 1 : 0.92);
-    cam.position.set(d * 0.25, h * 0.5 + d * (what === 'tiles' ? 0.55 : 0.2), d * 0.9); cam.lookAt(0, h * 0.46, 0);
+    cam.position.set(d * 0.25, h * 0.5 + d * (what === 'tiles' ? 0.55 : 0.2), d * 0.9); cam.lookAt(0, h * 0.46, 0); if (it.obj?.userData.close) { cam.position.set(0.35, 1.05, 1.25); cam.lookAt(0, 1.0, 0); }
     const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch;
     r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(s, cam);
   }

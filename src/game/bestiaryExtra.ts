@@ -7,7 +7,7 @@
  * area abilities. Trait texts are short summaries in our own words – no descriptions are copied. Creatures that are
  * not in the SRD are marked 'APEX' (own, comparable numbers).
  */
-import type { AbilityKey, NpcArea, NpcAttack, StatBlock } from './bestiary.js';
+import type { AbilityKey, NpcArea, NpcAttack, NpcBuff, StatBlock } from './bestiary.js';
 import type { CreatureChoice } from './creatures.js';
 
 type Abil = [number, number, number, number, number, number];
@@ -20,21 +20,21 @@ const breath = (name: string, shape: NpcArea['shape'], sizeFt: number, save: Abi
 const COLOUR: Record<string, string> = { beast: '#7a6a4a', monstrosity: '#7a4a5a', dragon: '#a8281e', giant: '#8a6a4a', ooze: '#5aa040', elemental: '#d8742a', construct: '#7a746c', plant: '#3a6a32', undead: '#9aa0b8', fiend: '#8a2a1a', celestial: '#d8b25a', aberration: '#7a3a6a', humanoid: '#6a5a4a', fey: '#5aa08a' };
 const mod = (n: number) => Math.floor((n - 10) / 2);
 
-interface Opts { fly?: number; climb?: number; multi?: number; areas?: NpcArea[]; traits?: Array<[string, string]>; dv?: number; senses?: string; acNote?: string; languages?: string; source?: 'SRD 5.1' | 'APEX'; color?: string; icon?: string; saves?: Partial<Record<AbilityKey, number>>; creature?: CreatureChoice }
-function mk(id: string, name: string, size: string, type: string, ac: number, hp: number, hitDice: string, speedFt: number, a: Abil, cr: string, attacks: NpcAttack[], o: Opts = {}): StatBlock {
+interface Opts { buffs?: NpcBuff[]; fly?: number; climb?: number; multi?: number; areas?: NpcArea[]; traits?: Array<[string, string]>; dv?: number; senses?: string; acNote?: string; languages?: string; source?: 'SRD 5.1' | 'APEX'; color?: string; icon?: string; saves?: Partial<Record<AbilityKey, number>>; creature?: CreatureChoice }
+export function mk(id: string, name: string, size: string, type: string, ac: number, hp: number, hitDice: string, speedFt: number, a: Abil, cr: string, attacks: NpcAttack[], o: Opts = {}): StatBlock {
   const dv = o.dv ?? 0;
   const kind = type.split(' ')[0];
   return {
     id, name, size, type, ac, ...(o.acNote ? { acNote: o.acNote } : {}), hp, hitDice, speedFt, ...(o.fly ? { flyFt: o.fly } : {}), ...(o.climb ? { climbFt: o.climb } : {}),
     abilities: ab(a), ...(o.saves ? { saves: o.saves } : {}),
     senses: o.senses ?? `${dv ? `darkvision ${dv} ft., ` : ''}passive Perception ${10 + mod(a[4])}`, darkvisionFt: dv, languages: o.languages ?? '—', cr,
-    attacks, multiattack: o.multi ?? 1, ...(o.areas?.length ? { areas: o.areas } : {}),
+    attacks, multiattack: o.multi ?? 1, ...(o.areas?.length ? { areas: o.areas } : {}), ...(o.buffs?.length ? { buffs: o.buffs } : {}),
     traits: (o.traits ?? []).map(([n, text]) => ({ name: n, text })),
     ...(o.creature ? { creature: o.creature } : {}),
     color: o.color ?? COLOUR[kind] ?? '#7a3a3a', icon: o.icon ?? name.replace(/[^A-Za-z]/g, '').slice(0, 2), source: o.source ?? 'SRD 5.1',
   };
 }
-const PACK: [string, string] = ['Pack Tactics', 'Advantage on an attack when an ally is within 5 ft of the target.'];
+export const PACK: [string, string] = ['Pack Tactics', 'Advantage on an attack when an ally is within 5 ft of the target.'];
 
 export const EXTRA_BESTIARY: StatBlock[] = [
   // ---------------------------------------------------------------- beasts

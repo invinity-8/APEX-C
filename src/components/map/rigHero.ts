@@ -117,12 +117,14 @@ function sew(look: FigureLook): Pattern {
   // ---------------------------------------------------------------- clothes
   const neckZ = neck.z;
   const waist = at0('spine_01').y + 0.03, neckline = neck.y - 0.01, hem = hip - 0.02, cuff = (c: number) => (v: V) => (v.arm < 0 ? 1 : c - v.arm), down = (y: number) => (v: V) => v.y - y, 
+    // (never higher than the throat: the body's own chin must not wear the shirt)
     // below this height – or outside the column of the neck (the slope of the shoulders is covered)
-    collar = (y: number) => (v: V) => Math.max(y - v.y, v.arm > -0.4 || v.y < neck.y - 0.06 ? 0.05 : Math.hypot(v.p.x, (v.p.z - neckZ) * 0.85) - (y < neck.y - 0.02 ? 0.105 : 0.082));
+    collar = (y: number) => (v: V) => v.y > neck.y + 0.052 && v.p.z > neckZ + 0.02 ? Math.min(y - v.y, neck.y + 0.052 - v.y) : Math.max(y - v.y, v.arm > -0.4 || v.y < neck.y - 0.06 ? 0.05 : Math.hypot(v.p.x, (v.p.z - neckZ) * 0.85) - (y < neck.y - 0.02 ? 0.105 : 0.082));
   const all = (...f: Array<(v: V) => number>) => (v: V) => Math.min(...f.map((g) => g(v) ));
   const body = (v: V) => (v.leg >= 0 && v.y < hip - 0.1 ? -1 : 1);
   const robe = ['robe', 'cultrobe', 'dress'].includes(look.torso), bare = look.torso === 'bare', plate = look.torso === 'plate';
-  layer(mats.skin, 0, () => 1);
+  // APEX 3.3 – the neck, but not the body's own jaw: it stood in front of the sculpted face and hid mouth and chin
+  layer(mats.skin, 0, (v) => (v.y < neck.y + 0.045 || v.p.z < neckZ + 0.01 ? 1 : 0.062 - Math.hypot(v.p.x, (v.p.z - neckZ - 0.012) * 0.95)));
   // legs
   const bareLegs = mats.leg === mats.skin;
   if (!bareLegs) layer(mats.leg, 0.007, (v) => (v.arm >= 0 ? -1 : Math.min(waist + 0.02 - v.y, 2.05 - v.leg)));

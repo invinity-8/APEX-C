@@ -50,7 +50,10 @@ export type ShapeKey = (typeof SHAPE_KEYS)[number];
 export type FigureShape = Partial<Record<ShapeKey, number>>;
 export const SHAPE_LABELS: Record<ShapeKey, string> = { height: 'Height', legs: 'Leg length', shoulders: 'Shoulders', head: 'Head size', mass: 'Bulk' };
 
-export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape };
+export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape; /** APEX 3.3 – which face (1–60): the fine differences between two people. */ faceNo?: number };
+export const FACES = 60;
+/** The face of a figure: the chosen one, else one that follows from its colours and head. */
+export const faceOf = (l: FigureLook) => l.faceNo ?? (hashText(`${l.skin}${l.hairColor}${l.eyeColor}${l.body}${l.sex}${l.head}`) % FACES) + 1;
 
 /** Colour palettes offered in the editor (any #rrggbb is valid). */
 export const SKIN_TONES = ['#f6d7b8', '#eebf94', '#d9a06e', '#b97b4c', '#8d5a36', '#5e3b23', '#3e2716', '#9fb37a', '#6f8f4e', '#4f6b3a', '#b9585a', '#8e3b44', '#7d8fa3', '#c9c1b0', '#a0b8a8', '#d8c48a'];
@@ -94,6 +97,7 @@ export function parseLook(v: unknown): FigureLook | null {
     }
     if (Object.keys(sh).length) out.shape = sh;
   }
+  if (o.faceNo !== undefined) { if (!Number.isInteger(o.faceNo) || (o.faceNo as number) < 1 || (o.faceNo as number) > FACES) return null; out.faceNo = o.faceNo; }
   return out as FigureLook;
 }
 
@@ -227,7 +231,7 @@ export const BODY_TYPES_3D: Array<{ id: string; label: string; sex: FigureLook['
 export function autoLook(nameAndType: string, seed: string, colour?: string, sex?: FigureSex): FigureLook | null {
   const preset = FIGURE_PRESETS.find((p) => p.match?.test(nameAndType));
   if (!preset) return null;
-  const look = lookFromPreset(preset, hashText(seed), sex);
+  const look: FigureLook = { ...lookFromPreset(preset, hashText(seed), sex), faceNo: (hashText(`${seed}|face`) % FACES) + 1 };
   return colour && HEX.test(colour) && preset.group === 'npc' && !preset.colours?.primary ? { ...look, secondary: colour.toLowerCase() } : look;
 }
 

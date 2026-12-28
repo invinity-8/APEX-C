@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { FigureLook } from '../../game/figure';
+import { faceOf, type FigureLook } from '../../game/figure';
 import { buildBeard, buildHair, type HeadShape } from './hair3d';
 import { faceAt, headGeometry, onFace, type FaceShape } from './head3d';
 import { mergeByMaterial } from './merge3d';
@@ -122,6 +122,18 @@ function hoodGeometry(R: number): THREE.BufferGeometry {
 }
 
 /** APEX 3.2 – what the moving figure (rigHero.ts) takes from here: head, things in the hands, materials and proportions. */
+/** APEX 3.3 – what makes a face this person's: values from −1 to 1 (bags 0 … 1), drawn from a number. */
+export interface Genes { wide: number; tall: number; jaw: number; brow: number; cheek: number; nose: number; noseW: number; noseLen: number; hook: number; crook: number; lips: number; chin: number; full: number; eyeSet: number; eyeUp: number; eyeSize: number; eyeTilt: number; eyeOpen: number; bags: number; browUp: number; browT: number; browArch: number; mouth: number; smile: number; ear: number; iris: string }
+export function genes(seed: number): Genes {
+  let x = ((Math.abs(Math.floor(seed)) + 1) * 2654435761) >>> 0; const u = () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 4294967296; }, v = () => Math.max(-1.6, Math.min(1.6, (u() + u() - 1) * 2)); u();
+  return { wide: v(), tall: v(), jaw: v(), brow: v(), cheek: v(), nose: v(), noseW: v(), noseLen: v(), hook: v(), crook: v(), lips: v(), chin: v(), full: v(), eyeSet: v(), eyeUp: v(), eyeSize: v(), eyeTilt: v(), eyeOpen: v(), bags: u(), browUp: v(), browT: v(), browArch: v(), mouth: v(), smile: v(), ear: v(), iris: ['#5a3a22', '#6b4a2a', '#3f6a8a', '#4f7a4a', '#7a6a3a', '#3a2a1c', '#6a7a82', '#80602a'][Math.floor(u() * 8)] };
+}
+/** How an eye sits and opens. */
+function eyeOf(kind: FigureLook['eyes'], G: Genes, fem: boolean): { size: number; open: number; tilt: number; lid: number } {
+  const o = { size: 1 + G.eyeSize * 0.14 + (fem ? 0.1 : 0), open: 0.66 + G.eyeOpen * 0.12 + (fem ? 0.06 : 0), tilt: G.eyeTilt * 0.13 + (fem ? 0.05 : 0), lid: 0.5 + G.brow * 0.4 };
+  if (kind === 'angry') { o.open *= 0.8; o.tilt += 0.2; } else if (kind === 'narrow') o.open *= 0.62; else if (kind === 'wide') { o.open *= 1.28; o.size *= 1.06; o.lid = 0.1; } else if (kind === 'sleepy') { o.open *= 0.5; o.lid = 1; o.tilt -= 0.08; } else if (kind === 'closed') o.open = 0;
+  return o;
+}
 export interface HeroParts { head: THREE.Group; hr: number; main: THREE.Object3D | null; off: THREE.Object3D | null; anc: Anc; build: (typeof BUILD)[FigureLook['build']]; fem: boolean; W: number; mats: Record<'skin' | 'prim' | 'primD' | 'sec' | 'leather' | 'leatherD' | 'metal' | 'metalD' | 'chain' | 'scale' | 'gold' | 'fur' | 'torso' | 'sleeve' | 'fore' | 'leg' | 'boot' | 'hood', THREE.Material>; gear: GearMats; hatH: number }
 export function buildHero(look: FigureLook, opts: { mountScale?: number } = {}): LowPolyFigure { return hero(look, opts) as LowPolyFigure; }
 export function heroParts(look: FigureLook): HeroParts { return hero(look, { parts: true }) as HeroParts; }
@@ -342,22 +354,24 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const hs: V3 = shape === 'square' ? [1.06, 1, 1.02] : shape === 'oval' ? [0.92, 1.08, 0.98] : shape === 'long' ? [0.88, 1.12, 0.96] : shape === 'wide' ? [1.12, 0.94, 1] : shape === 'pointed' ? [0.94, 1.04, 1] : [1, 1, 1];
   const jawW = look.face === 'strongjaw' ? 0.82 : look.face === 'softjaw' || fem ? 0.66 : look.face === 'gaunt' ? 0.6 : 0.72;
   const fz = hr * 0.9 * hs[2];
+  // APEX 3.3 – everybody has a face of their own: small differences in every measure, always the same for one person
+  const G = genes(faceOf(look) * 7919);
   // APEX 2.11 – a sculpted head (head3d.ts) for every face; skulls and snouts keep their own build
   const kind = look.body, brute = kind === 'orc' || kind === 'ogre';
   const F: FaceShape | null = a.snout || bone ? null : {
-    w: 0.8 * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: hs[1], d: 0.95 * hs[2],
-    jaw: (look.face === 'strongjaw' ? 0.88 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.12 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1),
-    brow: (fem ? 0.025 : 0.055) + (brute ? 0.06 : kind === 'dwarf' || kind === 'goblin' ? 0.03 : 0) + (look.brows === 'bushy' ? 0.01 : 0),
-    cheek: kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03,
-    nose: look.nose === 'none' ? 0.02 : (fem ? 0.12 : 0.16) * (look.nose === 'broad' ? 1.1 : look.nose === 'long' ? 1.3 : ['small', 'button', 'snub'].includes(look.nose) ? 0.7 : 1) * (kind === 'goblin' ? 1.6 : kind === 'dwarf' ? 1.25 : brute ? 0.7 : 1),
-    noseW: (look.nose === 'broad' ? 1.45 : 1) * (brute ? 1.6 : kind === 'dwarf' ? 1.25 : kind === 'elf' ? 0.85 : 1) * (fem ? 0.88 : 1),
-    noseLen: (look.nose === 'long' ? 1.2 : 1) * (kind === 'goblin' ? 1.3 : 1),
-    hook: look.nose === 'hooked' || look.nose === 'aquiline' ? 0.06 : 0,
-    crook: look.nose === 'crooked' ? 0.05 : 0,
-    lips: fem || look.mouth === 'lips' || look.mouth === 'pout' ? 0.035 : 0.018,
-    chin: look.face === 'strongjaw' ? 0.075 : fem ? 0.03 : 0.05,
-    gaunt: look.face === 'gaunt' || zombie ? 0.06 : 0,
-    chubby: look.face === 'chubby' ? 0.06 : 0,
+    w: 0.8 * (1 + G.wide * 0.07) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: hs[1] * (1 + G.tall * 0.06), d: 0.95 * hs[2],
+    jaw: (look.face === 'strongjaw' ? 0.88 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.12 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.13),
+    brow: G.brow * 0.018 + (fem ? 0.025 : 0.055) + (brute ? 0.06 : kind === 'dwarf' || kind === 'goblin' ? 0.03 : 0) + (look.brows === 'bushy' ? 0.01 : 0),
+    cheek: (kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03) + G.cheek * 0.022,
+    nose: look.nose === 'none' ? 0.02 : (fem ? 0.12 : 0.16) * (look.nose === 'broad' ? 1.1 : look.nose === 'long' ? 1.3 : ['small', 'button', 'snub'].includes(look.nose) ? 0.7 : 1) * (kind === 'goblin' ? 1.6 : kind === 'dwarf' ? 1.25 : brute ? 0.7 : 1) * (1 + G.nose * 0.3),
+    noseW: (1 + G.noseW * 0.28) * (look.nose === 'broad' ? 1.45 : 1) * (brute ? 1.6 : kind === 'dwarf' ? 1.25 : kind === 'elf' ? 0.85 : 1) * (fem ? 0.88 : 1),
+    noseLen: (1 + G.noseLen * 0.22) * (look.nose === 'long' ? 1.2 : 1) * (kind === 'goblin' ? 1.3 : 1),
+    hook: look.nose === 'hooked' || look.nose === 'aquiline' ? 0.06 : Math.max(-0.02, G.hook * 0.035),
+    crook: look.nose === 'crooked' ? 0.05 : G.crook > 0.75 ? 0.025 : 0,
+    lips: fem || look.mouth === 'lips' || look.mouth === 'pout' ? 0.035 + G.lips * 0.012 : 0.018 + G.lips * 0.012,
+    chin: (look.face === 'strongjaw' ? 0.075 : fem ? 0.03 : 0.05) + G.chin * 0.025,
+    gaunt: look.face === 'gaunt' || zombie ? 0.06 : Math.max(0, -G.full) * 0.04,
+    chubby: look.face === 'chubby' ? 0.06 : Math.max(0, G.full) * 0.045,
   };
   if (F) part(head, headGeometry(F, hr), skinM);
   else {
@@ -376,41 +390,43 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
     }
   }
   const on = (x: number, y: number, out = 0): V3 => { const p = F ? onFace(F, hr, x, y, out) : new THREE.Vector3(x * hr * 0.9, y * hr, fz + out * hr); return [p.x, p.y, p.z]; };
-  // eyes: an eyeball deep in the socket under a heavy upper lid; glowing or hollow for the eerie
+  // APEX 3.3 – eyes drawn like a sculptor would: an almond of white with a large iris, a heavy lid with a lash line
+  // above and a soft rim below. Set, size, tilt and opening come from the look and from this person's own face.
   const ey = hr * 0.06, ex = hr * 0.33, ez = fz - hr * 0.06;
-  const re = hr * (fem ? 0.1 : 0.094) * (kind === 'goblin' ? 1.25 : 1);
-  const lidDrop = look.eyes === 'angry' || look.eyes === 'narrow' ? 0.12 : look.eyes === 'wide' ? -0.3 : look.eyes === 'closed' || look.eyes === 'sleepy' ? 0.9 : -0.06; // the upper lid's edge sits at 1.3 + drop rad from straight up
+  const E = eyeOf(look.eyes, G, fem), re = hr * 0.098 * E.size * (kind === 'goblin' ? 1.35 : kind === 'gnome' || kind === 'halfling' ? 1.12 : brute ? 0.88 : 1), setX = 0.31 + G.eyeSet * 0.035;
+  const lash = skin(mixHex('#1a100c', look.hairColor, 0.15), { rough: 0.8 }), lidM = S(tone(skinC, 0.9), 'skin'), whiteM = skin(zombie ? '#c9c79a' : '#e9e1d4', { rough: 0.3 });
   for (const sx of [-1, 1]) {
-    const surf = F ? onFace(F, hr, sx * 0.31, 0.035) : null;
-    const p: V3 = a.snout ? [sx * hr * 0.46, hr * 0.12, hr * 0.62] : surf ? (() => { const n = surf.clone().normalize(); const c = surf.clone().sub(n.multiplyScalar(re * 0.42)); return [c.x, c.y, c.z] as V3; })() : [sx * ex, ey, ez];
+    const surf = F ? onFace(F, hr, sx * setX, 0.035 + G.eyeUp * 0.02) : null, p: V3 = a.snout ? [sx * hr * 0.46, hr * 0.12, hr * 0.62] : surf ? [surf.x, surf.y, surf.z] : [sx * ex, ey, ez];
     if (bone || look.eyes === 'hollow') {
-      blob(head, [hr * 0.13, hr * 0.1, hr * 0.06], dark, [p[0], p[1] + hr * 0.01, p[2] + (F ? re * 0.2 : -hr * 0.04)]);
-      if (look.eyes === 'glowing' || bone) blob(head, [hr * 0.05, hr * 0.05, hr * 0.03], skin(glowC, { glow: 2.2 }), [p[0], p[1], p[2] + (F ? re * 0.5 : 0)]);
+      blob(head, [hr * 0.13, hr * 0.1, hr * 0.06], dark, [p[0], p[1] + hr * 0.01, p[2] - hr * 0.02]);
+      if (look.eyes === 'glowing' || bone) blob(head, [hr * 0.05, hr * 0.05, hr * 0.03], skin(glowC, { glow: 2.2 }), [p[0], p[1], p[2] + (F ? re * 0.3 : 0)]);
       continue;
     }
-    if (look.eyes === 'glowing') { blob(head, [re * 1.05, re * 0.8, re * 0.7], skin(glowC, { glow: 2.4 }), p); continue; }
-    if (look.eyes === 'patch' && sx < 0) { blob(head, [hr * 0.15, hr * 0.13, hr * 0.05], leatherD, [p[0], p[1], p[2] + re * 0.6]); tube(head, [[-hr * 0.95, hr * 0.25, 0], [0, hr * 0.34, hr * 0.98], [hr * 0.95, hr * 0.25, 0]], () => hr * 0.025, leatherD, { sides: 5 }); continue; }
-    const look3 = new THREE.Vector3(sx * 0.1, -0.04, 1).normalize();
-    const at = (k: number, dx = 0, dy = 0): V3 => [p[0] + look3.x * re * k + dx, p[1] + look3.y * re * k + dy, p[2] + look3.z * re * k];
-    blob(head, [re, re * 0.86, re * 0.92], skin('#b9b0a2', { rough: 0.35 }), p);
-    if (!(look.eyes === 'closed' || look.eyes === 'sleepy')) {
-      blob(head, [re * 0.62, re * 0.62, re * 0.3], skin(tone(look.eyeColor, 0.8), { rough: 0.25 }), at(0.78, 0, -re * 0.05));
-      blob(head, [re * 0.3, re * 0.3, re * 0.14], dark, at(0.97, 0, -re * 0.05));
-      blob(head, [re * 0.1, re * 0.1, re * 0.05], skin('#ffffff', { glow: 0.4 }), at(1.02, re * 0.16, re * 0.12));
+    if (look.eyes === 'patch' && sx < 0) { blob(head, [hr * 0.17, hr * 0.15, hr * 0.05], leatherD, [p[0], p[1], p[2] + re * 0.2]); tube(head, [[-hr * 0.95, hr * 0.25, 0], [0, hr * 0.34, hr * 0.98], [hr * 0.95, hr * 0.25, 0]], () => hr * 0.025, leatherD, { sides: 5 }); continue; }
+    // the eye lies on the curve of the face: a small frame turned outwards with it
+    const eye = new THREE.Group(); eye.position.set(p[0], p[1], p[2]); eye.rotation.set(0, sx * (a.snout ? 0.95 : 0.42), sx * E.tilt); head.add(eye);
+    const W0 = re * 1.42, H0 = re * E.open, zAt = (x: number) => re * (0.3 - 0.42 * (x / W0) ** 2), up = (x: number) => H0 * (1 - (Math.abs(x + sx * W0 * 0.12) / W0) ** 2.1) ;
+    if (look.eyes === 'glowing') { blob(eye, [W0 * 0.95, Math.max(H0, re * 0.5), re * 0.35], skin(glowC, { glow: 2.4 }), [0, 0, re * 0.05]); }
+    else if (E.open > 0.12) {
+      blob(eye, [W0, H0 * 1.02, re * 0.42], whiteM, [0, 0, -re * 0.08]);
+      const ir = re * 0.66, look3 = sx * -re * 0.08; blob(eye, [ir, Math.min(ir, H0 * 1.05), re * 0.2], skin(look.eyeColor === '#141210' ? G.iris : look.eyeColor, { rough: 0.22 }), [look3, H0 * 0.04, re * 0.24]);
+      blob(eye, [ir * 0.5, Math.min(ir * 0.52, H0 * 0.7), re * 0.12], skin('#0c0908', { rough: 0.1 }), [look3, H0 * 0.04, re * 0.36]); blob(eye, [ir * 0.17, ir * 0.17, re * 0.05], skin('#ffffff', { glow: 0.5 }), [look3 + ir * 0.26, H0 * 0.04 + ir * 0.28, re * 0.45]);
     }
-    // the lids: skin caps over the ball – the upper one heavy, the lower one a rim
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(re * 1.12, 16, 8, 0, Math.PI * 2, 0, 1.3), skinM);
-    lid.position.set(...p); lid.rotation.set(lidDrop, sx * 0.12, -sx * (look.eyes === 'angry' ? 0.18 : 0.05)); head.add(lid);
-    const low = new THREE.Mesh(new THREE.SphereGeometry(re * 1.06, 16, 5, 0, Math.PI * 2, Math.PI - 1.0, 1.0), skinM);
-    low.position.set(...p); low.rotation.set(-0.45, 0, 0); head.add(low);
-    if (look.eyes === 'scarred' && sx > 0) tube(head, [[p[0] + hr * 0.05, p[1] + hr * 0.25, p[2] + re * 0.6], [p[0] - hr * 0.05, p[1] - hr * 0.25, p[2] + re * 0.7]], () => hr * 0.02, skin('#8e4a52'), { sides: 5 });
+    const xs = [-1.08, -0.66, -0.15, 0.4, 0.8, 1.08].map((x) => x * W0 * sx);
+    if (E.open > 0.12) {
+      tube(eye, xs.map((x) => [x, Math.max(-re * 0.02, up(x)) + re * 0.05, zAt(x) + re * 0.02] as V3), (t) => re * (fem ? 0.15 : 0.095) * (0.55 + Math.sin(t * 3.14) * 0.6), lash, { sides: 6 });
+      tube(eye, xs.map((x) => [x * 1.04, Math.max(0, up(x)) + re * (0.34 + E.lid * 0.2), zAt(x) - re * 0.1] as V3), (t) => [re * (0.26 + E.lid * 0.14) * (0.6 + Math.sin(t * 3.14) * 0.55), re * 0.24], lidM, { sides: 8 });
+      tube(eye, xs.map((x) => [x, -Math.max(0, up(x)) * 0.98 - re * 0.05, zAt(x) - re * 0.05] as V3), (t) => re * 0.1 * (0.5 + Math.sin(t * 3.14) * 0.7), lidM, { sides: 6 });
+      if (G.bags > 0.6 || zombie) tube(eye, xs.slice(1, 5).map((x) => [x, -Math.max(0, up(x)) - re * 0.42, zAt(x) - re * 0.16] as V3), () => re * 0.09, S(tone(skinC, 0.72), 'skin'), { sides: 5 });
+    } else { blob(eye, [W0 * 1.02, re * 0.72, re * 0.34], lidM, [0, re * 0.1, -re * 0.1]); tube(eye, xs.map((x) => [x, -re * 0.12 - up(x) * 0 - re * 0.28 * (1 - (x / W0) ** 2), zAt(x) + re * 0.06] as V3), () => re * 0.09, lash, { sides: 5 }); }
+    if (look.eyes === 'scarred' && sx > 0) tube(head, [[p[0] + hr * 0.05, p[1] + hr * 0.25, p[2] + re * 0.4], [p[0] - hr * 0.05, p[1] - hr * 0.25, p[2] + re * 0.45]], () => hr * 0.02, skin('#8e4a52'), { sides: 5 });
   }
   // brows: hair on the brow ridge
   if (!bone && !a.snout && look.brows !== 'none') for (const sx of [-1, 1]) {
     const tilt = look.brows === 'angry' ? -0.06 : look.brows === 'worried' ? 0.06 : look.brows === 'raised' || look.brows === 'arched' ? 0.03 : look.eyes === 'angry' || look.eyes === 'narrow' ? -0.035 : -0.01;
-    const lift = look.brows === 'raised' ? 0.04 : 0;
-    const thick = look.brows === 'bushy' ? 0.03 : look.brows === 'thick' || look.brows === 'unibrow' ? 0.024 : 0.017;
-    tube(head, [on(sx * 0.15, 0.19 + lift + tilt * 0.6, 0.006), on(sx * 0.3, 0.215 + lift, 0.009), on(sx * 0.45, 0.19 + lift - tilt * 0.4, 0.004)], (t) => [hr * thick * 1.25 * (1 - Math.abs(t - 0.35) * 0.35), hr * thick * 0.42], hairM, { sides: 8 });
+    const lift = (look.brows === 'raised' ? 0.04 : 0) + G.browUp * 0.025;
+    const thick = (look.brows === 'bushy' ? 0.03 : look.brows === 'thick' || look.brows === 'unibrow' ? 0.024 : 0.017) * (1 + G.browT * 0.35);
+    tube(head, [on(sx * (0.14 + G.eyeSet * 0.02), 0.19 + lift + tilt * 0.6, 0.006), on(sx * 0.3, 0.215 + lift + G.browArch * 0.02, 0.009), on(sx * 0.46, 0.18 + lift - tilt * 0.4, 0.004)], (t) => [hr * thick * 1.25 * (1 - Math.abs(t - 0.35) * 0.35), hr * thick * 0.42], hairM, { sides: 8 });
     if (look.brows === 'unibrow' && sx > 0) tube(head, [on(-0.15, 0.19, 0.012), on(0, 0.18, 0.015), on(0.15, 0.19, 0.012)], () => hr * thick * 0.8, hairM, { sides: 6 });
   }
   // nose (only the old build needs a separate one)
@@ -419,8 +435,8 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   if (!bone && !a.snout) {
     const curve = look.mouth === 'smile' ? 0.012 : look.mouth === 'smirk' ? 0.01 : look.mouth === 'frown' ? -0.018 : -0.004;
     const lineM = S(mixHex(skinC, '#2a1210', 0.55), 'skin', { rough: 0.6 });
-    const xs = [-0.15, -0.075, 0, 0.075, 0.15];
-    tube(head, xs.map((x) => on(x, -0.44 + curve * (Math.abs(x) / 0.15) ** 1.5 * (look.mouth === 'smirk' ? (x > 0 ? 2 : 0) : 1), 0.004)), () => hr * 0.01, lineM, { sides: 5 });
+    const mw = 0.15 * (1 + G.mouth * 0.24), xs = [-1, -0.5, 0, 0.5, 1].map((x) => x * mw);
+    tube(head, xs.map((x) => on(x, -0.44 + (curve + G.smile * 0.008) * (Math.abs(x) / mw) ** 1.5 * (look.mouth === 'smirk' ? (x > 0 ? 2 : 0) : 1), 0.004)), () => hr * 0.01, lineM, { sides: 5 });
     const lipM = look.face === 'lipstick' ? skin('#7a1a2a', { rough: 0.4 }) : S(mixHex(skinC, '#8a3a3a', fem ? 0.38 : 0.2), 'skin');
     if (fem || look.mouth === 'lips' || look.mouth === 'pout' || look.face === 'lipstick') blob(head, [hr * 0.12, hr * 0.03, hr * 0.03], lipM, on(0, -0.475, -0.012));
     if (look.mouth === 'open' || look.mouth === 'snarl' || look.mouth === 'teeth' || look.mouth === 'grin') blob(head, [hr * 0.11, hr * 0.05, hr * 0.03], dark, on(0, -0.45, -0.01));
@@ -432,7 +448,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const ears = look.ears === 'normal' && ['elf', 'tiefling'].includes(look.body) ? 'pointed' : look.ears === 'normal' && (look.body === 'goblin' || look.body === 'orc') ? 'big' : look.ears;
   if (!a.snout && !bone && ears !== 'none') for (const sx of [-1, 1]) {
     const ep: V3 = F ? (() => { const q = faceAt(F, sx * 0.99, -0.05, -0.12).multiplyScalar(hr * 0.97); return [q.x, q.y, q.z] as V3; })() : [sx * hr * 0.86 * hs[0], -hr * 0.05, -hr * 0.05];
-    if (ears === 'normal') blob(head, [hr * 0.07, hr * 0.19, hr * 0.12], skinM, ep, [sx, 0, 0.4]);
+    if (ears === 'normal') blob(head, [hr * 0.07, hr * 0.19 * (1 + G.ear * 0.25), hr * 0.12 * (1 + G.ear * 0.2)], skinM, ep, [sx, 0, 0.4]);
     else ear(head, ep, [sx * 0.9, ears === 'big' ? 0.2 : 0.55, -0.35], hr * (ears === 'long' ? 0.42 : ears === 'big' ? 0.55 : 0.3), skinM, ears === 'long' ? 'long' : 'pointed', skinD);
   }
   // face marks
