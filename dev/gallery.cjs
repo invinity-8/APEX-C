@@ -10,10 +10,12 @@ const [, , what = 'tiles', out = 'gallery.png', list = '', colsArg = ''] = proce
   const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
   page.on('pageerror', (e) => console.log('ERR', e.message));
   await page.goto('http://localhost:5174/dev-gallery-blank', { waitUntil: 'commit' });
-  const url = await page.evaluate(async ([what, list, colsArg]) => {
+  const shoot = () => page.evaluate(async ([what, list, colsArg]) => {
     const g = await import('/dev/gallery-page.ts');
     return g.sheet(what, list ? list.split(',') : [], Number(colsArg) || 0);
   }, [what, list, colsArg]);
+  // the dev server reloads the page once after a change of the code
+  const url = await shoot().catch(async () => { await page.waitForTimeout(2500); return shoot(); });
   require('fs').writeFileSync(out, Buffer.from(url.split(',')[1], 'base64'));
   await browser.close();
 })().catch((e) => { console.error(e.message); process.exit(1); });

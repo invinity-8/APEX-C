@@ -1,0 +1,75 @@
+/**
+ * APEX 3.2 – the skeleton behind the figures: a man and a woman with 22 bones and 32 movements (idle, walk, sword, bow,
+ * spells, hits, deaths, sneaking, the undead) from Quaternius' Universal Animation Library (CC0, quaternius.com), packed
+ * by dev/build-figures.mjs. This module loads the file and moves skeletons; rigHero.ts dresses them.
+ */
+import * as THREE from 'three';
+
+export const BONES = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r', 'thigh_l', 'calf_l', 'foot_l', 'ball_l', 'thigh_r', 'calf_r', 'foot_r', 'ball_r'] as const;
+export type BoneName = (typeof BONES)[number];
+export const boneIndex = (n: BoneName) => BONES.indexOf(n);
+export interface RigBody { position: Float32Array; normal: Int8Array; joints: Uint8Array; weights: Uint8Array; index: Uint16Array; bind: THREE.Matrix4[]; hold: Record<'l' | 'r', THREE.Matrix4> }
+export interface Clip { frames: number; duration: number; rot: Int16Array; hip: Float32Array }
+interface Head { fps: number; bones: Array<{ name: string; parent: number }>; meshes: Record<string, Record<'position' | 'normal' | 'joints' | 'weights' | 'index', [number, number]> & { bind: number[][]; hold: Record<'l' | 'r', number[]> }>; clips: Record<string, { frames: number; duration: number; rot: [number, number]; hip: [number, number] }> }
+export interface RigData { parents: number[]; bodies: Record<'male' | 'female', RigBody>; clips: Record<string, Clip> }
+
+export function parseRig(buf: ArrayBuffer): RigData {
+  const v = new DataView(buf);
+  if (String.fromCharCode(v.getUint8(0), v.getUint8(1), v.getUint8(2), v.getUint8(3)) !== 'APXF') throw new Error('Not a figure file');
+  const n = v.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))) as Head, at = 8 + n;
+  const arr = <T,>(C: new (b: ArrayBuffer, o: number, l: number) => T, [o, l]: [number, number]) => new C(buf, at + o, l);
+  const bodies = Object.fromEntries(Object.entries(head.meshes).map(([k, m]) => [k, { position: arr(Float32Array, m.position), normal: arr(Int8Array, m.normal), joints: arr(Uint8Array, m.joints), weights: arr(Uint8Array, m.weights), index: arr(Uint16Array, m.index), bind: m.bind.map((x) => new THREE.Matrix4().fromArray(x)), hold: { l: new THREE.Matrix4().fromArray(m.hold.l), r: new THREE.Matrix4().fromArray(m.hold.r) } }]));
+  return { parents: head.bones.map((b) => b.parent), bodies: bodies as RigData['bodies'], clips: Object.fromEntries(Object.entries(head.clips).map(([k, c]) => [k, { frames: c.frames, duration: c.duration, rot: arr(Int16Array, c.rot), hip: arr(Float32Array, c.hip) }])) };
+}
+
+let data: RigData | null = null, state: 'none' | 'loading' | 'done' = 'none';
+const waiting = new Set<() => void>();
+export const rigData = () => data;
+/** For tests and tools: use this file. */
+export const setRigData = (d: RigData | null) => { data = d; state = d ? 'done' : 'none'; };
+/** Loads the figures once; `then` runs when they are there (never without the file – the simple figures stay). */
+export function loadRig(then?: () => void): () => void {
+  if (data) { then?.(); return () => undefined; }
+  if (then) waiting.add(then);
+  if (state === 'none' && typeof fetch === 'function' && typeof document !== 'undefined') {
+    state = 'loading';
+    void fetch(`${import.meta.env?.BASE_URL ?? '/'}models/figures.bin`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => { data = parseRig(b); for (const f of waiting) f(); }).catch(() => undefined).finally(() => { state = 'done'; waiting.clear(); });
+  }
+  return () => { if (then) waiting.delete(then); };
+}
+
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), va = new THREE.Vector3();
+/** One figure's movement: a loop underneath, single movements on top, soft changes between them. */
+export class Mover {
+  private loop: Clip; private loopName: string; private t = 0; private speed = 1;
+  private once: { clip: Clip; t: number; speed: number; hold: boolean; out: number } | null = null;
+  private fade: { q: THREE.Quaternion[]; hip: THREE.Vector3; t: number; dur: number } | null = null;
+  /** `rest`: where the hip bone stands in the bind pose (own proportions), `hip0` in the file's; `lean`: extra turns per bone. */
+  constructor(private rig: RigData, private bones: THREE.Bone[], private rest: THREE.Vector3, private hip0: number, idle: string, private lean: Map<number, THREE.Quaternion> = new Map(), phase = 0) {
+    this.loopName = rig.clips[idle] ? idle : 'Idle_Loop'; this.loop = rig.clips[this.loopName]; this.t = (phase % 1) * this.loop.duration; this.apply();
+  }
+  get playing() { return !!this.once; }
+  /** The movement that repeats (standing, walking, sneaking …). */
+  setLoop(name: string, speed = 1, fade = 0.22) { this.speed = speed; if (name === this.loopName || !this.rig.clips[name]) return; this.freeze(fade); this.loopName = name; this.loop = this.rig.clips[name]; this.t = 0; }
+  /** A movement that plays once; `hold` stays in its last pose (falling). */
+  play(name: string, o: { speed?: number; hold?: boolean; from?: number } = {}) { const c = this.rig.clips[name]; if (!c) return; this.freeze(0.1); this.once = { clip: c, t: (o.from ?? 0) * c.duration, speed: o.speed ?? 1, hold: !!o.hold, out: 0.22 }; }
+  private freeze(dur: number) { this.fade = { q: this.bones.map((b) => b.quaternion.clone()), hip: this.bones[0].position.clone(), t: 0, dur }; }
+  update(dt: number) {
+    this.t = (this.t + dt * this.speed) % this.loop.duration;
+    if (this.once) { this.once.t += dt * this.once.speed; if (this.once.t >= this.once.clip.duration - (this.once.hold ? 0 : this.once.out)) { if (this.once.hold) this.once.t = this.once.clip.duration; else { this.freeze(this.once.out); this.once = null; } } }
+    if (this.fade) { this.fade.t += dt; if (this.fade.t >= this.fade.dur) this.fade = null; }
+    this.apply();
+  }
+  private apply() {
+    const c = this.once?.clip ?? this.loop, t = this.once ? this.once.t : this.t, f = Math.min(c.frames - 1.0001, (t / c.duration) * (c.frames - 1)), i = Math.max(0, Math.floor(f)), k = f - i, n = this.bones.length, a = i * n * 4, b = (i + 1) * n * 4;
+    const mix = this.fade ? Math.min(1, this.fade.t / this.fade.dur) : 1, e = mix * mix * (3 - 2 * mix);
+    for (let j = 0; j < n; j++) {
+      qa.fromArray(c.rot as unknown as number[], a + j * 4).normalize(); qb.fromArray(c.rot as unknown as number[], b + j * 4).normalize(); qa.slerp(qb, k);
+      const l = this.lean.get(j); if (l) qa.multiply(l);
+      if (this.fade) { qb.copy(this.fade.q[j]).slerp(qa, e); this.bones[j].quaternion.copy(qb); } else this.bones[j].quaternion.copy(qa);
+    }
+    // the hip goes up and down with the step, scaled to this figure's legs (sideways steps of the clip are left out)
+    const s = this.rest.y / this.hip0, y = (c.hip[i * 3 + 1] + (c.hip[(i + 1) * 3 + 1] - c.hip[i * 3 + 1]) * k) * s, x = (c.hip[i * 3] + (c.hip[(i + 1) * 3] - c.hip[i * 3]) * k) * s, z = (c.hip[i * 3 + 2] + (c.hip[(i + 1) * 3 + 2] - c.hip[i * 3 + 2]) * k) * s;
+    va.set(x, y, z); if (this.fade) va.lerpVectors(this.fade.hip, va.clone(), e); this.bones[0].position.copy(va);
+  }
+}

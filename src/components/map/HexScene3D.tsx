@@ -31,10 +31,12 @@ import { LEVEL, buildFigure, surfaceOf, surfaceTexture, tileProp } from './world
 import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { SceneFx } from '../../game/sceneFx';
 import { actIcon, FX_COLOR } from './CombatFx';
+import { loadRig, rigData } from './figureRig';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { buildHouse, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
+import { isWall } from '../../campaign/smartTiles';
 import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
@@ -190,6 +192,8 @@ export default function HexScene3D(p: Props) {
   const knownKey = p.fog ? p.fog.replace(/[^.]/g, 'k') : '';
   const sightRef = useRef<SightFog | null>(null);
   // APEX 3.2 – the plants and rocks arrive a moment later; the map is built again with them
+  const [people, setPeople] = useState(() => !!rigData());
+  useEffect(() => (people ? undefined : loadRig(() => setPeople(true))), [people]);
   const [plants, setPlants] = useState(natureReady);
   useEffect(() => (plants ? undefined : loadNature(() => setPlants(true))), [plants]);
   const top = (k: HexKey) => BASE + height(k) * LEVEL;
@@ -521,7 +525,7 @@ export default function HexScene3D(p: Props) {
       const h = parseKey(k);
       const rnd = (i: number) => { const v = Math.sin((h.q * 73.1 + h.r * 19.7 + i * 12.9898)) * 43758.5453; return v - Math.floor(v); };
       const w = toWorld(center(h));
-      const edge = qcfg.shadow ? edgeDetails(tile.id, look, k, rnd) : null;
+      const edge = qcfg.shadow && !(planter && !isWall(tile.id)) ? edgeDetails(tile.id, look, k, rnd) : null;
       if (edge) { edge.position.set(w.x, top(k), w.z); props.add(edge); }
       if (planter) {
         const water = /deep|shallow|water|river|lilies/.test(tile.id);
@@ -750,19 +754,23 @@ export default function HexScene3D(p: Props) {
         const enemy = tk.enemy;
         const ringColor = tk.tokenId === p.selectedTokenId ? 0xf3dc9a : enemy ? (enemy.ally ? 0x7fb8ff : 0xb3261e) : 0xe8d4a6;
         // APEX 2.0: a true-scale standee (portrait) or miniature on a base
-        const key = JSON.stringify([lookKey(tk), ringColor, !!p.turnIds?.includes(tk.tokenId), p.phase, quality, sceneTone(p.map.palette), lift]);
+        const key = JSON.stringify([lookKey(tk), ringColor, !!p.turnIds?.includes(tk.tokenId), p.phase, quality, sceneTone(p.map.palette), lift, people]);
         const old = kept.get(tk.tokenId);
         kept.delete(tk.tokenId);
         const same = !!old && old.userData.key === key;
         const fig: Fig = same ? (old!.userData.fig as Fig) : buildFigure(tk, ringColor, { tone: sceneTone(p.map.palette) });
         const g = fig.group;
+        // APEX 3.2 – it falls before our eyes; movements go on although the figure was made anew
+        const before = !same ? (old?.userData.fig as Fig | undefined) : undefined;
+        if (fig.mover && enemy?.condition === 'down' && old && !old.userData.down) { fig.mover.play(tk.tokenId.length % 2 ? 'Death01' : 'Death02', { hold: true }); fig.mover.update(0); }
+        const carried = before ? old!.userData.pose : undefined;
         if (old && !same) discard(old);
         if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
         if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { tokenId: tk.tokenId, key, fig, idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down', sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
-        if (tk.sneaking) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
+        if (tk.sneaking && !fig.mover) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
         if (p.turnIds?.includes(tk.tokenId)) {
           const mark = new THREE.Group();
@@ -837,7 +845,7 @@ export default function HexScene3D(p: Props) {
     for (const c of kept.values()) discard(c);
     t.renderer.shadowMap.needsUpdate = true;
     redraw();
-  }, [tokenKey, height, p.phase, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tokenKey, height, p.phase, quality, people]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 3.0: last-seen figures (grey) and things on the ground
   const groundLayer = useRef<GroundLayer | null>(null);
   const groundKey = JSON.stringify([(p.ghosts ?? []).map((x) => [x.token.tokenId, Math.round(x.token.x), Math.round(x.token.y), x.ago]), p.items ?? []]);
@@ -1147,7 +1155,8 @@ export default function HexScene3D(p: Props) {
       for (const w of a.wings) { if (w.userData.flapZ) w.rotation.z = Math.sin(sec * 6 + w.id) * (w.userData.amp as number) * (w.userData.side as number); else w.rotation.x = Math.sin(sec * 7 + w.id) * 0.6 * (w.userData.side as number); }
       // APEX 2.3 – idle life: breathing, weight shift, turning to the nearest opponent, creatures resting until approached
       idleStep(t.tokens, sec);
-      if (poseStep(t.tokens, now)) dirty.current = true;
+      moverStep(t.tokens, now, animate);
+      if (poseStep(t.tokens, now) || movers(t.tokens)) dirty.current = true;
       faunaStep(a.fauna, t.tokens, sec);
       // standees turn towards the camera (around the vertical axis)
       const camPos = t.camera.position;
@@ -1444,7 +1453,8 @@ function stepMove(m: Move, now: number): boolean {
   const a = m.pts[i], b = m.pts[i + 1];
   m.obj.position.lerpVectors(a, b, u);
   // a little bounce per step, facing the way it walks
-  m.obj.position.y += Math.abs(Math.sin(u * Math.PI)) * 0.12 * (e < 1 ? 1 : 0);
+  if (!(m.obj.userData.fig as Fig | undefined)?.mover) m.obj.position.y += Math.abs(Math.sin(u * Math.PI)) * 0.12 * (e < 1 ? 1 : 0);
+  m.obj.userData.speed = a.distanceTo(b) * (m.pts.length - 1) / (m.dur / 1000);
   if (b.x !== a.x || b.z !== a.z) { m.obj.rotation.y = Math.atan2(b.x - a.x, b.z - a.z); yawMemory.set(m.id, m.obj.rotation.y); }
   if (e >= 1) { m.obj.position.copy(m.pts[m.pts.length - 1]); m.obj.userData.moving = false; return false; }
   return true;
@@ -1494,7 +1504,7 @@ function poseStep(tokens: THREE.Group, now: number): boolean {
   let any = false;
   for (const c of tokens.children) {
     const pose = c.userData.pose as Pose | undefined, body = (c.userData.fig as Fig | undefined)?.body;
-    if (!pose || !body) continue;
+    if (!pose || !body || (c.userData.fig as Fig).mover) continue;
     const e = (now - pose.born) / POSE_MS[pose.kind];
     const base = (c.userData.poseBase as { x: number; z: number; rx: number } | undefined) ?? (c.userData.poseBase = { x: body.position.x, z: body.position.z, rx: body.rotation.x });
     if (e < 0) { any = true; continue; }
@@ -1508,6 +1518,26 @@ function poseStep(tokens: THREE.Group, now: number): boolean {
   }
   return any;
 }
+let moverAt = 0;
+/** APEX 3.2 – figures with a skeleton: walk while they move, stand on guard near an enemy, strike, shoot, cast, flinch, fall. */
+function moverStep(tokens: THREE.Group, now: number, alive: boolean) {
+  const dt = Math.min(0.08, Math.max(0, (now - moverAt) / 1000)); moverAt = now;
+  for (const c of tokens.children) {
+    const fig = c.userData.fig as Fig | undefined, m = fig?.mover, mv = fig?.moves; if (!m || !mv) continue;
+    const pose = c.userData.pose as (Pose & { shown?: boolean }) | undefined, moving = !!c.userData.moving, near = (c.userData.idle as (Idle & { near?: number }) | undefined)?.near ?? Infinity;
+    if (pose && !pose.shown && now >= pose.born) {
+      pose.shown = true;
+      const strike = mv.strike[Math.floor(pose.born / 137) % mv.strike.length];
+      if (!c.userData.down) m.play(pose.kind === 'strike' ? strike : pose.kind === 'shoot' ? mv.shoot : pose.kind === 'cast' ? mv.cast : pose.kind === 'flinch' ? (Math.floor(pose.born) % 2 ? 'Hit_Chest' : 'Hit_Head') : 'Sword_Block', { speed: pose.kind === 'strike' ? 1.25 : 1.15 });
+      delete c.userData.pose;
+    }
+    const v = (c.userData.speed as number | undefined) ?? 3;
+    if (moving) { const slow = mv.walk !== 'Walk_Loop' || v < 3.4; m.setLoop(c.userData.sneaking ? 'Crouch_Fwd_Loop' : slow ? mv.walk : 'Jog_Fwd_Loop', slow ? Math.max(0.8, Math.min(2.4, v / 1.6)) : Math.max(0.8, Math.min(2, v / 4.4)), 0.15); }
+    else m.setLoop(c.userData.sneaking ? 'Crouch_Idle_Loop' : near < ALERT_RANGE * 1.4 ? mv.guard : mv.idle);
+    if (alive || moving || m.playing || c.userData.settle) { c.userData.settle = moving || m.playing; m.update(dt); }
+  }
+}
+const movers = (tokens: THREE.Group) => tokens.children.some((c) => { const m = (c.userData.fig as Fig | undefined)?.mover; return !!m && (m.playing || !!c.userData.pose || !!c.userData.settle); });
 let idleTick = 0;
 const yawMemory = new Map<string, number>();
 /** Idle animation of all figures (runs in the render loop, ~0.1 ms for a battle). */
@@ -1524,6 +1554,7 @@ function idleStep(tokens: THREE.Group, sec: number) {
   for (const a of list) {
     const ia = a.userData.idle as Idle & { near?: number };
     if (ia.kind === 'still') continue;
+    const rigged = !!(a.userData.fig as Fig | undefined)?.mover;
     const t = sec + ia.phase;
     // turn (slowly) towards the nearest opponent in sight range
     if (ia.target !== null && ia.target !== undefined && ia.kind !== 'standee' && !a.userData.moving) {
@@ -1531,6 +1562,7 @@ function idleStep(tokens: THREE.Group, sec: number) {
       a.rotation.y += d * 0.04;
       yawMemory.set(a.userData.tokenId as string, a.rotation.y);
     }
+    if (rigged) continue; // the skeleton breathes by itself
     // creatures rest when nobody is near and rise when someone approaches
     const restGoal = (ia.kind === 'creature' || ia.kind === 'flyer') && (ia.near ?? Infinity) > ALERT_RANGE ? 1 : 0;
     ia.rest += (restGoal - ia.rest) * 0.03;

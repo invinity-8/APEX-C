@@ -15,7 +15,8 @@ export function useFigurePictures(tokens: SceneToken[], tone?: string): Record<s
   useEffect(() => {
     if (!want.length) return;
     let live = true, cancel = () => {};
-    void import('./figureSnapshot').then(({ figurePortrait }) => {
+    void import('./figureSnapshot').then(async ({ figurePortrait, portraitsReady }) => {
+      await portraitsReady();
       const next = (i: number) => {
         if (!live || i >= want.length) return;
         const url = figurePortrait(want[i], tone);

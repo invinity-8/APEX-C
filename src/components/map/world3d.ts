@@ -11,6 +11,8 @@
  *    size (tiny … gargantuan), coloured by the creature;
  *  - a compact label (name, life bar, effect icons) floats above each figure.
  */
+import type { Mover } from './figureRig';
+import type { RigFigure } from './rigHero';
 import * as THREE from 'three';
 import type { SceneToken } from './HexSceneMap';
 import { beastIcon } from './effectIcons';
@@ -75,7 +77,8 @@ const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0)
 
 export interface FigureParts { group: THREE.Group; card?: THREE.Object3D; wings?: THREE.Object3D[]; label: THREE.Sprite; height: number;
   /** APEX 2.3 – idle animation: the body (breathes, rests), the head pivot (looks), what kind of figure it is */
-  body: THREE.Object3D; head?: THREE.Object3D; animKind: 'humanoid' | 'creature' | 'flyer' | 'standee' | 'still' }
+  body: THREE.Object3D; head?: THREE.Object3D; animKind: 'humanoid' | 'creature' | 'flyer' | 'standee' | 'still';
+  /** APEX 3.2 – a figure with a skeleton: its movements */ mover?: Mover; moves?: RigFigure['moves'] }
 
 /** A figure: base, standee or miniature, label. `ringColor` marks the side / selection. */
 export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the land's colour (coats that blend in) */ tone?: string } = {}): FigureParts {
@@ -93,6 +96,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   const rim = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.03, 0.035, 8, 40), new THREE.MeshBasicMaterial({ color: ringColor }));
   rim.rotation.x = Math.PI / 2; rim.position.y = 0.12; g.add(rim);
   if (enemy?.elite) { const crown = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.12, 0.05, 8, 6), std(0xd8b25a, { metalness: 0.7, roughness: 0.3 })); crown.rotation.x = Math.PI / 2; crown.position.y = 0.13; g.add(crown); }
+  let mover: Mover | undefined, moves: RigFigure['moves'] | undefined;
   let card: THREE.Object3D | undefined;
   let wings: THREE.Object3D[] | undefined;
   let height = 2.1 * scale;
@@ -108,7 +112,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
     animKind = creature.flies ? 'flyer' : 'creature';
   } else if (look) {
     const riding = !!look.mount && look.mount !== 'none';
-    const lp = buildLowPoly(look);
+    const lp = buildLowPoly(look, hashText(enemy?.seed ?? tk.tokenId)); mover = lp.mover; moves = lp.moves;
     // enemies: the stat block's size class sets the height (a Small goblin is not shrunk twice); riders keep scale 1
     const k = riding ? 1 : enemy?.size ? scale / ancestryScale(look) : scale;
     lp.group.scale.setScalar(k);
@@ -127,7 +131,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
     wings = made.wings;
     height = made.height * scale;
   }
-  if (down) { body.rotation.z = Math.PI / 2.2; body.position.y = 0.3 * scale; body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'color' in m && !(o as THREE.Mesh).userData.keep) (o as THREE.Mesh).material = std(new THREE.Color(m.color).multiplyScalar(0.45)); }); }
+  if (down) { if (mover) mover.play(hashText(tk.tokenId) % 2 ? 'Death01' : 'Death02', { hold: true, from: 1 }); else { body.rotation.z = Math.PI / 2.2; body.position.y = 0.3 * scale; } body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'color' in m && !(o as THREE.Mesh).userData.keep) (o as THREE.Mesh).material = std(new THREE.Color(m.color).multiplyScalar(0.45)); }); }
   g.add(body);
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(tk), depthWrite: false, transparent: true }));
   label.scale.set(2.6, 0.65, 1);
@@ -136,7 +140,8 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   g.add(label);
   if (tk.target) { const tr = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.3, 0.04, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffd36b })); tr.rotation.x = Math.PI / 2; tr.position.y = 0.14; g.add(tr); }
   if (down) animKind = 'still';
-  return { group: g, card, wings, label, height, body, head, animKind };
+  mover?.update(0);
+  return { group: g, card, wings, label, height, body, head, animKind, ...(mover ? { mover, moves } : {}) };
 }
 
 /** Cardboard standee: the portrait in a framed card with a printed back. */

@@ -1,15 +1,19 @@
 /**
  * APEX 2.1 – live 3D preview of a low-poly figure (lazy chunk with three.js): turns slowly, drag to rotate.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { FigureLook } from '../game/figure';
 import { buildLowPoly } from './map/lowpoly';
 import { buildCreature } from './map/creatures3d';
+import { loadRig, rigData, type Mover } from './map/figureRig';
 
 export default function FigurePreview({ look, creature, ring = '#d8b25a', size = 280 }: { look?: FigureLook; creature?: { kind: string; tint?: string; variant?: 'male' | 'female' | 'young' }; ring?: string; size?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
   const wingsRef = useRef<THREE.Object3D[]>([]);
+  const moverRef = useRef<Mover | null>(null), lastRef = useRef(0);
+  const [people, setPeople] = useState(() => !!rigData());
+  useEffect(() => (people ? undefined : loadRig(() => setPeople(true))), [people]);
   const t = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; holder: THREE.Group; yaw: number; drag: number | null; dragY: number | null; spin: boolean; zoom: number; focus: number; h: number } | null>(null);
 
   useEffect(() => {
@@ -39,6 +43,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
       s.holder.rotation.y = s.yaw;
       { const z = (s.zoom - 1) / 3.5, aim = Math.min(1, Math.max(0, 0.46 + z * 0.42 + s.focus)) * s.h; s.camera.position.set(0, aim + s.h * 0.27 / s.zoom, (s.h * 2.9) / s.zoom); s.camera.lookAt(0, aim, 0); }
       const sec = performance.now() / 1000;
+      moverRef.current?.update(Math.min(0.05, sec - lastRef.current)); lastRef.current = sec;
       for (const w of wingsRef.current) w.rotation.z = Math.sin(sec * 6) * ((w.userData.amp as number) ?? 0.5) * ((w.userData.side as number) ?? 1);
       renderer.render(scene, camera);
     };
@@ -60,12 +65,13 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
     const fig = { group: made.group, height: made.height };
     if (creature) { const bb = new THREE.Box3().setFromObject(made.group); const k = 2.0 / Math.max(1.2, bb.getSize(new THREE.Vector3()).length() * 0.6); made.group.scale.setScalar(k); fig.height = made.height * k; }
     fig.group.position.y = 0.12;
+    moverRef.current = (made as { mover?: Mover }).mover ?? null;
     wingsRef.current = (made as { wings?: THREE.Object3D[] }).wings ?? [];
     // tall figures (ogres, wizard hats) are framed by scaling the camera distance
     const h = Math.max(2.2, fig.height + 0.3);
     s.h = h;
     s.holder.add(base, ringM, fig.group);
-  }, [look, creature?.kind, creature?.tint, creature?.variant, ring]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [look, creature?.kind, creature?.tint, creature?.variant, ring, people]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomBy = (k: number) => { const st = t.current; if (st) st.zoom = Math.max(1, Math.min(4.5, st.zoom * k)); };
   return (

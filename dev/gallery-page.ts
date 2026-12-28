@@ -29,8 +29,11 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
       }
     }
   } else {
+    const R = await import('../src/components/map/figureRig');
+    await new Promise<void>((ok) => { R.loadRig(ok); });
+    const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
     const list = FIGURE_PRESETS.filter((p) => !ids.length || ids.includes(p.id));
-    for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); items.push({ name: p.id, obj: f.group }); }
+    for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); if (move && f.mover) { f.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(at ?? 1) / 20); } items.push({ name: p.id, obj: f.group }); }
   }
   const cols = columns || Math.ceil(Math.sqrt(items.length * 1.5)), rows = Math.ceil(items.length / cols);
   const step = 2.9, W = 1500, H = Math.max(300, Math.round((W / cols) * rows * (what === 'tiles' ? 1.12 : 1.15)));
