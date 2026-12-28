@@ -4,8 +4,10 @@
  * second one costs the action (D&D 5e, “Use an Object”). Outside initiative it is free.
  */
 import type { GameState, Item, Token } from './types.js';
-import { equipItem, type EquipSlot } from './equipment.js';
-import { materializeInventory } from './inventory.js';
+import { bagItemCount } from './items/holding.js';
+import { isBagOfHolding } from './items/weight.js';
+import { equipItem, reconcileEquipment, type EquipSlot } from './equipment.js';
+import { canMerge, INVENTORY_LIMITS, materializeInventory } from './inventory.js';
 
 export interface GroundItem {
   id: string;
@@ -58,6 +60,51 @@ export function throwItem(state: GameState, sceneId: string, tokenId: string, it
   return { drew };
 }
 
+/** Why this item cannot leave the character; null when it can (APEX 3.1). `giving`: into somebody else's hands. */
+export function keepReason(t: Token, item: Item, quantity: number, giving: boolean): string | null {
+  if (item.locked) return 'The Game Master has restricted this item.';
+  if (item.bound) return `${item.name} is bound to ${t.name}.`;
+  if (giving && item.grant) return 'This bundle belongs to the purse.';
+  if (isBagOfHolding(item) && bagItemCount(t, item)) return `Empty ${item.name} first – it still holds ${bagItemCount(t, item)} item(s).`;
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity) return 'Invalid quantity.';
+  return null;
+}
+/** Takes `quantity` pieces out of the pack (and out of the hands). Mutates the token; the piece knows no container. */
+function takeOut(t: Token, item: Item, quantity: number, newId: () => string): Item {
+  const all = quantity >= item.quantity;
+  const { container: _c, prevContainer: _p, ...rest } = structuredClone(item);
+  if (all) { t.inventory = t.inventory.filter((i) => i !== item); reconcileEquipment(t); } else item.quantity -= quantity;
+  return { ...rest, ...(all ? {} : { id: newId() }), quantity } as Item;
+}
+/** Lays an item down on the map: it belongs to nobody now, everybody can pick it up. */
+export function dropItem(state: GameState, sceneId: string, tokenId: string, itemId: string, quantity: number, at: { x: number; y: number }, newId: () => string): string | { name: string } {
+  const t = state.tokens[tokenId], item = t?.inventory.find((i) => i.id === itemId);
+  if (!t || !item) return 'This item is no longer in the inventory.';
+  const no = keepReason(t, item, quantity, false);
+  if (no) return no;
+  put(state, sceneId, [...groundItems(state, sceneId), { id: newId(), item: takeOut(t, item, quantity, newId), x: at.x, y: at.y }]);
+  return { name: quantity > 1 ? `${quantity} × ${item.name}` : item.name };
+}
+/** Hands an item to another character (next to each other – the caller checks the distance). */
+export function giveItem(state: GameState, from: string, to: string, itemId: string, quantity: number, newId: () => string): string | { name: string } {
+  const t = state.tokens[from], other = state.tokens[to], item = t?.inventory.find((i) => i.id === itemId);
+  if (!t || !item) return 'This item is no longer in the inventory.';
+  if (!other || other === t) return 'Choose another character.';
+  const no = keepReason(t, item, quantity, true);
+  if (no) return no;
+  if (other.inventory.length >= INVENTORY_LIMITS.items) return `${other.name} cannot carry more items.`;
+  receive(other, takeOut(t, item, quantity, newId));
+  return { name: quantity > 1 ? `${quantity} × ${item.name}` : item.name };
+}
+/** Into the pack, onto an equal stack when there is one. */
+function receive(t: Token, item: Item) {
+  materializeInventory(t);
+  const home = { ...item, container: t.containers?.[0]?.id } as Item;
+  const pile = t.inventory.find((i) => canMerge({ ...home, container: i.container }, i, t.containers));
+  if (pile) { pile.quantity += item.quantity; pile.rev = (pile.rev ?? 0) + 1; } else t.inventory = [...t.inventory, item];
+  materializeInventory(t);
+}
+
 /** Puts an item from the ground into a character's inventory – back into the hand it was thrown from when that is free. */
 export function takeGroundItem(state: GameState, sceneId: string, groundId: string, t: Token): { name: string; inHand: boolean } | null {
   const g = groundItems(state, sceneId).find((x) => x.id === groundId);
@@ -65,8 +112,7 @@ export function takeGroundItem(state: GameState, sceneId: string, groundId: stri
   put(state, sceneId, groundItems(state, sceneId).filter((x) => x.id !== groundId));
   const pile = t.inventory.find((i) => i.name === g.item.name && i.baseId === g.item.baseId && i.quantity > 1 && !i.uniqueId && !g.item.uniqueId && !(i.mods?.length) && !(g.item.mods?.length));
   if (pile) { pile.quantity += g.item.quantity; return { name: g.item.name, inHand: false }; }
-  t.inventory = [...t.inventory, structuredClone(g.item)];
-  materializeInventory(t);
+  receive(t, structuredClone(g.item));
   const slot = g.owner === t.id ? g.slot : undefined;
   const inHand = !!slot && !t.equipment?.slots[slot] && !equipItem(t, g.item.id, slot);
   return { name: g.item.name, inHand };

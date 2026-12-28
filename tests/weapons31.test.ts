@@ -5,6 +5,7 @@ import { encodeTiles, hexCentre, type TileId } from '../src/campaign/hexScene';
 import type { SceneMap } from '../src/campaign/maps';
 import { canHideFrom, offHandNow } from '../src/components/pcInteraction';
 import { ammoLeft, ammoOf, recoverAmmo, shoot } from '../src/game/ammunition';
+import { dropItem, giveItem } from '../src/game/groundItems';
 import { heavyForSmall, reachOf, weaponProblem } from '../src/game/weaponRules';
 import type { GameState, Item, Token } from '../src/game/types';
 import { battleSetup, fighter, STEP } from './battleSetup';
@@ -145,5 +146,37 @@ describe('hiding', () => {
     const snap = { scene: { map } } as never;
     expect(canHideFrom(snap, at(map, 8, 2), [fig(1, 2, 'Wolf')])).toEqual([]);
     expect(canHideFrom(snap, at(map, 3, 2), [fig(1, 2, 'Wolf')])).toEqual(['Wolf']);
+  });
+});
+
+describe('laying down and handing over', () => {
+  const gem = (over: object = {}) => ({ id: 'gem', name: 'Gems', kind: 'misc', description: '', quantity: 5, container: 'backpack', ...over }) as unknown as Item;
+  it('drops part of a stack on the own hex; it is picked up again onto the stack', async () => {
+    const b = await battleSetup('c0000000-0000-4000-8000-000000000141');
+    await b.saveSheet(fighter());
+    const me = await b.place();
+    b.st().tokens[b.hero].inventory = [gem()];
+    const r = await b.turn({ action: 'dropItem', tokenId: b.hero, itemId: 'gem', quantity: 2 });
+    expect((r.body as { message: string }).message).toContain('lays 2 × Gems down');
+    const lying = b.st().sceneItems![b.scene.id];
+    expect(lying).toMatchObject([{ item: { name: 'Gems', quantity: 2 }, x: me.x, y: me.y }]);
+    expect(lying[0].item.id).not.toBe('gem');
+    expect(lying[0].owner).toBeUndefined();
+    expect((await b.turn({ action: 'pickup', tokenId: b.hero, itemId: lying[0].id })).status).toBe(200);
+    expect(b.st().tokens[b.hero].inventory.map((i) => i.quantity)).toEqual([5]);
+    expect((await b.turn({ action: 'dropItem', tokenId: b.hero, itemId: 'gem', quantity: 6 })).status).toBe(409);
+  });
+  it('keeps bound and restricted things, empties the hand, and hands over whole items', () => {
+    const t = (id: string, name: string, inventory: Item[], slots = {}) => ({ id, name, inventory, equipment: wear(slots) }) as unknown as Token;
+    const st = { tokens: { a: t('a', 'Aster', [item('s', 'Shortsword', ['light']), gem({ id: 'b', bound: true }), gem({ id: 'l', locked: true }), gem()], { main1: 's' }), z: t('z', 'Zed', [gem({ quantity: 1 })]) } } as unknown as GameState;
+    const id = () => 'n';
+    expect(giveItem(st, 'a', 'z', 'b', 1, id)).toContain('bound');
+    expect(dropItem(st, 's', 'a', 'l', 1, { x: 0, y: 0 }, id)).toContain('restricted');
+    expect(giveItem(st, 'a', 'a', 'gem', 1, id)).toBe('Choose another character.');
+    expect(giveItem(st, 'a', 'z', 's', 1, id)).toEqual({ name: 'Shortsword' });
+    expect(st.tokens.a.equipment!.slots.main1).toBeUndefined();
+    expect(giveItem(st, 'a', 'z', 'gem', 5, id)).toEqual({ name: '5 × Gems' });
+    expect(st.tokens.z.inventory.map((i) => [i.name, i.quantity])).toEqual([['Gems', 6], ['Shortsword', 1]]);
+    expect(st.tokens.a.inventory.map((i) => i.id)).toEqual(['b', 'l']);
   });
 });

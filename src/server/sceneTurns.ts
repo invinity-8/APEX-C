@@ -17,7 +17,7 @@ import { heavyForSmall, reachOf, weaponProblem, weaponUse } from '../game/weapon
 import { combatAttacks, effectiveStats, targetAc, type AttackExtra } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { dropRecord, keepRecord, revertOps, undoRecords } from '../game/undo.js';
-import { groundItems, takeGroundItem, throwItem } from '../game/groundItems.js';
+import { dropItem, giveItem, groundItems, takeGroundItem, throwItem } from '../game/groundItems.js';
 import { endInitiative, endTurn, initiativeBonus, joinInitiative, setClock, type InitiativeEntry } from '../game/sceneTurns.js';
 import { orderParticipants } from '../game/sceneOperations.js';
 import type { GameState } from '../game/types.js';
@@ -455,6 +455,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'hide') return hideRequest(user, repo, scene, v);
   if (v.action === 'undo' || v.action === 'undoMove' || v.action === 'undoDecide') return undoRequest(user, repo, scene, v);
   if (v.action === 'pickup') return pickupRequest(user, repo, scene, v);
+  if (v.action === 'dropItem' || v.action === 'giveItem') return handOverRequest(user, repo, scene, v);
   if (v.action === 'partySneak') {
     // GM: the whole party sneaks (everyone rolls Stealth) or stops sneaking
     if (user.role !== 'gm') return { status: 403, body: { error: 'Only the GM starts a party sneak.' } };
@@ -1796,6 +1797,44 @@ async function watchedBy(ctx: Ctx, sceneId: string, map: SceneMap, who: Side): P
     const dark = Math.max(e?.darkvisionFt ?? 0, statBlock(state, e?.templateId ?? '')?.darkvisionFt ?? 0);
     const ft = lit || lighting === 'bright' ? 600 : lighting === 'dim' ? Math.max(30, dark) : Math.max(5, dark);
     return inReach(map, f, me, ft).ok;
+  });
+}
+
+/**
+ * APEX 3.1 – lay an item from the inventory down on the own hex (`dropItem`, free) or hand it to a character within
+ * 5 ft (`giveItem`: the free object interaction of the turn, a second one takes the action). Outside initiative: free.
+ */
+async function handOverRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
+  const give = v.action === 'giveItem', quantity = v.quantity === undefined ? 1 : Number(v.quantity);
+  if (typeof v.tokenId !== 'string' || typeof v.itemId !== 'string' || (give && typeof v.to !== 'string')) return { status: 400, body: { error: 'Invalid item.' } };
+  const who: Side = { kind: 'pc', tokenId: v.tokenId };
+  if (!controls(user, who)) return { status: 403, body: { error: 'This is not your character.' } };
+  if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
+  const map = parseMap(scene.published_metadata);
+  const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
+  if (!map?.hex || scene.category !== 'battle' || !ctx.state) return { status: 409, body: { error: 'Items are laid down and handed over on battle maps.' } };
+  const figures = await battleFigures(ctx, scene.id, map);
+  const me = positionOf(figures, who), other = give ? positionOf(figures, { kind: 'pc', tokenId: v.to as string }) : null;
+  if (!me || (give && !other)) return { status: 404, body: { error: 'That character is not on this map.' } };
+  if (other && feetBetween(map)(me, other) > 5) return { status: 422, body: { error: `${other.name} is ${feetBetween(map)(me, other)} ft away – stand next to each other.` } };
+  const actor = actorOf(who), newId = () => `it-${crypto.randomUUID().slice(0, 8)}`;
+  return mutate(user, repo, (s) => {
+    const st = structuredClone(s);
+    const enc = activeEncounter(st, scene.id) ? st.sceneEncounters![scene.id] : null;
+    if (incapacitated(st, scene.id, actor)) return { ok: false, error: `${me.name} is incapacitated.` };
+    if (enc) {
+      if (!isActiveActor(enc, actor)) return { ok: false, error: 'Wait for your turn – only the creature whose turn it is can act.' };
+      if (give && budgetOf(enc, actor).interact) {
+        const err = useEconomy(enc, actor, 'action', { gm: user.role === 'gm', haste: hasted(st, scene.id, actor) });
+        if (err) return { ok: false, error: 'The free interaction of this turn is used; handing something over now needs your action, which is used too.' };
+      } else if (give) spend(enc, actor, { interact: true });
+      enc.version++;
+    }
+    const r = give ? giveItem(st, who.tokenId, v.to as string, v.itemId as string, quantity, newId) : dropItem(st, scene.id, who.tokenId, v.itemId as string, quantity, { x: me.x, y: me.y }, newId);
+    if (typeof r === 'string') return { ok: false, error: r };
+    const text = give ? `${me.name} hands ${r.name} to ${other!.name}.` : `${me.name} lays ${r.name} down.`;
+    logCombat(st, scene.id, text);
+    return { ok: true, state: st, message: text };
   });
 }
 

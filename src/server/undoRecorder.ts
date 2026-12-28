@@ -9,7 +9,7 @@ import { diff, keepRecord, stateOps, undoRecords, type UndoOp, type UndoRecord }
 import { parseStoredSheet } from './sceneLocal.js';
 
 /** Actions worth taking back. Time, light, initiative and settings have their own switches. */
-const RECORDED = new Set(['endTurn', 'attack', 'shove', 'strike', 'standard', 'cast', 'reaction', 'feature', 'hide', 'ready', 'release', 'condition', 'pickup', 'enemyMove', 'enemyAdd', 'enemyRemove', 'enemyHp', 'enemyAttack', 'npcArea', 'npcRally', 'npcBuff', 'aiStep']);
+const RECORDED = new Set(['endTurn', 'attack', 'shove', 'strike', 'standard', 'cast', 'reaction', 'feature', 'hide', 'ready', 'release', 'condition', 'pickup', 'dropItem', 'giveItem', 'enemyMove', 'enemyAdd', 'enemyRemove', 'enemyHp', 'enemyAttack', 'npcArea', 'npcRally', 'npcBuff', 'aiStep']);
 
 export interface UndoRecorder { repo: Repo; start(user: AuthUser, body: Record<string, unknown>): void; finish(repo: Repo): Promise<void> }
 
