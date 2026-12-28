@@ -11,6 +11,7 @@ import type { SceneMap } from '../campaign/maps';
 import type { SceneDefinition } from '../server/scenes';
 import type { Item } from '../game/types';
 import { KEEPSAKES, KEEPSAKE_LABEL, type Keepsake } from '../game/downtime';
+import { useEditHistory } from '../state/editHistory';
 import { survivesWipe } from '../game/obelisk';
 
 const HexSceneEditor = lazy(() => import('./HexSceneEditor').then((m) => ({ default: m.HexSceneEditor })));
@@ -55,7 +56,8 @@ function HideoutEditor({ map: start, onClose, onSaved }: { map: SceneMap; onClos
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const scene = { id: 'hideout', category: 'battle', name: 'Hideout', is_draft: false, is_legacy_arena: false, created_at: '', updated_at: '', revision: 1, archived: false, metadata: {} } as unknown as SceneDefinition;
-  const change = (patch: Partial<SceneMap> | SceneMap, replace?: boolean) => setMap((m) => (replace ? (patch as SceneMap) : { ...m, ...patch }));
+  const history = useEditHistory(map, setMap);
+  const change = (patch: Partial<SceneMap> | SceneMap, replace?: boolean) => { history.track(map); setMap((m) => (replace ? (patch as SceneMap) : { ...m, ...patch })); };
   const save = async () => { setBusy(true); try { const r = await api.downtimeAction({ action: 'save', map }); onSaved(r.message ?? 'Saved.'); onClose(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
   return createPortal(
     <div className="fixed inset-0 z-[85] overflow-y-auto bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="Shape your hideout">
@@ -64,7 +66,7 @@ function HideoutEditor({ map: start, onClose, onSaved }: { map: SceneMap; onClos
           <span className="flex gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-gold" disabled={busy} onClick={() => void save()} data-testid="hideout-save">Save hideout</button></span></div>
         {note && <p role="alert" className="text-sm text-blood-300">{note}</p>}
         <Suspense fallback={<p className="text-sm text-marble-500">Loading the editor…</p>}>
-          <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setNote} player />
+          <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setNote} player history={history} />
         </Suspense>
       </div>
     </div>, document.body);

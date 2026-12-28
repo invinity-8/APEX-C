@@ -82,7 +82,7 @@ export function lightFor(hour: number, weatherIn: Weather | WeatherMix = 'clear'
   if (mix.fog) { grey(0.8, 0xb8c0c4); sunI *= 0.5; hemi *= 1.08; fogNear = 6; fogFar = 48; }
   const fog = mix.fog || mix.snow ? mixHex(horizon, 0xc8ced2, 0.4 * (1 - night)) : horizon;
   const clearSky = mix.sky === 'clear' || mix.sky === 'fleecy';
-  return { zenith, horizon, fog, fogNear, fogFar, hemiSky: mixHex(0xfff4dd, zenith, 0.35 + night * 0.4), hemiGround: mixHex(0x2a2f2a, 0x0a0c12, night), hemi, sun: sunC, sunI, sunPos, exposure: lerp(a[6], b[6]), stars: clearSky && !mix.fog ? night : night * 0.15, night };
+  return { zenith, horizon, fog, fogNear, fogFar, hemiSky: mixHex(0xfff4dd, zenith, 0.35 + night * 0.4), hemiGround: mixHex(0x6b6650, 0x0a0c12, night), hemi, sun: sunC, sunI, sunPos, exposure: lerp(a[6], b[6]), stars: clearSky && !mix.fog ? night : night * 0.15, night };
 }
 
 /** Season and snow applied to a colour (ground tiles, plant materials): greens shift, snow whitens. */

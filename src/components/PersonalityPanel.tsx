@@ -3,6 +3,7 @@
  * the stat block; the GM's changes are saved on the campaign's copy. The AI and the morale checks read them.
  */
 import { useMemo, useState } from 'react';
+import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import type { StatBlock } from '../game/bestiary';
 import { MORALE_STYLES, STYLE_LABEL, TRAITS, TRAIT_HELP, TRAIT_LABEL, breakAt, creaturePersonality, isLeader, leaderBonus, rallyAmount, type MoraleStyle, type Personality, type PersonalityOverride, type Trait } from '../game/morale';
 
@@ -33,7 +34,9 @@ export function describe(p: Personality): string[] {
 export function PersonalityPanel({ block, busy, onSave }: { block: StatBlock; busy: boolean; onSave: (p: PersonalityOverride | undefined) => void | Promise<void> }) {
   const base = useMemo(() => creaturePersonality({ ...block, personality: undefined }, { name: block.name, ...(block.elite ? { elite: true } : {}), abilities: block.abilities }), [block]);
   const saved = useMemo(() => creaturePersonality(block, { name: block.name, ...(block.elite ? { elite: true } : {}), abilities: block.abilities }), [block]);
-  const [p, setP] = useState<Personality>(saved);
+  const [p, putP] = useState<Personality>(saved);
+  const history = useEditHistory(p, putP);
+  const setP = (next: Personality | ((x: Personality) => Personality)) => { history.track(p); putP(next); };
   const dirty = JSON.stringify(p) !== JSON.stringify(saved);
   const setTrait = (t: Trait, n: number) => setP((x) => ({ ...x, traits: { ...x.traits, [t]: n } }));
   return (
@@ -41,6 +44,7 @@ export function PersonalityPanel({ block, busy, onSave }: { block: StatBlock; bu
       <div className="flex flex-wrap items-center gap-2">
         <b className="font-display text-sm text-gold-200">🧠 Personality &amp; morale</b>
         {isLeader(p) && <span className="rounded bg-gold-500/20 px-1.5 text-gold-100" title="Inspire 6 or more">⚑ Leader</span>}
+        <HistoryButtons history={history} disabled={busy} />
         <span className="text-marble-500">Used by the enemy AI · hidden from the players</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">

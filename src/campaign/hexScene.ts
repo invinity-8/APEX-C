@@ -121,7 +121,7 @@ const BATTLE_TILES: TileDef[] = [
   { id: 'deep', code: 'X', label: 'Deep water', cost: null, blocksSight: false, fill: '#24577a', description: 'Too deep to wade.', group: 'Water' },
   { id: 'tree', code: 'T', label: 'Tree', cost: null, blocksSight: true, fill: '#2d5a2e', description: 'A trunk: blocks movement and sight.', group: 'Nature' },
   { id: 'boulder', code: 'B', label: 'Boulder', cost: null, blocksSight: false, fill: '#77736c', description: 'Blocks movement; you can see past it.', group: 'Rock & cave' },
-  { id: 'wall', code: 'H', label: 'Stone wall', cost: null, blocksSight: true, fill: '#4a4540', description: 'Blocks movement and sight.', group: 'Structures' },
+  { id: 'wall', code: 'H', label: 'Stone wall', cost: null, blocksSight: true, fill: '#8f8578', description: 'Blocks movement and sight.', group: 'Structures' },
   ...([
     ['sand', 'Y', 'Sand', 1, false, '#d6bd85', 'Ground', 'dots', '#b09a60'],
     ['mud', 'M', 'Mud', 2, false, '#5e4a33', 'Ground', 'mud', '#4a3a26'],

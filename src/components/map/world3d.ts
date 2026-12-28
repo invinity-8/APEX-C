@@ -68,7 +68,7 @@ function mat(key: string, make: () => THREE.Material): THREE.Material {
   if (!m) { m = make(); mats.set(key, m); }
   return m;
 }
-const std = (color: THREE.ColorRepresentation, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) => mat(`std:${new THREE.Color(color).getHexString()}:${JSON.stringify(opts)}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...opts }));
+export const std = (color: THREE.ColorRepresentation, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) => mat(`std:${new THREE.Color(color).getHexString()}:${JSON.stringify(opts)}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...opts }));
 const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; };
 
 // ---------------------------------------------------------------- figures

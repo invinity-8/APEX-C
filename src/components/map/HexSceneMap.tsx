@@ -24,6 +24,9 @@ import { CombatFx } from './CombatFx';
 import { beastIcon } from './effectIcons';
 import type { SceneFx } from '../../game/sceneFx';
 import { useHexViewport } from './useHexViewport';
+import { useFigurePictures } from './useFigurePictures';
+import { sceneTone } from '../../game/individual';
+import type { AwarenessRing, StealthMark } from '../../game/stealth';
 
 import type { FigureLook, FigureSex } from '../../game/figure';
 
@@ -55,7 +58,15 @@ export interface SceneToken {
   vitals?: { hp: number; maxHp: number; temp: number; form?: string; ac?: number };
 }
 
+/** APEX 3.0 – where a creature out of sight was last seen; `ago` in rounds (0 = this round). */
+export interface MapGhost { token: SceneToken; ago: number }
+
 interface Props {
+  /** APEX 3.0 – whose turn it is, last-seen figures, things on the ground, awareness rings (as in 3D). */
+  turnIds?: string[];
+  ghosts?: MapGhost[];
+  items?: Array<{ id: string; name: string; x: number; y: number; mine?: boolean }>;
+  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
   map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
@@ -108,9 +119,11 @@ interface Props {
 const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
-export function HexSceneMap({ map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
+export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
   const { tokens, moving } = useAnimatedTokens(targetTokens, map);
   const reducedMotion = usePrefersReducedMotion();
+  // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
+  const pictures = useFigurePictures(targetTokens, sceneTone(map.palette));
   const [hover, setHover] = useState<HexKey | null>(null);
   const [mouse, setMouse] = useState({ x: 0, y: 0 });
   const painting = useRef(false);
@@ -372,6 +385,7 @@ export function HexSceneMap({ map, label, tokens: targetTokens = [], gm = false,
       <svg width={vp.size.w} height={vp.size.h} className="absolute inset-0 block">
         <MapDefs />
         <defs>
+          <clipPath id="scene-figure-clip"><circle r={HEX_SIZE * 0.51} /></clipPath>
           <radialGradient id="scene-light-glow">
             <stop offset="0%" stopColor="#ffd98a" stopOpacity="0.55" />
             <stop offset="60%" stopColor="#ffb347" stopOpacity="0.18" />
@@ -393,7 +407,7 @@ export function HexSceneMap({ map, label, tokens: targetTokens = [], gm = false,
                 <path d={relief.steps} stroke="#f3e4bd" strokeOpacity={0.75} strokeWidth={1.6} strokeDasharray="3 3" fill="none" />
                 <path d={relief.cliffs} stroke="#000" strokeOpacity={0.55} strokeWidth={6} strokeLinecap="round" fill="none" />
                 <path d={relief.cliffs} stroke="#5b4630" strokeWidth={3} strokeLinecap="round" fill="none" />
-                {gm && relief.labels.map((l) => <text key={`rlt-${l.x}-${l.y}`} x={l.x} y={l.y + HEX_SIZE * 0.55} textAnchor="middle" fontSize={8} fill="#f3e4bd" stroke="#000" strokeWidth={2} paintOrder="stroke">▲{l.ft}</text>)}
+                {gm && relief.labels.filter((l) => Number(l.ft) !== 0).map((l) => <text key={`rlt-${l.x}-${l.y}`} x={l.x} y={l.y + HEX_SIZE * 0.55} textAnchor="middle" fontSize={8} fill="#f3e4bd" stroke="#000" strokeWidth={2} paintOrder="stroke">▲{l.ft}</text>)}
               </g>
             )}
             {rangeArea && <path d={rangeArea.d} fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.18)" strokeWidth={0.8} pointerEvents="none" />}
@@ -449,6 +463,21 @@ export function HexSceneMap({ map, label, tokens: targetTokens = [], gm = false,
             {selectedHex && byKey[selectedHex] && <HexOutline k={selectedHex} color="#e8d4a6" width={3} />}
             {hover && hover !== selectedHex && <HexOutline k={hover} color="rgba(255,255,255,0.75)" width={1.6} />}
             {tokens.filter((t) => t.torch).map((t) => { const c = center(hexAt(map, t)); return <circle key={`torch-${t.tokenId}`} cx={c.x} cy={c.y} r={HEX_SIZE * 8 * 1.6} fill="url(#scene-light-glow)" pointerEvents="none" opacity={phase === 'day' ? 0.2 : 0.85} />; })}
+            {stealth?.rings.map((r, i) => { const c = center(hexAt(map, r)); const rad = (r.ft / (map.unitsPerCell || 5)) * HEX_SIZE * Math.sqrt(3); return <g key={`st-${i}`} pointerEvents="none" data-testid="awareness-ring"><circle cx={c.x} cy={c.y} r={rad} fill={r.danger ? 'rgba(255,90,74,.05)' : 'none'} stroke={r.danger ? '#ff5a4a' : '#f3c86a'} strokeOpacity={0.75} strokeWidth={2} strokeDasharray={r.danger ? undefined : '9 7'} /><text x={c.x} y={c.y - rad - 4} textAnchor="middle" fontSize={10} fill={r.danger ? '#ff9a8a' : '#f3dc9a'} stroke="#000" strokeWidth={3} paintOrder="stroke">👁 {r.passive} · {r.ft} ft</text></g>; })}
+            {[...items.reduce((m, it) => { const k = hexKey(hexAt(map, it)); return m.set(k, [...(m.get(k) ?? []), it]); }, new Map<HexKey, typeof items>())].map(([k, list]) => { const c = center(parseKey(k)), mine = list.some((i) => i.mine); return (
+              <g key={`it-${k}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" data-testid="ground-item">
+                <circle r={HEX_SIZE * 0.42} fill="rgba(20,15,9,.35)" stroke={mine ? '#f3dc9a' : '#cfd6dc'} strokeWidth={1.6} strokeDasharray="4 3" />
+                <g transform="rotate(-40)"><line x1={-13} x2={10} stroke="#000" strokeOpacity={0.6} strokeWidth={5} strokeLinecap="round" /><line x1={-13} x2={10} stroke="#b0824c" strokeWidth={2.6} strokeLinecap="round" /><polygon points="9,-4 18,0 9,4" fill="#e4e9ed" stroke="#000" strokeWidth={0.8} /></g>
+                <text y={HEX_SIZE * 0.72} textAnchor="middle" fontSize={8.5} fill="#f3e4bd" stroke="#000" strokeWidth={2.5} paintOrder="stroke">{list[0].name}{list.length > 1 ? ` +${list.length - 1}` : ''}</text>
+              </g>); })}
+            {ghosts.map(({ token: g, ago }) => { const c = center(hexAt(map, g)); return (
+              <g key={`gh-${g.tokenId}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" opacity={Math.max(0.35, 0.62 - ago * 0.09)} style={{ filter: 'grayscale(1)' }} data-testid="last-seen">
+                <circle r={HEX_SIZE * 0.55} fill="#3b4148" stroke="#aeb7c0" strokeWidth={2} strokeDasharray="4 4" />
+                {pictures[g.tokenId] ? <image href={pictures[g.tokenId]} x={-HEX_SIZE * 0.52} y={-HEX_SIZE * 0.52} width={HEX_SIZE * 1.04} height={HEX_SIZE * 1.04} clipPath="url(#scene-figure-clip)" /> : <text y={6} textAnchor="middle" fontSize={16}>{g.enemy?.icon}</text>}
+                <text x={HEX_SIZE * 0.42} y={-HEX_SIZE * 0.3} fontSize={15} fontWeight={700} fill="#fff" stroke="#000" strokeWidth={3} paintOrder="stroke">?</text>
+                <text y={HEX_SIZE * 0.98} textAnchor="middle" fontSize={8.5} fill="#dfe5ea" stroke="#000" strokeWidth={2.5} paintOrder="stroke">{g.name} · last seen{ago ? ` ${ago} round${ago > 1 ? 's' : ''} ago` : ''}</text>
+              </g>); })}
+            {(turnIds ?? []).map((id) => { const t = tokens.find((x) => x.tokenId === id); if (!t || moving.has(id)) return null; const c = center(hexAt(map, t)); return <circle key={`turn-${id}`} className="turn-ring" cx={c.x} cy={c.y} r={HEX_SIZE * 0.82} fill="rgba(243,220,154,.12)" stroke="#f7e9c4" strokeWidth={2.4} pointerEvents="none" data-testid="turn-ring" />; })}
             {stacks.map(([k, group]) => {
               const enemy = group.find((t) => t.enemy);
               if (enemy?.enemy) {
@@ -457,9 +486,10 @@ export function HexSceneMap({ map, label, tokens: targetTokens = [], gm = false,
                   <g key={k} transform={`translate(${c.x},${c.y})`} onDoubleClick={(ev) => (ev.stopPropagation(), glideTo(c))} onClick={(ev) => (ev.stopPropagation(), onTokenClick?.(enemy.tokenId))} style={{ cursor: onTokenClick ? 'pointer' : undefined }} data-testid="enemy-token" opacity={down ? 0.45 : 1}>
                     {enemy.target && <circle r={HEX_SIZE * 0.78} fill="none" stroke="#ffd36b" strokeWidth={2.5} strokeDasharray="5 4" />}
                     {enemy.tokenId === selectedTokenId && <circle r={HEX_SIZE * 0.72} fill="none" stroke="#f3dc9a" strokeWidth={3} />}
+                    <ellipse cx={2} cy={HEX_SIZE * 0.2} rx={HEX_SIZE * 0.6} ry={HEX_SIZE * 0.52} fill="#000" opacity={0.35} />
                     {e.elite && <EliteFrame r={HEX_SIZE * 0.55} />}
                     <circle r={HEX_SIZE * 0.55} fill={enemy.color} stroke={e.condition === 'bloodied' ? '#ff5a4a' : e.ally ? '#7fb8ff' : '#b3261e'} strokeWidth={3} />
-                    {(() => { const letters = down || /^[\x20-\x7e]+$/.test(e.icon); return <text y={letters ? 4 : 6} textAnchor="middle" fontSize={letters ? 11 : 17} fontWeight={700} fill="#fff" stroke="#000" strokeWidth={letters ? 2.5 : 0} paintOrder="stroke">{down ? '✕' : e.icon}</text>; })()}
+                    {!down && pictures[enemy.tokenId] ? <image href={pictures[enemy.tokenId]} x={-HEX_SIZE * 0.51} y={-HEX_SIZE * 0.51} width={HEX_SIZE * 1.02} height={HEX_SIZE * 1.02} clipPath="url(#scene-figure-clip)" pointerEvents="none" /> : (() => { const letters = down || /^[\x20-\x7e]+$/.test(e.icon); return <text y={letters ? 4 : 6} textAnchor="middle" fontSize={letters ? 11 : 17} fontWeight={700} fill="#fff" stroke="#000" strokeWidth={letters ? 2.5 : 0} paintOrder="stroke">{down ? '✕' : e.icon}</text>; })()}
                     {e.hp !== undefined && e.maxHp ? <LifeBar hp={e.hp} maxHp={e.maxHp} temp={e.tempHp ?? 0} y={HEX_SIZE * 0.62} party={e.ally} /> : null}
                     {enemy.icons?.length ? <FigureIcons icons={enemy.icons} /> : null}
                     <text y={HEX_SIZE * 1.05} textAnchor="middle" fontSize={9} fill={e.ally ? '#cfe4ff' : '#ffd6d0'} stroke="#000" strokeWidth={2.5} paintOrder="stroke">

@@ -3,6 +3,7 @@
  * elites. Built-ins can be copied and changed (a copy with the same id replaces the built-in in this campaign).
  */
 import { useMemo, useState } from 'react';
+import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import { FigureEditor } from './FigureEditor';
 import { GroupLibrary } from './GroupLibrary';
 import { autoLook, FIGURE_SEXES, SEX_LABEL, type FigureLook, type FigureSex } from '../game/figure';
@@ -55,7 +56,8 @@ const blank = (): StatBlock => ({ id: '', name: '', size: 'Medium', type: 'human
 
 function Editor({ start, onSave, onCancel, busy }: { start: StatBlock; onSave: (b: StatBlock) => void; onCancel: () => void; busy: boolean }) {
   const [b, setB] = useState<StatBlock>(structuredClone(start));
-  const set = (patch: Partial<StatBlock>) => setB({ ...b, ...patch });
+  const history = useEditHistory(b, setB);
+  const set = (patch: Partial<StatBlock>) => { history.track(b); setB({ ...b, ...patch }); };
   const num = (v: string) => Math.round(Number(v) || 0);
   const setAttack = (i: number, patch: Partial<NpcAttack>) => set({ attacks: b.attacks.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
   const setArea = (i: number, patch: Partial<NpcArea>) => set({ areas: (b.areas ?? []).map((a, j) => (j === i ? { ...a, ...patch } : a)) });
@@ -126,6 +128,7 @@ function Editor({ start, onSave, onCancel, busy }: { start: StatBlock; onSave: (
       <div className="flex gap-2">
         <button type="submit" className="btn btn-gold" disabled={busy}>Save to library</button>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+        <HistoryButtons history={history} disabled={busy} />
       </div>
     </form>
   );

@@ -10,22 +10,23 @@ import { HEX_SIZE, center, corner } from './geometry';
 import { EDGE, h32, hexPath, makeTone, paintDetails, paintEdges, paintGround, paintOverlays, paintSprites, type PaintEnv, type Tone } from './painter';
 import { tileDef } from '../../campaign/hexScene';
 import { paintGenericHex } from './tilePainter';
+import { blend2d, drawJoined2d, joined2d } from './smart2d';
 
 const S = HEX_SIZE;
 const TAU = Math.PI * 2;
 
 const BASE: Record<string, [string, string]> = {
-  grass: ['#7f9a4f', '#5f7a37'],
-  dirt: ['#9a7d55', '#76603f'],
-  stone: ['#9b978e', '#7a766e'],
+  grass: ['#86a351', '#6d8c43'],
+  dirt: ['#b3946a', '#957750'],
+  stone: ['#aaa295', '#8c8476'],
   wood: ['#9a6a3c', '#7a502a'],
-  undergrowth: ['#6c8a43', '#4d6a30'],
+  undergrowth: ['#739347', '#567637'],
   rubble: ['#8d8173', '#6c6156'],
   shallow: ['#6aa3bf', '#4a84a3'],
   deep: ['#2d6688', '#1a4664'],
-  tree: ['#6f8a45', '#56702f'],
-  boulder: ['#7f9a4f', '#5f7a37'],
-  wall: ['#5a544d', '#3e3a35'],
+  tree: ['#7a9849', '#63823c'],
+  boulder: ['#86a351', '#6d8c43'],
+  wall: ['#786e62', '#574f46'],
 };
 
 const dimOf = (h: HexView, env: PaintEnv) => {
@@ -242,9 +243,11 @@ export function paintBattleChunk(ctx: CanvasRenderingContext2D, hexes: HexView[]
   // Library tiles (with a generic style) use the shared tile painter; the original set keeps its art.
   const generic = (h: HexView) => { const d = tileDef('battle', h.tile ?? ''); return d?.style ? d : null; };
   for (const h of hexes) { const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'ground'); else ground(ctx, h, tones.get(h)!); }
-  for (const h of hexes) { const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'details'); else details(ctx, h, tones.get(h)!, env); }
-  for (const h of hexes) { const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'sprites'); else sprites(ctx, h, tones.get(h)!); }
-  ctx.strokeStyle = 'rgba(20,18,14,0.28)';
+  // APEX 3.0 – edges, shadows and joined tiles follow their neighbours (smart2d.ts)
+  for (const h of hexes) blend2d(ctx, h, env, tones.get(h)!);
+  for (const h of hexes) { if (joined2d(h)) continue; const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'details'); else details(ctx, h, tones.get(h)!, env); }
+  for (const h of hexes) { if (joined2d(h)) { drawJoined2d(ctx, h, env, tones.get(h)!); continue; } const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'sprites'); else sprites(ctx, h, tones.get(h)!); }
+  ctx.strokeStyle = 'rgba(30,24,14,0.17)';
   ctx.lineWidth = 0.8;
   for (const h of hexes) {
     const { x, y } = center(h);

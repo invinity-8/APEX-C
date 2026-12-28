@@ -38,6 +38,9 @@ import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/s
 import { fromPixel } from '../../game/hex';
 import { sceneTone } from '../../game/individual';
 import { SightFog } from './fog3d';
+import { edgeDetails, joinedProp } from './smart3d';
+import { GroundLayer, type GroundThing } from './ground3d';
+import type { MapGhost } from './HexSceneMap';
 
 /** World units: a hex has corner radius 1; one 5-ft level = one hex width high (true scale, LEVEL from world3d). */
 const BASE = 0.35;
@@ -81,6 +84,9 @@ interface Props {
   env?: { hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
   /** APEX 2.4 – sneaking: awareness rings of the opponents and (GM) spotted / heard marks. */
   stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
+  /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
+  ghosts?: MapGhost[];
+  items?: GroundThing[];
 }
 
 /** APEX 2.1 – 3D quality (per device): resolution, shadows, grass and animation. 'auto' picks by the device. */
@@ -94,7 +100,7 @@ interface Props {
  * contrast and a vignette – the dark-fantasy look of the setting. Runs after tone mapping, on display colours.
  */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uVignette: { value: 0.55 }, uSat: { value: 0.86 }, uContrast: { value: 1.08 } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uVignette: { value: 0.38 }, uSat: { value: 0.97 }, uContrast: { value: 1.04 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uVignette, uSat, uContrast; varying vec2 vUv;
 void main() {
@@ -206,6 +212,7 @@ export default function HexScene3D(p: Props) {
   useEffect(() => {
     const el = wrap.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.debug.checkShaderErrors = false; // asking the driver for its log blocks the page while a new material appears
     // APEX 1.9: sharper picture – at least 1.5× supersampling, filmic tone mapping, larger shadow map
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[readQuality()].ratio * Math.max(1, window.devicePixelRatio || 1)));
     renderer.shadowMap.autoUpdate = false; // shadows are re-baked only when the scene changes
@@ -462,15 +469,22 @@ export default function HexScene3D(p: Props) {
     for (const m of terrain.meshes.values()) t.dynamic.add(m);
     // props of every tile: trees, pines, bushes, rocks, furniture, fires, ruins … (merged below)
     const props = new THREE.Group();
+    // APEX 3.0 – props join up with their neighbours (only with known ground: nothing hidden shows)
+    const seen = new Set(keys);
+    const look = (k: HexKey) => (seen.has(k) ? tiles.get(k) : undefined);
     for (const k of keys) {
       const tile = tiles.get(k)!;
       const h = parseKey(k);
       const rnd = (i: number) => { const v = Math.sin((h.q * 73.1 + h.r * 19.7 + i * 12.9898)) * 43758.5453; return v - Math.floor(v); };
+      const w = toWorld(center(h));
+      const edge = qcfg.shadow ? edgeDetails(tile.id, look, k, rnd) : null;
+      if (edge) { edge.position.set(w.x, top(k), w.z); props.add(edge); }
+      const joined = joinedProp(tile.id, look, k, rnd);
+      if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
       const prop = tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
-      const w = toWorld(center(h));
       prop.position.set(w.x, top(k), w.z);
-      prop.rotation.y = rnd(77) * Math.PI * 2;
+      prop.rotation.y = joined ? (joined.userData.turn as number) : rnd(77) * Math.PI * 2;
       props.add(prop);
     }
     // APEX 2.1 – performance: all static prop meshes are merged into one mesh per material (a few draw calls instead
@@ -739,6 +753,18 @@ export default function HexScene3D(p: Props) {
     t.renderer.shadowMap.needsUpdate = true;
     redraw();
   }, [tokenKey, height, p.phase, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  // --- APEX 3.0: last-seen figures (grey) and things on the ground
+  const groundLayer = useRef<GroundLayer | null>(null);
+  const groundKey = JSON.stringify([(p.ghosts ?? []).map((x) => [x.token.tokenId, Math.round(x.token.x), Math.round(x.token.y), x.ago]), p.items ?? []]);
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (!groundLayer.current) { groundLayer.current = new GroundLayer(); t.scene.add(groundLayer.current.group); }
+    const at = (o: { x: number; y: number }) => { const k = hexKey(hexAt(p.map, o)); const w = toWorld(center(parseKey(k))); return new THREE.Vector3(w.x, top(k), w.z); };
+    groundLayer.current.show((p.ghosts ?? []).map((x) => ({ ghost: x, at: at(x.token) })), (p.items ?? []).map((x) => ({ item: x, at: at(x) })), sceneTone(p.map.palette));
+    redraw();
+  }, [groundKey, height, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { groundLayer.current?.dispose(); groundLayer.current = null; }, []);
   // --- APEX 2.4 sneaking: awareness rings on the ground (following the relief) and “!” / “?” above the watchers
   const stealthGroup = useRef<THREE.Group | null>(null);
   const stealthKey = JSON.stringify(p.stealth ?? null);
@@ -1269,10 +1295,12 @@ export default function HexScene3D(p: Props) {
           <FigureHoverCard tokens={(p.tokens ?? []).filter((t) => hexKey(hexAt(p.map, t)) === hover)} />
         </div>
       )}
-      <div className="absolute right-3 top-12 flex items-center gap-1 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" role="group" aria-label="3D quality">
-        <span title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ 3D</span>
+      <details className="absolute right-2 top-11 z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" aria-label="3D quality">
+        <summary className="cursor-pointer list-none text-right" title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ {quality}</summary>
+        <div className="flex flex-col gap-0.5 py-0.5" role="group">
         {(['low', 'medium', 'high', 'ultra'] as const).map((v) => <button key={v} type="button" aria-pressed={quality === v} className={`rounded px-1 ${quality === v ? 'bg-gold-500/25 text-gold-100' : 'hover:text-gold-200'}`} onClick={() => setQuality(v)} data-testid={`quality-${v}`}>{v}</button>)}
-      </div>
+        </div>
+      </details>
       <div className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-marble-500">WASD / left drag: pan · middle button: orbit · wheel: zoom · double-click figure: centre · right-click: act</div>
     </div>
   );

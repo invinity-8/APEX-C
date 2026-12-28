@@ -1,0 +1,93 @@
+/**
+ * APEX 3.0 – 3D props that follow their neighbours (campaign/smartTiles.ts): fences, hedges, wooden and low walls run on
+ * into the next hex, a door is an archway in the wall it stands in, bridges lie along the way; ivy climbs walls beside
+ * grass and stones and flowers line the paths. Merged with the other props, so it adds triangles but no draw calls.
+ */
+import * as THREE from 'three';
+import type { HexKey } from '../../game/hex';
+import { beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
+import { LEVEL, std } from './world3d';
+
+const APOTHEM = Math.sqrt(3) / 2;
+const WALL_H = LEVEL * 2;
+type Rnd = (i: number) => number;
+const put = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+
+let archGeo: THREE.BufferGeometry | null = null;
+/** A piece of wall with a round-arched opening (local x = along the wall). */
+function arch(): THREE.BufferGeometry {
+  if (archGeo) return archGeo;
+  const s = new THREE.Shape();
+  s.moveTo(-1.02, 0); s.lineTo(-1.02, WALL_H); s.lineTo(1.02, WALL_H); s.lineTo(1.02, 0); s.lineTo(0.56, 0); s.lineTo(0.56, 1.75);
+  s.absarc(0, 1.75, 0.56, 0, Math.PI, false); s.lineTo(-0.56, 0); s.closePath();
+  archGeo = new THREE.ExtrudeGeometry(s, { depth: 0.8, bevelEnabled: false, curveSegments: 8 });
+  archGeo.translate(0, 0, -0.4);
+  return archGeo;
+}
+
+/** The joined version of a tile's prop, already turned the right way; null = the tile stands alone (use the plain prop). */
+export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
+  if (!['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier'].includes(id)) return null;
+  const { links, angle } = linksOf(look, k);
+  const g = new THREE.Group();
+  const dark = std(0x5a3d22), wood = std(0x96693c), stone = std(0xa89f90, { roughness: 1, flatShading: true });
+  if (id === 'gate') { if (angle === null) return null; return Object.assign(g, { userData: { turn: -angle } }); }
+  if (id === 'pier') return angle === null ? null : Object.assign(g, { userData: { turn: -angle } });
+  if (id === 'door') {
+    const turn = new THREE.Group(); turn.rotation.y = -(angle ?? 0); g.add(turn);
+    put(turn, arch(), stone, 0, 0, 0);
+    put(turn, new THREE.BoxGeometry(2.1, 0.14, 0.96), std(0x857b6c, { roughness: 1 }), 0, WALL_H + 0.07, 0);
+    // the leaf stands ajar: a door you can walk through
+    const leaf = new THREE.Group(); leaf.position.set(-0.54, 0, 0); leaf.rotation.y = 0.55; turn.add(leaf);
+    put(leaf, new THREE.BoxGeometry(1.0, 2.1, 0.1), wood, 0.5, 1.05, 0);
+    for (const y of [0.45, 1.6]) put(leaf, new THREE.BoxGeometry(1.0, 0.12, 0.14), dark, 0.5, y, 0);
+    put(leaf, new THREE.SphereGeometry(0.06, 6, 5), std(0xd8b25a, { metalness: 0.8 }), 0.86, 1.05, 0.1);
+    put(turn, new THREE.BoxGeometry(1.1, 0.08, 1.3), std(0x9a9184, { roughness: 1 }), 0, 0.04, 0);
+    return g;
+  }
+  if (id === 'bridge') {
+    const turn = new THREE.Group(); turn.rotation.y = -(angle ?? 0); g.add(turn);
+    for (let i = 0; i < 8; i++) put(turn, new THREE.BoxGeometry(0.2, 0.09, 1.45), i % 2 ? wood : std(0x8a5f36), -APOTHEM + 0.11 + i * 0.2165, 0.05 + rnd(i) * 0.015, 0);
+    for (const z of [-0.72, 0.72]) { put(turn, new THREE.BoxGeometry(APOTHEM * 2, 0.09, 0.09), dark, 0, 0.85, z); for (const x of [-0.6, 0.6]) put(turn, new THREE.CylinderGeometry(0.06, 0.07, 1.5, 6), dark, x, 0.2, z); }
+    return g;
+  }
+  const arms = links.length ? links.map(dirAngle) : [0, Math.PI];
+  for (const [n, a] of arms.entries()) {
+    const arm = new THREE.Group(); arm.rotation.y = -a; g.add(arm);
+    const len = APOTHEM + 0.01, r = (i: number) => rnd(n * 13 + i);
+    if (id === 'fence') { for (const y of [0.45, 0.9]) put(arm, new THREE.BoxGeometry(len, 0.09, 0.06), wood, len / 2, y + (r(y * 9) - 0.5) * 0.05, 0); put(arm, new THREE.BoxGeometry(0.12, 1.2, 0.12), dark, len * 0.55, 0.6, 0, r(1) * 0.3); }
+    else if (id === 'palisade') for (let i = 0; i < 3; i++) { const x = 0.17 + i * 0.3, h = 2.9 + r(i) * 0.35; put(arm, new THREE.CylinderGeometry(0.155, 0.17, h, 7), i % 2 ? dark : std(0x6d4a2a), x, h / 2, 0); put(arm, new THREE.ConeGeometry(0.155, 0.34, 7), std(0xa87d4e), x, h + 0.17, 0); }
+    else if (id === 'hedge') for (let i = 0; i < 3; i++) put(arm, new THREE.IcosahedronGeometry(0.5 + r(i) * 0.1, 1), std(i % 2 ? 0x3f6a30 : 0x4a7838, { flatShading: true }), 0.08 + i * 0.32, 0.55 + r(i + 4) * 0.35, (r(i + 8) - 0.5) * 0.16);
+    else for (let i = 0; i < 6; i++) put(arm, new THREE.DodecahedronGeometry(0.2 + r(i) * 0.07, 0), i % 3 ? stone : std(0x8b8274, { roughness: 1, flatShading: true }), 0.1 + (i % 3) * 0.3, i >= 3 ? 0.5 : 0.18, (r(i + 9) - 0.5) * 0.14, r(i + 3) * 3, r(i + 5));
+  }
+  if (id === 'fence') put(g, new THREE.BoxGeometry(0.13, 1.25, 0.13), dark, 0, 0.62, 0);
+  return g;
+}
+
+/** Small things that make edges look grown instead of cut: ivy, flowers, stones (medium quality and up). */
+export function edgeDetails(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
+  if (id === 'wall') {
+    const g = new THREE.Group();
+    // a low coping towards open ground, ivy where it stands in the green
+    for (const d of beside(look, k, (n) => !isWall(n) && n !== 'door' && n !== 'gate')) {
+      const side = new THREE.Group(); side.rotation.y = -dirAngle(d); g.add(side);
+      put(side, new THREE.BoxGeometry(0.16, 0.16, 1.0), std(0x9a9082, { roughness: 1 }), APOTHEM - 0.03, WALL_H + 0.06, 0);
+    }
+    for (const d of beside(look, k, isGreen)) {
+      if (rnd(d + 50) < 0.4) continue;
+      const side = new THREE.Group(); side.rotation.y = -dirAngle(d); g.add(side);
+      const tall = 1.2 + rnd(d + 60) * 1.9;
+      for (let i = 0; i < 7; i++) put(side, new THREE.IcosahedronGeometry(0.12 + rnd(i + d * 7) * 0.1, 0), std(i % 2 ? 0x4c7434 : 0x5f8a40, { flatShading: true }), APOTHEM + 0.03, (i / 6) * tall + 0.1, (rnd(i + d * 9 + 30) - 0.5) * 0.7 * (1.2 - i / 8));
+    }
+    return g.children.length ? g : null;
+  }
+  if (!isPath(id)) return null;
+  const g = new THREE.Group();
+  for (const d of beside(look, k, isGreen)) {
+    const side = new THREE.Group(); side.rotation.y = -dirAngle(d); g.add(side);
+    const x = APOTHEM - 0.06;
+    for (let i = 0; i < 2; i++) if (rnd(d * 5 + i) > 0.35) put(side, new THREE.DodecahedronGeometry(0.07 + rnd(i + d) * 0.07, 0), std(0xb3a994, { roughness: 1, flatShading: true }), x + (rnd(i + d * 3) - 0.5) * 0.16, 0.04, (rnd(i + d * 4 + 9) - 0.5) * 0.9, rnd(i) * 3);
+    if (rnd(d + 90) > 0.55) { const tint = [0xf4e6a0, 0xe9a7bb, 0xf6f1e6][Math.floor(rnd(d + 91) * 3)]; for (let i = 0; i < 3; i++) { const z = (rnd(d + i + 95) - 0.5) * 0.7; put(side, new THREE.CylinderGeometry(0.012, 0.012, 0.22, 3), std(0x5c7d38), x + 0.05, 0.11, z); put(side, new THREE.IcosahedronGeometry(0.05, 0), std(tint), x + 0.05, 0.25, z); } }
+  }
+  return g.children.length ? g : null;
+}
