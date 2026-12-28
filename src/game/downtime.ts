@@ -53,6 +53,14 @@ export const KEEPSAKE_LABEL: Record<Keepsake, string> = { crates: 'Chest (your s
 export const DEFAULT_KEEP: Keepsake[] = ['crates', 'campfire', 'tent'];
 export const CAMP_KEEP: Keepsake[] = ['campfire', 'tent', 'tent', 'cart', 'crates', 'woodpile', 'bed'];
 
+/**
+ * APEX 3.2 – where somebody really is: downtime counts only for those who stand in the camp or in their own hideout.
+ * (The GM may send the party straight to a battle map; nobody is "at home" then, whatever the switch says.)
+ */
+export function downtimePlace(dt: Pick<DowntimeState, 'active' | 'campSceneId' | 'hideouts'>, userId: string, sceneId: string | null | undefined): 'camp' | 'home' | 'away' {
+  if (!dt.active || !sceneId) return 'away';
+  return sceneId === dt.campSceneId ? 'camp' : sceneId === dt.hideouts[userId]?.sceneId ? 'home' : 'away';
+}
 export const emptyDowntime = (): DowntimeState => ({ active: false, mode: 'road', from: {}, hideouts: {} });
 export const downtimeOf = (s: { downtime?: DowntimeState }): DowntimeState => s.downtime ?? emptyDowntime();
 export const isHideoutPreset = (v: unknown): v is HexPreset => typeof v === 'string' && HIDEOUT_PRESETS.some((p) => p.id === v);

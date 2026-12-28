@@ -11,7 +11,7 @@ import { decodeTiles, hexAt, newHexScene, paintHexes, type HexPreset } from '../
 import { sceneTemplate } from '../campaign/templates.js';
 import { distance, hexKey, hexesInRange } from '../game/hex.js';
 import {
-  CAMP_KEEP, DEFAULT_KEEP, HIDEOUT_PRESETS, campPresetFor, downtimeOf, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
+  CAMP_KEEP, DEFAULT_KEEP, HIDEOUT_PRESETS, campPresetFor, downtimeOf, downtimePlace, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
   type DowntimeState, type Hideout, type Keepsake,
 } from '../game/downtime.js';
 import { recallAllTrials, update } from './obelisk.js';
@@ -61,6 +61,14 @@ async function players(repo: Repo, cid: string) {
   return profiles.filter((p) => p.active && p.role === 'player' && members.some((m) => m.userId === p.userId && m.role === 'player')).map((p) => ({ p, a: assignments.find((x) => x.user_id === p.userId) ?? null }));
 }
 
+/** Is this player in the camp or at home right now? (also asked by the Obelisk) */
+export async function restsNow(repo: Repo, cid: string, userId: string, state: GameState): Promise<boolean> {
+  const dt = downtimeOf(state);
+  if (!dt.active || !repo.sceneRuntime) return false;
+  const a = (await repo.sceneRuntime.assignments(cid)).find((x) => x.user_id === userId);
+  return downtimePlace(dt, userId, a?.scene_id) !== 'away';
+}
+
 export async function downtimeRequest(user: AuthUser, method: string, body: unknown, repo: Repo): Promise<SceneResult> {
   if (!repo.sceneCatalog || !repo.sceneRuntime) return err(503, 'Scenes are unavailable.');
   const cid = user.campaignId;
@@ -70,11 +78,12 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
   if (method === 'GET') {
     if (user.role === 'gm') {
       const list = await players(repo, cid);
-      return { status: 200, body: { ...dt, presets: HIDEOUT_PRESETS, players: list.map(({ p, a }) => ({ userId: p.userId, name: p.displayName, tokenIds: p.tokenIds, sceneId: a?.scene_id ?? null })) } };
+      return { status: 200, body: { ...dt, active: list.some(({ p, a }) => downtimePlace(dt, p.userId, a?.scene_id) !== 'away'), presets: HIDEOUT_PRESETS, players: list.map(({ p, a }) => ({ userId: p.userId, name: p.displayName, tokenIds: p.tokenIds, sceneId: a?.scene_id ?? null, place: downtimePlace(dt, p.userId, a?.scene_id) })) } };
     }
     const own = dt.hideouts[user.id];
     const sc = own ? await repo.sceneCatalog.get(cid, own.sceneId) : null;
-    return { status: 200, body: { active: dt.active, mode: dt.mode, presets: HIDEOUT_PRESETS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: dt.active || !!stored.state.obelisk?.anytime } };
+    const rests = await restsNow(repo, cid, user.id, stored.state);
+    return { status: 200, body: { active: rests, mode: dt.mode, presets: HIDEOUT_PRESETS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime } };
   }
   if (method !== 'POST') return err(405, 'Method not allowed.');
   const v = body as Record<string, unknown> | null;
@@ -87,8 +96,9 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
   const dt = downtimeOf(state);
   if (v.action === 'start') {
     if (v.mode !== 'road' && v.mode !== 'home') return err(400, 'Choose on the road or at home.');
-    if (dt.active) return err(409, 'Downtime is already running – end it first.');
     const list = await players(repo, cid);
+    // everybody left meanwhile (moved by hand): that downtime is over
+    if (dt.active && list.some(({ p, a }) => downtimePlace(dt, p.userId, a?.scene_id) !== 'away')) return err(409, 'Downtime is already running – end it first.');
     if (!list.length) return err(409, 'No active player profiles.');
     const from: Record<string, string | null> = Object.fromEntries(list.map(({ p, a }) => [p.userId, a?.scene_id ?? null]));
     const next: DowntimeState = { ...emptyDowntime(), hideouts: { ...dt.hideouts }, active: true, mode: v.mode, since: new Date().toISOString(), from };
@@ -155,7 +165,7 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
   // ---- the chest
   if (v.action === 'stashPut' || v.action === 'stashTake' || v.action === 'stashUnworn') {
     if (typeof v.tokenId !== 'string' || !user.tokenIds.includes(v.tokenId)) return err(403, 'This is not your character.');
-    if (!dt.active && !state.obelisk?.anytime) return err(409, 'Your chest is at your camp or home – it opens during downtime.');
+    if (!state.obelisk?.anytime && !(await restsNow(repo, cid, user.id, state))) return err(409, 'Your chest is at your camp or home – it opens during downtime.');
     if (v.action !== 'stashUnworn' && typeof v.itemId !== 'string') return err(400, 'Choose an item.');
     let n = 0;
     const r = await update(repo, cid, user.id, (_s, _ob, own) => {

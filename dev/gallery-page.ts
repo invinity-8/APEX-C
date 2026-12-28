@@ -1,0 +1,47 @@
+/** Browser side of dev/gallery.cjs: renders assets of the 3D map on one contact sheet. */
+import * as THREE from 'three';
+import { TILESETS, tileDef } from '../src/campaign/hexScene';
+import { tileProp } from '../src/components/map/world3d';
+import { buildLowPoly } from '../src/components/map/lowpoly';
+import { FIGURE_PRESETS, lookFromPreset } from '../src/game/figure';
+
+export async function sheet(what: string, ids: string[], columns = 0): Promise<string> {
+  const items: Array<{ name: string; obj: THREE.Object3D | null }> = [];
+  const anim = { crowns: [], flames: [] } as never;
+  if (what === 'tiles') {
+    for (const t of TILESETS.battle) {
+      if (ids.length && !ids.includes(t.id)) continue;
+      const variants = ids.length && ids.length < 12 ? 4 : 1;
+      for (let v = 0; v < variants; v++) {
+        const rnd = (i: number) => { const x = Math.sin((v + 1) * 73.1 + i * 12.9898) * 43758.5453; return x - Math.floor(x); };
+        const g = new THREE.Group();
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.1, 6), new THREE.MeshStandardMaterial({ color: tileDef('battle', t.id)!.fill, roughness: 1 })); base.position.y = -0.05; base.receiveShadow = true;
+        g.add(base);
+        const p = tileProp(t.id, t.fill, rnd, anim); if (p) { p.rotation.y = 0.5; g.add(p); } else if (!ids.length) continue;
+        items.push({ name: t.id, obj: g });
+      }
+    }
+  } else {
+    const list = FIGURE_PRESETS.filter((p) => !ids.length || ids.includes(p.id));
+    for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); items.push({ name: p.id, obj: f.group }); }
+  }
+  const cols = columns || Math.ceil(Math.sqrt(items.length * 1.5)), rows = Math.ceil(items.length / cols);
+  const step = 2.9, W = 1500, H = Math.max(300, Math.round((W / cols) * rows * (what === 'tiles' ? 1.12 : 1.15)));
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
+  r.setScissorTest(true);
+  const cw = W / cols, ch = H / rows;
+  for (const [i, it] of items.entries()) {
+    const s = new THREE.Scene(); s.background = new THREE.Color(0xb9c4a6);
+    s.add(new THREE.HemisphereLight(0xdfe9ff, 0x7a7050, 1.5));
+    const sun = new THREE.DirectionalLight(0xffe6bf, 2.6); sun.position.set(-3, 6, 4); sun.castShadow = true; sun.shadow.mapSize.set(512, 512); sun.shadow.normalBias = 0.03; Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 4, bottom: -3 }); s.add(sun);
+    if (it.obj) s.add(it.obj);
+    const box = new THREE.Box3().setFromObject(it.obj!), h = Math.max(what === 'tiles' ? 1.6 : 2, box.max.y);
+    const cam = new THREE.PerspectiveCamera(28, cw / ch, 0.1, 100); const d = Math.max(step * 1.7, h * 2.6) * (what === 'tiles' ? 1 : 0.92);
+    cam.position.set(d * 0.25, h * 0.5 + d * (what === 'tiles' ? 0.55 : 0.2), d * 0.9); cam.lookAt(0, h * 0.46, 0);
+    const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch;
+    r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(s, cam);
+  }
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d')!; c.drawImage(r.domElement, 0, 0); c.font = '12px sans-serif'; c.fillStyle = '#1a140c';
+  items.forEach((it, i) => c.fillText(it.name, (i % cols) * cw + 4, Math.floor(i / cols) * ch + 13));
+  return cv.toDataURL('image/png');
+}

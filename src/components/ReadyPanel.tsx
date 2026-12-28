@@ -14,9 +14,9 @@ const WHEN = [
   { id: 'custom', label: 'my own words' },
 ] as const;
 
-export function ReadyPanel({ options, foes, friends = [], concentrating, pending, slotFor, onReady, onClose, first = 0 }: {
+export function ReadyPanel({ options, foes, friends = [], concentrating, pending, slotFor, onReady, onKeep, onClose, first = 0 }: {
   options: ReadyWhat[]; foes: ReadyTarget[]; friends?: ReadyTarget[]; concentrating?: string; pending: boolean; first?: number;
-  slotFor?: (id: string, level: number) => number; onReady: (input: Record<string, unknown>) => void; onClose: () => void;
+  slotFor?: (id: string, level: number) => number; onReady: (input: Record<string, unknown>) => void; /** APEX 3.2 – keep this combination as an own button */ onKeep?: (input: Record<string, unknown>, name: string) => void; onClose: () => void;
 }) {
   const [pick, setPick] = useState(first);
   const [when, setWhen] = useState<(typeof WHEN)[number]['id']>('reach');
@@ -62,12 +62,13 @@ export function ReadyPanel({ options, foes, friends = [], concentrating, pending
         <span className="flex-1 text-marble-100" data-testid="ready-sentence">“When {trigger}: <b className="text-gold-200">{label}</b>.”
           <small className="block text-marble-500">{when === 'custom' ? 'You (or the GM) say when it happens – then press “Do it now”.' : 'The app watches for it and asks you.'}{o.kind === 'spell' ? ` ${o.level ? 'The slot is spent now. ' : ''}The spell is held with concentration${concentrating ? ` – ${concentrating} ends` : ''}.` : ''}{o.kind === 'move' ? ' You choose where to go when it happens; the GM confirms the move.' : ''}</small>
         </span>
-        <button type="button" className="btn btn-gold px-3 py-1" disabled={pending || incomplete} data-testid="ready-confirm" onClick={() => {
-          const foe = foes.find((f) => f.id === only), friend = friends.find((f) => f.id === helped);
-          onReady({ kind: o.kind, when, withinFt: within, trigger: text, ...(foe && when !== 'custom' ? { only: foe.side } : {}), ...(o.kind === 'attack' ? { attackIndex: o.index } : o.kind === 'spell' ? { spellId: o.id, slotLevel: slotFor?.(o.id, o.level) ?? o.level, ...(friend ? { forTarget: friend.side } : {}) } : o.kind === 'other' ? { what } : {}) });
-          onClose();
-        }}>⏳ Ready it</button>
+        {onKeep && <button type="button" className="btn btn-ghost px-2 py-1" disabled={incomplete} title="Puts exactly this on your action bar" onClick={() => onKeep(input(false), label)} data-testid="ready-keep">☆ Keep as a button</button>}
+        <button type="button" className="btn btn-gold px-3 py-1" disabled={pending || incomplete} data-testid="ready-confirm" onClick={() => { onReady(input(true)); onClose(); }}>⏳ Ready it</button>
       </div>
     </div>
   );
+  function input(withWho: boolean): Record<string, unknown> {
+          const foe = withWho ? foes.find((f) => f.id === only) : undefined, friend = withWho ? friends.find((f) => f.id === helped) : undefined;
+          return ({ kind: o.kind, when, withinFt: within, ...(withWho || when === 'custom' ? { trigger: text } : {}), ...(foe && when !== 'custom' ? { only: foe.side } : {}), ...(o.kind === 'attack' ? { attackIndex: o.index } : o.kind === 'spell' ? { spellId: o.id, slotLevel: slotFor?.(o.id, o.level) ?? o.level, ...(friend ? { forTarget: friend.side } : {}) } : o.kind === 'other' ? { what } : {}) });
+  }
 }

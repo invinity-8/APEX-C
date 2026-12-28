@@ -8,6 +8,7 @@
  * separate state (src/game/sceneDirector.ts) and never reset each other; every transfer carries the
  * player revisions the GM saw, and stale revisions are reported instead of being overwritten.
  */
+import { loadStandard, previewEdge } from './attackChoice';
 import { BattleCommand, refKey, toSide, type BattleMode, type FigureRef } from './BattleCommand';
 import { activeActors, budgetOf, isActiveActor } from '../game/sceneActions';
 import { InitiativeBar } from './PlayerScene';
@@ -897,7 +898,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
       const left = mv ? Math.max(0, mv.allowance - mv.spent) : null;
       const interaction = pcInteraction({
         snapshot, encounter: gmEncounter, tokenId: selected.id, name: fig.name, sheet: pcSheet, attacks: pcAttacksNow, acting: active, canMove: !!mv?.canMove && (free || (left ?? 0) > 0), remaining: free ? null : left,
-        ready: pcReady, setReady: setPcReady, setSpellTargets: setPcTargets,
+        standard: loadStandard(selected.id), ready: pcReady, setReady: setPcReady, setSpellTargets: setPcTargets,
         act: async (input) => (await sceneTurnP(input)).ok, move: (x, y, alt) => moveCharacterP(selected.id, x, y, alt),
         openTargetMenu: (id) => setPcMenu(id), notify: setNotice,
         focusKey: gmEncounter && active ? `${turnKey}:${actor}` : null,
@@ -929,8 +930,10 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
           const foe = (tf.kind === 'pc' || tf.side === 'ally') !== (npc.side === 'ally');
           if (!foe || !attack) return null;
           const dist = distance(hexAt(map, fig), hexAt(map, tf)) * 5;
-          if (attack.kind !== 'melee') return dist <= (attack.longRangeFt ?? attack.rangeFt ?? attack.reachFt) ? { icon: attack.kind === 'spell' ? '✨' : '🏹', label: `${attack.name} → ${tf.name}`, tone: attack.kind === 'spell' ? 'spell' : 'attack' } : { icon: '⛔', label: `${tf.name} is out of range (${dist} ft)`, tone: 'bad' };
-          return dist <= attack.reachFt ? { icon: '🗡️', label: `${attack.name} → ${tf.name}`, tone: 'attack' } : { icon: '👣🗡️', label: `Walk up and ${attack.name} → ${tf.name}`, tone: 'attack' };
+          const e = previewEdge(snapshot, { actor, x: fig.x, y: fig.y, party: npc.side === 'ally' }, tf, { melee: attack.kind === 'melee', ...(attack.kind !== 'melee' && attack.rangeFt ? { rangeFt: attack.rangeFt } : {}) });
+          const edge = e.edge ? { edge: e.edge, note: e.reasons.join(', ') } : {};
+          if (attack.kind !== 'melee') return dist <= (attack.longRangeFt ?? attack.rangeFt ?? attack.reachFt) ? { icon: attack.kind === 'spell' ? '✨' : '🏹', label: `${attack.name} → ${tf.name}`, tone: attack.kind === 'spell' ? 'spell' : 'attack', ...edge } : { icon: '⛔', label: `${tf.name} is out of range (${dist} ft)`, tone: 'bad' };
+          return dist <= attack.reachFt ? { icon: '🗡️', label: `${attack.name} → ${tf.name}`, tone: 'attack', ...edge } : { icon: '👣🗡️', label: `Walk up and ${attack.name} → ${tf.name}`, tone: 'attack' };
         }
         const r = hexMovementCost(map, fig, hexCentre(map, parseKey(k)), npcMode);
         if (!r.ok) return { icon: '⛔', label: 'No way there', tone: 'bad' };

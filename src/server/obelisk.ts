@@ -10,6 +10,7 @@
  * opens two more tiers and drops loot; a death wipes the inventory (quest items and the Cube stay), alerts the GM and
  * waits for the player to accept the wipe.
  */
+import { restsNow } from './downtime.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
 import type { GameState, Token } from '../game/types.js';
@@ -117,7 +118,7 @@ async function status(user: AuthUser, repo: Repo): Promise<SceneResult> {
   }));
   if (user.role === 'gm') return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: !!s.downtime?.active, characters, runs: Object.values(ob.runs ?? {}).map(publicRun), alerts: ob.alerts ?? [], log: ob.log ?? [] } };
   const run = ob.runs?.[user.id];
-  return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: !!s.downtime?.active, characters, run: run ? publicRun(run) : null, max: OBELISK_MAX } };
+  return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: await restsNow(repo, user.campaignId, user.id, s), characters, run: run ? publicRun(run) : null, max: OBELISK_MAX } };
 }
 
 async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Promise<SceneResult> {
@@ -136,7 +137,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   if (tier > rec.unlocked) return err(403, 'This tier is still sealed. Clear a lower one first.');
   if (ob.keystonesRequired && rec.keystones < 1) return err(409, 'The Obelisk asks for a keystone. Ask your GM for one.');
   // APEX 2.12 – the Obelisk opens during downtime (unless the GM keeps it open at all times)
-  if (!ob.anytime && !state.downtime?.active) return err(409, 'The Obelisk opens during downtime – when the GM sends you to camp or home.');
+  if (!ob.anytime && !(await restsNow(repo, user.campaignId, user.id, state))) return err(409, 'The Obelisk opens during downtime – when the GM sends you to camp or home.');
   const gm = await gmActor(user, repo);
   if (!gm) return err(503, 'The campaign has no active GM profile.');
   const a = await repo.sceneRuntime.assignment(user.campaignId, user.id);

@@ -1,0 +1,19 @@
+/**
+ * Contact sheets of the 3D assets (APEX 3.2). Needs `npm run dev:mock`; never targets production.
+ *   node dev/gallery.cjs tiles <out.png> [id,id,…]     every battle tile's prop
+ *   node dev/gallery.cjs figures <out.png> [preset,…]  figures of the library
+ */
+const { chromium } = require(process.env.APEX_PLAYWRIGHT_MODULE || 'playwright');
+const [, , what = 'tiles', out = 'gallery.png', list = '', colsArg = ''] = process.argv;
+(async () => {
+  const browser = await chromium.launch({ args: ['--no-proxy-server', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  page.on('pageerror', (e) => console.log('ERR', e.message));
+  await page.goto('http://localhost:5174/dev-gallery-blank', { waitUntil: 'commit' });
+  const url = await page.evaluate(async ([what, list, colsArg]) => {
+    const g = await import('/dev/gallery-page.ts');
+    return g.sheet(what, list ? list.split(',') : [], Number(colsArg) || 0);
+  }, [what, list, colsArg]);
+  require('fs').writeFileSync(out, Buffer.from(url.split(',')[1], 'base64'));
+  await browser.close();
+})().catch((e) => { console.error(e.message); process.exit(1); });

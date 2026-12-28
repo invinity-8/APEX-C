@@ -47,10 +47,12 @@ export interface SceneInteraction {
   /** APEX 2.5 – what a right-click on this hex would do (shown at the mouse pointer). */
   intentAt?: (hex: string) => MapIntent | null;
   /** APEX 2.5 – a right-click that needs a choice (too far: as far as possible, Dash …); a second right-click takes the first. */
+  /** APEX 3.2 – the short menu of a creature (which attack?); null = act at once. */
+  tokenMenu?: (id: string) => MapMenuItem[] | null;
   menuAt?: (hex: string, point: { x: number; y: number; alt?: number }) => MapMenuItem[] | null;
 }
-export interface MapIntent { icon: string; label: string; tone?: 'move' | 'attack' | 'spell' | 'dash' | 'bad' | 'menu' }
-export interface MapMenuItem { icon: string; label: string; run: () => void }
+export interface MapIntent { /** APEX 3.2 – advantage or disadvantage, with the reasons. */ edge?: 'adv' | 'dis' | null; note?: string; icon: string; label: string; tone?: 'move' | 'attack' | 'spell' | 'dash' | 'bad' | 'menu' }
+export interface MapMenuItem { icon: string; label: string; run: () => void; edge?: 'adv' | 'dis' | null; note?: string; /** ★ standard attack: is it, and make it so */ star?: { on: boolean; toggle: () => void } }
 
 /** APEX 2.6 – performance: the reach area and the sneak watch are recomputed only when their inputs change. */
 function memoLast<A extends unknown[], R>(key: (...a: A) => string, fn: (...a: A) => R): (...a: A) => R {
@@ -113,7 +115,12 @@ export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#
     if (items?.length) { setMenu({ items, ...mouse.current }); return; }
     interaction.onHexContext?.(k, pt);
   };
-  const tokenContext = (id: string) => { setMenu(null); interaction.onTokenContext?.(id); };
+  const tokenContext = (id: string) => {
+    if (menu) { const first = menu.items[0]; setMenu(null); first?.run(); return; }
+    const items = interaction.tokenMenu?.(id);
+    if (items?.length) { setMenu({ items, ...mouse.current }); return; }
+    interaction.onTokenContext?.(id);
+  };
   const frameRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = frameRef.current;
@@ -180,9 +187,9 @@ export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#
     const lightLabel = !clock ? '' : category === 'battle' ? ` · ${clock.lighting} light` : ` · day ${clock.day}, ${clock.phase}`;
     return <section className="player-scene hex-scene" aria-label="Assigned campaign scene">{!compact && <><h2>{title}</h2><p>{category} · {map.unitsPerCell} {map.unit === 'feet' ? 'ft' : 'mi'} per hex{lightLabel} · mouse wheel zooms, drag pans</p></>}
       <div className="hex-scene-frame" ref={frameRef}>
-        {(() => { const it = !menu && hoverHex && interaction.intentAt ? interaction.intentAt(hoverHex) : null; return it ? <div ref={cursorRef} className={`intent-cursor intent-${it.tone ?? 'move'}`} style={{ transform: `translate(${mouse.current.x + 18}px, ${mouse.current.y + 16}px)` }} data-testid="intent-cursor"><span className="intent-icon">{it.icon}</span><span>{it.label}</span></div> : null; })()}
+        {(() => { const it = !menu && hoverHex && interaction.intentAt ? interaction.intentAt(hoverHex) : null; return it ? <div ref={cursorRef} className={`intent-cursor intent-${it.tone ?? 'move'}`} style={{ transform: `translate(${mouse.current.x + 18}px, ${mouse.current.y + 16}px)` }} data-testid="intent-cursor"><span className="intent-icon">{it.icon}</span>{it.edge && <b className={`edge-mark is-${it.edge}`} data-testid="intent-edge">{it.edge === 'adv' ? '+' : '−'}</b>}<span>{it.label}{it.note && <small className="intent-note">{it.note}</small>}</span></div> : null; })()}
         {menu && <div className="map-menu" style={{ left: menu.x + 8, top: menu.y + 8 }} role="menu" data-testid="move-menu" onContextMenu={(e) => { e.preventDefault(); const f = menu.items[0]; setMenu(null); f?.run(); }}>
-          {menu.items.map((it, i) => <button key={i} type="button" role="menuitem" className={i === 0 ? 'is-default' : ''} onClick={() => { setMenu(null); it.run(); }}><span>{it.icon}</span>{it.label}{i === 0 && <small>right-click again</small>}</button>)}
+          {menu.items.map((it, i) => <button key={i} type="button" role="menuitem" className={i === 0 ? 'is-default' : ''} onClick={() => { setMenu(null); it.run(); }}><span>{it.icon}</span>{it.edge && <b className={`edge-mark is-${it.edge}`}>{it.edge === 'adv' ? '+' : '−'}</b>}<span className="map-menu-text">{it.label}{it.note && <small>{it.note}</small>}</span>{i === 0 && <small>right-click again</small>}{it.star && <span role="button" tabIndex={0} className={`map-menu-star${it.star.on ? ' is-on' : ''}`} title={it.star.on ? 'Your standard attack (click to forget it)' : 'Make this your standard attack: a right-click on an enemy uses it at once'} onClick={(e) => { e.stopPropagation(); it.star!.toggle(); setMenu(null); }} data-testid="set-standard">{it.star.on ? '★' : '☆'}</span>}</button>)}
           <button type="button" role="menuitem" className="map-menu-cancel" onClick={() => setMenu(null)}>✕ Cancel (Esc)</button>
         </div>}
         {category === 'battle' && snapshot.clock?.world && <div className="scene-clock-badge" data-testid="scene-clock"><TimeDial world={snapshot.clock.world} weather={snapshot.clock.weather} weatherFx={snapshot.clock.weatherFx} size={96} /></div>}
