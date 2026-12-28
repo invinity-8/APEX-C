@@ -64,6 +64,14 @@ export function planStructure(s: Structure, turn = 0, seed = 1): Map<HexKey, Til
   rooms.sort((a, b) => b.length - a.length);
   const ways = /door|archway|curtain|gate|portcullis/;
   for (const g of rooms) if (!s.open && !g.some((k) => neighbors(parseKey(k)).some((n) => ways.test(tiles.get(hexKey(n))?.id ?? '')))) { const at = g.flatMap((k) => neighbors(parseKey(k)).map(hexKey)).find((n) => { const h = parseKey(n); return inside(h.q, h.r) && !rim(h) && tiles.get(n)!.id !== s.floor && neighbors(h).filter((m) => isFloor(hexKey(m)) && !g.includes(hexKey(m))).length > 0; }); if (at) tiles.set(at, { id: 'door' }); }
+  // … and every room hangs together with the biggest one (two bedrooms with a door only to each other are a trap)
+  for (let n = 0; !s.open && rooms.length && n < rooms.length; n++) {
+    const ok = new Set(rooms[0]); for (const k of ok) for (const x of neighbors(parseKey(k)).map(hexKey)) { const h = parseKey(x); if (tiles.has(x) && !rim(h) && (isFloor(x) || ways.test(tiles.get(x)!.id))) ok.add(x); }
+    const cut = rooms.find((g) => !g.some((k) => ok.has(k))); if (!cut) break;
+    const wall = cut.flatMap((k) => neighbors(parseKey(k)).map(hexKey)).filter((x) => tiles.has(x) && !rim(parseKey(x)) && !isFloor(x) && neighbors(parseKey(x)).some((y) => ok.has(hexKey(y)) && isFloor(hexKey(y))));
+    if (!wall.length) break;
+    tiles.set(wall[Math.floor(wall.length / 2)], { id: 'door' });
+  }
   if (s.windows) for (const h of all) { const k = hexKey(h); if (tiles.get(k)!.id === s.walls && rim(h) === 2 && !corner.has(k) && neighbors(h).some((n) => isFloor(hexKey(n))) && !neighbors(h).some((n) => /door|window|stained|arch/.test(tiles.get(hexKey(n))?.id ?? '')) && rnd() < (s.light ?? 0.3) * 1.5) tiles.set(k, { id: s.windows }); }
   rooms.forEach((g, i) => { const th = fillTheme(s.rooms[Math.min(i, s.rooms.length - 1)]); if (th) for (const [k, id] of fillArea(tiles, g, th, { seed: seed * 7 + i, floor: i > 0 || !th.floor ? th.floor !== undefined && !th.outdoor : !th.outdoor })) tiles.set(k, { id }); });
   if (s.ruin) for (const h of all) { const k = hexKey(h), id = tiles.get(k)!.id; if (id === s.walls && rnd() < s.ruin) tiles.set(k, { id: rnd() > 0.45 ? 'ruinwall' : 'rubble' }); }

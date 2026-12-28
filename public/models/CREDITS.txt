@@ -2,4 +2,8 @@ nature.glb    Trees, plants, flowers and rocks: "Stylized Nature MegaKit" by Qua
               Made smaller with dev/build-nature.mjs.
 figures.bin   Body of the man and the woman, skeleton and movements: "Universal Animation Library" 1 and 2 by
               Quaternius (quaternius.com), CC0 1.0. Packed with dev/build-figures.mjs.
+beasts.bin    Animals and monsters with skeleton and movements: "Ultimate Animated Animals", "Farm Animals" and further
+              animal and dinosaur packs by Quaternius (quaternius.com), CC0 1.0. Packed with dev/build-beasts.mjs.
+props.bin     Furniture, tools, dungeon and village pieces: packs by Kay Lousberg (KayKit, kaylousberg.com), Isa Lousberg
+              (Tiny Treats) and Quaternius, CC0 1.0. Packed with dev/build-props.mjs.
 CC0 asks for no credit; we are glad to give it.

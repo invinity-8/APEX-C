@@ -1,8 +1,8 @@
-# Roadmap ab APEX 3.2
+# Roadmap ab APEX 3.3
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.2 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.3 (vor allem anderen)
 - **Bildrate der neuen 3D-Grafik auf euren Geräten prüfen**, besonders Laptops ohne Grafikkarte und Handys. Ohne eigene Wahl senkt die Karte die Qualität selbst, wenn es ruckelt.
 - Musik anhören und sagen, welche Stücke bleiben.
 - Preview-Deployment mit GM und zwei Spielern auf echten Geräten: ein Kampf über drei Runden.
@@ -22,15 +22,17 @@ Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTE
 - Suchen und Verstecken: Suche mit sichtbarem Ergebnis auf der Karte, geteilte Bewegung im Verborgenen. Der Hinweis, wer zusieht, steht seit 3.1 am Hide-Knopf.
 - Vorbereitete Bewegung ohne Bestätigung durch den GM: braucht eine Migration, weil die Datenbank Figuren außerhalb des eigenen Zuges nur vom GM setzen lässt.
 
+- Wahrnehmung vor dem Kampf (3.3) am Spieltisch einstellen: Schwellen und Hörweiten in `src/game/alertness.ts`.
+- Völker, Klassen, Gegenstände, Zauber und Talente mit den 5e-Listen abgleichen.
+
 ## AP 3 – Ein Bestand für Inventar, Karte und Bogen
 - Liste aller Werte, die an mehr als einer Stelle stehen (TP, RK, Tempo, Slots, Angriffe, Licht), mit einer Quelle je Wert.
 - Test je Wert: Änderung an einer Stelle erscheint an allen anderen.
 - Ablegen und Weitergeben geht seit 3.1 im Inventar. Offen: dasselbe direkt auf der Karte und für den GM.
 
 ## AP 4 – Grafik
-- Tiere und Monster auf ein Skelett umstellen wie die Menschen. Passendes CC0-Material muss erst gesucht werden.
-- Gesichter und Haare auf das Niveau der Körper heben.
-- Kleinteile (Tische, Fässer, Karren) aus einem fertigen CC0-Paket statt aus eigenem Code.
+- Erledigt in 3.3: Tiere mit Skelett, Gesichter, Möbel und Kleinteile, Dächer.
+- Monster ohne eigenes Modell (Sphinx, Drider, Axtschnabel) ersetzen.
 - Stadtmauern und Höhlenwände so glätten wie Häuser und dünne Mauern.
 - Dächer ausblenden, wenn eine Figur dahinter steht, wie jetzt schon beim Laub.
 - Nachbarschaftsregeln erweitern (`src/campaign/smartTiles.ts`): Ecken und Türme, Dächer über zusammenhängenden Böden, Treppen, Uferkanten, Fenster.

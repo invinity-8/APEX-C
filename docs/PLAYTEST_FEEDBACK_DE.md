@@ -4,7 +4,7 @@ Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnit
 
 ## Encounter-Test des GM zu APEX 3.1 (Dezember 2026)
 
-| # | Beobachtung | Priorität | Stand in 3.2 |
+| # | Beobachtung | Priorität | Stand in 3.3 |
 |---|---|---|---|
 | 18 | Die Musik ist grässlich | 1 | Ersetzt: acht Stücke auf Laute, Harfe und Flöte, dazu eigene Musikdateien. Geschmack bitte beurteilen |
 | 19 | Vieles muss man doppelt klicken, etwa bei Ready mit Fire Bolt | 1 | Umgesetzt: Klicks während der Serverantwort gingen verloren, der neueste wird jetzt nachgeholt |
@@ -61,3 +61,17 @@ Tests mit professionellen Testern, zusammengefasst vom GM. Die Tester sind hier 
 3. **Eine Aktion ist eine Anfrage.** Nachladen nach einer Aktion ist ein Fehler.
 4. **Ein Editor ohne Ressourcenverbrauch hat Undo und Redo.** Zufallswürfe und Crafting nicht.
 5. **Vor neuen Funktionen kommt Regeltreue** der vorhandenen.
+
+## Rückmeldung zu 3.2 (Stand in 3.3)
+
+| Beobachtung | Stand |
+|---|---|
+| Mehr und bessere 3D-Objekte, Türen, Fenster, Dächer, Teppiche | erledigt |
+| Fertige Gebäude, Flächen nach Thema füllen | erledigt |
+| Szenen-Editor unübersichtlich | erledigt |
+| Tiere wirken unecht, Muster wiederholen sich, Gesichter gleich | erledigt |
+| Enemy Library zusammenlegen, Zugang aus dem Spiel, Lichtknöpfe | erledigt |
+| Gegner reagieren nicht, Geräusche, automatischer Kampfbeginn | erledigt, Werte am Tisch prüfen |
+| Klettern, Springen, Sturzrisiko, Baumgrößen | erledigt |
+| Umgebung der Karte | erledigt |
+| Abgleich mit Wikidot | nur Kreaturen (SRD), Rest offen |

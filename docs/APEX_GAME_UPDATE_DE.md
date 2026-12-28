@@ -1445,3 +1445,46 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 - **Tempo:** Ohne Grafikkarte (Software-Grafik, großer Wald, Stufe „low“) braucht ein Bild etwa 500 statt 184 ms. Dafür sind es 130 statt 849 Zeichenaufrufe, was echten Grafikkarten hilft. Wie es sich dort auswirkt, muss der Test zeigen. Ohne eigene Wahl senkt die Karte ihre Qualität selbst; die 2D-Karte bleibt die leichte Alternative.
 - „Again“ und eigene Ready-Knöpfe sind durch Tests abgedeckt, aber nur teilweise durchgeklickt.
 - Die 2D-Karte zeigt die neuen Teile mit einfachen Symbolen.
+
+## APEX 3.3 – Eine Welt zum Bauen, Gegner mit Ohren
+
+**Kartenteile**
+- Alle bisherigen Möbel und Gegenstände haben neue 3D-Modelle, dazu kommen 134 neue Kartenteile: Wände aus Stein, Fachwerk und Holz, Türen, Fenster, Gitter, Böden, Teppiche, Küche, Werkstatt, Tempel, Kerker, Magie, Marktstände.
+- Teppiche wachsen zusammen, Türen und Fenster übernehmen die Wand, Häuser bekommen ein Dach (Knopf an der 3D-Karte: automatisch, an, aus). Spieler sehen von außen das Dach, nicht das Innere.
+- **Gebäude:** 25 fertige Häuser und Orte, vom Bauernhaus bis zum Gefängnis.
+- **Fläche füllen:** 38 Themen. Fläche markieren oder in einen Raum klicken, auf Wunsch mit passender Kreatur.
+- Junge Bäume und Baumriesen.
+- Hinter dem Kartenrand geht die Landschaft weiter. Über Unbekanntem liegt ziehender Nebel.
+
+**Szenen-Editor:** Karte oben, Bibliothek darunter, Kartenradius in der oberen Leiste, Felder verschiebbar, Kategorien als Reiter.
+
+**Kreaturen:** 339 statt rund 170, abgeglichen mit einer Liste der SRD-Kreaturen. Tiere haben Körper mit Skelett und bewegen sich. 60 Gesichter für Menschen, dazu Werkreaturen.
+
+**Enemy Library:** Familien, Bilder, 3D-Ansicht, Werte, Persönlichkeit, Aussehen und Gruppen an einem Ort. Aus dem Spiel öffnet „Enemy Library / Scene Editor“ sie mit der laufenden Szene.
+
+**Licht im Spiel:** Normal, Bright, Dim, Dark.
+
+**Vor dem Kampf** (Regeln: `src/game/alertness.ts`)
+- Die Ankunft auf einer Kampfkarte startet keine Initiative mehr. Alle bewegen sich frei.
+- Mit jedem Schritt sehen und hören Gegner hin. Wer offen in ihre Sicht läuft, wird sofort bemerkt. Schleichende würfeln im Hintergrund gegen die passive Wahrnehmung, Abstand und Wände helfen.
+- Jeder Gegner hat eine Aufmerksamkeit von 0 bis 100 und ein Temperament: friedlich, scheu (flieht), wachsam, listig (versteckt sich zuerst), aggressiv. An der Schwelle beginnt die Initiative von selbst.
+- Charaktere hören Gegner, die sie nicht sehen: ein roter Schein am Rand der Sicht, wie nah und wie es klingt. Nie Name oder Feld. „Search & listen“ würfelt aktiv.
+- Ein Angriff vor der Initiative startet den Kampf. Ahnungslose sind überrascht und verlieren die erste Runde; der Schlag zählt als Aktion der ersten Runde.
+- Der GM schaltet das mit „Enemies notice“ ab und stellt das Temperament je Kreatur ein. Wer beim Ende der Initiative noch lebt, hält Frieden, bis jemand zuschlägt.
+
+**Klettern und Springen** (`src/campaign/climbing.ts`)
+- Der Weg führt auch über Fässer, Zäune, Tische oder durch Fenster und zeigt die Athletics-Probe mit Chance.
+- Shift + Mausrad über Baum, Mauer oder Dach: hinaufklettern. Vorher steht da, welcher Sturzschaden droht. Wer die Probe um 5 oder mehr verfehlt, stürzt.
+
+**Daten:** keine Migration. Karten mit neuen Teilen lassen sich in älteren Versionen nicht öffnen. Neue Teile in `tiles33.ts` nur am Ende anhängen.
+
+**Quellen:** Quaternius, Kay Lousberg, Isa Lousberg (alle CC0), siehe `public/models/CREDITS.txt`.
+
+**Geprüft:** alle Tests, Typprüfung, Build; im Browser (Mock-Server, Software-Grafik) Editor, Füllen, Bibliothek mit laufender Szene, Licht, Hören, Kampfbeginn, Klettern.
+
+**Nicht geprüft / offen**
+- Echte Grafikkarten, Handys, echte Datenbank.
+- Völker, Klassen, Gegenstände, Zauber und Talente sind nicht mit Wikidot verglichen: Die Seite war aus der Arbeitsumgebung nicht erreichbar.
+- Einige Kreaturen leihen sich ein ähnliches Modell (Sphinx: Greif, Drider: Spinne, Axtschnabel: Huhn).
+- Die 2D-Karte zeigt neue Teile mit einfachen Symbolen.
+- Unterbricht ein Gelegenheitsangriff den Weg zu einem Baum, muss man das Klettern neu ansagen.
