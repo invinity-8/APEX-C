@@ -65,6 +65,8 @@ interface Props {
   /** APEX 3.0 – take back the last action (the GM approves). */
   undo?: { label: string; asked: boolean; run: () => void } | null;
   /** APEX 3.1 – pick a hex on the map (readied move). */
+  /** A hex is being picked right now. */
+  picking?: boolean;
   pickSpot?: (done: (to: { x: number; y: number }) => void) => void;
   /** The carried light: shown with the other actions. */
   torch?: { on: boolean; toggle: () => void };
@@ -256,7 +258,7 @@ export function PlayerCombat(p: Props) {
           {r.to ? <span className="flex-1">⏳ Waiting for the GM to confirm your readied move …</span> : <>
             <span className="flex-1">⏳ <b>{r.target.name}</b> sets off your readied action{r.trigger ? ` (${r.trigger})` : ''}. Use your reaction: <b>{r.what}</b>?</span>
             {readied?.kind === 'move'
-              ? <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'reaction', offerId: r.id, accept: true, to }))}>Choose where to go</button>
+              ? <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'reaction', offerId: r.id, accept: true, to }))}>{p.picking ? 'Click a hex on the map …' : 'Choose where to go'}</button>
               : <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })} data-testid="ready-yes">Do it: {r.what}</button>}
             <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Keep waiting</button>
           </>}

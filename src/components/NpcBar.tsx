@@ -124,7 +124,9 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
             {slot('prone', '⤓', 'Shove prone', { on: shove === 'prone', cost: 'action', gone: !attacksLeft, disabled: !myTurn, title: 'Then pick the target in the strip above: Athletics contest, knock prone', onClick: () => setShove(shove === 'prone' ? null : 'prone') })}
             {slot('light', !!fig?.torch ? '🔥' : '🕯', !!fig?.torch ? 'Light out' : 'Carry light', { on: !!fig?.torch, title: `${npc.darkvisionFt ? `Darkvision ${npc.darkvisionFt} ft` : 'No darkvision'} – a carried light shows 30 ft around it (and shows it to others)`, onClick: () => act({ action: 'torch', enemyId: npc.id, on: !!!fig?.torch }) })}
             {encounter && slot('ready', '⏳', 'Ready …', { on: readyOpen, cost: 'action', gone: actionGone, disabled: !myTurn, title: 'Prepare an attack for a trigger (action now, reaction later)', onClick: () => setReadyOpen((v) => !v) })}
-            {slot('hide', '🥷', 'Hide', { cost: 'action', gone: actionGone, disabled: !!encounter && !myTurn, onClick: () => act({ action: 'hide', actor: { kind: 'npc', id: npc.id } }) })}
+            {(fig?.effects ?? []).some((x) => x.key === 'hidden')
+              ? slot('hide', '🥷', 'Unhide', { on: true, title: 'Stop hiding (free)', onClick: () => act({ action: 'hide', actor: { kind: 'npc', id: npc.id }, off: true }) })
+              : slot('hide', '🥷', 'Hide', { cost: 'action', gone: actionGone, disabled: !!encounter && !myTurn, title: 'Stealth check', onClick: () => act({ action: 'hide', actor: { kind: 'npc', id: npc.id } }) })}
           </div>
           {encounter && myTurn && <button type="button" className="hotbar-end" disabled={busy} onClick={() => act({ action: 'endTurn', encounterId: encounter.id, turnSerial: encounter.turnSerial ?? 0, actor })} data-testid="npc-end-turn">End<br />turn</button>}
         </div>

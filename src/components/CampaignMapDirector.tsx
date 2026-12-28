@@ -137,7 +137,6 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   const [view, setView] = useState('all');
   const [selected, setSelected] = useState<FigureRef | null>(null);
   const [battleMode, setBattleMode] = useState<BattleMode>(null);
-  const [pcAttack, setPcAttack] = useState(0);
   const [npcAttack, setNpcAttack] = useState(0);
   const [areaMode, setAreaMode] = useState<number | null>(null);
   const [gmAdv, setGmAdv] = useState<'' | 'adv' | 'dis'>('');
@@ -175,15 +174,6 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     return () => { live = false; };
   }, [pcVitalsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPcTargets([]), [pcReady]);
-  const sheets = game.sheets;
-  const itemRules = game.view.itemRules;
-  const tokensView = game.view.tokens;
-  const loadAttacks = useCallback(async (tokenId: string) => {
-    const r = await sheets.load(tokenId);
-    const details = tokensView.find((t) => t.id === tokenId)?.details;
-    if (!r.ok) return [];
-    return details ? combatAttacks(r.sheet.sheet, { inventory: details.inventory, equipment: details.equipment, armorWornAt: details.armorWornAt }, itemRules) : r.sheet.sheet.attacks;
-  }, [sheets, tokensView, itemRules]);
   const playersOnce = useRef(false);
   const snapshotRequest = useRef(0);
   const busyRef = useRef(false);
@@ -876,7 +866,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     if (!ref) return;
     if (battleMode === 'attack' && selected && refKey(ref) !== refKey(selected)) {
       setBattleMode(null);
-      sceneTurn({ action: 'strike', attacker: toSide(selected), target: toSide(ref), ...(selected.kind === 'pc' ? { attackIndex: pcAttack } : {}) });
+      sceneTurn({ action: 'strike', attacker: toSide(selected), target: toSide(ref), ...(selected.kind === 'npc' ? { attackIndex: npcAttack } : {}) });
       return;
     }
     setSelected(ref);
@@ -1032,7 +1022,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
                 <EncounterPanel sceneId={shownScene.id} partySizeDefault={Object.keys(snapshot.pcMovement ?? {}).length} library={[]} busy={busy} onPlaced={(m) => { setNotice(m); }} />
                 {selected?.kind === 'npc' && (() => { const npc = gmEnemies.find((e) => e.id === selected.id); return npc ? <NpcBar key={npc.id} readied={game.gmState?.sceneReadied?.[shownScene.id]?.[`npc-${npc.id}`]} target={bar} snapshot={snapshot} encounter={gmEncounter} npc={npc} busy={busy} act={sceneTurn} aiOn={aiOn} library={enemyLibrary} attack={npcAttack} setAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} onTarget={(id) => battle.interaction.onTokenContext?.(id)} /> : null; })()}
                 {shownScene.category === 'battle' && shownScene.map.hex && (
-              <BattleCommand snapshot={snapshot} encounter={gmEncounter} enemies={gmEnemies} view={view} setView={setView} selected={selected} setSelected={(r) => (setSelected(r), setAreaMode(null), setNpcAttack(0))} mode={battleMode} setMode={setBattleMode} busy={busy} act={sceneTurn} aiOn={aiOn} loadAttacks={loadAttacks} pcAttack={pcAttack} setPcAttack={setPcAttack} npcAttack={npcAttack} setNpcAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} adv={gmAdv} setAdv={setGmAdv} />
+              <BattleCommand snapshot={snapshot} encounter={gmEncounter} enemies={gmEnemies} view={view} setView={setView} selected={selected} setSelected={(r) => (setSelected(r), setAreaMode(null), setNpcAttack(0))} mode={battleMode} setMode={setBattleMode} busy={busy} act={sceneTurn} aiOn={aiOn} adv={gmAdv} setAdv={setGmAdv} />
             )}
                 {shownScene.category === 'battle' && selected?.kind === 'pc' && (() => {
               const fig = (snapshot.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === selected.id);
