@@ -49,6 +49,11 @@ export function loadNature(then?: () => void): () => void {
 export const natureModel = (name: string) => models.get(name);
 export const natureNames = () => [...models.keys()];
 
+/** Leaves between the camera and one of these points (figures, the hex under the pointer) become see-through. */
+const WATCH = 12;
+export const watched = { points: { value: Array.from({ length: WATCH }, () => new THREE.Vector3(0, -999, 0)) }, count: { value: 0 } };
+export function watch(points: THREE.Vector3[]) { watched.count.value = Math.min(WATCH, points.length); for (let i = 0; i < watched.count.value; i++) watched.points.value[i].copy(points[i]); }
+
 /** How rocks look: mossy in the green, bare in caves and snow, sandstone in the desert. */
 export type RockLook = 'moss' | 'bare' | 'sand' | 'snow';
 
@@ -59,6 +64,26 @@ export function natureMaterial(name: string, height: number, time: { value: numb
   const h = height.toFixed(3);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
+    if (!stone) {
+      sh.uniforms.uWatch = watched.points; sh.uniforms.uWatchN = watched.count;
+      sh.vertexShader = `varying vec3 vLeafW;\n${sh.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
+        #ifdef USE_INSTANCING
+          vLeafW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vLeafW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`);
+      sh.fragmentShader = `varying vec3 vLeafW;\nuniform vec3 uWatch[${WATCH}];\nuniform int uWatchN;\n${sh.fragmentShader}`
+        .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+          float hide = 0.0;
+          for (int i = 0; i < ${WATCH}; i++) {
+            if (i >= uWatchN) break;
+            vec3 way = uWatch[i] - cameraPosition; float len = length(way); way /= len;
+            vec3 rel = vLeafW - cameraPosition; float along = dot(rel, way);
+            if (along < len - 0.6) hide = max(hide, 1.0 - smoothstep(1.0, 1.9, length(rel - way * along)));
+          }
+          // a fixed pattern of holes instead of blending: no sorting, no cost
+          if (hide > 0.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < hide * 1.01) discard;`);
+    }
     if (mask) {
       sh.vertexShader = `uniform float uTime;\nvarying float vUp;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
         vUp = clamp(position.y / ${h}, 0.0, 1.0);

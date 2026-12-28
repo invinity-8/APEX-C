@@ -60,3 +60,9 @@ describe('land and houses', () => {
     expect([...t.meshes.keys()]).toContain('grass:fringe');
   });
 });
+
+it('an overloaded device is noticed, a pause is not', async () => {
+  const { Overload } = await import('../src/components/map/HexScene3D');
+  const a = new Overload(); let hit = 0; for (let i = 0; i < 40; i++) if (a.frame(16)) hit++; a.frame(4000); expect(hit).toBe(0);
+  for (let i = 0; i < 30; i++) if (a.frame(120)) hit++; expect(hit).toBe(1);
+});

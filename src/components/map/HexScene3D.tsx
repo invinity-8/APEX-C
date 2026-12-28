@@ -35,7 +35,7 @@ import { masonry } from './propMats';
 import { loadRig, rigData } from './figureRig';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { buildHouse, clusters, isHouse } from './houses3d';
-import { loadNature, natureReady, Planter } from './nature3d';
+import { loadNature, natureReady, Planter, watch } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
 import { facing, isWall, standsOn } from '../../campaign/smartTiles';
 import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
@@ -145,6 +145,15 @@ export function readQuality(): Quality3D {
   const nav = navigator as Navigator & { deviceMemory?: number };
   return (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'medium';
 }
+/**
+ * APEX 3.2 – watches the pictures per second while nobody has chosen a quality: 24 of the last 30 pictures slower than
+ * 14 per second means this device is overloaded (pauses of over a second are something else and do not count).
+ */
+export class Overload {
+  private slow: boolean[] = [];
+  frame(ms: number): boolean { if (ms > 1500) return false; this.slow.push(ms > 70); if (this.slow.length > 30) this.slow.shift(); if (this.slow.length < 30 || this.slow.filter(Boolean).length < 24) return false; this.slow = []; return true; }
+}
+const chosen = () => { try { return !!localStorage.getItem(QUALITY_KEY); } catch { return false; } };
 const QUALITY: Record<Quality3D, { ratio: number; shadow: number; grass: number; fps: number; lights: number; bloom: boolean; ao: boolean; soft: boolean }> = {
   low: { ratio: 1, shadow: 0, grass: 0, fps: 0, lights: 0, bloom: false, ao: false, soft: false },
   medium: { ratio: 1.25, shadow: 2048, grass: 12, fps: 30, lights: 3, bloom: false, ao: false, soft: false },
@@ -927,7 +936,7 @@ export default function HexScene3D(p: Props) {
     const t = three.current;
     if (!t) return null;
     const group = new THREE.Group();
-    const discs = (keys: HexKey[], color: number, opacity: number, lift = 0.02, scale = 0.92) => {
+    const discs = (keys: HexKey[], color: number, opacity: number, lift = 0.045, scale = 0.92) => {
       if (!keys.length) return;
       const rim = !!t.composer; // with post-processing translucent fills wash out the ground: a crisp hex rim instead
       const terr = terrainRef.current;
@@ -941,11 +950,11 @@ export default function HexScene3D(p: Props) {
         for (let i = 0; i < 6; i++) {
           const a = c[i], b = c[(i + 1) % 6];
           if (rim) { at(a.x, a.y); at(b.x, b.y); at(a.x * inner, a.y * inner); at(a.x * inner, a.y * inner); at(b.x, b.y); at(b.x * inner, b.y * inner); }
-          else { at(0, 0); at(a.x, a.y); at(b.x, b.y); }
+          else { const m = 0.55; at(0, 0); at(a.x * m, a.y * m); at(b.x * m, b.y * m); at(a.x * m, a.y * m); at(a.x, a.y); at(b.x, b.y); at(a.x * m, a.y * m); at(b.x, b.y); at(b.x * m, b.y * m); } // cut like the ground below
         }
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      group.add(new THREE.Mesh(g, rim ? new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.18 + opacity * 0.9), side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false })));
+      group.add(new THREE.Mesh(g, rim ? new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.18 + opacity * 0.9), side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -60 })));
     };
     /** Shows the group; the returned function takes it away again and frees it. */
     const add = () => {
@@ -1138,12 +1147,15 @@ export default function HexScene3D(p: Props) {
     let raf = 0;
     const start = performance.now();
     let last = 0;
+    let tick = performance.now(); const overload = new Overload();
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const t = three.current;
       if (!t || document.hidden) return;
       // APEX 2.1 – render on demand: every frame only while something moves (effects, wind at medium/high, at most
       // the quality's frame rate); a still scene costs nothing
+      const gap = now - tick; tick = now;
+      if (now - start > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
       const animate = cfg.fps > 0;
@@ -1161,6 +1173,7 @@ export default function HexScene3D(p: Props) {
       // APEX 2.3 – idle life: breathing, weight shift, turning to the nearest opponent, creatures resting until approached
       idleStep(t.tokens, sec);
       moverStep(t.tokens, now, animate);
+      watch(t.tokens.children.filter((c) => c.userData.tokenId).map((c) => WATCHED.copy(c.position).setY(c.position.y + 1).clone()));
       if (poseStep(t.tokens, now) || movers(t.tokens)) dirty.current = true;
       faunaStep(a.fauna, t.tokens, sec);
       // standees turn towards the camera (around the vertical axis)
@@ -1523,6 +1536,7 @@ function poseStep(tokens: THREE.Group, now: number): boolean {
   }
   return any;
 }
+const WATCHED = new THREE.Vector3();
 let moverAt = 0;
 /** APEX 3.2 – figures with a skeleton: walk while they move, stand on guard near an enemy, strike, shoot, cast, flinch, fall. */
 function moverStep(tokens: THREE.Group, now: number, alive: boolean) {

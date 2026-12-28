@@ -47,7 +47,7 @@ export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
 function movesFor(look: FigureLook, seed: number): RigFigure['moves'] {
   const shield = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off), heavy = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'scythe'].includes(look.main), magic = ['staff', 'wand'].includes(look.main) || look.off === 'orb' || look.off === 'book', none = look.main === 'none', archer = look.main === 'bow';
   if (look.body === 'zombie') return { idle: 'Zombie_Idle_Loop', guard: 'Zombie_Idle_Loop', walk: 'Zombie_Walk_Fwd_Loop', strike: ['Zombie_Scratch'], shoot: 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
-  return { idle: look.main === 'torch' || look.main === 'staff' ? 'Idle_Torch_Loop' : ['Idle_Loop', 'Idle_LookAround_Loop', 'Idle_Loop'][Math.floor(Math.abs(seed)) % 3], guard: archer || none ? 'Idle_Loop' : shield ? 'Idle_Shield_Loop' : look.main === 'staff' ? 'Idle_Torch_Loop' : magic ? 'Spell_Simple_Idle_Loop' : 'Sword_Idle', walk: 'Walk_Loop',
+  return { idle: look.main === 'torch' || look.main === 'staff' ? 'Idle_Torch_Loop' : ['Idle_Loop', 'Idle_LookAround_Loop', 'Idle_Loop'][Math.floor(Math.abs(seed)) % 3], guard: archer || none ? 'Idle_Loop' : shield ? 'Idle_Shield_Loop' : look.main === 'staff' ? 'Idle_Torch_Loop' : magic ? 'Idle_LookAround_Loop' : 'Sword_Idle', walk: 'Walk_Loop',
     strike: none ? ['Punch_Cross'] : heavy ? ['Sword_Heavy_A', 'Sword_Attack'] : ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack'], shoot: archer ? 'Bow_Shoot' : magic ? 'Spell_Simple_Shoot' : 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
 }
 

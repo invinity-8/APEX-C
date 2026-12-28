@@ -2,6 +2,21 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Encounter-Test des GM zu APEX 3.1 (Dezember 2026)
+
+| # | Beobachtung | Priorität | Stand in 3.2 |
+|---|---|---|---|
+| 18 | Die Musik ist grässlich | 1 | Ersetzt: acht Stücke auf Laute, Harfe und Flöte, dazu eigene Musikdateien. Geschmack bitte beurteilen |
+| 19 | Vieles muss man doppelt klicken, etwa bei Ready mit Fire Bolt | 1 | Umgesetzt: Klicks während der Serverantwort gingen verloren, der neueste wird jetzt nachgeholt |
+| 20 | Knopf „mach das gleiche wie beim letzten Mal“ mit Beschreibung | 2 | Umgesetzt: „Again“, auch Taste R |
+| 21 | Eigene Knöpfe, Ready nach oben ziehen, Oberfläche anpassen | 2 | Umgesetzt für die Aktionsleiste; der Rest der Oberfläche offen |
+| 22 | Über einem Gegner soll direkt ein Angriff angeboten werden, mit Standardangriff und kurzem Menü | 1 | Umgesetzt |
+| 23 | Vorteil und Nachteil am Mauszeiger sehen | 1 | Umgesetzt: grünes Plus, rotes Minus, mit Grund |
+| 24 | Downtime meldet „zu Hause“, obwohl alle auf der Battlemap sind | 1 | Behoben: Es zählt, wo jemand wirklich steht |
+| 25 | Grafik näher an Tiny Glade, weniger kindisch | 2 | Großer Schritt: Pflanzen, Boden, Wasser, Häuser; Rest in AP 4 |
+| 26 | Mehr Beispiele für Smart neighbours, mehr Vorlagen, zehnmal mehr Assets | 2 | 72 neue Kartenteile, 77 Naturmodelle, 18 neue Karten; zehnmal so viele Kartenteile sind es noch nicht |
+| 27 | Charaktermodelle wirken amorph | 2 | Neu: echte Körper mit Skelett und Bewegungen. Gesichter und Tiere sind noch die alten |
+
 ## Nachträge des GM nach 3.0 (Dezember 2026)
 
 3.0 war zu diesem Zeitpunkt noch nicht getestet. Die Punkte stammen aus demselben Playtest wie unten.
