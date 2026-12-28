@@ -13,6 +13,77 @@ const WALL_H = LEVEL * 2;
 type Rnd = (i: number) => number;
 const put = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
 
+/** Hewn stone in courses (shared by all walls): the texture repeats every 2 units along and 1.7 units up. */
+let masonryMat: THREE.MeshStandardMaterial | null = null;
+function masonry(): THREE.MeshStandardMaterial {
+  if (masonryMat) return masonryMat;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = '#7d7364'; g.fillRect(0, 0, 256, 256);
+  let s = 23;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (let row = 0; row < 6; row++) {
+    const y = Math.round((row * 256) / 6), h = Math.round(((row + 1) * 256) / 6) - y - 3;
+    let x = row % 2 ? -22 : 0;
+    while (x < 256) {
+      const w = Math.min(34 + rnd() * 34, 256 + (row % 2 ? 22 : 0) - x), v = 158 + rnd() * 40, warm = rnd() * 10;
+      for (const ox of [0, 256, -256]) { g.fillStyle = `rgb(${v + warm},${v},${v - 12 - warm})`; g.beginPath(); g.roundRect(x + ox, y, Math.max(4, w - 3), h, 5); g.fill(); g.fillStyle = 'rgba(255,250,235,.16)'; g.fillRect(x + ox + 3, y + 2, Math.max(1, w - 9), 3); }
+      x += w;
+    }
+  }
+  for (let i = 0; i < 500; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(60,52,42,.10)' : 'rgba(255,250,240,.10)'; g.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 3, 1 + rnd() * 2); }
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return (masonryMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
+}
+/** A stone block whose courses keep their size and run on from `u0` along the wall. */
+function stoneBlock(len: number, h: number, depth: number, u0 = 0): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(len, h, depth), pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const side = Math.abs(nor.getX(i)) > 0.5, flat = Math.abs(nor.getY(i)) > 0.5;
+    uv.setXY(i, (side ? pos.getZ(i) : pos.getX(i) + len / 2 + u0) / 2, flat ? pos.getZ(i) / 1.7 : (pos.getY(i) + h / 2) / 1.7);
+  }
+  return g;
+}
+const WALL_T = 0.78;
+/**
+ * APEX 3.1 – a stone wall that runs straight from hex to hex instead of filling the whole hex like a block. Only where
+ * the wall is one hex thick; solid masses (three walls that touch each other) stay blocks. null = draw the block.
+ */
+export function isThinWall(id: string, look: Look, k: HexKey): boolean {
+  if (id !== 'wall') return false;
+  const { links } = linksOf(look, k);
+  return !links.some((d) => links.includes((d + 1) % 6));
+}
+function wallRun(look: Look, k: HexKey, rnd: Rnd): THREE.Object3D {
+  const { links } = linksOf(look, k);
+  const g = new THREE.Group(), rock = masonry(), cope = std(0xb3a993, { roughness: 1 }), dark = std(0x8d8372, { roughness: 1 });
+  for (const d of links) {
+    const arm = new THREE.Group(); arm.rotation.y = -dirAngle(d); g.add(arm);
+    // the two halves of a run meet at the hex border: the courses go on across it
+    put(arm, stoneBlock(APOTHEM + 0.01, WALL_H, WALL_T, d < 3 ? 0 : 2 - APOTHEM), rock, APOTHEM / 2, WALL_H / 2, 0);
+    put(arm, new THREE.BoxGeometry(APOTHEM + 0.01, 0.26, WALL_T + 0.14), dark, APOTHEM / 2, 0.13, 0);
+    for (let i = 0; i < 2; i++) put(arm, new THREE.BoxGeometry(APOTHEM / 2 - 0.02, 0.15, WALL_T + 0.16), cope, APOTHEM * (0.25 + i * 0.5), WALL_H + 0.07 + rnd(d * 7 + i) * 0.03, 0, 0, 0, (rnd(d * 9 + i) - 0.5) * 0.025);
+  }
+  // corners, ends and crossings: a pier; a straight run needs none
+  if (!(links.length === 2 && (links[0] + 3) % 6 === links[1] % 6)) {
+    const wide = links.length === 0 ? 1.5 : 1.02, turn = links.length ? -dirAngle(links[0]) : 0, up = 0.22;
+    put(g, stoneBlock(wide, WALL_H + up, wide), rock, 0, (WALL_H + up) / 2, 0, turn);
+    put(g, new THREE.BoxGeometry(wide + 0.14, 0.26, wide + 0.14), dark, 0, 0.13, 0, turn);
+    put(g, new THREE.BoxGeometry(wide + 0.18, 0.16, wide + 0.18), cope, 0, WALL_H + up + 0.08, 0, turn);
+    put(g, new THREE.ConeGeometry(wide * 0.66, 0.3, 4), cope, 0, WALL_H + up + 0.3, 0, turn + Math.PI / 4);
+  }
+  // ivy climbs the face that looks at something green
+  for (const d of beside(look, k, isGreen)) {
+    if (rnd(d + 50) < 0.45) continue;
+    const near = links.find((l) => (l + 1) % 6 === d || (l + 5) % 6 === d);
+    if (near === undefined) continue;
+    const arm = new THREE.Group(); arm.rotation.y = -dirAngle(near); g.add(arm);
+    const z = ((d - near + 6) % 6 === 1 ? -1 : 1) * (WALL_T / 2 + 0.03), tall = 1.2 + rnd(d + 60) * 1.8;
+    for (let i = 0; i < 9; i++) put(arm, new THREE.IcosahedronGeometry(0.11 + rnd(i + d * 7) * 0.1, 0), std(i % 2 ? 0x4c7434 : 0x5f8a40, { flatShading: true }), 0.45 + (rnd(i + d * 9 + 30) - 0.5) * 0.8 * (1 - i / 14), (i / 8) * tall + 0.1, z);
+  }
+  return g;
+}
+
 let archGeo: THREE.BufferGeometry | null = null;
 /** A piece of wall with a round-arched opening (local x = along the wall). */
 function arch(): THREE.BufferGeometry {
@@ -22,11 +93,14 @@ function arch(): THREE.BufferGeometry {
   s.absarc(0, 1.75, 0.56, 0, Math.PI, false); s.lineTo(-0.56, 0); s.closePath();
   archGeo = new THREE.ExtrudeGeometry(s, { depth: 0.8, bevelEnabled: false, curveSegments: 8 });
   archGeo.translate(0, 0, -0.4);
+  const uv = archGeo.attributes.uv; // the courses of the wall beside it run on
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, uv.getY(i) / 1.7);
   return archGeo;
 }
 
 /** The joined version of a tile's prop, already turned the right way; null = the tile stands alone (use the plain prop). */
 export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
+  if (isThinWall(id, look, k)) return wallRun(look, k, rnd);
   if (!['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier'].includes(id)) return null;
   const { links, angle } = linksOf(look, k);
   const g = new THREE.Group();
@@ -35,8 +109,8 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
   if (id === 'pier') return angle === null ? null : Object.assign(g, { userData: { turn: -angle } });
   if (id === 'door') {
     const turn = new THREE.Group(); turn.rotation.y = -(angle ?? 0); g.add(turn);
-    put(turn, arch(), stone, 0, 0, 0);
-    put(turn, new THREE.BoxGeometry(2.1, 0.14, 0.96), std(0x857b6c, { roughness: 1 }), 0, WALL_H + 0.07, 0);
+    put(turn, arch(), masonry(), 0, 0, 0);
+    for (let i = 0; i < 4; i++) put(turn, new THREE.BoxGeometry(0.5, 0.15, 0.96), std(0xb3a993, { roughness: 1 }), -0.78 + i * 0.52, WALL_H + 0.07, 0);
     // the leaf stands ajar: a door you can walk through
     const leaf = new THREE.Group(); leaf.position.set(-0.54, 0, 0); leaf.rotation.y = 0.55; turn.add(leaf);
     put(leaf, new THREE.BoxGeometry(1.0, 2.1, 0.1), wood, 0.5, 1.05, 0);
@@ -66,6 +140,7 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
 
 /** Small things that make edges look grown instead of cut: ivy, flowers, stones (medium quality and up). */
 export function edgeDetails(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
+  if (isThinWall(id, look, k)) return null; // drawn with the wall itself
   if (id === 'wall') {
     const g = new THREE.Group();
     // a low coping towards open ground, ivy where it stands in the green

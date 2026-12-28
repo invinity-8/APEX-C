@@ -38,7 +38,7 @@ import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/s
 import { fromPixel } from '../../game/hex';
 import { sceneTone } from '../../game/individual';
 import { SightFog } from './fog3d';
-import { edgeDetails, joinedProp } from './smart3d';
+import { edgeDetails, isThinWall, joinedProp } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
 import type { MapGhost } from './HexSceneMap';
 
@@ -399,6 +399,15 @@ export default function HexScene3D(p: Props) {
       }
       return m;
     };
+    // APEX 3.1 – a wall one hex thick is a real wall standing on the ground around it, not a hexagonal block
+    const known = new Set(keys);
+    const lookAt = (k: HexKey) => (known.has(k) ? tiles.get(k) : undefined);
+    const footing = new Map<HexKey, TileDef>();
+    for (const k of keys) if (tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) {
+      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !/door|gate|water|shallow|stairs/.test(x.id));
+      const count = (x: TileDef) => near.filter((y) => y.id === x.id).length;
+      footing.set(k, near.sort((a, b) => count(b) - count(a) || a.id.localeCompare(b.id))[0] ?? tiles.get(k)!);
+    }
     for (const [fam, list] of families) {
       const mesh = new THREE.InstancedMesh(geo, pickMat, list.length);
       list.forEach((k, i) => {
@@ -413,7 +422,10 @@ export default function HexScene3D(p: Props) {
         col.set(pit ? '#141210' : tile.fill);
         if (recolor && !pit) recolor.color(col);
         col.offsetHSL(0, 0, (((parseKey(k).q * 7 + parseKey(k).r * 13) % 5) - 2) * 0.008);
-        cells.set(k, { top: h, family: fam, color: col.clone(), apart: wallTall > 0 || pit, wavy: fam === 'grass' || fam === 'earth' });
+        const under = footing.get(k);
+        if (under) { col.set(under.fill); if (recolor) recolor.color(col); }
+        const ground = under ? surfaceOf(under.id) : fam;
+        cells.set(k, { top: under ? top(k) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && (ground === 'grass' || ground === 'earth') });
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.userData.keys = list;
