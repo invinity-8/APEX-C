@@ -59,7 +59,7 @@ import { HexThumbnail } from './HexThumbnail';
 import { GmLootRolls } from './LootRolls';
 import { SceneLiveControls } from './SceneLiveControls';
 import { WorldTravel } from './WorldTravel';
-import { npcAttacks } from '../game/sceneCombat';
+import { FOE_STRENGTH, npcAttacks, type FoeStrength } from '../game/sceneCombat';
 import { bestiary } from '../game/bestiary';
 import { TimeDial } from './TimeDial';
 
@@ -107,6 +107,8 @@ export interface GameDirector {
   renderMap: (arena: ReactNode) => ReactNode;
   /** APEX 3.3 – the battle map that is live right now, for placing creatures from the Enemy Library. */
   live?: LiveScene | null;
+  /** APEX 3.4 – show another scene here (a trial in the Obelisk). */
+  watch: (sceneId: string) => void;
 }
 export interface LiveScene {
   id: string; name: string; busy: boolean; notice: string; error: string;
@@ -118,7 +120,7 @@ export interface LiveScene {
   remove: (id: string) => void;
 }
 
-export function useGameDirector({ game, enabled, run, active = true, openLibrary }: { /** APEX 3.3 – go to the Enemy Library (it shows the live map). */ openLibrary?: () => void; game: GameApi; enabled: boolean; run: (cmd: Command) => Promise<DispatchResult>; /** Game tab is visible: refresh the published scene list (e.g. after publishing in Scenes). */ active?: boolean }): GameDirector {
+export function useGameDirector({ game, enabled, run, active = true, openLibrary, openScenes }: { /** APEX 3.3 – go to the Enemy Library (it shows the live map). */ openLibrary?: () => void; openScenes?: () => void; game: GameApi; enabled: boolean; run: (cmd: Command) => Promise<DispatchResult>; /** Game tab is visible: refresh the published scene list (e.g. after publishing in Scenes). */ active?: boolean }): GameDirector {
   const online = enabled ? game.online : undefined;
   const campaignId = online?.campaignId ?? '';
   const [state, dispatch] = useReducer(directorReducer, undefined, () => initialDirector(storedToCurrent(campaignId ? readFocus(campaignId) : null)));
@@ -496,7 +498,8 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
 
   // APEX 2.7 – enemy AI: while it is on, this (the GM's) client asks the server for one AI step after the other –
   // an NPC's turn, or an opportunity attack offered to an NPC. Every step is a normal, rule-checked scene action.
-  const aiOn = !!(shownScene && game.gmState?.sceneAi?.[shownScene.id]?.on);
+  const watching = Object.values(game.gmState?.obelisk?.runs ?? {}).find((r) => r.sceneId === shownScene?.id); // a trial moves its own enemies
+  const aiOn = !!(shownScene && !watching && game.gmState?.sceneAi?.[shownScene.id]?.on);
   const aiControlled = (id: string) => { const e = (shownScene ? game.gmState?.sceneEnemies?.[shownScene.id] ?? [] : []).find((x) => x.id === id); return !!e && !e.defeated && !e.ai?.off; };
   const aiEncounter = shownScene && game.gmState?.sceneEncounters?.[shownScene.id]?.status === 'active' ? game.gmState.sceneEncounters[shownScene.id] : null;
   const aiActor = aiOn && aiEncounter ? activeActors(aiEncounter).find((a) => a.startsWith('npc-') && aiControlled(a.slice(4))) : undefined;
@@ -524,7 +527,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     }, 950);
     return () => { live = false; window.clearTimeout(timer); };
   }, [aiSceneId, aiActor, aiReaction, aiTick, shown]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!online) return { enabled: false, arenaShown: true, zoomable: false, widgets: [], renderMap: (arena) => arena };
+  if (!online) return { enabled: false, arenaShown: true, zoomable: false, widgets: [], renderMap: (arena) => arena, watch: () => undefined };
 
   const previewing = state.selected !== state.current;
   const movable = players.filter(canMove);
@@ -762,8 +765,11 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
             <section className="space-y-1 text-xs" aria-label="Enemies" data-testid="gm-enemies">
               <h3 className="font-bold text-marble-300">Enemies & allies · {enemies.filter((e) => !e.defeated && e.side !== 'ally').length} enemies, {enemies.filter((e) => !e.defeated && e.side === 'ally').length} allies</h3>
               {/* APEX 3.3 – no more table here: the library opens with this very map next to it */}
-              <button type="button" className="btn btn-gold w-full" disabled={!openLibrary} onClick={() => openLibrary?.()} data-testid="open-enemy-library">📖 Enemy Library / Scene Editor →</button>
-              <p className="text-[11px] text-marble-500">Opens the Enemy Library with this live map beside it: pick creatures or groups and click where they stand.</p>
+              <label className="flex items-center gap-2 text-[11px] text-marble-300">New enemies are <select className="min-w-0 flex-1 rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={game.gmState?.foeStrength ?? 'hardy'} onChange={(e) => void run({ type: 'setFoeStrength', strength: e.target.value as FoeStrength })} data-testid="foe-strength">{Object.entries(FOE_STRENGTH).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}</select></label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" className="btn btn-gold" disabled={!openLibrary} onClick={() => openLibrary?.()} data-testid="open-enemy-library" title="Creatures and groups, with this live map beside them">🐉 Enemy Library</button>
+                <button type="button" className="btn btn-gold" disabled={!openScenes} onClick={() => openScenes?.()} data-testid="open-scene-editor" title="Terrain, buildings, lights and spawn markers">🧭 Scene Editor</button>
+              </div>
               {enemyMode && <p className="text-gold-200">Click the destination hex.</p>}
               <ul className="space-y-1">
                 {enemies.map((e) => (
@@ -1084,5 +1090,5 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     placeGroup: (groupId, x, y, side) => sceneTurn({ action: 'encounter', op: 'placeGroup', groupId, x, y, side }),
     remove: (id) => sceneTurn({ action: 'enemyRemove', id }),
   } : null;
-  return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap, live };
+  return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap, live, watch: (id: string) => dispatch({ type: 'select', id }) };
 }

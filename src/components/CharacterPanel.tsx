@@ -22,6 +22,7 @@ import { CharacterPortrait } from './CharacterVisuals';
 import { VitalsPanel } from './ResourceOrbs';
 import { IdentityEditor } from './IdentityEditor';
 import { CharacterHistory } from './CharacterHistory';
+import { Backpack } from './Backpack';
 import { InventoryPanel } from './InventoryPanel';
 import { EquipmentPanel } from './EquipmentPanel';
 import { ClassAbilities } from './ClassAbilities';
@@ -543,11 +544,10 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
       )}
 
       {tab === 'inventory' && (
-        <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_27rem]" data-testid="character-inventory">
-          <InventoryPanel key={token.id} token={token} run={run} busy={game.busy} rules={game.view.itemRules} isGm={isGm} game={game} />
-          <section className="panel p-3 xl:sticky xl:top-2" aria-label="Equipment">
-            <EquipmentPanel game={game} token={token} run={run} isGm={isGm} />
-          </section>
+        <div className="space-y-3" data-testid="character-inventory">
+          <section className="panel p-3"><Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} /></section>
+          <details className="panel p-3" data-testid="inventory-values"><summary className="cursor-pointer text-sm font-semibold text-gold-200">Armour class, bonuses and figure in detail</summary><div className="mx-auto mt-3 max-w-2xl"><EquipmentPanel game={game} token={token} run={run} isGm={isGm} /></div></details>
+          <details className="panel p-3" data-testid="inventory-list" open={!!token.details?.itemRequests?.length}><summary className="cursor-pointer text-sm font-semibold text-gold-200">{isGm ? 'List, bags, notes and new items' : 'List, bags, notes and asking for items'}</summary><div className="mt-3"><InventoryPanel key={token.id} token={token} run={run} busy={game.busy} rules={game.view.itemRules} isGm={isGm} game={game} /></div></details>
         </div>
       )}
 

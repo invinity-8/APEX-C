@@ -17,6 +17,7 @@ import { CURRENCY_IDS } from './currency.js';
 import { BASE_ITEMS, type BaseCategory, type BaseItem } from './bases.js';
 import { canRollMods, weightedPick, type Rng } from './generate.js';
 import { MAX_ITEM_LEVEL } from './rules.js';
+import { UNIQUE_CHANCE, droppableUniques, uniqueDef } from './uniques.js';
 
 export type LootCategory = 'weapon' | 'armor' | 'accessory' | 'seal' | 'orb' | 'fragment' | 'potion' | 'consumable' | 'currency' | 'quest' | 'custom';
 export const LOOT_CATEGORIES: LootCategory[] = ['weapon', 'armor', 'accessory', 'seal', 'orb', 'fragment', 'potion', 'consumable', 'currency', 'quest', 'custom'];
@@ -43,9 +44,9 @@ export type DraftRarity = 'normal' | 'magic' | 'rare';
 /** Rolls per drop, rarity weights (normal/magic/rare) and the item-level bonus over the reference level. */
 export const ENCOUNTER_TABLE: Record<Encounter, { label: string; rolls: number; rarity: [number, number, number]; ilvlBonus: number }> = {
   minion: { label: 'Minion', rolls: 1, rarity: [80, 18, 2], ilvlBonus: 0 },
-  standard: { label: 'Standard', rolls: 2, rarity: [65, 30, 5], ilvlBonus: 1 },
-  elite: { label: 'Elite', rolls: 3, rarity: [45, 42, 13], ilvlBonus: 3 },
-  boss: { label: 'Boss', rolls: 5, rarity: [25, 50, 25], ilvlBonus: 5 },
+  standard: { label: 'Standard', rolls: 2, rarity: [70, 27, 3], ilvlBonus: 1 },
+  elite: { label: 'Elite', rolls: 3, rarity: [50, 42, 8], ilvlBonus: 3 },
+  boss: { label: 'Boss', rolls: 5, rarity: [30, 55, 15], ilvlBonus: 5 },
 };
 /** Relative weight of each category in a roll (only enabled categories count). */
 export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor: 16, accessory: 18, seal: 10, orb: 4, fragment: 14, potion: 12, consumable: 8, currency: 3, quest: 0, custom: 0 };
@@ -64,6 +65,8 @@ export interface LootDraftEntry {
   category: LootCategory;
   /** Base item (equipment, potions, consumables). */
   baseId?: string;
+  /** APEX 3.4 – a unique item (then base, rarity and level are its own). */
+  uniqueId?: string;
   rarity?: DraftRarity;
   itemLevel?: number;
   identified?: boolean;
@@ -153,7 +156,14 @@ export function rollDraft(encounter: Encounter, referenceLevel: number, categori
     else if (cat === 'fragment') out.push({ key, category: cat, currency: 'fragment', quantity: between(rng, 2, 4) * (encounter === 'boss' ? 3 : encounter === 'elite' ? 2 : 1) });
     else out.push({ key, category: cat, currency: pick<CurrencyId>(rng, ['augment', 'ascend']), quantity: 1 });
   }
+  // APEX 3.4: once in a very long while a legend lies among it
+  const legends = rng() < UNIQUE_CHANCE[encounter] ? droppableUniques(draftItemLevel(encounter, referenceLevel, rng)) : [];
+  if (legends.length) out.push(uniqueEntry(`${keyPrefix}-u`, pick(rng, legends).id));
   return out;
+}
+export function uniqueEntry(key: string, uniqueId: string): LootDraftEntry {
+  const u = uniqueDef(uniqueId)!, cat = BASE_ITEMS.find((b) => b.id === u.baseId)?.category;
+  return { key, category: cat === 'weapon' ? 'weapon' : cat && ARMOUR.includes(cat) ? 'armor' : 'accessory', baseId: u.baseId, uniqueId, name: u.name, itemLevel: u.itemLevel, identified: true, quantity: 1 };
 }
 
 const CURRENCY_CATS: Partial<Record<LootCategory, CurrencyId>> = { seal: 'seal', orb: 'orb', fragment: 'fragment' };
@@ -169,6 +179,7 @@ export function normaliseEntry(e: LootDraftEntry, baseOf: (id?: string) => BaseI
       const b = baseOf(e.baseId);
       const ok = b && basesOf(e.category).some((x) => x.id === b.id);
       if (!ok) return 'Choose a base item of this category.';
+      if (e.uniqueId) return uniqueDef(e.uniqueId)?.baseId === b.id ? uniqueEntry(e.key, e.uniqueId) : 'Unknown unique item.';
       const rarity: DraftRarity = canRollMods(b) ? (e.rarity ?? 'normal') : 'normal';
       return { ...base, baseId: b.id, rarity, itemLevel: clampIlvl(e.itemLevel ?? 1), identified: rarity === 'normal' ? true : e.identified !== false, quantity: 1 };
     }

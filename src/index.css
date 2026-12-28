@@ -972,3 +972,82 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .heard-legend i { color: #e8a595; font-style: normal; }
 .explore-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; padding: .3rem .55rem; border-radius: .6rem; border: 1px solid rgba(var(--apex-accent-rgb),.35); background: rgba(14,17,22,.75); }
 .explore-bar p { margin: 0; flex: 1 1 14rem; color: #b9b3a6; font-size: .74rem; line-height: 1.35; }
+
+/* APEX 3.4 – backpack grid, sockets, chest */
+
+.bag-window { --bag-cell: clamp(26px, 3.6vw, 52px); }
+.bag-sides { display: grid; gap: 1rem; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); align-items: start; }
+@media (max-width: 900px) { .bag-window { --bag-cell: clamp(24px, 7.2vw, 44px); } .bag-sides { grid-template-columns: minmax(0, 1fr); } }
+.bag-doll-side { display: grid; gap: .6rem; }
+.bag-doll { display: grid; justify-content: center; align-items: center; justify-items: center; gap: .4rem; padding: .6rem; border-radius: 12px; border: 1px solid rgba(var(--apex-accent-rgb), .3); background: radial-gradient(circle at 50% 35%, rgba(90, 80, 60, .28), transparent 65%), #0c0e12;
+  grid-template-columns: 58px minmax(70px, 1fr) 58px; grid-template-areas: "cloak head amulet" "gloves chest ring1" "belt ac ring2" ". boots ."; }
+.bag-ac { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.bag-socket { width: 54px; height: 84px; display: grid; place-items: center; border-radius: 6px; border: 1px solid #3a3d46; background: linear-gradient(160deg, #15171c, #0a0b0e); box-shadow: inset 0 2px 8px rgba(0, 0, 0, .8); }
+.bag-socket-1 { height: 46px; width: 46px; }
+.bag-socket-full { border-color: var(--rarity); background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--rarity) 24%, #14161a), #0a0b0e 75%); }
+.bag-socket-over { outline: 2px solid #e8c547; }
+.bag-socket:hover, .bag-item:hover { filter: brightness(1.25); }
+.bag-sets { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.bag-set { display: grid; gap: .25rem; justify-items: center; padding: .35rem .2rem; border-radius: 8px; border: 1px solid #2c2f37; }
+.bag-set-on { border-color: rgba(var(--apex-accent-rgb), .7); background: rgba(var(--apex-accent-rgb), .06); }
+.bag-ways { display: grid; gap: .15rem; font-size: 11px; color: #8f887a; }
+.bag-ways > div { display: flex; justify-content: space-between; padding: .15rem .5rem; border-radius: 4px; }
+.bag-ways > div[data-on="true"] { color: #f0e3c2; background: rgba(var(--apex-accent-rgb), .12); }
+.bag-scroll { overflow-x: auto; max-height: 62vh; overflow-y: auto; }
+.bag-grid { display: grid; position: relative; border: 1px solid #3a3d46; border-radius: 6px; background-color: #0b0d10;
+  background-image: linear-gradient(#23262d 1px, transparent 1px), linear-gradient(90deg, #23262d 1px, transparent 1px); background-size: var(--bag-cell) var(--bag-cell); }
+.bag-item { position: relative; display: grid; place-items: center; margin: 1px; min-width: 0; overflow: hidden; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--rarity) 65%, #23262d); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--rarity) 26%, #15171c), #0d0f12 80%); cursor: grab; }
+.bag-item svg { max-width: 100%; height: auto; }
+.bag-item[data-rarity="unique"], .bag-socket[data-rarity="unique"] { box-shadow: inset 0 0 12px rgba(176, 113, 63, .7); }
+.bag-item-on { outline: 2px solid #e8c547; }
+.bag-count { position: absolute; right: 2px; bottom: 0; font-size: 10px; font-weight: 700; color: #f0e3c2; text-shadow: 0 1px 2px #000; }
+.bag-mark { position: absolute; left: 3px; top: 0; font-size: 12px; font-weight: 800; color: #ff8f7a; }
+.bag-detail { margin-top: .75rem; }
+.bag-detail > ul { list-style: none; }
+.bag-tip { position: fixed; z-index: 120; width: 330px; max-height: 370px; overflow: hidden; pointer-events: none; }
+.bag-overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: start center; overflow-y: auto; padding: 4rem 1rem 1rem; background: rgba(4, 5, 8, .62); }
+.bag-overlay > .panel { width: min(100%, 62rem); }
+
+/* APEX 3.4 – loot in the middle of the screen */
+.item-reveal { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; padding: 1rem; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--reveal) 22%, rgba(5, 6, 9, .86)), rgba(3, 4, 6, .93) 60%); }
+.item-reveal-card { position: relative; width: min(100%, 27rem); text-align: center; animation: item-reveal-in .55s cubic-bezier(.2, 1.2, .3, 1) both; }
+.item-reveal-icon { position: relative; display: inline-grid; margin: .8rem 0; filter: drop-shadow(0 0 26px var(--reveal)); }
+.item-reveal-rays { position: absolute; left: 50%; top: 5.6rem; width: 30rem; height: 30rem; margin: -15rem 0 0 -15rem; pointer-events: none; opacity: .35; background: repeating-conic-gradient(var(--reveal) 0 4deg, transparent 4deg 18deg); -webkit-mask: radial-gradient(circle, #000 5%, transparent 62%); mask: radial-gradient(circle, #000 5%, transparent 62%); animation: item-reveal-spin 40s linear infinite; }
+@keyframes item-reveal-in { from { opacity: 0; transform: translateY(24px) scale(.82); } to { opacity: 1; transform: none; } }
+@keyframes item-reveal-spin { to { transform: rotate(360deg); } }
+
+/* APEX 3.4 – Energy Shield: a blue half moon around the life orb that shimmers while it holds */
+.orb-es { animation: orb-es 2.6s ease-in-out infinite; filter: drop-shadow(0 0 3px #6cc4ff); }
+@keyframes orb-es { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .item-reveal-card, .item-reveal-rays, .orb-es { animation: none; } }
+
+/* APEX 3.4 – the climb: four tiers, a guardian, the next stretch */
+.climb { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .9rem; }
+.climb-step { position: relative; display: grid; place-items: center; width: 3.4rem; height: 3.4rem; border-radius: 10px; border: 1px solid #3a3d46; background: #14161b; color: #d9d2c2; font-weight: 700; font-size: 1.1rem; }
+.climb-step:not(:last-child)::after { content: ''; position: absolute; left: 100%; top: 50%; width: .9rem; border-top: 2px solid #3a3d46; }
+.climb-step:disabled { opacity: .5; }
+.climb-done { border-color: #5f7f5a; color: #a7d19f; }
+.climb-done::after { border-color: #5f7f5a !important; }
+.climb-boss { width: 5rem; height: 5rem; border-radius: 999px; border-color: #8e2f2f; color: #ff9d8c; background: radial-gradient(circle, #3a1214, #120608); }
+.climb-on { outline: 2px solid #e8c547; outline-offset: 2px; }
+.obelisk-dock { position: fixed; z-index: 80; top: 4.5rem; right: 1rem; bottom: 1rem; width: min(calc(100vw - 2rem), 34rem); overflow-y: auto; }
+
+/* APEX 3.4 – the story that writes itself: one page, nothing around it */
+.journal-switch { display: flex; justify-content: center; gap: .4rem; padding: .9rem 0 .2rem; }
+.chronicle { max-width: 44rem; margin: .6rem auto 2rem; padding: 1.4rem clamp(1rem, 5vw, 3.2rem) 1.6rem; border-radius: 10px; color: #35281a; background: radial-gradient(circle at 50% 0, #f3e6c8, #dcc79d); box-shadow: 0 20px 50px -18px #000, inset 0 0 60px rgba(120, 80, 30, .28); font-family: 'Crimson Text', Georgia, serif; }
+.chronicle header, .chronicle footer { display: flex; align-items: center; justify-content: space-between; gap: .8rem; font-size: .9rem; }
+.chronicle-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.chronicle-dots button { width: 9px; height: 9px; border-radius: 99px; background: rgba(90, 60, 30, .3); }
+.chronicle-dots button[aria-current="true"] { background: #7a3b1e; }
+.chronicle article { min-height: 15rem; padding: 1rem 0; font-size: 1.15rem; line-height: 1.7; }
+.chronicle-day { text-align: center; text-transform: uppercase; letter-spacing: .35em; font-size: .72rem; color: #7a5b36; }
+.chronicle h2 { text-align: center; font-size: 1.9rem; margin: 0 0 .8rem; color: #5b2a14; }
+.chronicle article > p { margin-bottom: .8rem; }
+.chronicle article > h2 + p::first-letter { float: left; font-size: 3.1rem; line-height: .85; padding: .2rem .4rem 0 0; color: #7a3b1e; }
+.chronicle-own { font-style: italic; border-left: 3px solid rgba(122, 59, 30, .45); padding-left: .8rem; white-space: pre-wrap; }
+.chronicle form { display: flex; gap: .6rem; align-items: end; margin-bottom: .9rem; }
+.chronicle textarea { flex: 1; min-width: 0; border-radius: 6px; border: 1px solid rgba(90, 60, 30, .4); background: rgba(255, 250, 235, .55); color: #35281a; padding: .5rem .7rem; font: inherit; }
+.chronicle footer [role="radio"] { padding: .1rem .6rem; border-radius: 99px; color: #6b4a28; }
+.chronicle footer [aria-checked="true"] { background: rgba(122, 59, 30, .16); color: #5b2a14; font-weight: 700; }
+.bag-empty { opacity: .3; }
+.bag-empty svg { width: 24px; height: 24px; }

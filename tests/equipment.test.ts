@@ -64,23 +64,23 @@ describe('equipment rules (server-authoritative)', () => {
     expect(JSON.stringify(previewEquipStats(sheet, s.tokens.sinna, hidden.id))).not.toContain('to-hit');
   });
 
-  it('equips armour + shield: derived AC 16 matches the imported AC with an explanation', () => {
+  it('equips armour + shield: the derived AC comes with an explanation', () => {
     let s = setup();
     expect(deriveStats(sheet, s.tokens.sinna).ac).toMatchObject({ value: 16, source: 'imported' });
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' });
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'sh', slot: 'off1' });
     const ac = deriveStats(sheet, s.tokens.sinna).ac;
     expect(ac).toMatchObject({ value: 16, source: 'derived', imported: 16 });
-    expect(ac.steps.map((x) => x.label)).toEqual(['Breastplate (medium armour)', 'Dexterity modifier', 'Shield (shield)']);
+    expect(ac.steps.map((x) => x.label)).toEqual(['Base 10', 'Armour: Breastplate +4', 'Dexterity does not count with armour', 'Shield (shield)']);
   });
 
-  it('medium armour caps Dexterity at +2, heavy ignores it', () => {
+  it('armour ignores Dexterity (APEX 3.4); plate is worth more than a breastplate', () => {
     let s = setup();
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' });
     const dex18 = { ...sheet, attributes: sheet.attributes.map((a) => (a.name === 'Dexterity' ? { ...a, value: '18' } : a)) };
-    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(16); // 14 + min(4, 2)
+    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(14); // 10 + 4, as much as Dexterity 18 alone
     s = run(s, { type: 'setItemEquip', tokenId: 'sinna', itemId: 'bp', rev: 1, equip: ARMOR_PRESETS['Plate armor'] }, GM);
-    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(18);
+    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(16); // plate alone, without helmet, gloves and boots
   });
 
   it('weapon sets: only the active set counts; switching never duplicates an item', () => {
@@ -94,9 +94,9 @@ describe('equipment rules (server-authoritative)', () => {
     d = deriveStats(sheet, s.tokens.sinna);
     expect(d.attacks.map((a) => a.name)).toEqual(['Dagger']);
     expect(d.ac.value).toBe(10); // shield is in set 1 → not held now
-    // moving the dagger into set 1 removes it from set 2 (one slot per item)
+    // APEX 3.4: the same dagger may serve in both weapon sets
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'dg', slot: 'off1' });
-    expect(slotsUsing(s, 'dg')).toEqual(['off1']);
+    expect(slotsUsing(s, 'dg')).toEqual(['off1', 'main2']);
     expect(slotsUsing(s, 'sh')).toEqual([]);
     expect(s.tokens.sinna.inventory.filter((i) => i.id === 'dg')).toHaveLength(1);
   });

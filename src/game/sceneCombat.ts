@@ -49,6 +49,10 @@ export interface SceneEnemy {
   color: string;
   icon: string;
   defeated?: boolean;
+  /** APEX 3.4 – it got away (nothing lies on the map). */
+  escaped?: boolean;
+  /** The journal has told of its end. */
+  told?: boolean;
   /** APEX: 'ally' = a GM-controlled companion fighting with the party (default 'enemy'). */
   side?: 'enemy' | 'ally';
   darkvisionFt?: number;
@@ -114,18 +118,23 @@ export function setCarriedLight(prev: GameState, sceneId: string, tokenId: strin
   return { ok: true, state, message: on ? `${prev.tokens[tokenId].name} lights a torch.` : `${prev.tokens[tokenId].name} puts out the light.` };
 }
 
+/** APEX 3.4 – how much enemies can take: the campaign's setting (the Obelisk follows it, too). */
+export const FOE_STRENGTH = { normal: { label: 'As in the book', hp: 1, toHit: 0 }, hardy: { label: 'Hardy: +20 % hit points, +1 to hit', hp: 1.2, toHit: 1 }, fierce: { label: 'Fierce: +45 % hit points, +2 to hit', hp: 1.45, toHit: 2 } } as const;
+export type FoeStrength = keyof typeof FOE_STRENGTH;
+const toughOf = (s: Pick<GameState, 'foeStrength'>, side: 'enemy' | 'ally') => FOE_STRENGTH[side === 'ally' ? 'normal' : s.foeStrength ?? 'hardy'];
+
 export function addEnemy(prev: GameState, sceneId: string, id: string, templateId: string, at: { x: number; y: number }, name: string | undefined, roll: number | null, side: 'enemy' | 'ally' = 'enemy', /** APEX 2.9 – the land's colour (coats that blend in) */ tone?: string): Result {
   const b = statBlock(prev, templateId);
   if (!b) return { ok: false, error: 'Unknown enemy.' };
   if (enemiesOf(prev, sceneId).length >= 60) return { ok: false, error: 'Too many enemies on this map.' };
-  const t = templateOf(b);
+  const t = templateOf(b), tough = toughOf(prev, side), hp = Math.round(b.hp * tough.hp);
   // APEX 2.9: a name that says what it looks like (“Grey wolf”, “One-eyed bandit”) and the seed of that look
   const names = new Set(enemiesOf(prev, sceneId).map((e) => e.name.toLowerCase()));
   const own = uniqueIndividual(b, id, (n) => names.has(n.toLowerCase()), { ...(tone ? { tone } : {}), colour: side === 'ally' ? '#3f7fbf' : b.color, ...(b.sex && b.sex !== 'mixed' ? { sex: b.sex } : {}) });
   const label = b.elite ? displayName(b) : own.name;
   const enemy: SceneEnemy = {
-    id, templateId, name: (name?.trim() || label).slice(0, 60), seed: own.seed, x: at.x, y: at.y, hp: b.hp, maxHp: b.hp, ac: b.ac, speedFt: b.speedFt, ...(b.flyFt ? { flyFt: b.flyFt } : {}), ...(b.climbFt ? { climbFt: b.climbFt } : {}), init: t.init, attack: t.attack,
-    attacks: structuredClone(b.attacks), multiattack: b.multiattack, abilities: { ...b.abilities }, ...(b.saves ? { saves: { ...b.saves } } : {}), ...(b.areas ? { areas: structuredClone(b.areas) } : {}), ...(b.buffs ? { buffs: structuredClone(b.buffs) } : {}), ...(b.elite ? { elite: true } : {}),
+    id, templateId, name: (name?.trim() || label).slice(0, 60), seed: own.seed, x: at.x, y: at.y, hp, maxHp: hp, ac: b.ac, speedFt: b.speedFt, ...(b.flyFt ? { flyFt: b.flyFt } : {}), ...(b.climbFt ? { climbFt: b.climbFt } : {}), init: t.init, attack: t.attack,
+    attacks: structuredClone(b.attacks).map((a) => ({ ...a, bonus: a.bonus + tough.toHit })), multiattack: b.multiattack, abilities: { ...b.abilities }, ...(b.saves ? { saves: { ...b.saves } } : {}), ...(b.areas ? { areas: structuredClone(b.areas) } : {}), ...(b.buffs ? { buffs: structuredClone(b.buffs) } : {}), ...(b.elite ? { elite: true } : {}),
     color: side === 'ally' ? '#3f7fbf' : b.color, icon: b.icon, darkvisionFt: b.darkvisionFt, ...(side === 'ally' ? { side } : {}),
   };
   const state = structuredClone(prev);
@@ -185,7 +194,7 @@ function dropFromInitiative(state: GameState, sceneId: string, participantId: st
 export function logCombat(state: GameState, sceneId: string, text: string) {
   const log = state.sceneCombatLog?.[sceneId] ?? [];
   const id = (log[log.length - 1]?.id ?? 0) + 1;
-  state.sceneCombatLog = { ...(state.sceneCombatLog ?? {}), [sceneId]: [...log, { id, at: new Date().toISOString(), text: text.slice(0, 300) }].slice(-40) };
+  state.sceneCombatLog = { ...(state.sceneCombatLog ?? {}), [sceneId]: [...log, { id, at: new Date().toISOString(), text: text.slice(0, 700) }].slice(-40) };
 }
 
 // ---------------------------------------------------------------- dice
@@ -226,6 +235,9 @@ export interface AttackOptions {
   extraDice?: Array<{ dice: string; label: string }>;
   /** Flat extra damage on a hit (Rage). */
   extraFlat?: Array<{ value: number; label: string }>;
+  /** APEX 3.4 – critical hits from this number on (uniques), extra damage once on a critical hit. */
+  critFrom?: number;
+  critFlat?: number;
   /** Halve the damage (resistance, e.g. a raging target hit by a physical attack). */
   halve?: string;
 }
@@ -237,8 +249,9 @@ export function resolveAttack(attacker: string, target: string, weapon: string, 
   const bonusDice = (o.toHitDice ?? []).map((spec) => { const m = /^(-)?(\d{1,2})d(\d{1,3})$/.exec(spec.trim()); if (!m) return 0; let t = 0; for (let i = 0; i < Number(m[2]); i++) t += die(Number(m[3])); return m[1] ? -t : t; });
   const extra = bonusDice.reduce((a, b) => a + b, 0) + (o.toHitFlat ?? 0);
   const total = d20 + bonus + extra;
+  const natural = d20 >= Math.min(20, o.critFrom ?? 20);
   const hit = d20 === 20 || (d20 !== 1 && total >= ac);
-  const crit = d20 === 20 || (hit && !!o.autoCrit);
+  const crit = d20 === 20 || (hit && natural) || (hit && !!o.autoCrit);
   const mult = crit ? 2 : 1;
   const rolls = hit ? Array.from({ length: damage.count * mult }, () => die(damage.sides)) : [];
   let dmg = hit ? Math.max(1, rolls.reduce((a, b) => a + b, 0) + damage.mod) : 0;
@@ -252,6 +265,7 @@ export function resolveAttack(attacker: string, target: string, weapon: string, 
       dmg += v;
       extras.push(`+${v} ${x.label}`);
     }
+    if (crit && o.critFlat) { dmg += o.critFlat; extras.push(`+${o.critFlat} critical`); }
     for (const x of o.extraFlat ?? []) { dmg += x.value; extras.push(`+${x.value} ${x.label}`); }
     if (o.halve) { dmg = Math.floor(dmg / 2); extras.push(`halved (${o.halve})`); }
   }

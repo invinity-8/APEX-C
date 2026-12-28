@@ -17,6 +17,7 @@ import { ELEMENTS, type Element } from './items/modifiers.js';
 import { initiativeBonus } from './sceneTurns.js';
 import { findBeast } from './beastCatalog.js';
 import { rangedRange, thrownRange } from './groundItems.js';
+import { featsOf, trainedWeapon } from './feats.js';
 
 export type StatsToken = Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'> & { currency?: Token['currency']; speedFt?: number };
 
@@ -100,7 +101,7 @@ export interface AttackExtra { itemId?: string; thrown?: boolean; twoHanded?: bo
 function weaponUses(sheet: CharacterSheet, token: StatsToken, rules: ItemRules): Array<SheetAttack & AttackExtra & { source: 'equipment' }> {
   const slots = token.equipment?.slots ?? {};
   return deriveStats(sheet, token, rules).attacks.flatMap((a) => {
-    const item = token.inventory.find((i) => i.id === a.itemId), e = item?.equip;
+    const item = token.inventory.find((i) => i.id === a.itemId), e = item?.equip && trainedWeapon(item.equip, item.name, item.baseId, featsOf(sheet)).equip;
     const base = gearAttack(a, item);
     if (!e || !base || !e.damage) return [];
     const withDice = (dice: string) => base.damage.replace(/^\d{1,2}d\d{1,3}/, dice);

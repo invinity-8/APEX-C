@@ -2,7 +2,7 @@
  * Equipment & derived combat statistics (APEX 0.5).
  *
  * Ownership: items always live in the character's inventory; equipment slots only REFERENCE item ids, and an item
- * can be referenced by at most one slot – switching weapon sets or resting never copies an item.
+ * can be referenced by at most one slot – except that the same weapon or shield may stand in both weapon sets.
  * Rules: an item can only be equipped once its equipment properties are defined (kind, armour values, weapon
  * damage …). APEX never invents mechanics for unknown items; the SRD tables below are offered as one-click
  * SUGGESTIONS that the player or GM confirms. A GM can lock an item's properties.
@@ -16,7 +16,9 @@ import { LEGACY_WORN_CONTAINER, containerOfItem, containersOf } from './inventor
 import { modifier, type Element, ELEMENTS, type SaveAbility } from './items/modifiers.js';
 import { DEFAULT_ITEM_RULES, type ItemRules } from './items/rules.js';
 import { resistanceReduction } from './items/resistance.js';
-import { combinePieces, type PieceInput, type PieceSlot } from './items/armour.js';
+import { combinePieces, defenceOf, type Defence, type PieceInput, type PieceSlot } from './items/armour.js';
+import { baseItem } from './items/bases.js';
+import { featsOf, trainedWeapon } from './feats.js';
 
 export type EquipSlot = 'head' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2';
 export const EQUIP_SLOTS: EquipSlot[] = ['head', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2'];
@@ -33,10 +35,11 @@ export interface ItemEquip {
   /** Body armour: base AC and type (light = full Dex, medium = Dex max +2, heavy = no Dex). */
   armorType?: ArmorType;
   armorBase?: number;
-  /** APEX 1.0 armour pieces (body/head/gloves/boots without an SRD armorBase): armour and evasion ratings in
-   *  half-AC units, see items/armour.ts. `armorType` is the piece's weight class. */
+  /** APEX 3.4 armour pieces: exactly one of armour, evasion or energy shield (see items/armour.ts). Copies from
+   *  before 3.4 carry armour AND evasion in half-AC units; their base item decides. */
   armour?: number;
   evasion?: number;
+  es?: number;
   /** Flat AC bonus while equipped (shield +2, ring of protection +1, magic armour +1 …). */
   acBonus?: number;
   /** Weapons: magic/other attack bonus, damage dice, damage type, properties, proficiency. */
@@ -138,8 +141,8 @@ export function equipItem(t: Token, itemId: string, slot: EquipSlot): EquipError
     const mainItem = t.inventory.find((i) => i.id === eq.slots[main]);
     if (isTwoHanded(mainItem?.equip) && eq.slots[main] !== itemId) return 'twoHandedOff';
   }
-  const from = slotOfItem(eq, itemId);
-  if (from) delete eq.slots[from];
+  // APEX 3.4: one weapon (or shield) may serve in BOTH weapon sets – within a set it is still held in one hand
+  for (const from of EQUIP_SLOTS) if (eq.slots[from] === itemId && !(setOfSlot(from) && setOfSlot(slot) && setOfSlot(from) !== setOfSlot(slot))) delete eq.slots[from];
   eq.slots[slot] = itemId;
   const off = offOf(slot);
   if (off && isTwoHanded(item.equip)) delete eq.slots[off]; // a two-handed weapon needs both hands
@@ -240,8 +243,10 @@ export interface CalcStep {
 
 export interface DerivedStats {
   ac: { value: number | null; steps: CalcStep[]; source: 'derived' | 'imported' | 'none'; imported: number | null; note?: string };
-  /** APEX 1.0 armour pieces (null when an SRD suit, Mage Armor or nothing rated is worn). */
-  armour: { armour: number; evasion: number; dexLimit: number; weightClass: ArmorType; pieces: Array<{ slot: PieceSlot; name: string | null; armour: number; evasion: number | null }> } | null;
+  /** APEX 3.4 – what each way gives and which one counts (null: nothing with a defence is worn). */
+  armour: { armour: number; evasion: number; byArmour: number; byEvasion: number; kind: 'armour' | 'evasion'; pieces: Array<{ slot: PieceSlot; name: string | null; defence: Defence | null }> } | null;
+  /** APEX 3.4 – Energy Shield: extra hit points that are lost first and return after a fight. */
+  energyShield: { value: number; steps: CalcStep[] };
   attacks: Array<{ slot: EquipSlot; itemId: string; name: string; toHit: number | null; damage: string; twoHandedGrip: boolean; steps: CalcStep[]; properties: WeaponProperty[]; extra: string[] }>;
   /** APEX 0.6: character-wide bonuses from modifiers on equipped, identified items of the active set. */
   bonuses: ItemBonuses;
@@ -265,6 +270,8 @@ export interface ItemBonuses {
   resistances: Record<Element, BonusLine & { reduction: number }>;
   ac: BonusLine;
   maxHp: BonusLine;
+  /** APEX 3.4 */
+  energyShield: BonusLine;
   initiative: BonusLine;
   speed: BonusLine;
   carry: BonusLine;
@@ -294,6 +301,7 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     resistances: Object.fromEntries(ELEMENTS.map((e) => [e, { ...line(rules.resistanceCap), reduction: 0 }])) as ItemBonuses['resistances'],
     ac: line(rules.acCap),
     maxHp: line(rules.maxHpCap),
+    energyShield: line(Infinity),
     initiative: line(rules.initiativeCap),
     speed: line(rules.speedCap),
     carry: line(Infinity),
@@ -313,6 +321,7 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
       if (e.type === 'resistance') addTo(b.resistances[e.element], item.name, m.value);
       else if (e.type === 'ac') addTo(b.ac, item.name, m.value);
       else if (e.type === 'maxHp') addTo(b.maxHp, item.name, m.value);
+      else if (e.type === 'energyShield') addTo(b.energyShield, item.name, m.value);
       else if (e.type === 'initiative') addTo(b.initiative, item.name, m.value);
       else if (e.type === 'speed') addTo(b.speed, item.name, m.value);
       else if (e.type === 'carry') addTo(b.carry, item.name, m.value);
@@ -398,21 +407,18 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     .map((s) => ({ slot: s, item: eq.slots[s] ? items.get(eq.slots[s]!) : undefined }))
     .filter((x): x is { slot: EquipSlot; item: Item } => !!x.item?.equip);
   const allEquipped = EQUIP_SLOTS.map((s) => (eq.slots[s] ? items.get(eq.slots[s]!) : undefined)).filter((i): i is Item => !!i?.equip);
-  const armor = worn.find((w) => w.slot === 'chest' && w.item.equip!.kind === 'armor')?.item;
+  const pieceOf = (slot: EquipSlot, kind: ItemKind) => worn.find((w) => w.slot === slot && w.item.equip!.kind === kind)?.item;
+  const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
+    .map(([slot, item]) => ({ slot, name: item?.name, defence: item ? defenceOf(slot, item.equip, baseItem(item.baseId)?.equip) : null }));
+  // arcane cloth is no armour: Mage Armor lasts under it
+  const armor = !!pieces[0].name && pieces[0].defence?.kind !== 'es';
   const mageArmor = sheet.spellEffects.find((effect) => effect.kind === 'mageArmor');
   const mageArmorActive = !!mageArmor && Date.parse(mageArmor.expiresAt) > nowMs && !armor && !(token.armorWornAt && Date.parse(token.armorWornAt) > Date.parse(mageArmor.castAt));
   const bonuses = itemBonuses(worn, rules);
   const { mods, scores } = effectiveAbilities(sheet, bonuses);
-  const pieceOf = (slot: EquipSlot, kind: ItemKind) => worn.find((w) => w.slot === slot && w.item.equip!.kind === kind)?.item;
-  const pieces: Array<{ slot: PieceSlot; item: Item | undefined }> = [
-    { slot: 'body', item: armor && !armor.equip!.armorBase ? armor : undefined },
-    { slot: 'head', item: pieceOf('head', 'head') },
-    { slot: 'hands', item: pieceOf('gloves', 'gloves') },
-    { slot: 'feet', item: pieceOf('boots', 'boots') },
-  ];
-  const rated = (i: Item | undefined) => !!i && (i.equip!.armour !== undefined || i.equip!.evasion !== undefined);
-  const anyPiece = pieces.some((p) => rated(p.item));
-  const acRelevant = anyPiece || allEquipped.some((i) => i.equip!.kind === 'armor' || i.equip!.acBonus) || !!eq.unarmoredAbility || !!eq.acOther || mageArmorActive;
+  const anyPiece = pieces.some((p) => p.defence);
+  // nothing worn and no value on the sheet: the bare 10 + Dexterity
+  const acRelevant = (importedAc === null && mods.dex !== null && mods.dex !== undefined) || anyPiece || allEquipped.some((i) => i.equip!.kind === 'armor' || i.equip!.acBonus) || !!eq.unarmoredAbility || !!eq.acOther || mageArmorActive;
 
   // ---- Armor Class
   let ac: DerivedStats['ac'];
@@ -430,43 +436,20 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
   } else {
     const steps: CalcStep[] = [];
     const dex = mods.dex;
-    let value: number;
-    const suit = armor && armor.equip!.armorBase ? armor : undefined;
-    if (suit) {
-      const e = suit.equip!;
-      value = e.armorBase!;
-      steps.push({ label: `${suit.name} (${e.armorType ?? 'light'} armour)`, value, op: '=' });
-      const cap = e.armorType === 'heavy' ? 0 : e.armorType === 'medium' ? 2 : Infinity;
-      const add = Math.min(dex, cap);
-      if (cap !== Infinity && dex > cap) steps.push({ label: `Dexterity modifier ${fmt(dex)}, capped by ${e.armorType} armour`, value: add, op: 'cap' });
-      else if (cap !== 0) steps.push({ label: 'Dexterity modifier', value: dex, op: '+' });
-      else steps.push({ label: 'Dexterity does not apply (heavy armour)', value: 0, op: 'cap' });
-      value += add;
-      if (anyPiece) steps.push({ label: 'Helmet, gloves and boots: the SRD suit already includes them (modifiers still count)', value: 0, op: '+' });
-    } else if (mageArmorActive && !anyPiece) {
-      value = 13 + dex;
-      steps.push({ label: 'Mage Armor (active): base AC 13', value: 13, op: '=' });
-      steps.push({ label: 'Dexterity modifier', value: dex, op: '+' });
-    } else if (anyPiece || armor) {
-      const input: PieceInput[] = pieces.map((p) => ({ slot: p.slot, name: p.item?.name, rating: rated(p.item) ? { armour: p.item!.equip!.armour ?? 0, evasion: p.item!.equip!.evasion ?? 0, type: p.item!.equip!.armorType } : null }));
-      const r = combinePieces(input);
-      armourView = { armour: r.armour, evasion: r.evasion, dexLimit: r.dexLimit, weightClass: r.weightClass, pieces: input.map((p) => ({ slot: p.slot, name: p.name ?? null, armour: p.rating?.armour ?? 0, evasion: p.rating?.evasion ?? null })) };
-      value = 10 + r.acFromArmour;
-      steps.push({ label: 'Base 10', value: 10, op: '=' });
-      steps.push({ label: `Armour ${r.armour} (½, rounded down) from ${input.filter((p) => p.rating).map((p) => p.name).join(', ') || 'no pieces'}`, value: r.acFromArmour, op: '+' });
-      const add = Math.min(dex, r.dexLimit);
-      if (dex > r.dexLimit) steps.push({ label: `Dexterity ${fmt(dex)}, limited by evasion ${r.evasion} (max ${fmt(r.dexLimit)})`, value: add, op: 'cap' });
-      else steps.push({ label: `Dexterity modifier (evasion ${r.evasion} allows up to ${r.dexLimit === Infinity ? 'any' : fmt(r.dexLimit)})`, value: dex, op: '+' });
-      value += add;
-    } else {
-      value = 10 + dex;
-      steps.push({ label: eq.resting ? 'Unarmored (resting): 10' : 'Unarmored: 10', value: 10, op: '=' });
-      steps.push({ label: 'Dexterity modifier', value: dex, op: '+' });
-      if (eq.unarmoredAbility && mods[eq.unarmoredAbility] !== undefined) {
-        value += mods[eq.unarmoredAbility]!;
-        steps.push({ label: `Unarmored defence (${eq.unarmoredAbility.toUpperCase()} modifier, set manually)`, value: mods[eq.unarmoredAbility]!, op: '+' });
-      }
-    }
+    const r = combinePieces(pieces, dex), named = (k: 'armour' | 'evasion') => pieces.filter((p) => p.defence?.kind === k).map((p) => `${p.name} ${fmt(p.defence!.value)}`).join(', ');
+    if (anyPiece) armourView = { armour: r.armour, evasion: r.evasion, byArmour: r.byArmour, byEvasion: r.byEvasion, kind: r.kind, pieces: pieces.map((p) => ({ slot: p.slot, name: p.name ?? null, defence: p.defence })) };
+    // every way to an Armor Class; the highest one counts (they never add up)
+    const ways: Array<{ value: number; steps: CalcStep[] }> = [];
+    if (r.armour) ways.push({ value: r.byArmour, steps: [{ label: 'Base 10', value: 10, op: '=' }, { label: `Armour: ${named('armour')}`, value: r.armour, op: '+' }, { label: 'Dexterity does not count with armour', value: 0, op: 'cap' }] });
+    ways.push({ value: r.byEvasion, steps: [{ label: eq.resting ? 'Unarmored (resting): 10' : 'Base 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, ...(r.evasion ? [{ label: `Evasion: ${named('evasion')}`, value: r.evasion, op: '+' as const }] : [])] });
+    if (mageArmorActive) ways.push({ value: 13 + dex, steps: [{ label: 'Mage Armor (active): base AC 13', value: 13, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }] });
+    const extra = eq.unarmoredAbility ? mods[eq.unarmoredAbility] : undefined;
+    if (!armor && extra !== undefined) ways.push({ value: 10 + dex + extra, steps: [{ label: 'Unarmored: 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, { label: `Unarmored defence (${eq.unarmoredAbility!.toUpperCase()} modifier, set manually)`, value: extra, op: '+' }] });
+    const way = ways.reduce((a, b) => (b.value > a.value ? b : a));
+    let value = way.value;
+    steps.push(...way.steps);
+    const wasted = r.armour && r.evasion ? (r.kind === 'armour' ? `evasion would give ${r.byEvasion}` : `armour would give ${r.byArmour}`) : '';
+    if (wasted) steps.push({ label: `Mixed pieces compete – the higher way counts (${wasted})`, value: 0, op: 'cap' });
     for (const w of worn) {
       const b = w.item.equip!.acBonus;
       if (!b) continue;
@@ -474,6 +457,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
       value += b;
       steps.push({ label: `${w.item.name}${w.item.equip!.kind === 'shield' ? ' (shield)' : ''}`, value: b, op: '+' });
     }
+    if (way.steps.some((x) => /^(Armour|Evasion):/.test(x.label)) && armor && featsOf(sheet).defense) { value += 1; steps.push({ label: 'Fighting style: Defense', value: 1, op: '+' }); }
     if (eq.acOther) {
       value += eq.acOther;
       steps.push({ label: eq.acOtherLabel || 'Other modifiers', value: eq.acOther, op: '+' });
@@ -489,12 +473,17 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     ac = { ...ac, value: ac.value + bonuses.ac.value, steps: [...ac.steps, { label: 'Item modifiers (not part of the imported sheet)', value: bonuses.ac.value, op: '+' }] };
   }
 
+  // ---- Energy Shield
+  const esSteps: CalcStep[] = pieces.filter((p) => p.defence?.kind === 'es').map((p) => ({ label: p.name!, value: p.defence!.value, op: '+' }));
+  for (const st of bonuses.energyShield.steps) esSteps.push(st);
+  const energyShield = { value: esSteps.reduce((n, x) => n + (x.op === 'cap' ? 0 : x.value), 0), steps: esSteps };
+
   // ---- attacks of the active weapon set
-  const attacks: DerivedStats['attacks'] = [];
+  const attacks: DerivedStats['attacks'] = [], feats = featsOf(sheet);
   for (const w of worn) {
     if (w.slot !== 'main1' && w.slot !== 'main2' && w.slot !== 'off1' && w.slot !== 'off2') continue;
-    const e = w.item.equip!;
-    if (e.kind !== 'weapon') continue;
+    if (w.item.equip!.kind !== 'weapon') continue;
+    const trained = trainedWeapon(w.item.equip!, w.item.name, w.item.baseId, feats), e = trained.equip;
     const props = e.properties ?? [];
     const str = mods.str;
     const dexM = mods.dex;
@@ -515,13 +504,15 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
         steps.push({ label: 'Item bonus', value: e.attackBonus, op: '+' });
       }
     }
+    if (toHit !== null && trained.toHit) { toHit += trained.toHit; steps.push({ label: trained.why, value: trained.toHit, op: '+' }); }
     const wm = weaponMods(w.item, rules);
     if (toHit !== null && wm.toHit) {
       toHit += wm.toHit;
       steps.push({ label: `Weapon modifiers${wm.toHitTotal > wm.toHit ? ` (capped at +${rules.toHitCap})` : ''}`, value: wm.toHit, op: '+' });
     }
     const isOff = w.slot === 'off1' || w.slot === 'off2';
-    const dmgMod = m !== undefined && !(isOff && m > 0) ? m + (e.attackBonus ?? 0) : (e.attackBonus ?? 0);
+    const other = worn.find((x) => x !== w && x.item.equip!.kind === 'weapon'), duel = feats.dueling && !other && !props.includes('ranged') && !props.includes('two-handed') && !eq.twoHandedGrips?.includes(w.item.id) ? 2 : 0;
+    const dmgMod = (m !== undefined && !(isOff && m > 0 && !feats.twoWeapon) ? m : 0) + (e.attackBonus ?? 0) + duel;
     const twoHandedGrip = !!((w.slot === 'main1' || w.slot === 'main2') && eq.twoHandedGrips?.includes(w.item.id) && props.includes('versatile') && !props.includes('two-handed') && e.versatileDamage);
     const damageDice = twoHandedGrip ? e.versatileDamage : e.damage;
     const dmg = damageDice ? `${damageDice}${dmgMod ? (dmgMod > 0 ? `+${dmgMod}` : `${dmgMod}`) : ''}${e.damageType ? ` ${e.damageType}` : ''}` : '—';
@@ -529,7 +520,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     const extra = [...wm.banes, ...(wm.flatCapped ? [`Flat damage capped at ${rules.flatDamageCap}`] : [])];
     attacks.push({ slot: w.slot, itemId: w.item.id, name: w.item.name, toHit, damage: dmg + flat + (isOff ? ' (off hand)' : ''), twoHandedGrip, steps, properties: props, extra });
   }
-  return { ac, armour: armourView, attacks, bonuses, abilityMods: mods, abilityScores: scores, proficiency: pb, resting: eq.resting, activeSet: eq.activeSet };
+  return { ac, armour: armourView, energyShield, attacks, bonuses, abilityMods: mods, abilityScores: scores, proficiency: pb, resting: eq.resting, activeSet: eq.activeSet };
 }
 
 export interface EquipmentPreview {

@@ -35,6 +35,9 @@ import { MapStage } from './components/map/MapStage';
 import { PlayerJournal } from './components/PlayerJournal';
 import { PlayerScene } from './components/PlayerScene';
 import { ObeliskAlerts, ObeliskGm, ObeliskPanel, ObeliskRunner, useObelisk } from './components/Obelisk';
+import { JournalScreen } from './components/JournalScreen';
+import { PlayerWindows, type PlayerWindow } from './components/PlayerWindows';
+import { DropWatcher } from './components/ItemReveal';
 import { DowntimeGm, DowntimePlayer } from './components/Downtime';
 import { DEFAULT_THEME, applyTheme, normaliseTheme, saveTheme } from './ui/theme';
 // APEX 2.1 – performance: pages that are not on the map screen load on first use (smaller start bundle)
@@ -66,6 +69,9 @@ export default function App({ game }: { game: GameApi }) {
   // APEX 2.11 – the Obelisk: the player's status follows the game view (a trial changes the scene and the state)
   // APEX 3.0: only a change of scene (a trial begins or ends) or the open tab asks again – not every action of everybody
   const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : game.scene?.scene?.id ?? game.scene?.kind);
+  // APEX 3.4 – backpack, chest and Obelisk as windows over the map
+  const [playerWindow, setPlayerWindow] = useState<PlayerWindow>(null);
+  const [resultOpen, setResultOpen] = useState(false);
   const openObelisk = useCallback(() => setScreen('obelisk'), []);
   // APEX 2.13 – the campaign's colours and fonts (set by the GM) for everybody; remembered for the title page
   const themeKey = JSON.stringify(view.uiTheme ?? null);
@@ -249,7 +255,7 @@ export default function App({ game }: { game: GameApi }) {
   // APEX 0.7 consolidation: related panels share one widget (tabs inside); pages that have a navigation tab
   // (Character, Inventory, Arsenal, Feedback, Merchant) are not duplicated as widgets.
   // Game: scene selection, player locations and scene tools are ordinary widgets (GM online).
-  const director = useGameDirector({ game, enabled: isGm && !!game.online, run, active: screen === 'map' || screen === 'enemies', openLibrary: () => setScreen('enemies') });
+  const director = useGameDirector({ game, enabled: isGm && !!game.online, run, active: screen === 'map' || screen === 'enemies', openLibrary: () => setScreen('enemies'), openScenes: () => setScreen('scenes') });
   // Arena tools only appear while the Arena is on the table; their placement is kept meanwhile.
   const arenaOff = isGm ? director.enabled && !director.arenaShown : !!game.scene && game.scene.kind !== 'arena';
   const widgets: WidgetDef[] = [];
@@ -455,7 +461,9 @@ export default function App({ game }: { game: GameApi }) {
       {!isGm && <LootRollDock rolls={view.lootRolls ?? []} viewerId={view.viewerId} serverTime={view.serverTime} run={run} />}
       {isGm && state && <GmEventModal state={state} run={run} />}
       {isGm && state && game.online && <ObeliskAlerts state={state} notify={notify} openTab={openObelisk} />}
-      {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} openTab={openObelisk} />}
+      {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} />}
+      {!isGm && myToken && <PlayerWindows game={game} me={myToken} run={run} open={playerWindow} setOpen={setPlayerWindow} obelisk={obelisk} toMap={() => setScreen('map')} />}
+      {!isGm && <DropWatcher tokenId={myToken?.id} inventory={myToken?.details?.inventory} stash={myToken?.details?.stash} hold={resultOpen} />}
       <Header
         game={game}
         notify={notify}
@@ -499,12 +507,12 @@ export default function App({ game }: { game: GameApi }) {
           <Suspense fallback={<p className="p-6 text-sm text-marble-500">Loading…</p>}>
           {screen === 'obelisk' && game.online ? (
             isGm && state ? (
-              <div className="mx-auto max-w-5xl space-y-3 p-4 pb-0"><DowntimeGm notify={notify} trigger={state.downtime} /><ObeliskGm state={state} notify={notify} /></div>
+              <div className="mx-auto max-w-5xl space-y-3 p-4 pb-0"><DowntimeGm notify={notify} trigger={state.downtime} /><ObeliskGm state={state} notify={notify} watch={(id) => { director.watch(id); setScreen('map'); }} /></div>
             ) : (
-              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} characters={(obelisk.status?.characters ?? []).map((c) => c.tokenId)} /><ObeliskPanel ob={obelisk} game={game} onEntered={() => setScreen('map')} /></div>
+              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => setPlayerWindow('chest')} /><ObeliskPanel ob={obelisk} onEntered={() => setScreen('map')} /></div>
             )
           ) : screen === 'journal' && game.online ? (
-            <PlayerJournal sceneReference={game.scene?.scene ? { id: game.scene.scene.id, name: game.scene.scene.name } : undefined} />
+            <JournalScreen token={isGm ? sheetToken : myToken} run={run} day={view.day} notes={<PlayerJournal sceneReference={game.scene?.scene ? { id: game.scene.scene.id, name: game.scene.scene.name } : undefined} />} />
           ) : screen === 'feedback' && isGm && game.online ? (
             <FeedbackInbox online={game.online} notify={notify} />
           ) : screen === 'scenes' && isGm && game.online ? (
@@ -535,7 +543,7 @@ export default function App({ game }: { game: GameApi }) {
           storageKey={layoutKey(announceScope, role)}
           center={
         <MapStage zoomable={director.enabled ? director.zoomable : !!game.scene && game.scene.kind === 'scene' && !game.scene.scene?.map.hex}>
-          {director.enabled ? director.renderMap(arenaNode) : game.scene && game.scene.kind !== 'arena' ? <PlayerScene game={game} open={setScreen} /> : arenaNode}
+          {director.enabled ? director.renderMap(arenaNode) : game.scene && game.scene.kind !== 'arena' ? <PlayerScene game={game} open={(s) => (s === 'inventory' ? setPlayerWindow('bag') : setScreen(s))} openWindow={obelisk.status?.downtime && !obelisk.status.run ? setPlayerWindow : undefined} /> : arenaNode}
         </MapStage>
           }
         />

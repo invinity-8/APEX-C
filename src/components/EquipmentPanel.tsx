@@ -4,6 +4,7 @@
  * the slot's click menu (keyboard/touch alternative). Two weapon sets, a Resting / Unarmored preset, and a
  * derived-stat panel that explains every step. All changes are server-validated commands.
  */
+import { DEFENCE_LABEL, defenceOf } from '../game/items/armour';
 import { ResistanceRow } from './items/StatsUi';
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { gearLook } from '../game/gearLook';
@@ -58,7 +59,7 @@ export function useSheet(game: GameApi, tokenId: string | null): CharacterSheet 
 
 function itemSummary(e: ItemEquip | undefined): string {
   if (!e) return 'properties not defined';
-  if (e.armour !== undefined || e.evasion !== undefined) return `${e.armorType ?? 'light'} ${e.kind === 'armor' ? 'armour' : e.kind} · Armour ${e.armour ?? 0} · Evasion ${e.evasion ?? 0}`;
+  if (e.armour !== undefined || e.evasion !== undefined || e.es !== undefined) { const slot = ({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as const)[e.kind as 'armor'] ?? 'body', d = defenceOf(slot, e); if (d) return `${DEFENCE_LABEL[d.kind]} +${d.value}`; }
   if (e.kind === 'armor') return `${e.armorType ?? ''} armour · AC ${e.armorBase ?? '?'}`;
   if (e.kind === 'shield') return `shield · AC ${fmt(e.acBonus ?? 0)}`;
   if (e.kind === 'weapon') return `${e.damage ?? '?'} ${e.damageType ?? ''}${e.properties?.length ? ` · ${e.properties.join(', ')}` : ''}`;
@@ -355,7 +356,7 @@ function BonusSummary({ b }: { b: ItemBonuses }) {
   );
 }
 
-function DerivedPanel({ derived, eq, items, run, tokenId, onConfig }: { derived: ReturnType<typeof deriveStats> | null; eq: ReturnType<typeof equipmentOf>; items: Map<string, Item>; run: Run; tokenId: string; onConfig?: (c: { unarmoredAbility?: Ability | null; acOther?: number; acOtherLabel?: string }) => void }) {
+export function DerivedPanel({ derived, eq, items, run, tokenId, onConfig }: { derived: ReturnType<typeof deriveStats> | null; eq: ReturnType<typeof equipmentOf>; items: Map<string, Item>; run: Run; tokenId: string; onConfig?: (c: { unarmoredAbility?: Ability | null; acOther?: number; acOtherLabel?: string }) => void }) {
   const [open, setOpen] = useState(false);
   if (!derived) return <p className="text-marble-500">Load or import a character sheet to calculate Armor Class and attacks.</p>;
   const { ac } = derived;
@@ -376,10 +377,11 @@ function DerivedPanel({ derived, eq, items, run, tokenId, onConfig }: { derived:
         </div>
       </div>
       {derived.armour && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]" data-testid="armour-summary" title="Armor Class = 10 + ½ armour + Dexterity (at most ½ evasion; medium body max +2, heavy body +0). Empty slots count as light.">
-          <span className="rounded border border-ink-500 px-1.5 py-0.5 text-marble-100">⛨ Armour <b className="tabular-nums">{derived.armour.armour}</b></span>
-          <span className="rounded border border-ink-500 px-1.5 py-0.5 text-marble-100">➶ Evasion <b className="tabular-nums">{derived.armour.evasion}</b></span>
-          <span className="text-marble-400">Dex counts up to {derived.armour.dexLimit === Infinity ? 'any' : fmt(derived.armour.dexLimit)} · {derived.armour.weightClass} mix</span>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]" data-testid="armour-summary" title="Every piece has one defence. Armour: 10 + all armour, no Dexterity. Evasion: 10 + Dexterity + all evasion. They compete – the higher Armor Class counts. Energy Shield is an extra pool of hit points.">
+          <span className={`rounded border px-1.5 py-0.5 ${derived.armour.kind === 'armour' ? 'border-gold-400 text-gold-100' : 'border-ink-500 text-marble-500'}`}>⛨ Armour {derived.armour.armour ? <>+{derived.armour.armour} → AC <b className="tabular-nums">{derived.armour.byArmour}</b></> : '–'}</span>
+          <span className={`rounded border px-1.5 py-0.5 ${derived.armour.kind === 'evasion' ? 'border-gold-400 text-gold-100' : 'border-ink-500 text-marble-500'}`}>➶ Evasion +{derived.armour.evasion} (with Dex) → AC <b className="tabular-nums">{derived.armour.byEvasion}</b></span>
+          {derived.energyShield.value > 0 && <span className="rounded border border-sky-400/60 px-1.5 py-0.5 text-sky-200">◐ Energy Shield <b className="tabular-nums">{derived.energyShield.value}</b></span>}
+          <span className="text-marble-400">the higher one counts</span>
         </div>
       )}
       <div className="mt-2"><ResistanceRow compact resistances={(Object.keys(derived.bonuses.resistances) as Array<keyof typeof derived.bonuses.resistances>).map((element) => ({ element, points: derived.bonuses.resistances[element].value, reduction: derived.bonuses.resistances[element].reduction, capped: derived.bonuses.resistances[element].total > derived.bonuses.resistances[element].value }))} /></div>
@@ -676,7 +678,7 @@ const SLOT_ICON: Record<string, string> = {
   main: 'M12 2 L14 4 L6 12 L4 12 L4 10 Z M3 11 L5 13',
   off: 'M3 3 L13 3 L13 8 Q13 13 8 15 Q3 13 3 8 Z',
 };
-function SlotIcon({ slot }: { slot: EquipSlot }) {
+export function SlotIcon({ slot }: { slot: EquipSlot }) {
   const key = slot.startsWith('ring') ? 'ring' : slot.startsWith('main') ? 'main' : slot.startsWith('off') ? 'off' : slot;
   return (
     <svg viewBox="0 0 16 16" className="mr-0.5 inline h-3 w-3 align-[-2px]" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">

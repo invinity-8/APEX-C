@@ -6,7 +6,7 @@ import type { SceneMap } from '../campaign/maps.js';
 import { hexAt } from '../campaign/hexScene.js';
 import { distance } from '../game/hex.js';
 import type { AttackMods } from '../game/combatEffects.js';
-import { effectsOf, incapacitated } from '../game/combatEffects.js';
+import { effectsOf, incapacitated, removeEffect } from '../game/combatEffects.js';
 import { classLevel } from '../game/abilities.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { budgetOf, npcActor, pcActor, spend, spellSlots, type Figure } from '../game/sceneActions.js';
@@ -35,7 +35,7 @@ export async function attackExtras(ctx: CtxLike, map: SceneMap, attacker: Side, 
   // marks put on the target by this attacker (Hunter's Mark, Hex)
   for (const e of effectsOf(state, sceneId, them)) if (e.mods.markDamage && e.source?.actor === me) dice.push({ dice: e.mods.markDamage, label: e.name });
   // Divine Favor and similar: extra dice on weapon hits
-  if (strike.kind !== 'spell') for (const e of effectsOf(state, sceneId, me)) if (e.mods.weaponDamage) dice.push({ dice: e.mods.weaponDamage, label: e.name });
+  if (strike.kind !== 'spell') for (const e of effectsOf(state, sceneId, me)) if (e.mods.weaponDamage) { dice.push({ dice: e.mods.weaponDamage, label: e.name }); if (e.mods.once) steps.push((st) => removeEffect(st, sceneId, me, e.id)); }
   // rage: bonus melee damage
   if (melee) for (const e of effectsOf(state, sceneId, me)) if (e.mods.meleeDamage) flat.push({ value: e.mods.meleeDamage, label: e.name });
   if (attacker.kind === 'pc' && sheet) {

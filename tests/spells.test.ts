@@ -55,7 +55,7 @@ describe('Mage Armor spell rules', () => {
 
     const plate: Item = { id: 'plate', name: 'Plate armor', kind: 'armor', description: '', quantity: 1, equip: { kind: 'armor', armorType: 'heavy', armorBase: 18 } };
     const donned = { inventory: [plate], equipment: { ...emptyEquipment(), slots: { chest: plate.id } }, armorWornAt: new Date(now + 1000).toISOString() };
-    expect(deriveStats(cast.sheet, donned, undefined, now + 2000).ac.value).toBe(18);
+    expect(deriveStats(cast.sheet, donned, undefined, now + 2000).ac.value).toBe(16);
     const doffed = { inventory: [], equipment: emptyEquipment(), armorWornAt: donned.armorWornAt };
     expect(deriveStats(cast.sheet, doffed, undefined, now + 3000).ac).toMatchObject({ value: 14, source: 'imported' });
   });

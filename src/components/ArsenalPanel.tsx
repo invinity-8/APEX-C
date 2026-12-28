@@ -10,7 +10,7 @@ import type { Command } from '../game/commands';
 import { BASE_ITEMS, baseItem, type BaseCategory, type BaseItem } from '../game/items/bases';
 import { balanceOf, CURRENCIES, CURRENCY_IDS, type CurrencyId } from '../game/items/currency';
 import { canRollMods } from '../game/items/generate';
-import { CUBE_BASE, MAX_COUNT, MAX_STAGED, type GenRarity } from '../game/items/loot';
+import { MAX_COUNT, MAX_STAGED, type GenRarity } from '../game/items/loot';
 import { eligibleMods } from '../game/items/modifiers';
 import { UNIQUES } from '../game/items/uniques';
 import { CONSUMABLE_BASES, DRAFT_LIMITS, ENCOUNTER_TABLE, ENCOUNTERS, LOOT_CATEGORY_LABEL, POTION_BASE, ROLLED_CATEGORIES, type Encounter, type LootCategory, type LootDraft, type LootDraftEntry } from '../game/items/lootDraft';
@@ -720,28 +720,6 @@ function CurrencyGrants({ players, run }: { players: Token[]; run: Run }) {
           </tbody>
         </table>
       </div>
-      <div className="mt-2 border-t border-ink-700 pt-2 text-xs" aria-label="Transmutation access">
-        <div className="mb-1 text-[10px] uppercase tracking-wider text-marble-500">Arcane Transmutation access (Imperial Transmutation Cube)</div>
-        <ul className="flex flex-wrap gap-2">
-          {players.map((p) => {
-            const carries = p.inventory.some((i) => i.baseId === CUBE_BASE);
-            return (
-              <li key={p.id} className="flex items-center gap-2 rounded-md border border-ink-600 px-2 py-1" data-cube-row={p.id}>
-                <b className="text-marble-100">{p.name}</b>
-                <span className={carries || p.cubeAccess ? 'text-gold-200' : 'text-marble-500'}>level {p.cubeProgression?.level ?? (carries || p.cubeAccess ? 4 : 0)} · {carries ? 'carries a cube' : p.cubeAccess ? 'permanent access' : 'no Cube access'}</span>
-                <select className={input} aria-label={`Cube level for ${p.name}`} value={p.cubeProgression?.level ?? (carries || p.cubeAccess ? 4 : 0)} disabled={!!p.cubeAccess} title={p.cubeAccess ? 'Permanent legacy access preserves all previous crafting rights at level 4.' : undefined} onChange={(e) => void run({ type: 'gmSetCubeProgression', tokenId: p.id, level: Number(e.target.value) })}>
-                  {[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>Set level {level}</option>)}
-                </select>
-                <label className="flex items-center gap-1 text-marble-300">
-                  <input type="checkbox" checked={!!p.cubeAccess} onChange={(e) => void run({ type: 'gmSetCubeAccess', tokenId: p.id, permanent: e.target.checked })} aria-label={`Permanent transmutation access for ${p.name}`} />
-                  permanent
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-1 text-[11px] text-marble-500">Grant the cube via “Generate”. Players earn levels with the separate Cube Fragments from the purse above. Existing cube owners and permanent GM access retain their previous crafting rights; level 5 remains reserved.</p>
-      </div>
     </section>
   );
 }
@@ -858,11 +836,6 @@ function Balance({ state, run }: { state: GameState; run: Run }) {
     ['transmuteWeightRenewal', 'Transmutation weight: Renewal'],
     ['transmuteWeightAugment', 'Transmutation weight: Augmentation'],
     ['transmuteWeightAscension', 'Transmutation weight: Ascension'],
-    ['cubeLevel1Fragments', 'Cube fragments: level 1'],
-    ['cubeLevel2Fragments', 'Cube fragments: level 2'],
-    ['cubeLevel3Fragments', 'Cube fragments: level 3'],
-    ['cubeLevel4Fragments', 'Cube fragments: level 4'],
-    ['cubeLevel5Fragments', 'Cube fragments: level 5'],
     ['encumbranceVariant', 'Encumbrance (0 = SRD standard, 1 = SRD variant −10/−20 ft, 2 = APEX −25 %/−50 %)'],
     ['resistanceCap', 'Resistance cap (points)'],
     ['toHitCap', 'To-hit cap per weapon'],

@@ -149,12 +149,13 @@ export function applyDamage(sheet: CharacterSheet, amount: number): AbilityResul
   return { ok: true, sheet: next, message: reverted ? `Beast form dropped to 0 HP – reverted; ${rest} damage carried over.` : `${amount} damage applied.` };
 }
 
-export function applyHealing(sheet: CharacterSheet, amount: number): AbilityResult {
+/** `extraMax`: hit points above the sheet's maximum from worn items (gearSheet.ts). */
+export function applyHealing(sheet: CharacterSheet, amount: number, extraMax = 0): AbilityResult {
   if (!sheet.hitPoints) return fail('This character sheet has no hit points.');
   const next = structuredClone(sheet);
   const n = Math.max(0, Math.floor(amount));
   if (next.wildShape) next.wildShape.hp = Math.min(next.wildShape.maxHp, next.wildShape.hp + n);
-  else next.hitPoints!.current = Math.min(next.hitPoints!.max, Math.max(0, next.hitPoints!.current) + n);
+  else next.hitPoints!.current = Math.min(Math.max(next.hitPoints!.max + extraMax, next.hitPoints!.current), Math.max(0, next.hitPoints!.current) + n);
   return { ok: true, sheet: next, message: `${n} HP healed.` };
 }
 

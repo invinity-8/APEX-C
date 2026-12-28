@@ -56,7 +56,7 @@ export function EffectiveStatGrid({ stats, hpCurrent }: { stats: EffectiveStats;
     {
       label: 'Armor Class',
       value: stats.ac.value === null ? '—' : String(stats.ac.value),
-      sub: stats.ac.sheet !== null && stats.ac.value !== stats.ac.sheet ? `sheet ${stats.ac.sheet}` : stats.derived.armour ? `${stats.derived.armour.weightClass} armour` : undefined,
+      sub: stats.ac.sheet !== null && stats.ac.value !== stats.ac.sheet ? `sheet ${stats.ac.sheet}` : stats.derived.armour ? (stats.derived.armour.kind === 'armour' ? 'by armour' : 'by evasion') : undefined,
       title: stepsTitle(stats.ac.steps),
       changed: stats.ac.sheet !== null && stats.ac.value !== stats.ac.sheet,
       testid: 'eff-ac',

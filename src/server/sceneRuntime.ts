@@ -14,7 +14,7 @@ import { targetAc } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneCategory, SceneResult } from './scenes.js';
-import { carriedLights, clockFor, figuresFor, fogMap, motionShape, movementFor, parseStoredSheet, sheetOf, visionFor, withArrivalSlots, type SceneFigure, type SceneViewContext, type ViewerMovement } from './sceneLocal.js';
+import { carriedLights, clockFor, figuresFor, fogMap, motionShape, movementFor, parseStoredSheet, sheetOf, gearOf, visionFor, withArrivalSlots, type SceneFigure, type SceneViewContext, type ViewerMovement } from './sceneLocal.js';
 import { ENEMY_TEMPLATES, enemiesOf, torchesOf, type CombatLogEntry } from '../game/sceneCombat.js';
 import { fxFor, recentFx, type SceneFx } from '../game/sceneFx.js';
 import { hiddenOf } from '../game/combatEffects.js';
@@ -23,6 +23,7 @@ import { fogString, sceneVision } from '../campaign/hexVision.js';
 import { ORIGIN, hexKey, hexesInRange } from '../game/hex.js';
 import { decodeTiles } from '../campaign/hexScene.js';
 import { roofsSeen } from '../campaign/rooms.js';
+import { hpBonusOf, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { alertOf, heardView, temperFor } from './alertness.js';
 import type { HeardView, Temper } from '../game/alertness.js';
 import type { SceneClockState } from '../game/types.js';
@@ -67,7 +68,7 @@ export interface SceneSnapshot {
   /** APEX 3.0 – actions that can be taken back: the viewer's newest one; for the GM all recent ones. */
   undo?: UndoView[];
   /** APEX 1.6: hit points of the party's characters on this scene (life bars on the map). */
-  vitals?: Record<string, { hp: number; maxHp: number; temp: number; form?: string; /** APEX 2.9 – armour class with every effect (Mage Armor, Shield of Faith …) */ ac?: number }>;
+  vitals?: Record<string, { hp: number; maxHp: number; temp: number; form?: string; /** APEX 2.9 – armour class with every effect (Mage Armor, Shield of Faith …) */ ac?: number; /** APEX 3.4 – Energy Shield left / at most */ es?: number; esMax?: number }>;
 }
 export interface SceneAssignment { user_id: string; scene_id: string | null; revision: number; spawn_x: number | null; spawn_y: number | null }
 export interface RuntimeScene { id: string; name: string; category: SceneCategory; revision: number; is_legacy_arena: boolean; is_draft: boolean; archived: boolean; published_metadata: unknown }
@@ -124,7 +125,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     // Allies and enemies only where the player can see them.
     // hidden enemies are only seen when one of the viewer's characters notices them (passive Perception)
     let passive = 0;
-    for (const id of user.tokenIds) passive = Math.max(passive, pcPassivePerception(await sheetOf(ctx, id)));
+    for (const id of user.tokenIds) passive = Math.max(passive, pcPassivePerception(await gearOf(ctx, id)));
     extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive });
     extra.reactions = reactionsOf(ctx.state, s.id).filter((r) => r.reactor.kind === 'pc' && user.tokenIds.includes(r.reactor.id));
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
@@ -241,7 +242,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
           let notice: { side: 'party' | 'enemy'; passive: number } | undefined;
           if (view !== 'all') {
             const npcList = enemiesOf(stored.state, focus.id).filter((e) => !e.defeated);
-            const pcPassive = async (ids: string[]) => { let m = 0; for (const id of ids) m = Math.max(m, pcPassivePerception(await sheetOf(ctx, id).catch(() => emptySheet()))); return m; };
+            const pcPassive = async (ids: string[]) => { let m = 0; for (const id of ids) m = Math.max(m, pcPassivePerception(await gearOf(ctx, id).catch(() => emptySheet()))); return m; };
             const npcPassive = (list: typeof npcList) => Math.max(0, ...list.map((e) => npcPassivePerception(stored.state, e)));
             if (view === 'party') notice = { side: 'party', passive: Math.max(await pcPassive(pcs.map((p) => p.tokenId)), npcPassive(npcList.filter((e) => e.side === 'ally'))) };
             else if (view === 'enemies') notice = { side: 'enemy', passive: npcPassive(npcList.filter((e) => (e.side ?? 'enemy') === 'enemy')) };
@@ -299,8 +300,8 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
 }
 
 /** Hit points (and temporary HP) of characters from their sheets – Wild Shape shows the beast's hit points. */
-async function vitalsOf(ctx: SceneViewContext, tokenIds: string[], sceneId?: string): Promise<Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number }>> {
-  const out: Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number }> = {};
+async function vitalsOf(ctx: SceneViewContext, tokenIds: string[], sceneId?: string): Promise<Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number; es?: number; esMax?: number }>> {
+  const out: Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number; es?: number; esMax?: number }> = {};
   const sheets = await Promise.all(tokenIds.map((id) => ctx.loadSheet(id).catch(() => null)));
   for (const [i, id] of tokenIds.entries()) {
     const sheet = sheets[i];
@@ -308,7 +309,10 @@ async function vitalsOf(ctx: SceneViewContext, tokenIds: string[], sceneId?: str
     const token = ctx.state?.tokens[id];
     const ac = sheet && token && ctx.state && sceneId ? effectiveAc(ctx.state, sceneId, `pc-${id}`, targetAc(sheet, token, itemRulesOf(ctx.state)), pcAbilityMod(sheet, /^dex/i)) : undefined;
     if (sheet?.wildShape) out[id] = { hp: sheet.wildShape.hp, maxHp: sheet.wildShape.maxHp, temp: sheet.hitPoints?.temp ?? 0, form: sheet.wildShape.formName, ...(ac !== undefined ? { ac } : {}) };
-    else if (sheet?.hitPoints) out[id] = { hp: Math.max(0, sheet.hitPoints.current), maxHp: sheet.hitPoints.max, temp: sheet.hitPoints.temp, ...(ac !== undefined ? { ac } : {}) };
+    else if (sheet?.hitPoints) out[id] = { hp: Math.max(0, sheet.hitPoints.current), maxHp: sheet.hitPoints.max + hpBonusOf(sheet, token, ctx.state ? itemRulesOf(ctx.state) : undefined), temp: sheet.hitPoints.temp, ...(ac !== undefined ? { ac } : {}) };
+    // APEX 3.4 – Energy Shield
+    const pool = sheet && token && ctx.state && sceneId ? shieldMax(sheet, token, itemRulesOf(ctx.state)) : 0;
+    if (pool && out[id]) { const sh = shieldOf(ctx.state!, sceneId!, id, pool); out[id].es = sh.value; out[id].esMax = sh.max; }
   }
   return out;
 }

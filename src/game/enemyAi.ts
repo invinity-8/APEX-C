@@ -103,6 +103,8 @@ export interface AiSelf extends AiFigure {
   lightShy?: boolean;
   /** A leader: comrades in its sight that need rallying (bonus action). */
   rallyable?: number;
+  /** APEX 3.4 – a way out of here (the extraction obelisk of a trial): who flees runs there. */
+  escape?: { x: number; y: number };
   /** Broken and cornered, it would lay down its arms. */
   canSurrender?: boolean;
 }
@@ -114,6 +116,7 @@ export type AiStep =
   | { kind: 'standard'; act: 'dash' | 'dodge' | 'disengage'; viaBonus?: boolean; why: string }
   | { kind: 'rally'; why: string }
   | { kind: 'surrender'; why: string }
+  | { kind: 'escape'; why: string }
   | { kind: 'end'; why: string };
 
 const avg = (dice: string): number => { const m = /^(\d+)d(\d+)([+-]\d+)?$/.exec(dice.replace(/\s/g, '')); return m ? Number(m[1]) * (Number(m[2]) + 1) / 2 + Number(m[3] ?? 0) : Number(dice) || 0; };
@@ -161,6 +164,15 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
     const why = me.morale === 'broken' ? 'panics and flees' : 'flees';
     if (adjacentFoes.length && me.actionFree && !me.nimble) return { kind: 'standard', act: 'disengage', why: 'breaks away' };
     if (adjacentFoes.length && me.nimble && me.bonusFree) return { kind: 'standard', act: 'disengage', viaBonus: true, why: 'slips away' };
+    if (me.escape) {
+      const door = hexAt(map, me.escape);
+      if (distance(here, door) <= 1) return { kind: 'escape', why: 'lays a hand on the obelisk and is gone' };
+      // the hex in reach that lies closest to the way out
+      const mode: MoveMode = me.flyFt ? { fly: true } : me.climbFt ? { climb: true } : {}, taken = new Set(others.filter((o) => !o.down).map((o) => hexKey(pos(o))));
+      let best: { h: Axial; d: number } | null = null; const now = distance(here, door);
+      for (const [k, r] of hexReach(map, { x: me.x, y: me.y }, me.moveLeft, mode)) { if (taken.has(k) || !r.cost) continue; const h = parseKey(k), d = distance(h, door) + r.cost * 0.01; if (d < now && (!best || d < best.d)) best = { h, d }; }
+      if (best) return { kind: 'move', ...hexCentre(map, best.h), why: `${why} towards the obelisk` };
+    }
     const away = farthest();
     if (away) return { kind: 'move', ...away, why };
     if (me.actionFree && !me.dashed && me.moveLeft <= 0) return { kind: 'standard', act: 'dash', why: 'runs for it' };

@@ -135,7 +135,7 @@ describe('API: enemies, attacks, torches, library preview', () => {
     expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'goblin', x: me.x + step, y: me.y })).status).toBe(200);
     expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'dragon', x: me.x + 2 * step, y: me.y })).status).toBe(400);
     const goblin = repo.states.get(cid)!.state.sceneEnemies![scene.id][0];
-    expect(goblin).toMatchObject({ hp: 7, ac: 15 });
+    expect(goblin).toMatchObject({ hp: 8, ac: 15 }); // hardy: +20 % hit points
     // APEX 2.9: named after what it looks like (“One-eyed goblin”), or plainly “Goblin”
     expect(goblin.name).toMatch(/goblin$/i);
     expect(goblin.name).not.toMatch(/\d/);

@@ -8,8 +8,9 @@ export const GENERATABLE_RARITIES: Rarity[] = ['normal', 'magic', 'rare'];
 
 /** 2: weapon suffixes (of Ruin, of Alacrity on weapons) so rare weapons can reach 3–4 modifiers. */
 /** 3 (APEX 0.7): low-impact situational and cosmetic flavour modifiers. */
+/** 5 (APEX 3.4): Energy Shield (Warded). */
 /** 4 (APEX 1.0): attribute bonuses on all worn slots (+1 at ilvl 10, +2 at ilvl 24), Hale tier 4, March tier 2. */
-export const MODIFIER_VERSION = 4;
+export const MODIFIER_VERSION = 5;
 export const MAX_ITEM_LEVEL = 30;
 
 export interface AffixRule {
@@ -54,12 +55,6 @@ export interface ItemRules {
   transmuteWeightRenewal: number;
   transmuteWeightAugment: number;
   transmuteWeightAscension: number;
-  /** APEX 0.9 – separate Cube Fragments required to advance from levels 0–4. */
-  cubeLevel1Fragments: number;
-  cubeLevel2Fragments: number;
-  cubeLevel3Fragments: number;
-  cubeLevel4Fragments: number;
-  cubeLevel5Fragments: number;
   /** Carrying: 0 = SRD standard (capacity STR × 15 lb, no slowdown), 1 = SRD variant (×5 / ×10 lb: −10 / −20 ft),
    *  2 = APEX (default since 1.0): above 50 % / 75 % of capacity speed −25 % / −50 %. */
   encumbranceVariant: number;
@@ -84,11 +79,6 @@ export const DEFAULT_ITEM_RULES: ItemRules = {
   transmuteWeightRenewal: 65,
   transmuteWeightAugment: 30,
   transmuteWeightAscension: 5,
-  cubeLevel1Fragments: 3,
-  cubeLevel2Fragments: 6,
-  cubeLevel3Fragments: 9,
-  cubeLevel4Fragments: 12,
-  cubeLevel5Fragments: 15,
   encumbranceVariant: 2,
 };
 
@@ -112,11 +102,6 @@ export const ITEM_RULE_LIMITS: Record<keyof ItemRules, [number, number]> = {
   transmuteWeightRenewal: [0, 1000],
   transmuteWeightAugment: [0, 1000],
   transmuteWeightAscension: [0, 1000],
-  cubeLevel1Fragments: [1, 999],
-  cubeLevel2Fragments: [1, 999],
-  cubeLevel3Fragments: [1, 999],
-  cubeLevel4Fragments: [1, 999],
-  cubeLevel5Fragments: [1, 999],
   encumbranceVariant: [0, 2],
 };
 

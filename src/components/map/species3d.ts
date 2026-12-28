@@ -61,6 +61,45 @@ const tail = (len: number, r: number, tip?: string, up = 0.2) => (b: Built) => {
 const all = (...f: Array<(b: Built) => void>) => (b: Built) => f.forEach((x) => x(b));
 const male = (f: (b: Built) => void) => (b: Built) => { if (b.variant !== 'female' && b.variant !== 'young') f(b); };
 
+/**
+ * APEX 3.4 – the crocodile: a body of its own on the skeleton of a heavy quadruped (a stretched triceratops had holes and
+ * a twisted neck). Flat and long, legs to the side, two rows of scutes, a jaw with teeth on both edges.
+ */
+function crocodile(b: Built) {
+  const m = skin('#4b5834', { surface: 'scales', surfaceScale: 2.2, rough: 0.85 }), dark = skin('#333d24', { surface: 'scales', rough: 0.85 }), belly = skin('#a8a274', { surface: 'scales', rough: 0.9 }), tooth = skin('#efe7cf', { rough: 0.35 }), eye = skin('#e0b530', { rough: 0.15, glow: 0.5 }), pupil = skin('#0b0a08', { rough: 0.2 });
+  const scutes = (g: THREE.Group, z0: number, z1: number, n: number, y: (t: number) => number, x: (t: number) => number, len: number) => { for (let i = 0; i < n; i++) { const t = i / (n - 1), z = z0 + (z1 - z0) * t; for (const s of x(t) > 0.001 ? [-1, 1] : [0]) claw(g, [s * x(t), y(t), z], [s * 0.15, 1, -0.7], len, len * 0.42, dark, 0.2); } };
+  b.fix(G((g) => {
+    tube(g, [[0, 0.1, -0.1], [0, 0.108, 0], [0, 0.11, 0.12], [0, 0.108, 0.23], [0, 0.106, 0.31]], (t) => { const w = Math.sin(0.5 + t * 2.1); return [0.052 + 0.036 * w, 0.034 + 0.022 * w]; }, m, { sides: 16, steps: 18 });
+    tube(g, [[0, 0.086, -0.08], [0, 0.076, 0.05], [0, 0.076, 0.18], [0, 0.088, 0.3]], (t) => { const w = Math.sin(0.4 + t * 2.3); return [0.04 + 0.03 * w, 0.026 + 0.01 * w]; }, belly, { sides: 14, steps: 14 });
+    scutes(g, 0.27, -0.08, 12, (t) => 0.148 + 0.012 * Math.sin(t * 3.1), () => 0.022, 0.03); scutes(g, 0.24, -0.06, 10, () => 0.138, () => 0.05, 0.022);
+  }), 'Torso');
+  // tail: high and flat like an oar, with the double crest running together
+  const T: Array<[number, number]> = [[-0.08, 0.1], [-0.2, 0.088], [-0.32, 0.072], [-0.44, 0.056], [-0.56, 0.044], [-0.68, 0.036]], thick = (z: number) => Math.max(0.05, 1 - (-0.08 - z) / 0.66);
+  for (let i = 0; i < 5; i++) b.fix(G((g) => {
+    const [z0, y0] = T[i], [z1, y1] = T[i + 1];
+    tube(g, [[0, y0, z0 + 0.025], [0, (y0 + y1) / 2, (z0 + z1) / 2], [0, y1, z1 - (i < 4 ? 0.015 : 0)]], (t) => { const k = thick(z0 + (z1 - z0) * t); return [0.05 * k + 0.003, 0.046 * k + 0.004]; }, m, { sides: 12, steps: 8 });
+    scutes(g, z0, z1, 6, (t) => y0 + (y1 - y0) * t + 0.036 * thick(z0 + (z1 - z0) * t), () => (i < 2 ? 0.02 * thick(z0) : 0), 0.036 - i * 0.003);
+  }), `Tail${i + 1}`);
+  // legs: out to the side, then down, five toes on the ground
+  for (const s of [-1, 1]) for (const front of [true, false]) {
+    const z = front ? 0.215 : -0.015, r = front ? 0.021 : 0.026, up = `${front ? 'Front' : 'Back'}UpLeg${s < 0 ? 'R' : 'L'}`; // one piece per leg: its joints lie elsewhere than the skeleton's
+    b.fix(G((g) => { tube(g, [[s * 0.05, 0.1, z], [s * 0.095, 0.092, z - 0.012], [s * 0.118, 0.068, z - 0.02]], (t) => r * (1.35 - t * 0.4), m, { sides: 9, steps: 7 }); }), up);
+    b.fix(G((g) => { blob(g, [r, r, r], m, [s * 0.118, 0.068, z - 0.02]); tube(g, [[s * 0.118, 0.07, z - 0.02], [s * 0.124, 0.04, z - 0.008], [s * 0.126, 0.014, z + 0.004]], (t) => r * (0.98 - t * 0.25), m, { sides: 9, steps: 6 }); }), up);
+    b.fix(G((g) => { blob(g, [0.022, 0.011, 0.028], m, [s * 0.127, 0.012, z + 0.014]); for (let i = -2; i <= 2; i++) claw(g, [s * 0.127 + i * 0.009, 0.011, z + 0.034], [i * 0.22, -0.12, 1], 0.026, 0.0062, i % 2 ? dark : tooth, 0.3); }), up);
+  }
+  b.fix(G((g) => { tube(g, [[0, 0.106, 0.28], [0, 0.108, 0.33], [0, 0.108, 0.37]], (t) => [0.07 - t * 0.012, 0.046 - t * 0.008], m, { sides: 14, steps: 7 }); scutes(g, 0.35, 0.29, 3, () => 0.146, () => 0.018, 0.024); }), 'Neck');
+  b.fix(G((g) => {
+    // skull and upper jaw in one line, the lower jaw a little open
+    tube(g, [[0, 0.112, 0.35], [0, 0.118, 0.4], [0, 0.112, 0.46], [0, 0.108, 0.54], [0, 0.11, 0.61], [0, 0.104, 0.632]], (t) => (t < 0.3 ? [0.056 - Math.abs(t - 0.15) * 0.02, 0.034] : [0.05 - (t - 0.3) * 0.036 + (t > 0.85 ? 0.006 : 0), 0.032 - (t - 0.3) * 0.026]), m, { sides: 14, steps: 20 });
+    tube(g, [[0, 0.086, 0.36], [0, 0.078, 0.44], [0, 0.072, 0.53], [0, 0.074, 0.605]], (t) => [0.05 - t * 0.024, 0.017 - t * 0.006], belly, { sides: 12, steps: 14 });
+    for (const s of [-1, 1]) {
+      blob(g, [0.017, 0.015, 0.02], m, [s * 0.03, 0.148, 0.41]); blob(g, [0.0085, 0.0085, 0.009], eye, [s * 0.038, 0.152, 0.418]); blob(g, [0.0025, 0.0075, 0.004], pupil, [s * 0.0455, 0.153, 0.42]);
+      blob(g, [0.008, 0.007, 0.009], dark, [s * 0.012, 0.124, 0.612]);
+      for (let i = 0; i < 9; i++) { const t = i / 8, z = 0.47 + t * 0.145, x = s * (0.041 - t * 0.017); claw(g, [x, 0.1, z], [s * 0.25, -1, 0], 0.017 + (i % 3 === 1 ? 0.008 : 0), 0.0045, tooth, 0); if (i < 8) claw(g, [x * 0.97, 0.082, z + 0.009], [s * 0.3, 1, 0], 0.014, 0.004, tooth, 0); }
+    }
+  }), 'Head');
+}
+
 // ---------------------------------------------------------------- shapes shared by relatives
 const CAT: Partial<Species> = { base: 'husky', shape: { body: [1.02, 1.12], neck: [0.95, 0.8], head: [1.02, 1.0], ear: [0.95, 0.5], snout: [0.5, 1.15], fore: [1.18, 0.86], hind: [1.15, 0.86], tail: [0.55, 0.2] }, eyeAt: 0.45 };
 const BIGCAT: Partial<Species> = { base: 'husky', len: 1.45, shape: { body: [1.12, 1.2], neck: [1.12, 0.75], head: [1.12, 1.05], ear: [0.75, 0.3], snout: [0.62, 1.3], fore: [1.4, 0.82], hind: [1.3, 0.82], tail: [0.5, 0.2] }, eyeAt: 0.45 };
@@ -149,7 +188,7 @@ export const SPECIES: Record<string, Species> = {
   // ---- lizards, dinosaurs, dragons
   raptor: { base: 'raptor', len: 1.05, surface: 'scales', col: { main: '#6a5238', light: '#b59c6a' }, mark: { kind: 'striped', mark: '#33261a' } },
   trex: { base: 'trex', len: 1.2, surface: 'scales', keep: true, col: { main: '#55603f', light: '#b8a26a', dark: '#77805a' } }, triceratops: { base: 'triceratops', len: 1.4, surface: 'scales', keep: true, col: { main: '#6b6f5a', light: '#a89c7a', horn: '#d8ccac' } },
-  crocodile: { base: 'triceratops', len: 1.75, surface: 'scales', col: { main: '#4e5a38', light: '#a8a274' }, shape: { body: [0.8, 1.15], neck: [0.75, 0.9], head: [0.05, 0.05], fore: [0.65, 0.42], hind: [0.65, 0.42], tail: [1.0, 1.35] }, extra: all((b) => { const p = borrow('trex', /^Head/, (s, c) => (s === 'main' ? skin('#4e5a38', { surface: 'scales' }) : s === 'light' || s === 'dark' ? skin('#a8a274', { surface: 'scales' }) : s === 'eye' ? skin('#d8b030', { rough: 0.2 }) : skin(c)), 0.95); if (!p) return; const n = b.box('neck'); p.obj.scale.set(0.95, 0.62, 1.45); p.obj.position.set(0, mid(n).y + 0.02, n.max.z - 0.05); b.fix(p.obj, 'Head'); }, spikes('#3a4428', 0.04, 18)) },
+  crocodile: { base: 'triceratops', len: 1.45, surface: 'scales', drop: /./, col: { main: '#4b5834', light: '#a8a274' }, extra: crocodile },
   lizard: { base: 'triceratops', len: 1.5, surface: 'scales', col: { main: '#5f7f3a', light: '#c8c07a' }, mark: { kind: 'banded', mark: '#3c5226' }, shape: { body: [0.7, 1.1], neck: [0.7, 0.8], head: [0.05, 0.05], fore: [0.6, 0.5], hind: [0.6, 0.5], tail: [0.8, 1.3] }, extra: (b) => { const p = borrow('raptor', /^Head/, (s, c) => (s === 'main' ? skin('#5f7f3a', { surface: 'scales' }) : s === 'light' ? skin('#c8c07a', { surface: 'scales' }) : skin(c, { rough: 0.2 })), 1.35); if (!p) return; const n = b.box('neck'); p.obj.scale.set(1.35, 0.9, 1); p.obj.position.set(0, mid(n).y + 0.02, n.max.z - 0.05); b.fix(p.obj, 'Head'); } },
   basilisk: { base: 'triceratops', len: 1.55, surface: 'scales', col: { main: '#56613f', light: '#b0a878' }, shape: { body: [0.95, 1.1], neck: [0.9, 0.9], head: [0.05, 0.05], fore: [0.8, 0.5], hind: [0.8, 0.5], tail: [1.0, 1.3] }, extra: all((b) => { b.copy(/^Front(Up|Low|Leg|Foot)/, new THREE.Matrix4().makeTranslation(0, 0, -0.17)); }, dragonHead('#56613f', '#b0a878', '#8a7c5a', 1.0, { horns: 0.5 }), spikes('#8a9a4a', 0.075, 16)) },
   drake: { base: 'triceratops', len: 1.45, surface: 'scales', tinted: (t) => { const [c, l] = D[t ?? 'green'] ?? D.green; return { base: 'triceratops', len: 1.45, tilt: [[/^Neck$/, -0.85], [/^Head$/, 0.7], [/^Tail2$/, 0.12]], surface: 'scales', col: { main: c, light: l }, shape: { body: [0.85, 1.0], neck: [0.62, 1.7], head: [0.05, 0.05], fore: [0.8, 0.95], hind: [0.85, 0.95], tail: [0.85, 1.2] }, extra: all(dragonHead(c, l, IVORY, 0.8, { horns: 0.7 }), spikes(l, 0.05)) }; } },

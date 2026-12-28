@@ -64,7 +64,7 @@ describe('enemy library', () => {
     expect(bestiary(s).find((b) => b.id === 'grak')).toMatchObject({ elite: true, source: 'custom' });
     const placed = addEnemy(s, 'scene', 'e1', 'grak', { x: 1, y: 1 }, undefined, null);
     if (!placed.ok) throw new Error();
-    expect(placed.state.sceneEnemies!.scene[0]).toMatchObject({ name: 'Grak the White', elite: true, hp: 60 });
+    expect(placed.state.sceneEnemies!.scene[0]).toMatchObject({ name: 'Grak the White', elite: true, hp: 72 });
     r = executeCommand(s, { role: 'gm' }, { type: 'enemyLibrarySave', block: { ...structuredClone(BUILTIN_BESTIARY[0]), hp: 99 } });
     if (!r.ok) throw new Error(r.error);
     expect(bestiary(r.state).find((b) => b.id === 'goblin')!.hp).toBe(99);
@@ -161,8 +161,8 @@ describe('API: NPC actions, area spells, weapon sets', () => {
     expect(fb.status, JSON.stringify(fb.body)).toBe(200);
     const msg = (fb.body as { message: string }).message;
     expect(msg).toMatch(/Fireball.*20-ft sphere, DC 30 Dexterity save/);
-    expect(msg).toContain(`${bear.name}: d20`);
-    expect(msg).toMatch(/Sinna: d20 \d+ − 20/); // the caster stands in her own fireball
+    expect(msg).toContain(`${bear.name}: DEX save d20`);
+    expect(msg).toMatch(/Sinna: DEX save d20 \d+ − 20/); // the caster stands in her own fireball
     expect(st().sceneEnemies![scene.id].find((x) => x.id === bear.id)!.hp).toBeLessThan(before);
     expect(((await request('hannah', 'sheet', undefined, { token: sinna })).body as SheetPayload).sheet.resources[0].current).toBe(0);
     expect((await turn(scene.id, { action: 'cast', tokenId: sinna, spellId: 'fireball', slotLevel: 3, point: { x: me.x + 40 * step, y: me.y } }, 'hannah')).status).toBe(422); // out of range / no slot

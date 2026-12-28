@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { deriveStats } from '../src/game/equipment';
 import { combatAttacks, effectiveStats, targetAc } from '../src/game/effectiveStats';
 import { compareItem, averageDamage } from '../src/game/itemCompare';
-import { PIECE_RATINGS, PIECE_SLOTS, pieceAc, type PieceInput } from '../src/game/items/armour';
 import { BASE_ITEMS, baseItem } from '../src/game/items/bases';
 import { seededRng } from '../src/game/items/generate';
 import { createItem } from '../src/game/items/instance';
@@ -41,55 +40,34 @@ const SET: Record<ArmorType, string[]> = {
 const SLOTS: EquipSlot[] = ['chest', 'head', 'gloves', 'boots'];
 const fullSet = (w: ArmorType) => wearing(SET[w].map((id, n) => [SLOTS[n], make(id, `${w}-${n}`)] as [EquipSlot, Item]));
 
-describe('armour pieces: armour and evasion translate into AC', () => {
-  it('full sets match the SRD reference values', () => {
-    expect(deriveStats(sheet(0), { inventory: [] }).ac.value).toBe(11); // nothing rated worn → imported
-    expect(deriveStats(sheet(5), fullSet('light')).ac.value).toBe(17); // 12 + Dex 5 (studded leather)
-    expect(deriveStats(sheet(3), fullSet('medium')).ac.value).toBe(17); // 15 + Dex max 2 (half plate)
-    expect(deriveStats(sheet(3), fullSet('heavy')).ac.value).toBe(18); // plate, no Dex
-    expect(deriveStats(sheet(0), fullSet('heavy')).ac.value).toBe(18);
+describe('APEX 3.4 – every piece has one defence; armour and evasion compete', () => {
+  const ARCANE = ['apex-acolyte-robe', 'apex-acolyte-cowl', 'apex-acolyte-wraps', 'apex-acolyte-slippers'];
+  const TOP = { heavy: ['apex-praetorian-plate', 'apex-praetorian-helm', 'apex-praetorian-gauntlets', 'apex-praetorian-sabatons'], light: ['apex-shadowweave-coat', 'apex-silk-circlet', 'apex-silk-wraps', 'apex-shadowstep-boots'] };
+  const outfit = (ids: string[]) => wearing(ids.map((id, n) => [SLOTS[n], make(id, `x${n}`)] as [EquipSlot, Item]));
+  it('full sets: helmet, gloves and boots add their part; both ways end at the same Armor Class', () => {
+    expect(deriveStats(sheet(0), { inventory: [] }).ac.value).toBe(11); // nothing worn → imported
+    expect(deriveStats(sheet(0), fullSet('heavy')).ac.value).toBe(17); expect(deriveStats(sheet(5), fullSet('heavy')).ac.value).toBe(17); // no Dexterity on top
+    expect(deriveStats(sheet(3), fullSet('light')).ac.value).toBe(17);
+    expect(deriveStats(sheet(1), outfit(TOP.heavy)).ac.value).toBe(20); expect(deriveStats(sheet(5), outfit(TOP.light)).ac.value).toBe(20);
   });
-
-  it('no mix of pieces beats the 18 ceiling at any Dexterity – bounded accuracy holds', () => {
-    const types: ArmorType[] = ['light', 'medium', 'heavy'];
-    let best = 0;
-    for (const b of types) for (const h of types) for (const g of types) for (const f of types) {
-      const pieces: PieceInput[] = PIECE_SLOTS.map((slot, n) => ({ slot, rating: { ...PIECE_RATINGS[slot][[b, h, g, f][n]], type: [b, h, g, f][n] } }));
-      for (let dex = -1; dex <= 5; dex++) best = Math.max(best, pieceAc(pieces, dex));
-    }
-    expect(best).toBe(18);
-    // unarmoured (all slots empty) stays 10 + Dex
-    expect(pieceAc(PIECE_SLOTS.map((slot) => ({ slot, rating: null })), 5)).toBe(15);
+  it('a mix does not add up: the higher way counts and the rest is wasted', () => {
+    const d = deriveStats(sheet(4), wearing([['chest', make('apex-iron-cuirass', 'b')], ['head', make('apex-leather-cap', 'h')]]));
+    expect(d.armour).toMatchObject({ armour: 4, evasion: 1, byArmour: 14, byEvasion: 15, kind: 'evasion' }); expect(d.ac.value).toBe(15);
+    expect(d.ac.steps.some((s) => /compete/.test(s.label))).toBe(true);
   });
-
-  it('heavy body + light pieces locks Dex; light body + heavy pieces keeps some Dex', () => {
-    const heavyBody = wearing([['chest', make('apex-iron-cuirass', 'b')], ['head', make('apex-leather-cap', 'h')]]);
-    const d = deriveStats(sheet(4), heavyBody);
-    expect(d.armour).toMatchObject({ dexLimit: 0 });
-    const lightBody = wearing([['chest', make('apex-quilted-jerkin', 'b')], ['head', make('apex-crested-galea', 'h')], ['gloves', make('apex-iron-gauntlets', 'g')], ['boots', make('apex-iron-sabatons', 'f')]]);
-    const l = deriveStats(sheet(4), lightBody);
-    expect(l.armour!.dexLimit).toBe(3);
-    expect(l.ac.value).toBe(10 + 5 + 3);
+  it('half plate is only the chest: the other slots raise it', () => {
+    const only = deriveStats(sheet(2), wearing([['chest', make('srd-half-plate', 'p')]])), more = deriveStats(sheet(2), wearing([['chest', make('srd-half-plate', 'p')], ['head', make('apex-crested-galea', 'h')], ['gloves', make('apex-iron-gauntlets', 'g')], ['boots', make('apex-iron-sabatons', 'f')]]));
+    expect(only.ac.value).toBe(15); expect(more.ac.value).toBe(18);
   });
-
-  it('an SRD suit already includes helmet, gloves and boots: their ratings do not stack', () => {
-    const plate = wearing([['chest', make('srd-plate-armor', 'p')], ['head', make('apex-crested-galea', 'h')]]);
-    const d = deriveStats(sheet(0), plate);
-    expect(d.ac.value).toBe(18);
-    expect(d.ac.steps.some((s) => /already includes/.test(s.label))).toBe(true);
+  it('arcane cloth: no Armor Class, but an Energy Shield', () => {
+    const d = deriveStats(sheet(2), outfit(ARCANE)); expect(d.energyShield.value).toBe(8); expect(d.ac.value).toBe(12); expect(deriveStats(sheet(2), fullSet('heavy')).energyShield.value).toBe(0);
+    const ring = make('apex-silver-ring', 'r', [{ modId: 'energy-shield', tier: 1, value: 3 }], 'magic'); expect(deriveStats(sheet(2), wearing([['ring1', ring]])).energyShield.value).toBe(3);
   });
-
-  it('tiers of a base share ratings but differ in weight, stealth and drop level', () => {
-    const t1 = baseItem('apex-iron-cuirass')!, t3 = baseItem('apex-praetorian-plate')!;
-    expect(t1.equip).toMatchObject({ armour: 8, evasion: 0, armorType: 'heavy' });
-    expect(t3.equip).toMatchObject({ armour: 8, evasion: 0 });
-    expect(t3.weight).toBeLessThan(t1.weight);
-    expect(t3.dropLevel).toBe(16);
-    expect(basesOf('armor', 5).some((b) => b.id === 'apex-praetorian-plate')).toBe(false);
-    expect(basesOf('armor', 16).some((b) => b.id === 'apex-praetorian-plate')).toBe(true);
-    expect(basesOf('armor', 1).some((b) => b.category === 'head')).toBe(true);
-    // every slot has light, medium and heavy bases
-    for (const cat of ['armor', 'head', 'gloves', 'boots'] as const) for (const w of ['light', 'medium', 'heavy']) expect(BASE_ITEMS.some((b) => b.category === cat && b.equip?.armorType === w), `${cat} ${w}`).toBe(true);
+  it('every armour base has exactly one defence, better with its tier; old copies follow their base', () => {
+    for (const b of BASE_ITEMS.filter((x) => ['armor', 'head', 'gloves', 'boots'].includes(x.category))) expect(['armour', 'evasion', 'es'].filter((k) => (b.equip as unknown as Record<string, number>)[k]), b.id).toHaveLength(1);
+    const t1 = baseItem('apex-iron-cuirass')!, t3 = baseItem('apex-praetorian-plate')!; expect(t3.equip!.armour!).toBeGreaterThan(t1.equip!.armour!); expect(t3.dropLevel).toBe(16);
+    expect(basesOf('armor', 5).some((b) => b.id === 'apex-praetorian-plate')).toBe(false); expect(basesOf('armor', 16).some((b) => b.id === 'apex-praetorian-plate')).toBe(true); expect(basesOf('armor', 1).some((b) => b.category === 'head')).toBe(true);
+    const old = { ...make('apex-iron-cuirass', 'o'), equip: { kind: 'armor' as const, armorType: 'heavy' as const, armour: 8, evasion: 0 } }; expect(deriveStats(sheet(0), wearing([['chest', old]])).ac.value).toBe(14);
   });
 });
 
@@ -148,7 +126,7 @@ describe('upgrade comparison', () => {
     const st2 = { inventory: [worn, better], equipment: { slots: { chest: 'h2' }, activeSet: 1 as const, resting: false, restingKeep: [] } };
     const down = compareItem(sheet(0), st2, 'j');
     expect('verdict' in down && down.verdict).toBe('downgrade');
-    expect('lines' in down && down.lines.find((l) => l.label === 'Armor Class')).toMatchObject({ delta: -1 });
+    expect('lines' in down && down.lines.find((l) => l.label === 'Armor Class')!.delta).toBeLessThan(0);
   });
 
   it('averages damage text', () => {

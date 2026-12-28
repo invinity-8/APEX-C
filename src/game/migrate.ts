@@ -5,7 +5,7 @@
  */
 import { DEFAULT_PHASE_RULES, STATE_VERSION, type GameState } from './types.js';
 import { estimateWeightKg } from './items/weightGuess.js';
-import { migrateCubeProgression } from './items/cubeProgression.js';
+import { reconcileEquipment } from './equipment.js';
 
 export function migrateState(raw: unknown): GameState {
   if (!raw || typeof raw !== 'object') throw new Error('Not a valid save file.');
@@ -25,7 +25,6 @@ export function migrateState(raw: unknown): GameState {
   state.phase ??= 'day';
   state.config.phases ??= structuredClone(DEFAULT_PHASE_RULES);
   stripLegacy(state);
-  migrateCubeProgression(state);
   state.version = STATE_VERSION;
   return state;
 }
@@ -41,7 +40,7 @@ export function migrateState(raw: unknown): GameState {
  * when they are read.
  */
 export function stripLegacy(state: GameState): boolean {
-  let changed = false;
+  let changed = dropCube(state);
   for (const t of Object.values(state.tokens ?? {})) {
     const tok = t as unknown as Record<string, unknown>;
     if ('will' in tok) {
@@ -67,5 +66,24 @@ export function stripLegacy(state: GameState): boolean {
     }
   }
   if (changed && typeof state.version === 'number' && state.version < STATE_VERSION) state.version = STATE_VERSION;
+  return changed;
+}
+
+const CUBE_BASE = 'apex-imperial-transmutation-cube';
+/** APEX 3.4 – the Transmutation Cube is gone: every currency works for everybody. Its fragments become Arcane Fragments. */
+export function dropCube(state: GameState): boolean {
+  let changed = false;
+  for (const t of Object.values(state.tokens ?? {})) {
+    const old = t as typeof t & { cubeAccess?: unknown; cubeProgression?: unknown; currency?: Record<string, number> };
+    const has = (l?: Array<{ baseId?: string }>) => !!l?.some((i) => i.baseId === CUBE_BASE);
+    if (!('cubeAccess' in old || 'cubeProgression' in old || old.currency?.cubeFragment !== undefined || has(t.stash) || has(t.inventory))) continue;
+    changed = true;
+    delete old.cubeAccess; delete old.cubeProgression;
+    const n = old.currency?.cubeFragment;
+    if (n !== undefined) { const { cubeFragment: _gone, ...rest } = old.currency!; void _gone; t.currency = { ...rest, fragment: (rest.fragment ?? 0) + Math.max(0, n) }; }
+    if (t.stash?.some((i) => i.baseId === CUBE_BASE)) t.stash = t.stash.filter((i) => i.baseId !== CUBE_BASE);
+    if (t.inventory.some((i) => i.baseId === CUBE_BASE)) { t.inventory = t.inventory.filter((i) => i.baseId !== CUBE_BASE); reconcileEquipment(t); }
+  }
+  for (const r of Object.keys(state.itemRules ?? {})) if (r.startsWith('cubeLevel')) { delete (state.itemRules as Record<string, unknown>)[r]; changed = true; }
   return changed;
 }

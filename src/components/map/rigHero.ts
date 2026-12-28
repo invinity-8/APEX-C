@@ -10,7 +10,7 @@ import { beastsReady, borrow, type BaseId } from './beastRig';
 import { BONES, Mover, boneIndex, rigData, type BoneName, type RigBody } from './figureRig';
 import { heroParts, type HeroParts, type LowPolyFigure } from './hero3d';
 import { wing } from './creatures3d';
-import { mixHex, skin, tone } from './kit3d';
+import { blob, claw, mixHex, skin, tone, tube } from './kit3d';
 
 /** Units of the map per metre of the rig: a person of 1.8 m is as tall as the figures were. */
 const UNIT = 1.1;
@@ -26,7 +26,14 @@ function beastHead(kind: BeastHead, fur: string): THREE.Group | null {
   const [base, size, part] = HEADS[kind], light = mixHex(fur, '#efe4cc', 0.45), dark = tone(fur, 0.5);
   const h = borrow(base, part, (s, c) => (s === 'main' ? skin(fur, { surface: kind === 'lizard' ? 'scales' : 'fur', rough: 0.95 }) : s === 'light' ? skin(light, { surface: kind === 'lizard' ? 'scales' : 'fur', rough: 0.95 }) : s === 'dark' || s === 'hair' ? skin(dark, { surface: 'fur', rough: 0.95 }) : s === 'eye' ? skin(kind === 'boar' ? '#1a120c' : '#e0a030', { rough: 0.2, glow: kind === 'wolf' ? 0.5 : 0 }) : s === 'nose' ? skin('#1c1512', { rough: 0.45 }) : skin(c, { rough: 0.6 })), size); if (!h) return null;
   if (kind === 'tiger' || kind === 'hyena') h.obj.scale.set(1.15, 1.05, 0.82); if (kind === 'bear') h.obj.scale.set(1.25, 1.1, 0.78);
-  const g = new THREE.Group(); g.add(h.obj); return g;
+  const g = new THREE.Group(); g.add(h.obj);
+  // APEX 3.4 – the borrowed head is open where its own neck went on: a skull behind it, a throat and (furry ones) a mane close it
+  const bx = new THREE.Box3().setFromObject(h.obj), w = bx.max.x - bx.min.x, t = bx.max.y - bx.min.y, scaly = kind === 'lizard', fine = { surface: scaly ? 'scales' as const : 'fur' as const, rough: 0.95 };
+  const hide = skin(fur, fine), r = Math.min(w, t) * 0.36, y = bx.min.y + t * 0.42, z = bx.min.z + r * 0.72;
+  blob(g, [r * 1.02, r * 1.12, r * 1.05], hide, [0, y, z]);
+  tube(g, [[0, y, z - r * 0.1], [0, y - t * 0.3, z - r * 0.25], [0, bx.min.y - 0.035, Math.min(z, 0.02) - r * 0.2]], (u) => r * (0.92 + u * 0.12), hide, { sides: 14, steps: 8 });
+  if (!scaly && kind !== 'rat') { const ruff = skin(tone(fur, 0.72), fine); for (let row = 0; row < 3; row++) for (let i = 0; i < 9; i++) { const a = Math.PI * (0.06 + (i / 8) * 0.88); claw(g, [Math.cos(a) * r * 0.84, y - row * r * 0.42 + Math.sin(a) * r * (0.72 - row * 0.12), z - r * (0.25 + row * 0.2)], [Math.cos(a) * 0.55, 0.12 - row * 0.3 + Math.sin(a) * 0.3, -1], r * 0.95, r * 0.26, ruff, 0.5); } }
+  return g;
 }
 export const canRig = (look: FigureLook) => !!rigData() && look.body !== 'skeleton' && (!look.mount || look.mount === 'none');
 

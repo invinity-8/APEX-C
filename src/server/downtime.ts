@@ -11,7 +11,7 @@ import { decodeTiles, hexAt, newHexScene, paintHexes, type HexPreset } from '../
 import { sceneTemplate } from '../campaign/templates.js';
 import { distance, hexKey, hexesInRange } from '../game/hex.js';
 import {
-  CAMP_KEEP, DEFAULT_KEEP, HIDEOUT_PRESETS, campPresetFor, downtimeOf, downtimePlace, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
+  CAMP_KEEP, DEFAULT_KEEP, KEEPSAKES, HIDEOUT_PRESETS, campPresetFor, downtimeOf, downtimePlace, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
   type DowntimeState, type Hideout, type Keepsake,
 } from '../game/downtime.js';
 import { recallAllTrials, update } from './obelisk.js';
@@ -37,11 +37,22 @@ export function stampKeepsakes(map: SceneMap, keep: Keepsake[]): SceneMap {
   return { ...map, hex };
 }
 
+/** APEX 3.4 – the Obelisk always stands where the player rests: a figure to click on, three steps from the arrival. */
+export function withObelisk(map: SceneMap): SceneMap {
+  const spawn = map.nodes.find((n) => n.kind === 'spawn');
+  if (!spawn || !map.hex || [...decodeTiles(map.hex).values()].some((t) => t.id === 'obelisk')) return map;
+  const c = hexAt(map, spawn), tiles = decodeTiles(map.hex), inside = (h: { q: number; r: number }) => distance(h, { q: 0, r: 0 }) <= map.hex!.radius;
+  const free = [3, 2, 4].flatMap((d) => hexesInRange(c, d).filter((h) => distance(h, c) === d && inside(h)));
+  // open ground first (somebody's bed or tree stays)
+  const at = free.find((h) => { const t = tiles.get(hexKey(h)); return !!t && t.cost !== null && !(KEEPSAKES as readonly string[]).includes(t.id); }) ?? free[0];
+  return at ? { ...map, hex: paintHexes(map.hex, [hexKey(at)], 'obelisk') } : map;
+}
+
 /** A new battle map of a land, with the keepsakes. */
 function landMap(preset: HexPreset, radius: number, keep: Keepsake[]): SceneMap {
   const seed = rand32();
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  return stampKeepsakes(newHexScene(base, preset, radius, seed, 'battle'), keep);
+  return withObelisk(stampKeepsakes(newHexScene(base, preset, radius, seed, 'battle'), keep));
 }
 
 async function createScene(repo: Repo, cid: string, name: string, map: SceneMap): Promise<string | null> {
@@ -83,6 +94,9 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
     const own = dt.hideouts[user.id];
     const sc = own ? await repo.sceneCatalog.get(cid, own.sceneId) : null;
     const rests = await restsNow(repo, cid, user.id, stored.state);
+    // APEX 3.4 – a hideout from before gets its Obelisk the first time its owner looks at it
+    const cur = sc && parseMap(sc.published_metadata), put = cur && withObelisk(cur);
+    if (own && put && put !== cur) { await publish(repo, cid, own.sceneId, put); sc!.published_metadata = put as never; }
     return { status: 200, body: { active: rests, mode: dt.mode, presets: HIDEOUT_PRESETS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime } };
   }
   if (method !== 'POST') return err(405, 'Method not allowed.');
@@ -127,6 +141,10 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
           if (!id) { failed.push(p.displayName); continue; }
           h = { sceneId: id, preset, keep, name: `Hideout · ${p.displayName}` };
           next.hideouts[p.userId] = h;
+        } else {
+          // hideouts from before 3.4 get their Obelisk (and a chest, if somebody painted over it)
+          const cur = parseMap((await repo.sceneCatalog!.get(cid, h.sceneId))?.published_metadata), put = cur && withObelisk(cur);
+          if (put && put !== cur) await publish(repo, cid, h.sceneId, put);
         }
         const moved = await rt.transition(gm, h.sceneId, [{ userId: p.userId, revision: a?.revision ?? 0 }], crypto.randomUUID());
         if (!moved.ok) failed.push(p.displayName);
@@ -189,7 +207,7 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
       // the keepsakes move, the land stays as the player shaped it
       const sc = await repo.sceneCatalog!.get(cid, sceneId);
       const cur = parseMap(sc?.published_metadata) ?? landMap(preset, 8, []);
-      map = stampKeepsakes(cur, keep);
+      map = withObelisk(stampKeepsakes(cur, keep));
     } else map = landMap(preset, 8, keep);
     if (sceneId) { if (!(await publish(repo, cid, sceneId, map))) return err(409, 'The hideout changed meanwhile. Try again.'); }
     else { sceneId = await createScene(repo, cid, `Hideout · ${user.displayName}`, map); if (!sceneId) return err(409, 'The hideout could not be made.'); }
@@ -206,7 +224,7 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     // the player shapes the land and its lights and labels – no enemies, no hidden GM notes, the arrival stays
     const spawn = map.nodes.find((n) => n.kind === 'spawn') ?? before?.nodes.find((n) => n.kind === 'spawn');
     if (!spawn) return err(400, 'The hideout needs an arrival point.');
-    const clean: SceneMap = { ...map, gmNotes: '', nodes: [...map.nodes.filter((n) => n.kind !== 'enemies' && n.kind !== 'spawn'), spawn], backgroundAsset: null, playerBackgroundAsset: null };
+    const clean: SceneMap = withObelisk({ ...map, gmNotes: '', nodes: [...map.nodes.filter((n) => n.kind !== 'enemies' && n.kind !== 'spawn'), spawn], backgroundAsset: null, playerBackgroundAsset: null });
     return (await publish(repo, cid, own.sceneId, clean)) ? { status: 200, body: { ok: true, message: 'Hideout saved.' } } : err(409, 'The hideout changed meanwhile. Reload it.');
   }
   return err(400, 'Invalid downtime action.');

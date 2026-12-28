@@ -1488,3 +1488,15 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 - Einige Kreaturen leihen sich ein ähnliches Modell (Sphinx: Greif, Drider: Spinne, Axtschnabel: Huhn).
 - Die 2D-Karte zeigt neue Teile mit einfachen Symbolen.
 - Unterbricht ein Gelegenheitsangriff den Weg zu einem Baum, muss man das Klettern neu ansagen.
+
+## APEX 3.4 – Der Aufstieg
+
+**Obelisk.** 1 2 3 4 WÄCHTER 5 6 7 8 WÄCHTER … Ein Tod kostet keine Items mehr, nur den Aufstieg seit dem letzten sicheren Punkt. Ein Wächter kostet einen Schlüssel; Schlüssel liegen in den Stufen, und wer ohne Schlüssel vor dem Tor steht, bekommt einen. Acht Wächter mit eigenen Tricks wechseln sich ab (`src/game/obeliskBosses.ts`). Hinaus führt nur der Extraktions-Obelisk auf der Karte, auch für fliehende Gegner. Nach dem Sieg: Zeit, Platz in der Rangliste, die Beute einzeln, dann zurück ins Hideout. Nach dem Tod zeigt ein Rückblick, wer wie viel Schaden gemacht hat. Der GM kann jeden Lauf ansehen. Zurücknehmen geht dort sofort, Heilen von Hand nicht.
+
+**Items.** Helm, Handschuhe, Stiefel und Rüstung haben je genau eine Verteidigung: Armour (ohne Dexterity), Evasion (mit Dexterity) oder Energy Shield. Armour und Evasion konkurrieren, der höhere Weg zählt. Der Energy Shield fängt Schaden vor den Trefferpunkten ab und ist nach jedem Kampf wieder voll. Alle Boni gelten jetzt auch in den Würfen des Servers, auch im Obelisk. Der Cube ist entfernt, alte Spielstände werden umgestellt. 26 Uniques (braun), Chance 0,15 % bei normalen Gegnern bis 2 % bei Bossen.
+
+**Inventar.** Gitter 12 × 6, Steckplätze an der Figur, Rechtsklick legt an, ab oder trinkt. C öffnet es, X wechselt das Waffenset. Truhe und Obelisk im Hideout öffnen sich per Klick. Neue Items erscheinen einzeln in der Bildschirmmitte.
+
+**Kampf.** Zauber mit einem Ziel würfeln Rettungswurf und Schaden selbst (Mind Sliver samt −1d4), Teleports versetzen die Figur, Tränke und Flaschen wirken, Shove und Jump sind Knöpfe, der mögliche Schaden steht am Mauszeiger. Initiative endet mit dem letzten Gegner. Neue Gegner sind etwas stärker (+20 % HP, +1 Treffer; der GM kann das umstellen).
+
+**Journal.** Es schreibt aus Kämpfen, Funden, Reisen und Obelisk-Läufen selbst Kapitel, in drei Tonlagen, und nimmt eigene Sätze auf (`src/game/chronicle.ts`). Kein KI-Dienst: Die Sätze kommen aus festen Bausteinen. Die Notizen liegen im zweiten Reiter.

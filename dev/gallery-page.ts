@@ -9,6 +9,8 @@ import { buildLowPoly } from '../src/components/map/lowpoly';
 import { FIGURE_PRESETS, lookFromPreset } from '../src/game/figure';
 
 export async function sheet(what: string, ids: string[], columns = 0): Promise<string> {
+  // “~120” in the list: seen from another side (degrees)
+  const turn = Number(ids.find((x) => x.startsWith('~'))?.slice(1) ?? 0); ids = ids.filter((x) => !x.startsWith('~'));
   const items: Array<{ name: string; obj: THREE.Object3D | null }> = [];
   const anim = { crowns: [], flames: [] } as never;
   if (what === 'nature') {
@@ -50,6 +52,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const list = FIGURE_PRESETS.filter((p) => !ids.length || ids.includes(p.id));
     for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); if (move && f.mover) { f.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(at ?? 1) / 20); } items.push({ name: p.id, obj: f.group }); }
   }
+  if (turn) for (const it of items) { const g = new THREE.Group(); if (it.obj) g.add(it.obj); g.rotation.y = turn * Math.PI / 180; it.obj = g; }
   const cols = columns || Math.ceil(Math.sqrt(items.length * 1.5)), rows = Math.ceil(items.length / cols);
   const step = 2.9, W = 1500, H = Math.max(300, Math.round((W / cols) * rows * (what === 'tiles' ? 1.12 : 1.15)));
   const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;

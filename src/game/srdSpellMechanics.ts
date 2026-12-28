@@ -6,6 +6,7 @@
  * The sheet's own data always wins; this only fills empty fields.
  */
 import type { SheetSpell } from './sheet.js';
+import { MORE_MECHANICS, spellKey, type SpellNumbers } from './spellBook.js';
 
 interface M { level: number; range: string; time?: string; attack?: 'ranged' | 'melee'; save?: string; damage?: string; up?: string; heal?: string; area?: string; conc?: boolean }
 const m = (x: M) => x;
@@ -80,13 +81,13 @@ const ord = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' 
  * that the battle rules read). Spells the table doesn't know are returned unchanged.
  */
 export function withSrdMechanics(spell: SheetSpell): SheetSpell {
-  const x = SRD_SPELL_MECHANICS[spell.name.trim().toLowerCase().replace(/’/g, "'")];
+  const x: SpellNumbers | undefined = SRD_SPELL_MECHANICS[spell.name.trim().toLowerCase().replace(/’/g, "'")] ?? MORE_MECHANICS[spellKey(spell.name)];
   if (!x) return spell;
   const bits: string[] = [];
   if (x.attack) bits.push(`Make a ${x.attack} spell attack.`);
   if (x.area) bits.push(`Each creature in a ${x.area} makes a saving throw.`);
   if (x.save) bits.push(`The target must make a ${x.save} saving throw.`);
-  if (x.damage) bits.push(`It takes ${x.damage} damage${x.save ? ' on a failed save, or half as much on a successful one' : ''}.`);
+  if (x.damage) bits.push(`It takes ${x.damage} damage${x.save ? ` on a failed save${x.none || x.level === 0 ? '' : ', or half as much on a successful one'}` : ''}.`);
   if (x.heal) bits.push(`A creature regains hit points equal to ${x.heal} + your spellcasting ability modifier.`);
   if (x.up && x.level > 0) bits.push(`The ${x.heal ? 'healing' : 'damage'} increases by ${x.up} for each slot level above ${ord(x.level)}.`);
   const summary = `[APEX: SRD 5.1 mechanics] ${bits.join(' ')}`.trim();
