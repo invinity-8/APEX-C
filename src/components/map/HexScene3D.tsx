@@ -352,6 +352,7 @@ export default function HexScene3D(p: Props) {
   // --- terrain columns (instanced) and props (walls, trees, boulders)
   const builtOnce = useRef(false);
   const ownMats = useRef<THREE.Material[]>([]);
+  const staleMats = useRef<THREE.Material[]>([]);
   useEffect(() => {
     const build = () => {
     const t = three.current;
@@ -359,7 +360,10 @@ export default function HexScene3D(p: Props) {
     const sight = (sightRef.current ??= new SightFog());
     // free what the last build made (textures are shared and stay)
     t.dynamic.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
-    for (const m of ownMats.current) m.dispose();
+    // APEX 3.1: the materials of the last build live until the next one – freeing them at once also freed their shader
+    // programs, and every hex uncovered in the fog compiled all of them again
+    for (const m of staleMats.current) m.dispose();
+    staleMats.current = ownMats.current;
     ownMats.current = [];
     const mine = <M extends THREE.Material>(m: M): M => { ownMats.current.push(m); return sight.patch(m); };
     t.dynamic.clear();
