@@ -404,6 +404,8 @@ export interface SceneEncounter {
   reactions?: Record<string, number>;
   /** Characters of the current block (consecutive characters act together) that already ended their part. */
   blockDone?: string[];
+  /** APEX 3.3 – who opened the fight with a strike: that was its action of round 1. */
+  opened?: string;
 }
 
 /** Scene-local time and light (independent of the Arena day/night). */
@@ -458,6 +460,8 @@ export interface GameState {
   sceneItems?: Record<string, import('./groundItems.js').GroundItem[]>;
   /** APEX 3.1 – ammunition shot on a battle map (scene id → character → pieces); half of it can be found again. */
   sceneAmmo?: Record<string, Record<string, Array<{ item: Omit<import('./types.js').Item, 'quantity'>; shot: number }>>>;
+  /** APEX 3.3 – before a fight: how much each enemy has noticed and what the characters hear (see alertness.ts). */
+  sceneAlert?: Record<string, import('./alertness.js').SceneAlert>;
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;

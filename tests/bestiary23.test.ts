@@ -22,7 +22,7 @@ describe('bestiary 2.0', () => {
     expect(k('Bärin')).toMatchObject({ kind: 'bear', variant: 'female' });
     expect(k('Bear cub')).toMatchObject({ kind: 'bear', variant: 'young' });
     expect(k('Lioness')).toMatchObject({ kind: 'cat', variant: 'female' });
-    expect(k('Hirschkuh')).toMatchObject({ kind: 'deer', variant: 'female' });
+    expect(k('Hirschkuh')).toMatchObject({ kind: 'doe', variant: 'female' }); // APEX 3.3: does have their own body
     expect(k('Lamm')).toMatchObject({ kind: 'sheep', variant: 'young' });
     expect(k('Schaf')?.kind).toBe('sheep');
     expect(k('Kuh')).toMatchObject({ kind: 'cow', variant: 'female' });

@@ -41,7 +41,7 @@ describe('coats and markings', () => {
     expect(individualName(block('wolf'), 'en-7')).toMatch(/wolf$/i);
     expect(individualName(block('bandit'), 'en-7')).toMatch(/bandit$/i);
     // humanoids without a figure preset keep their plain name
-    expect(individualName({ name: 'Gnoll', type: 'humanoid (gnoll)' }, 'en-1')).toBe('Gnoll');
+    expect(individualName({ name: 'Kuo-toa', type: 'humanoid (kuo-toa)' }, 'en-1')).toBe('Kuo-toa');
   });
   it('every creature on a map gets its own name – no “Wolf 3”', () => {
     let st = createDemoState({ radius: 8, seed: 2 });

@@ -125,6 +125,7 @@ describe('API: spells, reactions, features', () => {
     scene = ((await request('gm', 'scenes', { action: 'publish', id: created.scene.id, revision: created.scene.revision, map: m })).body as { scene: SceneDefinition }).scene;
     const ps = ((await request('gm', 'scene-runtime')).body as { players: Array<{ userId: string; revision: number }> }).players;
     await request('gm', 'scene-runtime', { sceneId: scene.id, targets: [ps.find((p) => p.userId === user('hannah').userId)!], requestId: crypto.randomUUID() });
+    await request('gm', 'scene-turn', { action: 'startInitiative', sceneId: scene.id }); // APEX 3.3: arriving alone starts no fight
     sinna = user('hannah').tokenIds[0];
     me = ((await request('hannah', 'state')).body as PlayerPayload).scene!.motion!.tokens.find((t) => t.tokenId === sinna)!;
   });

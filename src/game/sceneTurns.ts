@@ -92,6 +92,8 @@ export function endTurn(prev: GameState, sceneId: string, encounterId: string, t
       return { ok: true, state, message: `${name} is done – waiting for ${open.filter((id) => id !== mine).map((id) => e.participants.find((p) => p.id === id)?.name).join(' & ')}.` };
     }
   }
+  // APEX 3.3: the surprise of the first round is over after the lost turn
+  for (const id of block) { const list = state.sceneEffects?.[sceneId]?.[id]; if (list?.some((x) => x.key === 'surprised')) state.sceneEffects![sceneId][id] = list.filter((x) => x.key !== 'surprised'); }
   enc.turnIndex += Math.max(1, block.length);
   if (enc.turnIndex >= enc.participants.length) { enc.turnIndex = 0; enc.round++; }
   enc.turnSerial = (enc.turnSerial ?? 0) + 1;
@@ -131,6 +133,8 @@ export function endInitiative(prev: GameState, sceneId: string): Result {
   const state = structuredClone(prev);
   const enc = state.sceneEncounters![sceneId];
   enc.status = 'ended';
+  // APEX 3.3: whoever is still alive keeps the peace until somebody strikes again
+  for (const x of state.sceneEnemies?.[sceneId] ?? []) if (!x.defeated) x.calm = true;
   enc.version++;
   enc.turnSerial = (enc.turnSerial ?? 0) + 1;
   for (const id of Object.keys(state.sceneReadied?.[sceneId] ?? {})) dropReadied(state, sceneId, id);

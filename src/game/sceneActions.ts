@@ -66,10 +66,12 @@ export interface TurnBudget {
 export const pcActor = (tokenId: string) => `pc-${tokenId}`;
 export const npcActor = (npcId: string) => `npc-${npcId}`;
 
-export function budgetOf(e: Pick<SceneEncounter, 'economy' | 'turnSerial'> | null, actor: string): TurnBudget {
+export function budgetOf(e: (Pick<SceneEncounter, 'economy' | 'turnSerial'> & Partial<Pick<SceneEncounter, 'opened' | 'round'>>) | null, actor: string): TurnBudget {
   const serial = e?.turnSerial ?? 0;
   const b = e?.economy?.[actor];
-  return b && b.serial === serial ? b : { serial };
+  if (b && b.serial === serial) return b;
+  // APEX 3.3: the strike that opened the fight was this creature's action of the first round
+  return e?.opened === actor && e.round === 1 ? { serial, action: true, attackAction: true, attacks: 1, last: 'opening strike' } : { serial };
 }
 export const reactionUsed = (e: Pick<SceneEncounter, 'reactions'> | null, actor: string) => !!e?.reactions?.[actor];
 /**

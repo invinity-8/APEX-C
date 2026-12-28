@@ -1,4 +1,5 @@
 import { parseMap, regionMilesPerHour, type MapNode } from '../campaign/maps.js';
+import { afterMove, tense } from './alertness.js';
 import { movementCost, snappedPoint } from '../campaign/sceneMovement.js';
 import type { AuthUser, Repo } from './repo.js';
 import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, visionFor } from './sceneLocal.js';
@@ -150,8 +151,14 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   }
   if (result.ok && athletics.lines.length) await mutateState(user, repo, (s) => { const st = structuredClone(s); for (const l of athletics.lines) logCombat(st, scene.id, l); return st; });
   const fell = result.ok && athletics.fell ? ' ' + await hazardHarm(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, athletics.fell) : '';
+  // APEX 3.3 – outside initiative the enemies look and listen (and the character hears them)
+  let alarm = '';
+  if (result.ok && category === 'battle' && map.hex && (v.action === 'move' || v.action === 'place') && !stop && tense(state!.state, scene.id)) {
+    const walked = v.action === 'move' ? hexMovementCost(map, start, to, air?.mode) : null;
+    alarm = await afterMove(user, repo, scene, map, { kind: 'pc', id: token.id }, walked?.ok ? (athletics.stop !== null ? walked.path.slice(0, Math.max(1, athletics.stop)) : walked.path) : [hexAt(map, dest)]);
+  }
   const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}` : '';
-  const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText ? `Movement saved.${checksText}${jumped}` : undefined;
+  const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText || alarm ? `Movement saved.${checksText}${jumped}${alarm ? ` ${alarm}` : ''}` : undefined;
   return { status: result.ok ? 200 : 409, body: { ...result, ...(message ? { message, ...(stop ? { paused: true } : {}) } : {}), ...(result.ok ? { position: dest, spent: mv.spent + cost, allowance: mv.allowance, hourlyMilesAtBaseSpeed: scene.category === 'region' ? regionMilesPerHour(token.speedFt ?? 30) : undefined } : {}) } };
 }
 

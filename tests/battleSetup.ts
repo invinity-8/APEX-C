@@ -60,6 +60,7 @@ export async function battleSetup(cid: string, edit: (map: SceneMap) => SceneMap
   const scene = ((await request('gm', 'scenes', { action: 'publish', id: created.scene.id, revision: created.scene.revision, map })).body as { scene: SceneDefinition }).scene;
   const players = ((await request('gm', 'scene-runtime')).body as { players: Array<{ userId: string; revision: number }> }).players;
   await request('gm', 'scene-runtime', { sceneId: scene.id, targets: [players.find((p) => p.userId === user('hannah').userId)!], requestId: crypto.randomUUID() });
+  await request('gm', 'scene-turn', { action: 'startInitiative', sceneId: scene.id }); // APEX 3.3: arriving alone starts no fight
   const hero = user('hannah').tokenIds[0];
   const st = () => repo.states.get(cid)!.state;
   const view = async (): Promise<SceneSnapshot> => ((await request('hannah', 'state')).body as PlayerPayload).scene!;

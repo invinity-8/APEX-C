@@ -102,7 +102,7 @@ describe('APEX 2.10 – creatures rebuilt on the kit', () => {
     expect(byId('pseudodragon').creature?.kind).toBe('pseudodragon');
   });
   it('every non-humanoid stat block that is not undead or a true giant has a creature model', () => {
-    const missing = BUILTIN_BESTIARY.filter((b) => !/humanoid|undead/i.test(b.type) && !/fire giant|frost giant|hill giant/i.test(b.name) && !b.look && !(b.creature ?? creatureFor(`${b.name} ${b.type}`))).map((b) => b.name);
+    const missing = BUILTIN_BESTIARY.filter((b) => !/humanoid|undead/i.test(b.type) && !/(fire|frost|hill|stone|cloud|storm) giant|^oni$/i.test(b.name) && !b.look && !(b.creature ?? creatureFor(`${b.name} ${b.type}`))).map((b) => b.name);
     expect(missing).toEqual([]);
   });
 });

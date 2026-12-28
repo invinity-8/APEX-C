@@ -37,10 +37,12 @@ import { addEnemy, enemyCarriesLight, setEnemyLight, setEnemySex, torchesOf, ene
 import { activeEncounter } from '../game/sceneTurns.js';
 import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup } from '../campaign/hexScene.js';
 import { continuePcMove, placePc } from './sceneMotion.js';
+import { afterMove, afterStrike, alertOf, alertRequest, listen, tense } from './alertness.js';
+import { NEAR_LABEL, TEMPERS, nearness, type Heard } from '../game/alertness.js';
 import { consumeReady, prepareReady, readyOffer, readyOnAttack, readyOnMove, releaseReady } from './readyAction.js';
 import type { ReadiedAction } from '../game/ready.js';
 import { lineOfSight, sightRules } from '../campaign/hexVision.js';
-import { distance, hexKey } from '../game/hex.js';
+import { distance, hexKey, type Axial } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
 import { battleFeatures, inspirationDie, rageDamage, spendUse } from '../game/classFeatures.js';
 import { findBeast } from '../game/beastCatalog.js';
@@ -386,11 +388,63 @@ export async function placeArrivals(user: AuthUser, repo: Repo, sceneId: string)
   return crowded ? 'The arrival area is full – some characters share the spawn hex. Place them by hand.' : undefined;
 }
 
+/** Everybody on the battle map rolls: characters, enemies and allies. `surprised` ones lose their first turn (APEX 3.3). */
+export async function beginInitiative(user: AuthUser, repo: Repo, scene: Scene, how: { text?: string; surprised?: string[]; opened?: string } = {}): Promise<SceneResult> {
+  const sceneId = scene.id;
+  if (scene.category !== 'battle') return { status: 400, body: { error: 'Initiative runs on battle maps.' } };
+  const entries = await rollFor(user, repo, sceneId);
+  if (!entries.length) return { status: 409, body: { error: 'No characters are assigned to this battle map.' } };
+  const encounterId = crypto.randomUUID();
+  const enemyRolls = new Map<string, number>();
+  return mutate(user, repo, (s) => {
+    const fresh = s.sceneEncounters?.[sceneId]?.status !== 'active';
+    if (!fresh && how.text) return { ok: true, state: s }; // somebody else started it a moment ago
+    const r = joinInitiative(s, sceneId, encounterId, entries);
+    if (!r.ok) return r;
+    // Living enemies on the map roll as well.
+    const st = r.state === s ? structuredClone(s) : r.state;
+    // APEX 2.9: a new fight starts with fresh nerves; APEX 3.3: and nobody listens for steps any more
+    if (fresh) { for (const enemy of enemiesOf(st, sceneId)) { delete enemy.morale; delete enemy.calm; } if (st.sceneAlert?.[sceneId]) st.sceneAlert = { ...st.sceneAlert, [sceneId]: st.sceneAlert[sceneId].off ? { off: true } : {} }; }
+    const e = st.sceneEncounters?.[sceneId];
+    if (e?.status === 'active') {
+      for (const enemy of enemiesOf(st, sceneId).filter((x) => !x.defeated && !e.participants.some((p) => p.id === `npc-${x.id}`))) {
+        if (!enemyRolls.has(enemy.id)) enemyRolls.set(enemy.id, d20());
+        const activeId = e.participants[e.turnIndex]?.id;
+        e.participants = orderParticipants([...e.participants, { id: `npc-${enemy.id}`, name: enemy.name, initiative: enemyRolls.get(enemy.id)! + enemy.init, bonus: enemy.init, visible: true }]);
+        e.turnIndex = Math.max(0, e.participants.findIndex((p) => p.id === activeId));
+      }
+      if (fresh) {
+        // a fight that starts now starts with the highest roll, not with the first character
+        e.turnIndex = 0;
+        if (how.opened) e.opened = how.opened;
+        const names: string[] = [];
+        for (const id of how.surprised ?? []) { const p = e.participants.find((x) => x.id === id); if (!p) continue; names.push(p.name); addEffect(st, sceneId, id, { id: `fx-${crypto.randomUUID().slice(0, 8)}`, name: 'Surprised', key: 'surprised', mods: { incapacitated: true, speedZero: true }, note: 'Cannot move, act or react until its first turn is over.' }); }
+        if (how.text) logCombat(st, sceneId, `⚔ ${how.text}${names.length ? ` Surprised: ${names.join(', ')}.` : ''}`);
+      }
+    }
+    return { ok: true, state: st, message: how.text ?? r.message ?? 'Initiative rolled.' };
+  });
+}
+/** APEX 3.3 – a fight breaks out by itself. Returns the text for the one who caused it. */
+export async function startFight(user: AuthUser, repo: Repo, scene: Scene, how: { text: string; surprised?: string[]; opened?: string }): Promise<string> {
+  const r = await beginInitiative(user, repo, scene, how);
+  return r.status === 200 && (r.body as { message?: string }).message ? `⚔ ${how.text}` : '';
+}
+
 /** Called after a successful transfer to a battle map. Returns a short status line. */
 export async function initiativeForArrivals(user: AuthUser, repo: Repo, sceneId: string, userIds: string[]): Promise<string | undefined> {
+  if (!userIds.length) return undefined;
+  const now = (await repo.loadState(user.campaignId))?.state;
+  if (now && !activeEncounter(now, sceneId)) {
+    // APEX 3.3: nobody fights yet – free movement until an enemy notices the party (or the GM starts initiative)
+    const scene = await repo.sceneRuntime!.scene(user.campaignId, sceneId), map = scene && parseMap(scene.published_metadata);
+    if (!scene || !map?.hex || !tense(now, sceneId)) return undefined;
+    const ctx = await sceneContext(repo, user.campaignId, now), here = await ctx.pcs!(sceneId, map);
+    for (const p of here) { const text = await afterMove(user, repo, scene, map, { kind: 'pc', id: p.tokenId }, [hexAt(map, p)]); if (text) return text; }
+    return undefined;
+  }
   const entries = await rollFor(user, repo, sceneId, userIds);
   if (!entries.length) return undefined;
-  if (!userIds.length) return undefined;
   const encounterId = crypto.randomUUID();
   const r = await mutate(user, repo, (s) => joinInitiative(s, sceneId, encounterId, entries));
   return r.status === 200 ? ((r.body as { message?: string }).message ?? undefined) : undefined;
@@ -598,32 +652,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
       return { ok: true, state: st, message: text };
     });
   }
-  if (v.action === 'startInitiative') {
-    if (scene.category !== 'battle') return { status: 400, body: { error: 'Initiative runs on battle maps.' } };
-    const entries = await rollFor(user, repo, sceneId);
-    if (!entries.length) return { status: 409, body: { error: 'No characters are assigned to this battle map.' } };
-    const encounterId = crypto.randomUUID();
-    const enemyRolls = new Map<string, number>();
-    return mutate(user, repo, (s) => {
-      const fresh = s.sceneEncounters?.[sceneId]?.status !== 'active';
-      const r = joinInitiative(s, sceneId, encounterId, entries);
-      if (!r.ok) return r;
-      // Living enemies on the map roll as well.
-      const st = r.state === s ? structuredClone(s) : r.state;
-      // APEX 2.9: a new fight starts with fresh nerves
-      if (fresh) for (const enemy of enemiesOf(st, sceneId)) delete enemy.morale;
-      const e = st.sceneEncounters?.[sceneId];
-      if (e?.status === 'active') {
-        for (const enemy of enemiesOf(st, sceneId).filter((x) => !x.defeated && !e.participants.some((p) => p.id === `npc-${x.id}`))) {
-          if (!enemyRolls.has(enemy.id)) enemyRolls.set(enemy.id, d20());
-          const activeId = e.participants[e.turnIndex]?.id;
-          e.participants = orderParticipants([...e.participants, { id: `npc-${enemy.id}`, name: enemy.name, initiative: enemyRolls.get(enemy.id)! + enemy.init, bonus: enemy.init, visible: true }]);
-          e.turnIndex = Math.max(0, e.participants.findIndex((p) => p.id === activeId));
-        }
-      }
-      return { ok: true, state: st, message: r.message ?? 'Initiative rolled.' };
-    });
-  }
+  if (v.action === 'startInitiative') return beginInitiative(user, repo, scene);
+  if (v.action === 'alert') return alertRequest(user, repo, sceneId, v, TEMPERS);
   if (v.action === 'endInitiative') return mutate(user, repo, (s) => endInitiative(s, sceneId));
   if (v.action === 'clock') {
     if (!Number.isSafeInteger(v.expectedVersion)) return { status: 400, body: { error: 'Invalid version.' } };
@@ -949,7 +979,8 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     const row = await repo.loadSheet(user.campaignId, attacker.tokenId);
     await repo.saveSheet(user.campaignId, attacker.tokenId, spendSlot(sheet, extras.smiteSlot), row?.version ?? 0, user.id);
   }
-  return mutate(user, repo, (s) => {
+  const calm = !asReaction && !activeEncounter(ctx.state, scene.id), wasHidden = !!hiddenOf(ctx.state, scene.id, actorOf(attacker));
+  const done = await mutate(user, repo, (s) => {
     const st = r.apply(s);
     const err = useEconomy(st.sceneEncounters?.[scene.id]?.status === 'active' ? st.sceneEncounters[scene.id] : null, actorOf(attacker), econ, { gm: user.role === 'gm', attacksAllowed: allowed, haste: econ === 'attack' && hasted(st, scene.id, actorOf(attacker)) });
     if (err) return { ok: false, error: err };
@@ -984,9 +1015,17 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     if (st.sceneEncounters?.[scene.id]) st.sceneEncounters[scene.id].version++;
     return { ok: true, state: st, message: r.text + thrown };
   });
+  return calm ? opening(user, repo, scene, map, attacker, wasHidden, done) : done;
 }
 
 export type Scene = NonNullable<Awaited<ReturnType<NonNullable<Repo['sceneRuntime']>['scene']>>>;
+
+/** APEX 3.3 – a blow outside initiative starts the fight. */
+async function opening(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, who: Side, wasHidden: boolean, done: SceneResult): Promise<SceneResult> {
+  if (done.status !== 200 || scene.category !== 'battle') return done;
+  const text = await afterStrike(user, repo, scene, map, who.kind === 'pc' ? { kind: 'pc', id: who.tokenId } : { kind: 'npc', id: who.id }, wasHidden);
+  return text ? { ...done, body: { ...(done.body as object), message: `${(done.body as { message?: string }).message ?? ''} ${text}`.trim() } } : done;
+}
 
 /** Old request shape: a character attacks an enemy. */
 async function attackRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
@@ -1024,7 +1063,7 @@ async function standardRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   if (!STANDARD_ACTIONS.some((a) => a.id === v.act)) return { status: 400, body: { error: 'Unknown action.' } };
   if (v.act === 'hide') return hideRequest(user, repo, scene, { actor: v.actor, viaBonus });
   // Search: an active Perception check finds hidden opponents in sight
-  let search: { lines: string[]; found: string[] } | null = null;
+  let search: Awaited<ReturnType<typeof searchFor>> | null = null;
   if (v.act === 'search') {
     const map = parseMap(scene.published_metadata);
     const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
@@ -1033,7 +1072,11 @@ async function standardRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   return mutate(user, repo, (s) => {
     let r = takeStandardAction(s, scene.id, actorOf(actor), nameOf(s, scene.id, actor), v.act as StandardAction, viaBonus, user.role === 'gm', hasted(s, scene.id, actorOf(actor)));
     if (!r.ok && search && !activeEncounter(s, scene.id)) r = { ok: true, state: structuredClone(s) }; // searching is free outside initiative
-    if (r.ok && search) { for (const a of search.found) reveal(r.state, scene.id, a); r.message = search.lines.join(' '); }
+    if (r.ok && search) {
+      for (const a of search.found) reveal(r.state, scene.id, a);
+      r.message = search.lines.join(' ');
+      if (actor.kind === 'pc' && !activeEncounter(r.state, scene.id)) { const a = alertOf(r.state, scene.id); r.state.sceneAlert = { ...(r.state.sceneAlert ?? {}), [scene.id]: { ...a, heard: [...(a.heard ?? []).filter((h) => h.by !== actor.tokenId || !search.heard.some((x) => x.from === h.from)), ...search.heard].slice(-60) } }; }
+    }
     if (r.ok && r.message) logCombat(r.state, scene.id, r.message);
     if (r.ok) pushFx(r.state, scene.id, [{ kind: 'act', from: actorOf(actor), to: actorOf(actor), label: STANDARD_ACTIONS.find((a) => a.id === v.act)?.label ?? String(v.act), element: 'arcane' }]);
     return r;
@@ -1248,7 +1291,11 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     } else if (there[0]) lines.push(`Target: ${there[0].name}.`);
   }
   const text = lines.join(' ');
-  return mutate(user, repo, (s) => {
+  // APEX 3.3 – a spell that harms or binds an enemy outside initiative is the first blow
+  const calm = !held && !activeEncounter(ctx.state, scene.id), wasHidden = !!hiddenOf(ctx.state, scene.id, casterActor);
+  const strain = (st: GameState) => new Map(enemiesOf(st, scene.id).filter((x) => x.side !== 'ally').map((x) => [x.id, x.hp + (x.tempHp ?? 0) - 1000 * effectsOf(st, scene.id, npcActor(x.id)).length]));
+  let struck = targets.some((t) => t.kind === 'npc' && ctx.state && enemiesOf(ctx.state, scene.id).some((x) => x.id === t.id && x.side !== 'ally')) && plan.mode !== undefined;
+  const done = await mutate(user, repo, (s) => {
     let st = structuredClone(s);
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, casterActor, kind, { gm: user.role === 'gm' });
@@ -1264,8 +1311,10 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') { spend(enc, casterActor, { last: 'spell' }); enc.version++; }
     logCombat(st, scene.id, lines.join(' '));
+    if (calm) { const was = strain(s); for (const [id, n] of strain(st)) if (n < (was.get(id) ?? n)) struck = true; }
     return { ok: true, state: st, message: text };
   });
+  return calm && struck ? opening(user, repo, scene, map, caster, wasHidden, done) : done;
 }
 
 function rollDice(d: { count: number; sides: number; mod: number }) {
@@ -1376,6 +1425,8 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   });
   if (moved.status === 200 && athletics.fell) { const t = await hazardHarm(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.fell); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   if (moved.status === 200) for (const ft of drops) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, ft, 'jumps down a cliff'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
+  // APEX 3.3 – outside initiative the characters may hear it, and it may notice them
+  if (moved.status === 200 && !e && npc.side !== 'ally') { const t = await afterMove(user, repo, scene, map, { kind: 'npc', id: npc.id }, [hexAt(map, dest)]); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   return moved;
 }
 
@@ -1929,18 +1980,22 @@ async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
 }
 
 /** Search: an active Wisdom (Perception) check against every hidden opponent in sight; found ones are revealed. */
-export async function searchFor(ctx: Ctx, map: SceneMap, searcher: Side): Promise<{ lines: string[]; found: string[] }> {
+export async function searchFor(ctx: Ctx, map: SceneMap, searcher: Side): Promise<{ lines: string[]; found: string[]; heard: Heard[] }> {
   const state = ctx.state!, sceneId = ctx.sceneId!;
   const figures = await battleFigures(ctx, sceneId, map);
   const me = positionOf(figures, searcher);
-  if (!me) return { lines: [], found: [] };
+  if (!me) return { lines: [], found: [], heard: [] };
   let bonus = 0;
   if (searcher.kind === 'pc') bonus = pcPerception(await sheetOf(ctx, searcher.tokenId));
   else { const e = enemiesOf(state, sceneId).find((x) => x.id === searcher.id); if (e) bonus = npcPerception(state, e); }
   const d = die(20), total = d + bonus;
   const hidden = figures.filter((f) => f.side !== me.side && !f.down && hiddenOf(state, sceneId, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)));
   const found = hidden.filter((f) => (hiddenOf(state, sceneId, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))!.value ?? 0) <= total && inReach(map, me, f, 600).ok);
-  return { lines: [`${me.name} searches: Perception d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total}${found.length ? ` – finds ${found.map((f) => f.name).join(', ')}` : ' – finds nothing'}.`], found: found.map((f) => (f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))) };
+  // APEX 3.3 – what it cannot see it may still hear (outside initiative): only a direction, never who or where exactly
+  const rules = sightRules(map), sees = (a: Axial, b: Axial) => lineOfSight(a, b, rules.blocks, rules.height), unseen = figures.filter((f) => f.kind === 'npc' && f.side !== me.side && !f.down && !found.includes(f) && (!sees(hexAt(map, me), hexAt(map, f)) || hidden.includes(f)));
+  const heard = searcher.kind === 'pc' && !activeEncounter(state, sceneId) ? listen(state, sceneId, map, searcher.tokenId, hexAt(map, me), total, enemiesOf(state, sceneId).filter((e) => unseen.some((f) => f.id === e.id)), sees, true) : [];
+  const ears = heard.length ? ` – hears something (${heard.sort((a, b) => a.ft - b.ft).slice(0, 2).map((h) => `${h.sound}, ${NEAR_LABEL[nearness(h.ft)]}`).join('; ')})` : '';
+  return { lines: [`${me.name} searches: Perception d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total}${found.length ? ` – finds ${found.map((f) => f.name).join(', ')}` : heard.length ? '' : ' – finds nothing'}${ears}.`], found: found.map((f) => (f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))), heard };
 }
 
 // ---------------------------------------------------------------- enemy AI (APEX 2.7)

@@ -111,6 +111,7 @@ describe('API: battle actions', () => {
     const scene = ((await request('gm', 'scenes', { action: 'publish', id: created.scene.id, revision: created.scene.revision, map: m })).body as { scene: SceneDefinition }).scene;
     const ps = ((await request('gm', 'scene-runtime')).body as { players: Array<{ userId: string; revision: number }> }).players;
     expect((await request('gm', 'scene-runtime', { sceneId: scene.id, targets: [ps.find((p) => p.userId === user('hannah').userId)!], requestId: crypto.randomUUID() })).status).toBe(200);
+    await request('gm', 'scene-turn', { action: 'startInitiative', sceneId: scene.id }); // APEX 3.3: arriving alone starts no fight
     const sinna = user('hannah').tokenIds[0];
     expect((await request('hannah', 'sheet', { action: 'save', tokenId: sinna, sheet: caster(), expectedVersion: 0 })).status).toBe(200);
     const view = async () => ((await request('hannah', 'state')).body as PlayerPayload).scene!;

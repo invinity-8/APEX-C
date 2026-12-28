@@ -150,12 +150,15 @@ describe('API: battle map turns, region days, fog of war', () => {
     }
   });
 
-  it('arrival starts initiative; only the active player moves, End turn passes on, the GM can free movement', async () => {
+  it('arrival means free movement; in initiative only the active player moves, End turn passes on, the GM can free movement', async () => {
     const { scene, map } = await publish('battle');
     const spawn = map.nodes.find((n) => n.kind === 'spawn')!;
     const assigned = await assign(scene.id);
     expect(assigned.status).toBe(200);
-    expect((assigned.body as { initiative?: string }).initiative).toMatch(/Initiative rolled/);
+    // APEX 3.3: nobody fights yet – the GM (or an enemy that notices the party) starts initiative
+    expect((assigned.body as { initiative?: string }).initiative).toBeUndefined();
+    expect(repo.states.get(cid)!.state.sceneEncounters?.[scene.id]).toBeUndefined();
+    expect(((await request('gm', 'scene-turn', { action: 'startInitiative', sceneId: scene.id })).body as { message: string }).message).toMatch(/Initiative rolled/);
     const enc = repo.states.get(cid)!.state.sceneEncounters![scene.id];
     expect(enc.status).toBe('active');
     expect(enc.participants).toHaveLength(2);
