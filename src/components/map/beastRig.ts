@@ -33,7 +33,9 @@ export function parseBeasts(buf: ArrayBuffer): Record<string, BaseBeast> {
     const bind = b.bind.map((m) => new THREE.Matrix4().fromArray(m)), position = arr(Float32Array, b.position), joints = arr(Uint8Array, b.joints), weights = arr(Uint8Array, b.weights), index = arr(Uint16Array, b.index), slot = arr(Uint8Array, b.slot);
     const count = position.length / 3, main = new Uint8Array(count);
     for (let i = 0; i < count; i++) { let best = 0; for (let k = 1; k < 4; k++) if (weights[i * 4 + k] > weights[i * 4 + best]) best = k; main[i] = joints[i * 4 + best]; }
-    return [id, { names: b.bones.map((x) => x.name), parents: b.bones.map((x) => x.parent), bind, inv: bind.map((m) => m.clone().invert()), slots: b.slots.map((s) => ({ part: slotOf(id, s.name), color: s.color })), position, normal: Float32Array.from(arr(Int8Array, b.normal), (x) => x / 127), joints, weights, slot, index, main, clips: Object.fromEntries(Object.entries(b.clips).map(([k, c]) => [k, { frames: c.frames, duration: c.duration, rot: arr(Int16Array, c.rot), hip: arr(Float32Array, c.hip) }])) } satisfies BaseBeast];
+    const made = { names: b.bones.map((x) => x.name), parents: b.bones.map((x) => x.parent), bind, inv: bind.map((m) => m.clone().invert()), slots: b.slots.map((s) => ({ part: slotOf(id, s.name), color: s.color })), position, normal: Float32Array.from(arr(Int8Array, b.normal), (x) => x / 127), joints, weights, slot, index, main, clips: Object.fromEntries(Object.entries(b.clips).map(([k, c]) => [k, { frames: c.frames, duration: c.duration, rot: arr(Int16Array, c.rot), hip: arr(Float32Array, c.hip) }])) } as BaseBeast;
+    if (!made.clips.walk && id !== 'frog') made.clips = { ...selfMade(made), ...made.clips };
+    return [id, made];
   }));
 }
 export const setBeasts = (b: Record<string, BaseBeast> | null) => { bases = b; state = b ? 'done' : 'none'; };
@@ -53,7 +55,7 @@ const regionOf = (n: string): Region => (/^Ear/.test(n) ? 'ear' : /^Head/.test(n
 /** Bones of a region in a base, for attaching things. */
 export interface Built { at: (bone: string) => THREE.Vector3; box: (r: Region | RegExp) => THREE.Box3; fix: (o: THREE.Object3D, bone: string) => void; hang: (o: THREE.Object3D, bone: string, rest?: (o: THREE.Object3D) => void) => void; /** the front third of the head */ muzzle: () => THREE.Box3; bone: (re: RegExp) => string; colour: (s: Slot) => string; length: number; seed: number; copy: (re: RegExp, move: THREE.Matrix4) => void; wings: THREE.Group[]; variant?: CreatureVariant }
 
-interface Pattern { meshes: Array<[THREE.BufferGeometry, THREE.Material]>; bind: THREE.Matrix4[]; inverse: THREE.Matrix4[]; parents: number[]; names: string[]; clips: Record<string, Clip>; hip0: number; scale: number; height: number; head: THREE.Vector3; seat: THREE.Vector3; hung: Array<{ make: (air: boolean) => THREE.Object3D; bone: number }> }
+interface Pattern { meshes: Array<[THREE.BufferGeometry, THREE.Material]>; bind: THREE.Matrix4[]; inverse: THREE.Matrix4[]; parents: number[]; names: string[]; clips: Record<string, Clip>; at0: THREE.Vector3; hip0: number; scale: number; height: number; head: THREE.Vector3; seat: THREE.Vector3; hung: Array<{ make: (air: boolean) => THREE.Object3D; bone: number }> }
 const patterns = new Map<string, Pattern>();
 
 const S0: Shape = {};
@@ -129,12 +131,23 @@ function make(sp: Species, v: CreatureVariant | undefined, seed: number): Patter
   // the length without the tail sets the scale: a long-tailed cat is not a small cat
   const b1 = box(/^(?!Tail)/), len = b1.max.z - b1.min.z, vs = v === 'young' ? 0.58 : v === 'female' ? 0.93 : 1, scale = ((sp.len ?? 1.3) / len) * vs;
   const hb = box('head'), tb = box('body');
-  return { meshes, bind, inverse, parents: B.parents, names: B.names, clips: aliases(turned.size ? bent(B.clips, n, turned) : B.clips), hip0: B.bind[0].elements[13], scale, height: Math.max(height, hb.max.y), head: hb.getCenter(new THREE.Vector3()), seat: new THREE.Vector3(0, tb.max.y, tb.getCenter(new THREE.Vector3()).z + 0.03), hung };
+  return { meshes, bind, inverse, parents: B.parents, names: B.names, clips: aliases(turned.size ? bent(B.clips, n, turned) : B.clips), at0: new THREE.Vector3().setFromMatrixPosition(B.bind[0]), hip0: B.bind[0].elements[13] || 1, scale, height: Math.max(height, hb.max.y), head: hb.getCenter(new THREE.Vector3()), seat: new THREE.Vector3(0, tb.max.y, tb.getCenter(new THREE.Vector3()).z + 0.03), hung };
 }
 /** The clips with some joints held differently (a raised neck): the same turn in front of every frame. */
 function bent(c: Record<string, Clip>, bones: number, turned: Map<number, THREE.Quaternion>): Record<string, Clip> {
   const q = new THREE.Quaternion();
   return Object.fromEntries(Object.entries(c).map(([k, x]) => { const rot = x.rot.slice(); for (const [i, r] of turned) for (let f = 0; f < x.frames; f++) { const o = (f * bones + i) * 4; q.set(rot[o] / 32767, rot[o + 1] / 32767, rot[o + 2] / 32767, rot[o + 3] / 32767).premultiply(r); q.toArray().forEach((v, j) => { rot[o + j] = Math.round(v * 32767); }); } return [k, { ...x, rot }]; }));
+}
+/** Steps and a fall for the few bodies whose file has none (pig, sheep, pug): the resting pose with swinging legs. */
+function selfMade(b: Pick<BaseBeast, 'names' | 'parents' | 'bind' | 'inv' | 'clips'>): Record<string, Clip> {
+  const n = b.names.length, X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), base = b.clips.idle, p0 = new THREE.Vector3().setFromMatrixPosition(b.bind[0]);
+  const clip = (frames: number, duration: number, turn: (name: string, u: number) => [THREE.Vector3, number] | null, body: (u: number) => [number, number, number]): Clip => {
+    const rot = new Int16Array(frames * n * 4), hip = new Float32Array(frames * 3), q = new THREE.Quaternion(), pw = new THREE.Quaternion();
+    for (let f = 0; f < frames; f++) { const u = f / (frames - 1); for (let i = 0; i < n; i++) { const o = i * 4; q.set(base.rot[o] / 32767, base.rot[o + 1] / 32767, base.rot[o + 2] / 32767, base.rot[o + 3] / 32767); const t = turn(b.names[i], u); if (t) { if (b.parents[i] < 0) pw.identity(); else pw.setFromRotationMatrix(b.bind[b.parents[i]]); q.premultiply(pw.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(t[0], t[1])).multiply(pw)); } q.toArray().forEach((v, j) => { rot[(f * n + i) * 4 + j] = Math.round(v * 32767); }); } const d = body(u); hip.set([p0.x + d[0], p0.y + d[1], p0.z + d[2]], f * 3); }
+    return { frames, duration, rot, hip };
+  };
+  const step = (amp: number) => (name: string, u: number): [THREE.Vector3, number] | null => { const m = /^(Front|Back)UpLeg([LR])/.exec(name), k = /^(Front|Back)LowLeg([LR])/.exec(name), a = (m ?? k); if (!a) return name === 'Head' ? [X, Math.sin(u * 12.57) * 0.05] : null; const ph = u * 6.283 + ((a[1] === 'Front') === (a[2] === 'L') ? 0 : Math.PI); return m ? [X, Math.sin(ph) * amp] : [X, Math.max(0, Math.cos(ph)) * amp * 0.8]; };
+  return { walk: clip(17, 0.95, step(0.42), (u) => [0, Math.abs(Math.sin(u * 6.283)) * 0.012, 0]), run: clip(13, 0.55, step(0.75), (u) => [0, Math.abs(Math.sin(u * 6.283)) * 0.05, 0]), death: clip(13, 0.9, (name, u) => { const e = Math.min(1, u * 1.15), k = e * e; return name === 'Body' ? [Z, k * 1.5] : /UpLeg/.test(name) ? [X, (/^Front/.test(name) ? -0.35 : 0.3) * k] : null; }, (u) => { const e = Math.min(1, u * 1.15), k = e * e; return [0, -k * (p0.y - 0.15), 0]; }) };
 }
 const shade = (c: string, k: number) => `#${new THREE.Color(c).multiplyScalar(k).getHexString()}`;
 /** The movement names the map uses for people, answered by the animal's own. */
@@ -158,7 +171,7 @@ export function buildBeast(kind: string, tint?: string, variant?: CreatureVarian
   for (const h of p.hung) { const o = h.make(airborne), hold = new THREE.Group(); hold.applyMatrix4(P.inverse[h.bone]); hold.add(o); bones[h.bone].add(hold); o.traverse((x) => { if (x.userData.flapZ) { x.userData.amp = airborne ? 0.55 : 0.06; wings.push(x); } }); }
   body.scale.setScalar(p.scale); const group = new THREE.Group(); group.add(body);
   const grazes = !!sp.graze, moves: RigFigure['moves'] = { idle: grazes && seed % 3 === 0 ? 'Graze' : seed % 2 ? 'Idle_LookAround_Loop' : 'Idle_Loop', guard: 'Idle_Loop', walk: 'Walk_Loop', strike: ['Bite', 'Bite', 'Kick'], shoot: 'Bite', cast: 'Bite' };
-  const mover = new Mover({ clips: p.clips } as never, bones, new THREE.Vector3().setFromMatrixPosition(p.bind[0]), p.hip0, moves.idle, new Map(), (seed % 97) / 97);
+  const mover = new Mover({ clips: p.clips, bodyAt: p.at0 } as never, bones, new THREE.Vector3().setFromMatrixPosition(p.bind[0]), p.hip0, moves.idle, new Map(), (seed % 97) / 97);
   group.updateMatrixWorld(true);
   const k = p.scale;
   return { group, height: p.height * k, wings, head: [p.head.x * k, p.head.y * k, p.head.z * k], seat: [0, p.seat.y * k, p.seat.z * k], mover, moves };

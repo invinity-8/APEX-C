@@ -45,10 +45,13 @@ export function figureLook(tk: SceneToken): FigureLook | null {
 }
 
 /** APEX 2.2 – the creature model of a figure: explicit, by wild-shape form, or by name/type (humanoids: none). */
+const ANIMAL_TYPE = /\b(beast|dragon|ooze|plant|swarm|tier|bestie)\b/i;
 export function figureCreature(tk: SceneToken): { kind: string; tint?: string; variant?: 'male' | 'female' | 'young' } | null {
   if (tk.vitals?.form) return creatureFor(tk.vitals.form);
   const e = tk.enemy;
-  if (!e || e.look) return null;
+  if (!e) return null;
+  // APEX 3.3: a drawn figure counts for people; an animal that was once given one stays an animal
+  if (e.look && !(ANIMAL_TYPE.test(e.breed ?? '') && !/humanoid/i.test(e.breed ?? '') && creatureFor(e.breed ?? ''))) return null;
   const c = e.creature ?? (/humanoid/i.test(e.breed ?? '') ? null : creatureFor(e.seed && e.breed ? e.breed : `${e.breed ?? ''} ${tk.name}`));
   return c ? creatureAsSex(c, e.sex, tk.tokenId) : null;
 }
@@ -85,7 +88,7 @@ export interface FigureParts { group: THREE.Group; card?: THREE.Object3D; wings?
 export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the land's colour (coats that blend in) */ tone?: string } = {}): FigureParts {
   const enemy = tk.enemy;
   const creatureId = figureCreature(tk);
-  const creature = creatureId ? buildCreature(creatureId.kind, creatureId.tint, (tk.alt ?? 0) > 0, creatureId.variant) : null;
+  const creature = creatureId ? buildCreature(creatureId.kind, creatureId.tint, (tk.alt ?? 0) > 0, creatureId.variant, hashText(enemy?.seed ?? tk.tokenId)) : null;
   // APEX 2.9: its own coat and markings (creatures placed since 2.9; dragons keep the colour their kind names)
   if (creature && enemy?.seed && enemy.breed && !(creatureId?.tint && creatureId.kind === 'dragon')) applyCoat(creature.group, individualOf(enemy.breed, enemy.seed, opts.tone));
   const look = creature ? null : figureLook(tk);
@@ -110,7 +113,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
     body.add(creature.group);
     wings = creature.wings;
     height = creature.height * scale;
-    animKind = creature.flies ? 'flyer' : 'creature';
+    animKind = creature.flies ? 'flyer' : 'creature'; mover = creature.mover; moves = creature.moves;
   } else if (look) {
     const riding = !!look.mount && look.mount !== 'none';
     const lp = buildLowPoly(look, hashText(enemy?.seed ?? tk.tokenId)); mover = lp.mover; moves = lp.moves;

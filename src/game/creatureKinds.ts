@@ -37,6 +37,11 @@ export function creatureFor(text: string): { kind: string; tint?: string; varian
     [/pseudodragon|pseudodrache|faerie dragon/, 'pseudodragon'], [/animated armou?r|belebte rüstung|helmed horror/, 'armor'],
     [/ettin/, 'ettin'], [/\btroll\b/, 'troll'], [/\bogre\b|oger\b/, 'ogre'],
     [/sab(er|re).?tooth|säbelzahn/, 'sabertooth'], [/weasel|wiesel|ferret|frettchen|stoat|marten|marder/, 'weasel'],
+    // APEX 3.3: relatives with a body of their own
+    [/\bworg/, 'worg'], [/war ?dog|kriegshund|war ?wolf/, 'wardog'], [/husky|sled dog|schlittenhund/, 'husky'], [/\bpug\b|\bmops\b/, 'pug'], [/mastiff|bulldog|dogge\b/, 'mastiff'], [/jackal|coyote|schakal|kojote/, 'jackal'],
+    [/snow leopard|schneeleopard/, 'snowleopard'], [/cheetah|gepard/, 'cheetah'], [/leopard|jaguar/, 'leopard'], [/lynx|luchs|bobcat/, 'lynx'], [/lioness|löwin/, 'lioness'], [/black bear|schwarzbär/, 'blackbear'],
+    [/moose|\belch/, 'moose'], [/\belk\b|wapiti/, 'elk'], [/\bdoe\b|\bhind\b|roe deer|\breh\b|ricke|hirschkuh|gazelle|antelope/, 'doe'], [/\bram\b|widder|bighorn/, 'ram'], [/alpaca|alpaka/, 'alpaca'], [/\bmule\b|maultier|pack animal|lasttier/, 'mule'],
+    [/wild horse|mustang|wildpferd/, 'wildhorse'], [/raptor|deinonychus|allosaur|dinosaurier\b/, 'raptor'], [/tyrannosaur|\bt ?rex\b/, 'trex'], [/triceratops|stegosaur|ankylosaur/, 'triceratops'], [/gorgon/, 'gorgon'], [/aurochs|auerochse|\bbull\b|\bstier\b/, 'bull'],
     [/three headed guard|giant three headed|dreiköpfiger wachhund|riesiger dreiköpfiger/, 'guarddog3'],
     [/wyvern|lindwurm/, 'wyvern'], [/\bdrake\b|drache ohne flügel/, 'drake'],
     [/dragon|wyrm|drache|drachen/, 'dragon', dragonTint],

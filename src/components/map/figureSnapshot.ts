@@ -8,6 +8,7 @@ import { buildCreature } from './creatures3d';
 import { applyCoat } from './coat3d';
 import { buildLowPoly } from './lowpoly';
 import { loadRig, rigData } from './figureRig';
+import { beastsReady, loadBeasts } from './beastRig';
 import { figureCreature, figureLook } from './world3d';
 import { individualOf } from '../../game/individual';
 
@@ -15,11 +16,11 @@ let renderer: THREE.WebGLRenderer | null = null;
 const cache = new Map<string, string | null>();
 
 /** Waits for the moving figures (at most a moment), so pictures show the same people as the map. */
-export const portraitsReady = () => new Promise<void>((ok) => { const t = setTimeout(ok, 2500); loadRig(() => { clearTimeout(t); ok(); }); });
+export const portraitsReady = () => new Promise<void>((ok) => { const t = setTimeout(ok, 2500); loadRig(() => loadBeasts(() => { clearTimeout(t); ok(); })); });
 
 export function figurePortrait(tk: SceneToken, tone?: string, size = 112): string | null {
   const e = tk.enemy;
-  const key = JSON.stringify([!!rigData(), e?.look, e?.breed, e?.creature, e?.seed ?? tk.tokenId, e?.sex, tk.name, tk.color, tone, size]);
+  const key = JSON.stringify([!!rigData(), beastsReady(), e?.look, e?.breed, e?.creature, e?.seed ?? tk.tokenId, e?.sex, tk.name, tk.color, tone, size]);
   if (cache.has(key)) return cache.get(key)!;
   let url: string | null = null;
   try {

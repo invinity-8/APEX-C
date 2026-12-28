@@ -32,7 +32,8 @@ import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { SceneFx } from '../../game/sceneFx';
 import { actIcon, FX_COLOR } from './CombatFx';
 import { masonry } from './propMats';
-import { loadRig, rigData } from './figureRig';
+import { loadRig, rigData, type Mover } from './figureRig';
+import { beastsReady, loadBeasts } from './beastRig';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { buildHouse, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
@@ -42,7 +43,8 @@ import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, 
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
 import { fromPixel } from '../../game/hex';
-import { sceneTone } from '../../game/individual';
+import { individualOf, sceneTone } from '../../game/individual';
+import { applyCoat } from './coat3d';
 import { SightFog } from './fog3d';
 import { edgeDetails, isThinWall, joinedProp } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
@@ -204,6 +206,8 @@ export default function HexScene3D(p: Props) {
   // APEX 3.2 – the plants and rocks arrive a moment later; the map is built again with them
   const [people, setPeople] = useState(() => !!rigData());
   useEffect(() => (people ? undefined : loadRig(() => setPeople(true))), [people]);
+  const [beasts, setBeasts] = useState(beastsReady());
+  useEffect(() => (beasts ? undefined : loadBeasts(() => setBeasts(true))), [beasts]);
   const [plants, setPlants] = useState(natureReady);
   useEffect(() => (plants ? undefined : loadNature(() => setPlants(true))), [plants]);
   const top = (k: HexKey) => BASE + height(k) * LEVEL;
@@ -681,13 +685,14 @@ export default function HexScene3D(p: Props) {
         const scale = sizeScale(f.size) * (f.size === 'tiny' ? 1.2 : 1);
         for (let i = 0; i < Math.min(12, n.count ?? 3); i++) {
           const roll = ((i * 37 + n.id.length * 11) % 10) / 10;
-          const model = buildCreature(n.species!, undefined, f.behaviour === 'fly', f.behaviour === 'fly' ? undefined : roll < 0.25 ? 'young' : roll < 0.6 ? 'female' : undefined);
+          const model = buildCreature(n.species === 'horse' ? 'wildhorse' : n.species === 'deer' && roll < 0.6 ? 'doe' : n.species!, undefined, f.behaviour === 'fly', f.behaviour === 'fly' ? undefined : roll < 0.25 ? 'young' : roll < 0.6 ? 'female' : undefined, i * 3 + 1);
           if (!model) break;
+          if (i) applyCoat(model.group, individualOf(n.species!, `${n.id}${i}`));
           model.group.scale.multiplyScalar(scale);
           const at = spots[(i * 7) % spots.length].clone().add(new THREE.Vector3((roll - 0.5) * 0.8, 0, (((i * 13) % 10) / 10 - 0.5) * 0.8));
           model.group.position.copy(at); model.group.rotation.y = roll * Math.PI * 2;
           t.dynamic.add(model.group);
-          anim.current.fauna.push({ obj: model.group, behaviour: f.behaviour, spots, home: spots[0].clone(), target: null, wait: roll * 4, phase: roll * 10, wings: model.wings });
+          anim.current.fauna.push({ obj: model.group, behaviour: f.behaviour, spots, home: spots[0].clone(), target: null, wait: roll * 4, phase: roll * 10, wings: model.wings, ...(model.mover ? { mover: model.mover } : {}) });
         }
         continue;
       }
@@ -738,7 +743,7 @@ export default function HexScene3D(p: Props) {
     if (!wait) { build(); return; }
     const timer = window.setTimeout(build, wait);
     return () => window.clearTimeout(timer);
-  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, nodesKey, plants]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, nodesKey, plants, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!p.map.hex) return;
@@ -768,7 +773,7 @@ export default function HexScene3D(p: Props) {
         const enemy = tk.enemy;
         const ringColor = tk.tokenId === p.selectedTokenId ? 0xf3dc9a : enemy ? (enemy.ally ? 0x7fb8ff : 0xb3261e) : 0xe8d4a6;
         // APEX 2.0: a true-scale standee (portrait) or miniature on a base
-        const key = JSON.stringify([lookKey(tk), ringColor, !!p.turnIds?.includes(tk.tokenId), p.phase, quality, sceneTone(p.map.palette), lift, people]);
+        const key = JSON.stringify([lookKey(tk), ringColor, !!p.turnIds?.includes(tk.tokenId), p.phase, quality, sceneTone(p.map.palette), lift, people, beasts]);
         const old = kept.get(tk.tokenId);
         kept.delete(tk.tokenId);
         const same = !!old && old.userData.key === key;
@@ -859,7 +864,7 @@ export default function HexScene3D(p: Props) {
     for (const c of kept.values()) discard(c);
     t.renderer.shadowMap.needsUpdate = true;
     redraw();
-  }, [tokenKey, height, p.phase, quality, people]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tokenKey, height, p.phase, quality, people, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 3.0: last-seen figures (grey) and things on the ground
   const groundLayer = useRef<GroundLayer | null>(null);
   const groundKey = JSON.stringify([(p.ghosts ?? []).map((x) => [x.token.tokenId, Math.round(x.token.x), Math.round(x.token.y), x.ago]), p.items ?? []]);
@@ -1479,7 +1484,7 @@ function stepMove(m: Move, now: number): boolean {
 }
 type Idle = { kind: string; body: THREE.Object3D; head?: THREE.Object3D; baseY: number; phase: number; hostile: boolean; yaw: number; rest: number; height: number; wings: THREE.Object3D[]; target?: number | null; /** APEX 2.4 – sneaking: 1 = crouched low */ crouch: number; crouchNow: number };
 const ALERT_RANGE = 5 * Math.sqrt(3) * 1.05; // ≈ 5 hexes (25 ft): closer opponents wake resting creatures
-type Critter = { obj: THREE.Object3D; behaviour: string; spots: THREE.Vector3[]; home: THREE.Vector3; target: THREE.Vector3 | null; wait: number; phase: number; wings: THREE.Object3D[]; last?: number };
+type Critter = { obj: THREE.Object3D; behaviour: string; spots: THREE.Vector3[]; home: THREE.Vector3; target: THREE.Vector3 | null; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
 /** Ambient animals: walk between spots and graze, hop, peck, prowl – or circle in the sky; shy away from figures. */
 function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
   for (const c of list) {
@@ -1496,10 +1501,11 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
     let near: THREE.Object3D | null = null, nd = 2.4;
     for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if (d < nd) { nd = d; near = tk; } }
     if (near && (!c.target || c.target.distanceTo(near.position) < 2.4)) { c.target = c.spots.reduce((b, sp) => (sp.distanceTo(near!.position) > b.distanceTo(near!.position) ? sp : b), c.spots[0]).clone(); c.wait = 0; }
+    if (c.mover) { c.mover.setLoop(c.target ? (near || c.behaviour === 'prowl' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : c.behaviour === 'graze' && Math.sin(sec * 0.13 + c.phase) > -0.2 ? 'Graze' : 'Idle_Loop', near ? 1.2 : 0.8, 0.35); c.mover.update(dt); }
     if (!c.target) {
       c.wait -= dt;
       // grazing / pecking: the body dips
-      o.rotation.x = c.behaviour === 'graze' ? 0.18 + Math.sin(sec * 2 + c.phase) * 0.05 : c.behaviour === 'peck' ? Math.max(0, Math.sin(sec * 6 + c.phase)) * 0.35 : 0;
+      o.rotation.x = c.mover ? 0 : c.behaviour === 'graze' ? 0.18 + Math.sin(sec * 2 + c.phase) * 0.05 : c.behaviour === 'peck' ? Math.max(0, Math.sin(sec * 6 + c.phase)) * 0.35 : 0;
       if (c.wait <= 0) { c.target = c.spots[Math.floor(((Math.sin(sec * 13.7 + c.phase) + 1) / 2) * c.spots.length) % c.spots.length].clone().add(new THREE.Vector3(Math.sin(c.phase * 3 + sec) * 0.5, 0, Math.cos(c.phase * 5 + sec) * 0.5)); }
       continue;
     }
@@ -1511,7 +1517,7 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
     const yaw = Math.atan2(to.x, to.z); let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * Math.min(1, dt * 6);
     o.position.addScaledVector(to.normalize(), Math.min(d, speed * dt));
     const ground = c.spots.reduce((b, sp) => (Math.hypot(sp.x - o.position.x, sp.z - o.position.z) < Math.hypot(b.x - o.position.x, b.z - o.position.z) ? sp : b), c.spots[0]).y;
-    o.position.y = ground + (c.behaviour === 'hop' ? Math.abs(Math.sin(sec * 9 + c.phase)) * 0.3 : 0);
+    o.position.y = ground + (c.behaviour === 'hop' && !c.mover ? Math.abs(Math.sin(sec * 9 + c.phase)) * 0.3 : 0);
   }
 }
 /** APEX 3.1 – a short pose of a figure: a lunge, the recoil of a shot, a raised spell, a flinch, a dodge. */

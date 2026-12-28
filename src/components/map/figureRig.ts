@@ -11,7 +11,7 @@ export const boneIndex = (n: BoneName) => BONES.indexOf(n);
 export interface RigBody { position: Float32Array; normal: Int8Array; joints: Uint8Array; weights: Uint8Array; index: Uint16Array; bind: THREE.Matrix4[]; hold: Record<'l' | 'r', THREE.Matrix4> }
 export interface Clip { frames: number; duration: number; rot: Int16Array; hip: Float32Array }
 interface Head { fps: number; bones: Array<{ name: string; parent: number }>; meshes: Record<string, Record<'position' | 'normal' | 'joints' | 'weights' | 'index', [number, number]> & { bind: number[][]; hold: Record<'l' | 'r', number[]> }>; clips: Record<string, { frames: number; duration: number; rot: [number, number]; hip: [number, number] }> }
-export interface RigData { parents: number[]; bodies: Record<'male' | 'female', RigBody>; clips: Record<string, Clip> }
+export interface RigData { /** APEX 3.3 – animals: the body bone moves by its distance from here instead of by leg length */ bodyAt?: THREE.Vector3; parents: number[]; bodies: Record<'male' | 'female', RigBody>; clips: Record<string, Clip> }
 
 export function parseRig(buf: ArrayBuffer): RigData {
   const v = new DataView(buf);
@@ -70,6 +70,6 @@ export class Mover {
     }
     // the hip goes up and down with the step, scaled to this figure's legs (sideways steps of the clip are left out)
     const s = this.rest.y / this.hip0, y = (c.hip[i * 3 + 1] + (c.hip[(i + 1) * 3 + 1] - c.hip[i * 3 + 1]) * k) * s, x = (c.hip[i * 3] + (c.hip[(i + 1) * 3] - c.hip[i * 3]) * k) * s, z = (c.hip[i * 3 + 2] + (c.hip[(i + 1) * 3 + 2] - c.hip[i * 3 + 2]) * k) * s;
-    va.set(x, y, z); if (this.fade) va.lerpVectors(this.fade.hip, va.clone(), e); this.bones[0].position.copy(va);
+    va.set(x, y, z); const o = this.rig.bodyAt; if (o) va.divideScalar(s || 1).sub(o).add(this.rest); if (this.fade) va.lerpVectors(this.fade.hip, va.clone(), e); this.bones[0].position.copy(va);
   }
 }
