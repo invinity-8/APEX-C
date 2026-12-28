@@ -183,6 +183,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     if (!r.ok) return [];
     return details ? combatAttacks(r.sheet.sheet, { inventory: details.inventory, equipment: details.equipment, armorWornAt: details.armorWornAt }, itemRules) : r.sheet.sheet.attacks;
   }, [sheets, tokensView, itemRules]);
+  const playersOnce = useRef(false);
   const snapshotRequest = useRef(0);
   const busyRef = useRef(false);
 
@@ -209,7 +210,11 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   }, [online?.campaignId, loadScenes, active]);
   useEffect(() => {
     if (!online) return;
-    loadPlayers().catch((e) => setError(String(e)));
+    // the list of who is where: at once when the table opens, afterwards when things have calmed down
+    const wait = playersOnce.current ? 1200 : 0;
+    playersOnce.current = true;
+    const timer = window.setTimeout(() => { loadPlayers().catch((e) => setError(String(e))); }, wait);
+    return () => window.clearTimeout(timer);
   }, [online?.campaignId, online?.version, loadPlayers]);
 
   const shown = state.selected;

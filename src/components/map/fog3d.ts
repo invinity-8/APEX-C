@@ -1,0 +1,83 @@
+/**
+ * APEX 3.0 – remembered ground in 3D without rebuilding the world. Whether a hex is seen now or only remembered used to
+ * be baked into the terrain, so every step of a character rebuilt land, trees and grass. Now one small picture of the
+ * map says where the light of sight falls; every ground and prop material looks it up. A change only repaints that
+ * picture and fades over, with soft edges.
+ */
+import * as THREE from 'three';
+import { ORIGIN, hexKey, hexesInRange, type HexKey } from '../../game/hex';
+import { HEX_SIZE, center, corner } from './geometry';
+
+const PX = 320;
+const FADE_MS = 420;
+/** Light left on ground that is only remembered. */
+const REMEMBERED = 0.42;
+
+export class SightFog {
+  private canvases = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = c.height = PX; return c; });
+  private textures = this.canvases.map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.flipY = false; return t; });
+  private uniforms = { uSightA: { value: this.textures[0] }, uSightB: { value: this.textures[1] }, uSightMix: { value: 1 }, uSightHalf: { value: 1 } };
+  private clones = new Map<THREE.Material, THREE.Material>();
+  private born = -Infinity;
+  private painted = false;
+
+  /** New sight: paints the picture and starts the fade (the first one is there at once). */
+  paint(radius: number, fogOf: Map<HexKey, string>, now: number) {
+    const u = this.uniforms, half = (radius + 1) * 1.76;
+    const first = !this.painted || u.uSightHalf.value !== half;
+    u.uSightHalf.value = half;
+    [u.uSightA.value, u.uSightB.value] = [u.uSightB.value, u.uSightA.value];
+    const tex = u.uSightB.value, g = (tex.image as HTMLCanvasElement).getContext('2d')!;
+    const k = PX / (half * 2);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, PX, PX);
+    const v = Math.round(REMEMBERED * 255); g.fillStyle = `rgb(${v},${v},${v})`;
+    g.beginPath();
+    for (const h of hexesInRange(ORIGIN, radius)) {
+      if (fogOf.get(hexKey(h)) !== 'e') continue;
+      const c = center(h);
+      for (let i = 0; i < 6; i++) { const q = corner(c.x / HEX_SIZE, c.y / HEX_SIZE, 1.03, i); const x = (q.x + half) * k, y = (q.y + half) * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+      g.closePath();
+    }
+    g.fill();
+    tex.needsUpdate = true;
+    this.painted = true;
+    this.born = first ? -Infinity : now;
+    u.uSightMix.value = first ? 1 : 0;
+  }
+  /** One frame of the fade; true while it runs. */
+  step(now: number): boolean {
+    if (this.uniforms.uSightMix.value >= 1) return false;
+    this.uniforms.uSightMix.value = Math.min(1, (now - this.born) / FADE_MS);
+    return true;
+  }
+  /** Makes a material of this scene react to sight (in place). */
+  patch<M extends THREE.Material>(m: M): M {
+    if (m.userData.sight) return m;
+    m.userData.sight = true;
+    const inner = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = (sh, r) => {
+      inner.call(m, sh, r);
+      Object.assign(sh.uniforms, this.uniforms);
+      sh.vertexShader = 'varying vec3 vSightW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 sightW = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          sightW = instanceMatrix * sightW;
+        #endif
+        vSightW = (modelMatrix * sightW).xyz;`);
+      sh.fragmentShader = 'varying vec3 vSightW;\nuniform sampler2D uSightA, uSightB;\nuniform float uSightMix, uSightHalf;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        vec2 sightUv = vSightW.xz / (uSightHalf * 2.0) + 0.5;
+        float sight = all(greaterThan(sightUv, vec2(0.0))) && all(lessThan(sightUv, vec2(1.0))) ? mix(texture2D(uSightA, sightUv).r, texture2D(uSightB, sightUv).r, uSightMix) : 1.0;
+        gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;`);
+    };
+    m.customProgramCacheKey = () => `${key}|sight`;
+    m.needsUpdate = true;
+    return m;
+  }
+  /** A private copy of a shared material (props) that reacts to sight. */
+  own(m: THREE.Material): THREE.Material {
+    let c = this.clones.get(m);
+    if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = {}; this.patch(c); this.clones.set(m, c); }
+    return c;
+  }
+  dispose() { this.textures.forEach((t) => t.dispose()); this.clones.forEach((m) => m.dispose()); this.clones.clear(); }
+}

@@ -64,7 +64,8 @@ export default function App({ game }: { game: GameApi }) {
 
   const notify = useCallback((text: string, kind: 'error' | 'info' = 'error') => (kind === 'error' ? noteError(text) : noteInfo('', text)), []);
   // APEX 2.11 – the Obelisk: the player's status follows the game view (a trial changes the scene and the state)
-  const obelisk = useObelisk(!!game.online && view.role !== 'gm', view);
+  // APEX 3.0: only a change of scene (a trial begins or ends) or the open tab asks again – not every action of everybody
+  const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : game.scene?.scene?.id ?? game.scene?.kind);
   const openObelisk = useCallback(() => setScreen('obelisk'), []);
   // APEX 2.13 – the campaign's colours and fonts (set by the GM) for everybody; remembered for the title page
   const themeKey = JSON.stringify(view.uiTheme ?? null);
