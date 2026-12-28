@@ -210,6 +210,8 @@ export interface Token {
   speedFt?: number;
   /** APEX 0.5: equipped items (references into `inventory`), weapon sets, resting preset. */
   equipment?: Equipment;
+  /** APEX 3.1: kinds of ammunition that ran out (the character keeps track of it, so 0 means 0). */
+  ammoOut?: string[];
   /** Server timestamp when active body armour was put on; Mage Armor ends after this point. */
   armorWornAt?: string;
   /** APEX 0.6: magical currency balances (server-authoritative) and their revision. */
@@ -454,6 +456,8 @@ export interface GameState {
   sceneUndo?: Record<string, import('./undo.js').UndoRecord[]>;
   /** APEX 3.0 – thrown weapons lying on battle maps (scene id → items). */
   sceneItems?: Record<string, import('./groundItems.js').GroundItem[]>;
+  /** APEX 3.1 – ammunition shot on a battle map (scene id → character → pieces); half of it can be found again. */
+  sceneAmmo?: Record<string, Record<string, Array<{ item: Omit<import('./types.js').Item, 'quantity'>; shot: number }>>>;
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;

@@ -13,6 +13,8 @@ import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import type { ReadyAction } from './PlayerCombat';
 import { areaHexes, parseArea } from '../campaign/hexArea';
 import { hexAt, hexCentre, hexMovementCost, pathChecks, tileLookup } from '../campaign/hexScene';
+import { lineOfSight, sightRules } from '../campaign/hexVision';
+import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
 import { budgetOf, characterLevel, spellRangeFt } from '../game/sceneActions';
@@ -22,6 +24,17 @@ import { spellCount, spellEffectOf, spellHealing, supportive } from '../game/spe
 export const harmful = (spell: { name: string; description: string; level: number }) => !supportive(spell) && /spell attack|saving throw|\bdamage\b/i.test(spell.description);
 
 export type SpellTarget = { kind: 'pc'; tokenId: string; name: string } | { kind: 'npc'; id: string; name: string };
+
+/** APEX 3.1 – Two-Weapon Fighting: after the Attack action the weapon in the off hand strikes as the bonus action. */
+export const offHandNow = (attack: { id: string } | undefined, b: { attackAction?: boolean; bonus?: boolean }) => !!attack && /^eq-off\d$/.test(attack.id) && !!b.attackAction && !b.bonus;
+
+/** Names of the enemies in view that would see somebody hiding at `me` (the server checks the rest, e.g. light). */
+export function canHideFrom(snap: SceneSnapshot, me: { x: number; y: number } | null, figures: NonNullable<SceneSnapshot['figures']>): string[] {
+  const map = snap.scene?.map;
+  if (!map?.hex || !me) return [];
+  const sight = sightRules(map), at = hexAt(map, me);
+  return figures.filter((f) => f.kind !== 'pc' && f.side !== 'ally' && f.condition !== 'down' && lineOfSight(hexAt(map, f), at, sight.blocks, sight.height)).map((f) => f.name);
+}
 
 /** Free hex in reach of `target` with the cheapest path from `from` within `budget` feet (null: none). */
 export function approachHex(map: NonNullable<SceneSnapshot['scene']>['map'], from: { x: number; y: number }, target: { x: number; y: number }, reachFt: number, occupied: Set<string>, budget: number | null): { x: number; y: number; cost: number } | null {
@@ -47,6 +60,8 @@ export interface PcInteractionInput {
   sheet: CharacterSheet | null;
   attacks: SheetAttack[];
   acting: boolean;
+  /** The running initiative (APEX 3.1: the off-hand weapon strikes as the bonus action). */
+  encounter?: Parameters<typeof budgetOf>[0];
   canMove: boolean;
   /** Feet left this turn (null = free movement). */
   remaining: number | null;
@@ -119,6 +134,12 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const itemAt = (k: string) => (i.snapshot.items ?? []).find((x) => hexKey(hexAt(map, x)) === k);
   const feet = (k: string) => distance(hexAt(map, pos), parseKey(k)) * 5;
   const pickUp = (itemId: string) => i.act({ action: 'pickup', tokenId: i.tokenId, itemId });
+  /** “ (behind half cover: +2 AC)” – what stands between the character and its target (APEX 3.1). */
+  const shelter = (f: { x: number; y: number; alt?: number }) => {
+    const height = (p: { alt?: number }) => p.alt ?? 0;
+    const c = coverBetween(map, { x: pos.x, y: pos.y, z: height(mv ?? {}) }, { x: f.x, y: f.y, z: height(f) }, figures.filter((o) => o !== f && o.condition !== 'down' && !(o.kind === 'pc' && o.tokenId === i.tokenId)).map((o) => ({ x: o.x, y: o.y, z: height(o), name: o.name })));
+    return c.ac ? ` (${c.why}, +${c.ac} AC)` : '';
+  };
   /** What a right-click on this hex does now (shown at the pointer). */
   const intentAt = (k: string): MapIntent | null => {
     if (!i.acting) return null;
@@ -134,7 +155,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       if (readyAttack && atkRange) {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         const ranged = !!atkRange.rangeFt;
-        if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) return { icon: ranged ? '🏹' : '🗡️', label: `${readyAttack.name} → ${f.name}${atkRange.rangeFt && dist > atkRange.rangeFt ? ' (long range: disadvantage)' : ''}`, tone: 'attack' };
+        if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) return { icon: ranged ? '🏹' : '🗡️', label: `${readyAttack.name} → ${f.name}${atkRange.rangeFt && dist > atkRange.rangeFt ? ' (long range: disadvantage)' : ''}${shelter(f)}`, tone: 'attack' };
         if (ranged) return { icon: '⛔', label: `${f.name} is out of range (${dist} ft)`, tone: 'bad' };
         return { icon: '👣🗡️', label: `Walk up and ${readyAttack.name} → ${f.name}`, tone: 'attack' };
       }
@@ -229,7 +250,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       // the default attack: attack, walking into reach first if needed
       if (readyAttack && i.ready?.kind === 'attack' && atkRange && i.acting) {
         const attackIndex = i.ready.index;
-        const strike = () => i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex });
+        const strike = () => i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex, ...(offHandNow(i.attacks[attackIndex], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) });
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) { void strike(); return; }
         if (atkRange.rangeFt) { i.notify(`${f.name} is ${dist} ft away – beyond ${readyAttack.name}'s range.`); return; }

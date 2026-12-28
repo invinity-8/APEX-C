@@ -163,6 +163,8 @@ export interface TokenDetails {
   /** APEX 2.9 – the Appearance tab's look while the map shows the gear (owner + GM). */
   appearanceFigure?: FigureLook;
   /** APEX 2.9 – reaction settings (owner + GM). */
+  /** APEX 3.1: kinds of ammunition the character ran out of. */
+  ammoOut?: string[];
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
   /** APEX 0.7: Arcane Transmutation unlocked (cube carried or GM entitlement). */
   transmuteUnlocked?: boolean;
@@ -286,6 +288,7 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.bodyType ? { bodyType: t.bodyType } : {}),
   ...(withInventory && t.sneaking ? { sneaking: true } : {}),
   ...(withInventory && t.reactionPrefs ? { reactionPrefs: { ...t.reactionPrefs } } : {}),
+  ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
   ...(withInventory && t.figureGear ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && canUseCubeOperation(t, 'transmute') ? { transmuteUnlocked: true } : {}),

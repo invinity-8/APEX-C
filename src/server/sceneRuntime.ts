@@ -1,3 +1,4 @@
+import { recoverable } from '../game/ammunition.js';
 import { hexKeyAt } from './sceneLocal.js';
 import { groundItems, type GroundItem } from '../game/groundItems.js';
 import { undoRecords, undoView, type UndoView } from '../game/undo.js';
@@ -42,7 +43,7 @@ export interface SceneSnapshot {
   /** Open reaction prompts this viewer decides (GM: all; player: their characters'). */
   reactions?: ReactionOffer[];
   /** APEX 1.3: the viewer's own characters: effects, concentration and readied action. */
-  self?: Record<string, { effects: Array<{ id: string; name: string; key: string; note?: string }>; concentration?: string; readied?: { trigger: string; attackIndex?: number; kind: string; label: string; when: string } }>;
+  self?: Record<string, { effects: Array<{ id: string; name: string; key: string; note?: string }>; concentration?: string; readied?: { trigger: string; attackIndex?: number; kind: string; label: string; when: string }; /** pieces of shot ammunition that can be found again (APEX 3.1) */ ammoBack?: number }>;
   /** GM focus: movement left per character. */
   pcMovement?: Record<string, ViewerMovement>;
   /** GM vision mode the fog was computed for ('all' = no fog). */
@@ -126,7 +127,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
       const fxl = (ctx.state!.sceneEffects?.[s.id]?.[`pc-${id}`] ?? []).map((e) => ({ id: e.id, name: e.name, key: e.key }));
       const c = ctx.state!.sceneConcentration?.[s.id]?.[`pc-${id}`];
       const r = ctx.state!.sceneReadied?.[s.id]?.[`pc-${id}`];
-      return [id, { effects: fxl, ...(c ? { concentration: c.spell } : {}), ...(r ? { readied: { trigger: r.trigger, attackIndex: r.attackIndex, kind: r.kind, label: r.label ?? 'attack', when: r.when ?? 'custom' } } : {}) }];
+      return [id, { effects: fxl, ...(c ? { concentration: c.spell } : {}), ...(r ? { readied: { trigger: r.trigger, attackIndex: r.attackIndex, kind: r.kind, label: r.label ?? 'attack', when: r.when ?? 'custom' } } : {}), ...(recoverable(ctx.state!, s.id, id) ? { ammoBack: recoverable(ctx.state!, s.id, id) } : {}) }];
     }));
     const tokenId = user.tokenIds.find(id => ctx.state!.tokens[id]);
     if (tokenId) extra.movement = movementFor(ctx.state, s.id, s.category as 'battle' | 'region', tokenId, user.role === 'gm', await sheetOf(ctx, tokenId), local);

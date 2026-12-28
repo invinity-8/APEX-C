@@ -11,6 +11,9 @@
  * All changes are compare-and-swap writes of the game state; scene movement re-checks the turn
  * inside the database transaction.
  */
+import { coverBetween, NO_COVER, type Cover } from '../campaign/cover.js';
+import { ammoLeft, ammoOf, recoverAmmo, shoot } from '../game/ammunition.js';
+import { heavyForSmall, reachOf, weaponProblem, weaponUse } from '../game/weaponRules.js';
 import { combatAttacks, effectiveStats, targetAc, type AttackExtra } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { dropRecord, keepRecord, revertOps, undoRecords } from '../game/undo.js';
@@ -675,7 +678,7 @@ export async function battleFigures(ctx: Ctx, sceneId: string, map: SceneMap): P
   const state = ctx.state!;
   const pcs = await ctx.pcs!(sceneId, map);
   const ground = groundFt(map);
-  const out: Figure[] = pcs.map((p) => ({ kind: 'pc', id: p.tokenId, name: state.tokens[p.tokenId]?.name ?? 'Character', side: 'party', x: p.x, y: p.y, z: ground(p) + altitudeOf(state, sceneId, pcActor(p.tokenId)), reachFt: 5 }));
+  const out: Figure[] = pcs.map((p) => ({ kind: 'pc', id: p.tokenId, name: state.tokens[p.tokenId]?.name ?? 'Character', side: 'party', x: p.x, y: p.y, z: ground(p) + altitudeOf(state, sceneId, pcActor(p.tokenId)), reachFt: state.tokens[p.tokenId] ? reachOf(state.tokens[p.tokenId]) : 5 }));
   for (const e of enemiesOf(state, sceneId)) out.push({ kind: 'npc', id: e.id, name: e.name, side: e.side === 'ally' ? 'party' : 'enemy', x: e.x, y: e.y, z: ground(e) + altitudeOf(state, sceneId, npcActor(e.id)), reachFt: npcReach(e), down: e.defeated });
   return out;
 }
@@ -692,6 +695,8 @@ export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: 
   return { from: current, to: flying ? target : 0, verticalFt, mode: { ...(flying ? { fly: true } : { athletics: true }), ...(speeds.climb ? { climb: true } : {}) }, verb: flying ? (target === 0 ? 'lands after flying' : 'flies') : 'moves' };
 }
 
+/** Cover of `to` against `from` with everybody else standing around (APEX 3.1). */
+const coverFor = (map: SceneMap, figures: Figure[], from: Figure | null, to: Figure): Cover => (from ? coverBetween(map, from, to, figures.filter((f) => f !== from && f !== to && !f.down)) : NO_COVER);
 /** Ground height in feet under a point (5-ft levels). */
 const groundFt = (map: SceneMap) => { const h = heightLookup(map); return (p: { x: number; y: number }) => h(hexKeyAt(map, p)) * 5; };
 /** Feet between two points – 3D when they carry a height `z` (the larger of horizontal and vertical, APEX 1.9). */
@@ -703,7 +708,7 @@ const strikeFx = (strike: Pick<Strike, 'name' | 'kind' | 'damageType' | 'reachFt
   label: strike.name, element: elementOf(`${strike.damageType ?? ''} ${strike.name}`, strike.kind === 'spell'), ranged: strike.kind === 'ranged' || strike.kind === 'spell' || strike.reachFt > 10,
 });
 
-interface Strike { name: string; bonus: number; damage: { count: number; sides: number; mod: number }; reachFt: number; rangeFt?: number; label?: string; kind?: 'melee' | 'ranged' | 'spell'; damageType?: string; longRangeFt?: number; finesse?: boolean; /** the attack uses the inactive weapon set: switch to it */ switchSet?: boolean; /** APEX 3.0 – thrown: this item leaves the hand and lies on the map */ thrownItem?: string }
+interface Strike { name: string; bonus: number; damage: { count: number; sides: number; mod: number }; reachFt: number; rangeFt?: number; label?: string; kind?: 'melee' | 'ranged' | 'spell'; damageType?: string; longRangeFt?: number; finesse?: boolean; /** the attack uses the inactive weapon set: switch to it */ switchSet?: boolean; /** weapon in the inventory */ itemId?: string; /** APEX 3.0 – thrown: this item leaves the hand and lies on the map */ thrownItem?: string }
 
 /** Attack numbers of an attacker: a character's attack (equipment + sheet) or an NPC's attack. */
 export async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | undefined): Promise<Strike | string> {
@@ -724,7 +729,7 @@ export async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | u
   const bonus = parseBonus(attack.bonus), damage = parseDamage(attack.damage);
   if (bonus === null || !damage) return `“${attack.name}” has no readable attack bonus or damage (e.g. +5, 1d8+3). Resolve it by hand.`;
   const range = parseRangeFt(`${attack.range} ${attack.notes}`);
-  return { name: attack.name, bonus, damage, reachFt: range.reachFt, rangeFt: range.rangeFt, ...(range.longRangeFt ? { longRangeFt: range.longRangeFt } : {}), kind: range.rangeFt ? 'ranged' : 'melee', damageType: /(bludgeoning|piercing|slashing|fire|cold|lightning|thunder|acid|poison|necrotic|radiant|force|psychic)/i.exec(attack.damage)?.[1]?.toLowerCase(), finesse: /finesse|dagger|rapier|shortsword|scimitar|whip/i.test(`${attack.name} ${attack.notes}`), ...(switchSet ? { switchSet: true } : {}), ...(use.thrown && use.itemId ? { thrownItem: use.itemId } : {}) };
+  return { name: attack.name, bonus, damage, reachFt: range.reachFt, rangeFt: range.rangeFt, ...(range.longRangeFt ? { longRangeFt: range.longRangeFt } : {}), kind: range.rangeFt ? 'ranged' : 'melee', damageType: /(bludgeoning|piercing|slashing|fire|cold|lightning|thunder|acid|poison|necrotic|radiant|force|psychic)/i.exec(attack.damage)?.[1]?.toLowerCase(), finesse: /finesse|dagger|rapier|shortsword|scimitar|whip/i.test(`${attack.name} ${attack.notes}`), ...(switchSet ? { switchSet: true } : {}), ...(use.thrown && use.itemId ? { thrownItem: use.itemId } : {}), ...(use.itemId ? { itemId: use.itemId } : {}) };
 }
 
 /**
@@ -819,16 +824,18 @@ function shieldReady(state: GameState, sceneId: string, sheet: CharacterSheet, t
  * (advantage, Bless, Shield AC, resistance, extra dice) come in `o`; concentration of a damaged creature is checked.
  * A character that can still cast Shield gets a reaction prompt first – the damage waits for the decision.
  */
-async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: string, strike: Strike, target: Side, extraText = '', o: AttackOptions & { attacker?: Side; quiet?: boolean } = {}): Promise<{ text: string; apply: (s: GameState) => GameState; hit?: boolean } | string> {
+async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: string, strike: Strike, target: Side, extraText = '', o: AttackOptions & { attacker?: Side; quiet?: boolean; cover?: Cover } = {}): Promise<{ text: string; apply: (s: GameState) => GameState; hit?: boolean } | string> {
   const state = ctx.state!;
   const sceneId = ctx.sceneId!;
   const targetActor = actorOf(target);
+  const shelter = o.cover?.ac ?? 0;
+  if (shelter) o = { ...o, reasons: [...(o.reasons ?? []), `${o.cover!.why} (+${shelter} AC)`] };
   const physical = PHYSICAL.test(strike.damageType ?? strike.name) || (!strike.damageType && strike.kind !== 'spell');
   const halve = resistsPhysical(state, sceneId, targetActor) && physical ? 'resistance' : undefined;
   if (target.kind === 'npc') {
     const e = enemiesOf(state, sceneId).find((x) => x.id === target.id && !x.defeated);
     if (!e) return 'Target not found.';
-    const roll = resolveAttack(attackerName, e.name, strike.name, strike.bonus, strike.damage, effectiveAc(state, sceneId, targetActor, e.ac, e.abilities ? Math.floor((e.abilities.dex - 10) / 2) : 0), die, { ...o, halve });
+    const roll = resolveAttack(attackerName, e.name, strike.name, strike.bonus, strike.damage, effectiveAc(state, sceneId, targetActor, e.ac, e.abilities ? Math.floor((e.abilities.dex - 10) / 2) : 0) + shelter, die, { ...o, halve });
     const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
     const text = roll.text + extraText + (conc?.text ?? '');
     return {
@@ -848,7 +855,7 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
   const token = state.tokens[target.tokenId];
   if (!token) return 'Target not found.';
   const sheet = await sheetOf(ctx, target.tokenId);
-  const ac = effectiveAc(state, sceneId, targetActor, targetAc(sheet, token, itemRulesOf(state)), pcAbilityMod(sheet, /^dex/i));
+  const ac = effectiveAc(state, sceneId, targetActor, targetAc(sheet, token, itemRulesOf(state)), pcAbilityMod(sheet, /^dex/i)) + shelter;
   const roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve });
   // Shield: the hit would miss against AC + 5 – the character decides first
   if (roll.hit && roll.d20 !== 20 && roll.total < ac + 5 && shieldReady(state, sceneId, sheet, target.tokenId)) {
@@ -904,6 +911,16 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   if (pre) return { status: 409, body: { error: pre } };
   const strike = await strikeOf(ctx, attacker, attackIndex);
   if (typeof strike === 'string') return { status: 422, body: { error: strike } };
+  // APEX 3.1: Loading, Two-Weapon Fighting, Heavy and the ammunition in the pack
+  const token = attacker.kind === 'pc' ? ctx.state.tokens[attacker.tokenId] : undefined;
+  const use = token ? weaponUse(token, strike.itemId, strike.name) : null;
+  const ammo = token && !sheet?.wildShape && strike.kind === 'ranged' ? ammoOf(strike.name) : null;
+  if (token) {
+    const enc = activeEncounter(ctx.state, scene.id), eq = token.equipment;
+    const problem = weaponProblem(use, econ, enc ? budgetOf(enc, actorOf(attacker)) : null, sheet, weaponUse(token, eq?.slots[eq.activeSet === 2 ? 'main2' : 'main1'], ''));
+    if (problem) return { status: 422, body: { error: problem } };
+    if (ammo && ammoLeft(token, ammo) === 0) return { status: 422, body: { error: `No ${ammo.label} left. Gather some after the fight or add them to the inventory.` } };
+  }
   const figures = await battleFigures(ctx, scene.id, map);
   const from = positionOf(figures, attacker), to = positionOf(figures, target);
   if (!from || !to || to.down) return { status: 404, body: { error: 'Target or attacker not on the map.' } };
@@ -915,13 +932,14 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   const flanking = melee && reach.distanceFt <= 5 && figures.some((f) => f !== from && f !== to && !f.down && f.side === from.side && f.reachFt >= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)) && flanks(hexAt(map, from), hexAt(map, to), hexAt(map, f)));
   const mods = attackMods(ctx.state, scene.id, {
     attacker: actorOf(attacker), target: actorOf(target), melee, distanceFt: reach.distanceFt, flanking,
-    longRange: !!strike.rangeFt && reach.distanceFt > strike.rangeFt,
+    longRange: !!strike.rangeFt && reach.distanceFt > strike.rangeFt, heavy: heavyForSmall(use, sheet),
     hostileAdjacent: figures.some((f) => !f.down && f.side !== from.side && feetBetween(map)(f, from) <= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))),
     manual: adv === 'adv' || adv === 'dis' ? adv : undefined,
   });
   const extras = await attackExtras(ctx, map, attacker, target, strike, melee, mods, figures, sheet, smite, sneakWanted !== false);
   if (typeof extras === 'string') return { status: 422, body: { error: extras } };
-  const r = await rollAgainst(user, repo, ctx, from.name, strike, target, asReaction ? ' (readied, reaction)' : viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker });
+  const cover = coverFor(map, figures, from, to);
+  const r = await rollAgainst(user, repo, ctx, from.name, strike, target, asReaction ? ' (readied, reaction)' : viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker, cover });
   if (typeof r === 'string') return { status: 404, body: { error: r } };
   // Divine Smite: the slot is spent only when the attack hits
   if (extras.smiteSlot && r.hit && attacker.kind === 'pc' && sheet) {
@@ -946,6 +964,9 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     }
     // APEX 3.0: a thrown weapon lies where the target stands until someone picks it up
     let thrown = '';
+    if (use?.properties.includes('loading') && econ === 'attack' && activeEncounter(st, scene.id)) spend(st.sceneEncounters![scene.id], actorOf(attacker), { loaded: true });
+    const shot = ammo && attacker.kind === 'pc' ? shoot(st, scene.id, attacker.tokenId, ammo) : null;
+    if (shot && shot.left <= 5) thrown = shot.left ? ` ${shot.left} ${ammo!.label} left.` : ` That was the last of the ${ammo!.label}.`;
     if (strike.thrownItem && attacker.kind === 'pc') {
       const enc = activeEncounter(st, scene.id), mine = actorOf(attacker);
       const what = st.tokens[attacker.tokenId]?.inventory.find((i) => i.id === strike.thrownItem)?.name;
@@ -1168,7 +1189,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
       } else {
         const tf = positionOf(figures, t)!;
         const mods = attackMods(ctx.state, scene.id, { attacker: casterActor, target: actorOf(t), melee: false, distanceFt: me ? feetBetween(map)(me, tf) : 30, manual: v.adv === 'adv' || v.adv === 'dis' ? v.adv : undefined });
-        const r = await rollAgainst(user, repo, ctx, casterName, { name: `${plan.spell.name} (${def.projectiles.label} ${i + 1})`, bonus, damage: pd, reachFt: 5, kind: 'spell', damageType: /[a-z]+$/.exec(plan.damage ?? '')?.[0] }, t, '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, attacker: caster, quiet: true });
+        const r = await rollAgainst(user, repo, ctx, casterName, { name: `${plan.spell.name} (${def.projectiles.label} ${i + 1})`, bonus, damage: pd, reachFt: 5, kind: 'spell', damageType: /[a-z]+$/.exec(plan.damage ?? '')?.[0] }, t, '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, attacker: caster, quiet: true, cover: coverFor(map, figures, me ?? null, positionOf(figures, t)!) });
         if (typeof r === 'string') return { status: 404, body: { error: r } };
         lines.push(r.text);
         steps.push((st) => r.apply(st));
@@ -1212,7 +1233,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   } else if (plan.mode === 'attack' && targets[0] && nums.attack !== null && dmg) {
     const tf = positionOf(figures, targets[0])!;
     const mods = attackMods(ctx.state, scene.id, { attacker: casterActor, target: actorOf(targets[0]), melee: /melee spell attack/i.test(plan.spell.description), distanceFt: me ? feetBetween(map)(me, tf) : 30, hostileAdjacent: !!me && figures.some((f) => !f.down && f.side !== 'party' && feetBetween(map)(f, me) <= 5), manual: v.adv === 'adv' || v.adv === 'dis' ? v.adv : undefined });
-    const r = await rollAgainst(user, repo, ctx, casterName, { name: plan.spell.name, bonus, damage: dmg, reachFt: 5, kind: 'spell', damageType: /[a-z]+$/.exec(plan.damage ?? '')?.[0] }, targets[0], slotText, { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, attacker: caster, quiet: true });
+    const r = await rollAgainst(user, repo, ctx, casterName, { name: plan.spell.name, bonus, damage: dmg, reachFt: 5, kind: 'spell', damageType: /[a-z]+$/.exec(plan.damage ?? '')?.[0] }, targets[0], slotText, { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, attacker: caster, quiet: true, cover: coverFor(map, figures, me ?? null, positionOf(figures, targets[0])!) });
     if (typeof r === 'string') return { status: 404, body: { error: r } };
     lines.splice(0, lines.length, r.text);
     steps.push((st) => r.apply(st));
@@ -1446,6 +1467,7 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
   const dice = parseDamage(fx.damage);
   const rolled = dice ? rollDice(dice) : { rolls: [], total: 0 };
   const lines = [`${fx.source}: ${fx.name} – ${fx.area.sizeFt}-ft ${fx.area.shape}, DC ${fx.dc} ${ABILITY_NAME[fx.save]} save${rolled.total ? `, ${rolled.total} ${fx.damageType} damage (${rolled.rolls.join('+')}${dice?.mod ? `+${dice.mod}` : ''})` : ''}${fx.condition ? `, ${fx.condition} on a failure` : ''}.${figures.length ? '' : ' Nobody is in the area.'}`];
+  const blast = fx.area.shape === 'cone' || fx.area.shape === 'line' ? origin : point;
   const npcHits: Array<{ id: string; dmg: number }> = [];
   const conditionHits: Array<{ actor: string; name: string }> = [];
   const hitsFx: Array<{ actor: string; dmg: number }> = [];
@@ -1455,6 +1477,9 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
       const e = enemiesOf(state, sceneId).find((x) => x.id === f.id)!;
       bonus = e.abilities ? (e.saves?.[fx.save] ?? Math.floor((e.abilities[fx.save] - 10) / 2)) : 0;
     } else bonus = pcSaveBonus(await sheetOf(ctx, f.id), fx.save);
+    // APEX 3.1: cover from the centre of the blast (or the caster of a cone / line) helps Dexterity saves
+    const shelter = fx.save === 'dex' ? coverBetween(map, blast, f).ac : 0;
+    bonus += shelter;
     const d20 = die(20);
     const saved = d20 + bonus >= fx.dc;
     const dmg = saved ? Math.floor(rolled.total / 2) : rolled.total;
@@ -1472,7 +1497,7 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
     const noDamage = !dice || rolled.total === 0;
     hitsFx.push({ actor: f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id), dmg: noDamage ? 0 : dmg });
     if (!saved && fx.condition) conditionHits.push({ actor: f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id), name: f.name });
-    lines.push(`${f.name}: d20 ${d20} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${d20 + bonus} → ${saved ? (noDamage ? 'saved' : 'saved, half') : 'failed'}${noDamage ? '' : `: ${dmg} damage${hp}`}${!saved && fx.condition ? ` – ${fx.condition}` : ''}.`);
+    lines.push(`${f.name}: d20 ${d20} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${d20 + bonus}${shelter ? ` (cover +${shelter})` : ''} → ${saved ? (noDamage ? 'saved' : 'saved, half') : 'failed'}${noDamage ? '' : `: ${dmg} damage${hp}`}${!saved && fx.condition ? ` – ${fx.condition}` : ''}.`);
   }
   return {
     lines,
@@ -1795,8 +1820,9 @@ async function pickupRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record
     if (v.all === true) {
       if (e) return { ok: false, error: 'During initiative you pick up one weapon at a time, from a neighbouring hex.' };
       const mine = groundItems(st, scene.id).filter((g) => g.owner === who.tokenId);
-      if (!mine.length) return { ok: false, error: 'None of your weapons lies on this map.' };
-      const names = mine.map((g) => takeGroundItem(st, scene.id, g.id, t)!.name);
+      const ammo = recoverAmmo(st, scene.id, who.tokenId as string, () => `it-${crypto.randomUUID().slice(0, 8)}`);
+      if (!mine.length && !ammo.length) return { ok: false, error: 'None of your weapons lies on this map.' };
+      const names = [...mine.map((g) => takeGroundItem(st, scene.id, g.id, t)!.name), ...ammo];
       const text = `${me.name} gathers ${names.join(', ')}.`;
       logCombat(st, scene.id, text);
       return { ok: true, state: st, message: text };

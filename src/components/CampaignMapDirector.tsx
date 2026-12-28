@@ -906,7 +906,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
       const free = !gmEncounter;
       const left = mv ? Math.max(0, mv.allowance - mv.spent) : null;
       const interaction = pcInteraction({
-        snapshot, tokenId: selected.id, name: fig.name, sheet: pcSheet, attacks: pcAttacksNow, acting: active, canMove: !!mv?.canMove && (free || (left ?? 0) > 0), remaining: free ? null : left,
+        snapshot, encounter: gmEncounter, tokenId: selected.id, name: fig.name, sheet: pcSheet, attacks: pcAttacksNow, acting: active, canMove: !!mv?.canMove && (free || (left ?? 0) > 0), remaining: free ? null : left,
         ready: pcReady, setReady: setPcReady, setSpellTargets: setPcTargets,
         act: async (input) => (await sceneTurnP(input)).ok, move: (x, y, alt) => moveCharacterP(selected.id, x, y, alt),
         openTargetMenu: (id) => setPcMenu(id), notify: setNotice,
@@ -1042,7 +1042,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
               return (
                 <div data-testid="gm-pc-panel">
                   <p className="px-1 text-[11px] text-marble-400">Acting for <b className="text-gold-200">{fig?.name ?? 'character'}</b> – same panel as the player; right-click on the map like the player.</p>
-                  <PlayerCombat pickSpot={(done) => { setSpotPick({ done }); setNotice('Click the hex to go to.'); }} snapshot={pcSnapshot} encounter={gmEncounter} tokenId={selected.id} sheet={pcSheet} attacks={pcAttacksNow} myTurn={!!gmEncounter && isActiveActor(gmEncounter, `pc-${selected.id}`)} free={!gmEncounter} pending={busy} act={(input) => void sceneTurnP(input)} target={pcMenu} setTarget={setPcMenu} ready={pcReady} setReady={setPcReady} spellTargets={pcTargets} setSpellTargets={setPcTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} onTargetFigure={(id) => battle.interaction.onTokenContext?.(id)} barTarget={bar} onEndTurn={gmEncounter ? () => void sceneTurnP({ action: 'endTurn', encounterId: gmEncounter.id, turnSerial: gmEncounter.turnSerial ?? 0, actor: `pc-${selected.id}` }) : undefined} />
+                  <PlayerCombat pickSpot={(done) => { setSpotPick({ done }); setNotice('Click the hex to go to.'); }} snapshot={pcSnapshot} encounter={gmEncounter} token={game.view.tokens.find((t) => t.id === selected.id)?.details} tokenId={selected.id} sheet={pcSheet} attacks={pcAttacksNow} myTurn={!!gmEncounter && isActiveActor(gmEncounter, `pc-${selected.id}`)} free={!gmEncounter} pending={busy} act={(input) => void sceneTurnP(input)} target={pcMenu} setTarget={setPcMenu} ready={pcReady} setReady={setPcReady} spellTargets={pcTargets} setSpellTargets={setPcTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} onTargetFigure={(id) => battle.interaction.onTokenContext?.(id)} barTarget={bar} onEndTurn={gmEncounter ? () => void sceneTurnP({ action: 'endTurn', encounterId: gmEncounter.id, turnSerial: gmEncounter.turnSerial ?? 0, actor: `pc-${selected.id}` }) : undefined} />
                 </div>
               );
             })()}

@@ -56,6 +56,8 @@ export interface TurnBudget {
   hasted?: boolean;
   /** APEX 3.0 – the free object interaction of the turn (pick up or draw one thing). */
   interact?: boolean;
+  /** APEX 3.1 – a weapon with Loading was shot in this Attack action. */
+  loaded?: boolean;
   /** APEX 3.0 – feet given back this turn (a move was taken back). */
   refund?: number;
 }

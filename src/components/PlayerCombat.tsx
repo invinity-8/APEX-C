@@ -3,6 +3,9 @@
  * the standard actions (Dash, Disengage, Dodge …), a target menu when an enemy is clicked (weapon attacks with
  * range, spells with slot choice / upcasting) and the opportunity-attack prompt. The server checks every rule.
  */
+import { canHideFrom, offHandNow } from './pcInteraction';
+import { ammoLeft, ammoOf } from '../game/ammunition';
+import type { Item } from '../game/types';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { SceneSnapshot } from '../server/sceneRuntime';
@@ -31,6 +34,8 @@ import { MODE_LABEL, REACTION_KINDS, REACTION_LABEL, modesFor, offerFor, reactio
 export type ReadyAction = { kind: 'attack'; index: number } | { kind: 'spell'; spellId: string; slotLevel: number } | null;
 
 interface Props {
+  /** The character (ammunition in the pack). */
+  token?: { inventory: Item[]; ammoOut?: string[] };
   snapshot: SceneSnapshot;
   encounter: SceneEncounter | null;
   tokenId: string;
@@ -126,6 +131,9 @@ export function PlayerCombat(p: Props) {
   ];
   const near = (snapshot.items ?? []).filter((it) => (feetTo(it) ?? 99) <= 5);
   const mineLying = (snapshot.items ?? []).filter((it) => it.mine);
+  const toGather = mineLying.length + (me2?.ammoBack ?? 0);
+  // APEX 3.1 – who (of the enemies you see) would notice you hiding here
+  const watchers = canHideFrom(snapshot, me ?? null, figures);
   const readySpellNow = p.ready?.kind === 'spell' ? spells.find((x) => x.id === (p.ready as { spellId: string }).spellId) : undefined;
   const castOn = (id: string, lv: number, t: { kind: 'pc'; tokenId: string } | { kind: 'npc'; id: string } | null) => p.act({ action: 'cast', tokenId, spellId: id, slotLevel: lv, ...(t ? { targets: [t] } : {}) });
 
@@ -166,7 +174,8 @@ export function PlayerCombat(p: Props) {
     if (q.k === 'attack') {
       const a = p.attacks[q.i]; if (!a) return null;
       const at = attackIcon(a);
-      return { icon: at.icon, label: a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦'), title: `${a.name} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}\nClick to take it in hand, then right-click an enemy.`, reach: at.reach, cost: 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct };
+      const off = !!encounter && offHandNow(a, b), kind = ammoOf(a.name), left = kind && p.token ? ammoLeft(p.token, kind) : null;
+      return { icon: at.icon, label: a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦'), title: `${a.name} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}\nClick to take it in hand, then right-click an enemy.${off ? '\nOff hand: now possible as your bonus action.' : ''}${left !== null ? `\n${left} ${kind!.label} left` : ''}`, reach: at.reach, ...(left !== null ? { badge: left } : {}), cost: off ? 'bonus' : 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct || left === 0 };
     }
     if (q.k === 'spell') {
       const sp = spells.find((x) => x.id === q.id); if (!sp) return null;
@@ -178,7 +187,7 @@ export function PlayerCombat(p: Props) {
       const label = q.id === 'hide' ? (hidden ? 'Unhide' : encounter ? 'Hide' : 'Sneak') : q.id === 'useObject' ? 'Object' : a?.label ?? q.id;
       const used = spentFor(q.id);
       const on = q.id === 'dash' ? !!b.dash : q.id === 'disengage' ? !!b.disengage : q.id === 'dodge' ? !!b.dodge : q.id === 'hide' ? hidden : false;
-      return { icon: { dash: '🏃', disengage: '↩', dodge: '🛡', hide: '🥷', search: '🔎', help: '🤝', useObject: '🧪' }[q.id] ?? '•', label, title: q.id === 'hide' ? HIDE_TEXT(hidden) : q.id === 'search' ? SEARCH_TEXT : a?.text ?? label, cost: encounter ? (viaBonus(q.id) ? 'bonus' : 'action') : undefined, on, disabled: p.pending || (!!encounter && (!p.myTurn || (q.id !== 'hide' || !hidden) && used)) };
+      return { icon: { dash: '🏃', disengage: '↩', dodge: '🛡', hide: '🥷', search: '🔎', help: '🤝', useObject: '🧪' }[q.id] ?? '•', label, title: q.id === 'hide' ? HIDE_TEXT(hidden) + (!hidden && encounter ? (watchers.length ? `\nNot here: ${watchers.join(', ')} can see you.` : '\nNo enemy you see has a clear view of this spot.') : '') : q.id === 'search' ? SEARCH_TEXT : a?.text ?? label, cost: encounter ? (viaBonus(q.id) ? 'bonus' : 'action') : undefined, on, disabled: p.pending || (!!encounter && (!p.myTurn || (q.id !== 'hide' || !hidden) && used)) };
     }
     const f = features.find((x) => x.id === q.id); if (!f) return null;
     return { icon: FEATURE_ICONS[f.id] ?? (f.id === 'wildShape' ? '🐾' : f.target === 'ally' ? '✚' : '★'), label: f.name, title: f.text, cost: f.cost === 'free' ? undefined : f.cost, badge: f.current ?? undefined, disabled: p.pending || !canAct || f.current === 0, tone: 'feature' };
@@ -317,7 +326,7 @@ export function PlayerCombat(p: Props) {
           <b>{status.text}</b>
           {p.pending ? <span className="combat-status-hint"><i className="action-spin" /> waiting for the server …</span> : (p.myTurn || p.free) && <span className="combat-status-hint">{handHint(readySpellNow ? { kind: 'spell', name: readySpellNow.name } : inHand ? { kind: 'attack', name: inHand.name.replace(' (equipped)', ''), reach: attackIcon(inHand).reach } : null)}</span>}
           {near.length > 0 && canAct && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, itemId: near[0].id })} title={encounter && b.interact ? 'Your free interaction is used: this takes your action' : 'Free once per turn'} data-testid="pickup">✋ Pick up {near[0].name}{encounter && b.interact ? ' (action)' : ''}</button>}
-          {!encounter && mineLying.length > 0 && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, all: true })} data-testid="gather">✋ Gather my weapons ({mineLying.length})</button>}
+          {!encounter && toGather > 0 && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, all: true })} data-testid="gather">✋ Gather my {mineLying.length ? 'weapons' : 'ammunition'} ({toGather})</button>}
           {p.undo && <button type="button" className={`status-chip${p.undo.asked ? ' is-asked' : ''}`} disabled={p.pending} onClick={p.undo.run} title={p.undo.asked ? 'Click to withdraw the request' : `${p.undo.label}\nThe GM decides whether it is taken back.`} data-testid="undo-last">{p.undo.asked ? '⏳ Waiting for the GM · withdraw' : '↶ Undo last action'}</button>}
         </div>
         <div className="hotbar-economy">
@@ -441,7 +450,7 @@ export function PlayerCombat(p: Props) {
               return (
                 <li key={i} className="flex flex-wrap items-center gap-1.5 rounded-md border border-ink-700 bg-ink-900/60 px-1.5 py-1">
                   <span className="flex-1"><b className="text-marble-50">{attackIcon(a).icon} {a.name}</b> <span className="text-marble-300">{a.bonus} · {a.damage} · {r.rangeFt ? `range ${r.rangeFt}${r.longRangeFt ? `/${r.longRangeFt}` : ''} ft` : `reach ${r.reachFt} ft`}</span>{!ok && <span className="block text-[10px] text-rose-300">out of {r.rangeFt ? 'range' : 'reach'}</span>}</span>
-                  <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !canAct || !ok} onClick={() => { p.act({ action: 'strike', attacker: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, attackIndex: i, bonus, ...(adv ? { adv } : {}), ...(smite ? { smite } : {}), ...(rogue && !sneakOn ? { sneak: false } : {}) }); p.setTarget(null); }} data-testid="attack-option">
+                  <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !canAct || !ok} onClick={() => { p.act({ action: 'strike', attacker: { kind: 'pc', tokenId }, target: { kind: 'npc', id: enemy.id }, attackIndex: i, bonus: bonus || (!!encounter && offHandNow(a, b)), ...(adv ? { adv } : {}), ...(smite ? { smite } : {}), ...(rogue && !sneakOn ? { sneak: false } : {}) }); p.setTarget(null); }} data-testid="attack-option">
                     Attack{bonus ? ' (bonus)' : ''}
                   </button>
                 </li>
