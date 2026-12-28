@@ -21,15 +21,24 @@ export interface TerrainCell {
   apart?: boolean;
   /** Gentle waves on the surface (meadows, earth). */
   wavy?: boolean;
+  /** APEX 3.2 – kind of ground: borders between kinds run smoothly instead of along the hexes ('path', 'water', 'green' …). */
+  kind?: string;
+  /** APEX 3.2 – living ground creeps over the edge of a lower rank (grass over a path). 0 = never. */
+  rank?: number;
 }
 
 const cornerOffset = (i: number) => { const a = (Math.PI / 180) * (60 * i - 30); return { x: Math.cos(a), z: Math.sin(a) }; };
 const worldOf = (k: HexKey) => { const c = center(parseKey(k)); return { x: c.x / HEX_SIZE, z: c.y / HEX_SIZE }; };
+/** A border along hexes zigzags; pulling every corner a quarter towards the odd one out makes it run straight. */
+const PULL = 0.25;
+const wobble = (x: number, z: number) => Math.sin(x * 2.3 + z * 1.1) * 0.5 + Math.sin(x * 0.9 - z * 2.7 + 2) * 0.5;
 const posKey = (x: number, z: number) => `${Math.round(x * 100)},${Math.round(z * 100)}`;
 
 export interface Terrain {
   /** Surface meshes per family, plus `walls`. */
   meshes: Map<string, THREE.Mesh>;
+  /** APEX 3.2 – where the corners of a hex really are (borders are smoothed), with the heights there. */
+  corners: (k: HexKey) => Array<{ x: number; z: number; y: number }>;
   /** World y of the surface at a point inside hex `k` (dx, dz relative to its centre). */
   surfaceY: (k: HexKey, dx: number, dz: number) => number;
 }
@@ -48,6 +57,20 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
     for (let i = 0; i < 6; i++) { const o = cornerOffset(i); const pk = posKey(w.x + o.x, w.z + o.z); keys.push(pk); const l = share.get(pk); if (l) l.push(k); else share.set(pk, [k]); }
     cornerKeys.set(k, keys);
   }
+  // APEX 3.2 – smooth borders between kinds of ground
+  const moved = new Map<string, { x: number; z: number }>();
+  for (const [pk, list] of share) {
+    if (list.length !== 3) continue;
+    const kinds = list.map((k) => cells.get(k)!.kind ?? '');
+    const odd = kinds[0] === kinds[1] ? 2 : kinds[0] === kinds[2] ? 1 : kinds[1] === kinds[2] ? 0 : -1;
+    if (odd < 0 || (kinds[0] === kinds[1] && kinds[1] === kinds[2])) continue;
+    const hex = worldOf(list[odd]), other = worldOf(list[(odd + 1) % 3]), third = worldOf(list[(odd + 2) % 3]);
+    const cx = (hex.x + other.x + third.x) / 3, cz = (hex.z + other.z + third.z) / 3;
+    const natural = kinds.every((x) => x === 'green' || x === 'path' || x === 'water' || x === 'sand');
+    const k = PULL + (natural ? wobble(cx, cz) * 0.09 : 0);
+    moved.set(pk, { x: (hex.x - cx) * k, z: (hex.z - cz) * k });
+  }
+  const at = (k: HexKey, i: number) => { const w = worldOf(k), o = cornerOffset(i), m = moved.get(cornerKeys.get(k)![i]); return { x: w.x + o.x + (m?.x ?? 0), z: w.z + o.z + (m?.z ?? 0) }; };
   const connected = (a: TerrainCell, b: TerrainCell) => !a.apart && !b.apart && Math.abs(a.top - b.top) <= connectStep + 1e-6;
   /** Height of hex k's corner i: the mean of k and the connected hexes sharing that corner. */
   const cornerH = new Map<HexKey, number[]>();
@@ -97,11 +120,11 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
     const ci = vert(b, w.x, c.top + wv(w.x, w.z) * 0.6, w.z, c.color);
     const inner: number[] = [], outer: number[] = [];
     for (let i = 0; i < 6; i++) {
-      const o = cornerOffset(i);
+      const o = at(k, i);
       // corners are shared within a family only when their heights agree (cliffs keep separate vertices)
       const ck = `${cornerKeys.get(k)![i]}@${hs[i].toFixed(3)}`;
-      outer.push(vert(b, w.x + o.x, hs[i], w.z + o.z, cs[i], ck));
-      const ix = w.x + o.x * 0.55, iz = w.z + o.z * 0.55;
+      outer.push(vert(b, o.x, hs[i], o.z, cs[i], ck));
+      const ix = w.x + (o.x - w.x) * 0.55, iz = w.z + (o.z - w.z) * 0.55;
       inner.push(vert(b, ix, c.top + (hs[i] - c.top) * 0.42 + wv(ix, iz), iz, c.color.clone().lerp(cs[i], 0.35)));
     }
     for (let i = 0; i < 6; i++) {
@@ -136,13 +159,12 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
     widx.push(i, i + 1, i + 2, i, i + 2, i + 3);
   };
   for (const [k, c] of cells) {
-    const ck = cornerKeys.get(k)!, hs = cornerH.get(k)!, w = worldOf(k);
+    const ck = cornerKeys.get(k)!, hs = cornerH.get(k)!;
     for (let i = 0; i < 6; i++) {
       const j = (i + 1) % 6;
       const e = [ck[i], ck[j]].sort().join('|');
       const other = edgeOwner.get(e)!.find((o) => o !== k);
-      const oa = cornerOffset(i), ob = cornerOffset(j);
-      const ax = w.x + oa.x, az = w.z + oa.z, bx = w.x + ob.x, bz = w.z + ob.z;
+      const oa = at(k, i), ob = at(k, j), ax = oa.x, az = oa.z, bx = ob.x, bz = ob.z;
       if (!other) { quad(ax, az, hs[i], floorY, bx, bz, hs[j], floorY); continue; }
       const oc = cells.get(other)!;
       if (connected(c, oc)) continue;
@@ -164,6 +186,29 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
     meshes.set('walls', m);
   }
 
+  // ---- APEX 3.2: fringes – grass creeps over the edge of a path, earth over flagstones: a strip that fades out
+  const fr = new Map<string, { pos: number[]; col: number[]; idx: number[] }>();
+  for (const [k, c] of cells) for (let i = 0; i < 6; i++) {
+    const j = (i + 1) % 6, ck = cornerKeys.get(k)!, e = [ck[i], ck[j]].sort().join('|'), other = edgeOwner.get(e)?.find((o) => o !== k);
+    const oc = other ? cells.get(other)! : null;
+    if (!oc || !(oc.rank ?? 0) || (oc.rank ?? 0) <= (c.rank ?? 0) || !(c.rank ?? 0) || oc.family === c.family || !connected(c, oc)) continue;
+    // on hex k (lower rank), along its edge with the living ground: full at the edge, gone further in
+    const f = fr.get(oc.family) ?? { pos: [], col: [], idx: [] }; fr.set(oc.family, f);
+    const hs = cornerH.get(k)!, w = worldOf(k), a = at(k, i), b = at(k, j), deep = 0.42, lift = 0.012, n = f.pos.length / 3;
+    const inner = (p: { x: number; z: number }, h: number) => { const x = p.x + (w.x - p.x) * deep, z = p.z + (w.z - p.z) * deep; const wv = c.wavy ? wave(x, z) * 0.7 : 0; f.pos.push(x, h + (c.top - h) * deep + wv + lift * 2, z); };
+    f.pos.push(a.x, hs[i] + lift, a.z, b.x, hs[j] + lift, b.z); inner(b, hs[j]); inner(a, hs[i]);
+    // where the border turns away from this hex the strip narrows to a point
+    const full = (corner: number) => { const others = share.get(ck[corner])!.filter((x) => x !== k); return others.every((x) => (cells.get(x)!.rank ?? 0) > (c.rank ?? 0)) ? 1 : 0.62; };
+    for (const al of [full(i), full(j), 0, 0]) f.col.push(oc.color.r, oc.color.g, oc.color.b, al);
+    f.idx.push(n, n + 2, n + 1, n, n + 3, n + 2);
+  }
+  for (const [fam, f] of fr) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(f.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(f.col, 4)); g.setIndex(f.idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, materials(`${fam}:fringe`)); m.receiveShadow = true; m.renderOrder = 1; meshes.set(`${fam}:fringe`, m);
+  }
+  const corners = (k: HexKey) => Array.from({ length: 6 }, (_, i) => ({ ...at(k, i), y: cornerH.get(k)![i] }));
+
   const surfaceY = (k: HexKey, dx: number, dz: number) => {
     const c = cells.get(k);
     if (!c) return 0;
@@ -174,5 +219,5 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
     const edge = hs[i] + (hs[(i + 1) % 6] - hs[i]) * t;
     return c.top + (edge - c.top) * r;
   };
-  return { meshes, surfaceY };
+  return { meshes, surfaceY, corners };
 }

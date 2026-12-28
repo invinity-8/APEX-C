@@ -8,7 +8,14 @@ import { FIGURE_PRESETS, lookFromPreset } from '../src/game/figure';
 export async function sheet(what: string, ids: string[], columns = 0): Promise<string> {
   const items: Array<{ name: string; obj: THREE.Object3D | null }> = [];
   const anim = { crowns: [], flames: [] } as never;
-  if (what === 'tiles') {
+  if (what === 'nature') {
+    const N = await import('../src/components/map/nature3d');
+    await new Promise<void>((ok) => { N.loadNature(ok); });
+    for (const n of N.natureNames().filter((x) => !ids.length || ids.some((i) => x.includes(i)))) {
+      const pl = new N.Planter(), m = N.natureModel(n)!; pl.add(n, 0, 0, 0, 0.4, 2 / Math.max(0.6, m.height), new THREE.Color(/Pine|Thick/.test(n) ? '#3f7a3c' : /Birch/.test(n) ? '#c7a23a' : /Cherry/.test(n) ? '#f2a9c0' : '#6fa03c'));
+      const g = new THREE.Group(); for (const x of pl.build({ time: { value: 0 }, rock: 'moss', leaves: 1, sway: false, shadow: true, own: (q) => q })) g.add(x); g.userData.h = 2; items.push({ name: `${n} ${m.height.toFixed(1)}`, obj: g });
+    }
+  } else if (what === 'tiles') {
     for (const t of TILESETS.battle) {
       if (ids.length && !ids.includes(t.id)) continue;
       const variants = ids.length && ids.length < 12 ? 4 : 1;
@@ -35,7 +42,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     s.add(new THREE.HemisphereLight(0xdfe9ff, 0x7a7050, 1.5));
     const sun = new THREE.DirectionalLight(0xffe6bf, 2.6); sun.position.set(-3, 6, 4); sun.castShadow = true; sun.shadow.mapSize.set(512, 512); sun.shadow.normalBias = 0.03; Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 4, bottom: -3 }); s.add(sun);
     if (it.obj) s.add(it.obj);
-    const box = new THREE.Box3().setFromObject(it.obj!), h = Math.max(what === 'tiles' ? 1.6 : 2, box.max.y);
+    const box = new THREE.Box3().setFromObject(it.obj!), h = it.obj!.userData.h ?? Math.max(what === 'tiles' ? 1.6 : 2, box.max.y);
     const cam = new THREE.PerspectiveCamera(28, cw / ch, 0.1, 100); const d = Math.max(step * 1.7, h * 2.6) * (what === 'tiles' ? 1 : 0.92);
     cam.position.set(d * 0.25, h * 0.5 + d * (what === 'tiles' ? 0.55 : 0.2), d * 0.9); cam.lookAt(0, h * 0.46, 0);
     const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch;

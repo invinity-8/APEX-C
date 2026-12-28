@@ -355,8 +355,10 @@ export function surfaceTexture(kind: string): THREE.Texture {
   const g = cv.getContext('2d')!;
   let s = kind.length * 977 + 13;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = kind === 'earth' || kind === 'grass' ? '#e2e2e0' : '#f0f0f0'; g.fillRect(0, 0, 256, 256);
   const speckle = (n: number, a: number) => { for (let i = 0; i < n; i++) { const v = 170 + Math.floor(rnd() * 85); g.fillStyle = `rgba(${v},${v},${v},${a})`; g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 3, 1 + rnd() * 3); } };
+  /** Broad soft patches, lighter and darker, that wrap round the edges. */
+  const soft = (n: number, r0: number, r1: number, dark: number, light: number) => { for (let i = 0; i < n; i++) { const x = rnd() * 256, y = rnd() * 256, r = r0 + rnd() * (r1 - r0), up = rnd() > 0.5, a = rnd() * (up ? light : dark); for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) { const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); const c = up ? '255,255,250' : '90,90,90'; gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`); g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); } } };
   if (kind === 'flag') {
     for (let y = 0; y < 256; y += 64) for (let x = (y / 64) % 2 ? -32 : 0; x < 256; x += 64) { const v = 205 + Math.floor(rnd() * 40); g.fillStyle = `rgb(${v},${v},${v - 4})`; g.fillRect(x + 3, y + 3, 58, 58); }
     g.strokeStyle = 'rgba(70,70,70,0.6)'; g.lineWidth = 3; for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
@@ -379,11 +381,14 @@ export function surfaceTexture(kind: string): THREE.Texture {
     for (let y = 0; y < 256; y += 9) { g.strokeStyle = `rgba(150,150,150,${0.1 + rnd() * 0.12})`; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x * 0.05 + y) * 3); g.stroke(); }
     speckle(500, 0.25);
   } else if (kind === 'earth') {
-    speckle(3500, 0.5);
-    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(110,100,90,${0.15 + rnd() * 0.25})`; g.beginPath(); g.arc(rnd() * 256, rnd() * 256, 2 + rnd() * 5, 0, Math.PI * 2); g.fill(); }
+    // trodden earth: long soft smears and a few small stones
+    soft(70, 18, 60, 0.10, 0.12);
+    for (let i = 0; i < 260; i++) { const x = rnd() * 256, y = rnd() * 256, l = 8 + rnd() * 26, v = rnd() > 0.5 ? 255 : 120; g.strokeStyle = `rgba(${v},${v},${v},${0.05 + rnd() * 0.07})`; g.lineWidth = 1 + rnd() * 3; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.5, y + (rnd() - 0.5) * 8, x + l, y + (rnd() - 0.5) * 6); g.stroke(); }
+    for (let i = 0; i < 34; i++) { const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 3; g.fillStyle = 'rgba(80,70,60,.28)'; g.beginPath(); g.ellipse(x + 1, y + 1.4, r * 1.2, r, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,252,244,.5)'; g.beginPath(); g.ellipse(x, y, r * 1.1, r * 0.85, 0, 0, 7); g.fill(); }
   } else {
-    speckle(2600, 0.45);
-    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(120,120,120,${0.08 + rnd() * 0.1})`; g.beginPath(); g.arc(rnd() * 256, rnd() * 256, 4 + rnd() * 14, 0, Math.PI * 2); g.fill(); }
+    // a meadow seen from above: broad soft patches and thousands of short brush strokes, light over dark
+    soft(60, 20, 70, 0.10, 0.10);
+    for (let i = 0; i < 2600; i++) { const x = rnd() * 256, y = rnd() * 256, l = 3 + rnd() * 7, a = -Math.PI / 2 + (rnd() - 0.5) * 1.5, up = i / 2600, v = up < 0.5 ? 140 : 255; g.strokeStyle = `rgba(${v},${v},${v - 10},${0.07 + rnd() * 0.1})`; g.lineWidth = 0.8 + rnd() * 1.1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
