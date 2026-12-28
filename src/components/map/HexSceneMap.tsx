@@ -315,7 +315,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
   /** Right-click (or a long press on touch screens): act on the figure on that hex, else on the hex. */
   const contextAt = (e: { clientX: number; clientY: number }) => {
     const k = pointKey(e);
-    if (!k) { const far = onOutside ? vp.keyAt(e.clientX, e.clientY, () => true) : null, d = far ? distance(parseKey(far), { q: 0, r: 0 }) - (map.hex?.radius ?? 0) : 0; if (far && d > 0 && d <= 14) { const c = center(parseKey(far)); onOutside!({ x: c.x + ox, y: c.y + oy }); } return; }
+    if (!k) { const far = onOutside ? vp.keyAt(e.clientX, e.clientY, () => true) : null, d = far ? distance(parseKey(far), { q: 0, r: 0 }) - (map.hex?.radius ?? 0) : 0; if (far && d > 0 && d <= 60) { const c = center(parseKey(far)); onOutside!({ x: c.x + ox, y: c.y + oy }); } return; }
     const onIt = stacks.find(([sk]) => sk === k)?.[1];
     if (onIt?.length && onTokenContext) return onTokenContext((onIt.find((t) => t.enemy) ?? onIt[0]).tokenId);
     const c = center(parseKey(k));

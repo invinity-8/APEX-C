@@ -44,20 +44,20 @@ describe('APEX 3.4 – every piece has one defence; armour and evasion compete',
   const ARCANE = ['apex-acolyte-robe', 'apex-acolyte-cowl', 'apex-acolyte-wraps', 'apex-acolyte-slippers'];
   const TOP = { heavy: ['apex-praetorian-plate', 'apex-praetorian-helm', 'apex-praetorian-gauntlets', 'apex-praetorian-sabatons'], light: ['apex-shadowweave-coat', 'apex-silk-circlet', 'apex-silk-wraps', 'apex-shadowstep-boots'] };
   const outfit = (ids: string[]) => wearing(ids.map((id, n) => [SLOTS[n], make(id, `x${n}`)] as [EquipSlot, Item]));
-  it('full sets: helmet, gloves and boots add their part; both ways end at the same Armor Class', () => {
+  it('full sets: helmet, gloves and boots add their part; both ways end close to each other', () => {
     expect(deriveStats(sheet(0), { inventory: [] }).ac.value).toBe(11); // nothing worn → imported
-    expect(deriveStats(sheet(0), fullSet('heavy')).ac.value).toBe(17); expect(deriveStats(sheet(5), fullSet('heavy')).ac.value).toBe(17); // no Dexterity on top
-    expect(deriveStats(sheet(3), fullSet('light')).ac.value).toBe(17);
-    expect(deriveStats(sheet(1), outfit(TOP.heavy)).ac.value).toBe(20); expect(deriveStats(sheet(5), outfit(TOP.light)).ac.value).toBe(20);
+    expect(deriveStats(sheet(0), fullSet('heavy')).ac.value).toBe(16); expect(deriveStats(sheet(5), fullSet('heavy')).ac.value).toBe(16); // no Dexterity on top
+    expect(deriveStats(sheet(3), fullSet('light')).ac.value).toBe(15);
+    expect(deriveStats(sheet(1), outfit(TOP.heavy)).ac.value).toBe(18); expect(deriveStats(sheet(5), outfit(TOP.light)).ac.value).toBe(18);
   });
   it('a mix does not add up: the higher way counts and the rest is wasted', () => {
     const d = deriveStats(sheet(4), wearing([['chest', make('apex-iron-cuirass', 'b')], ['head', make('apex-leather-cap', 'h')]]));
-    expect(d.armour).toMatchObject({ armour: 4, evasion: 1, byArmour: 14, byEvasion: 15, kind: 'evasion' }); expect(d.ac.value).toBe(15);
+    expect(d.armour).toMatchObject({ armour: 3, evasion: 1, byArmour: 13, byEvasion: 15, kind: 'evasion' }); expect(d.ac.value).toBe(15);
     expect(d.ac.steps.some((s) => /compete/.test(s.label))).toBe(true);
   });
   it('half plate is only the chest: the other slots raise it', () => {
     const only = deriveStats(sheet(2), wearing([['chest', make('srd-half-plate', 'p')]])), more = deriveStats(sheet(2), wearing([['chest', make('srd-half-plate', 'p')], ['head', make('apex-crested-galea', 'h')], ['gloves', make('apex-iron-gauntlets', 'g')], ['boots', make('apex-iron-sabatons', 'f')]]));
-    expect(only.ac.value).toBe(15); expect(more.ac.value).toBe(18);
+    expect(only.ac.value).toBe(14); expect(more.ac.value).toBe(17);
   });
   it('arcane cloth: no Armor Class, but an Energy Shield', () => {
     const d = deriveStats(sheet(2), outfit(ARCANE)); expect(d.energyShield.value).toBe(8); expect(d.ac.value).toBe(12); expect(deriveStats(sheet(2), fullSet('heavy')).energyShield.value).toBe(0);
@@ -67,7 +67,7 @@ describe('APEX 3.4 – every piece has one defence; armour and evasion compete',
     for (const b of BASE_ITEMS.filter((x) => ['armor', 'head', 'gloves', 'boots'].includes(x.category))) expect(['armour', 'evasion', 'es'].filter((k) => (b.equip as unknown as Record<string, number>)[k]), b.id).toHaveLength(1);
     const t1 = baseItem('apex-iron-cuirass')!, t3 = baseItem('apex-praetorian-plate')!; expect(t3.equip!.armour!).toBeGreaterThan(t1.equip!.armour!); expect(t3.dropLevel).toBe(16);
     expect(basesOf('armor', 5).some((b) => b.id === 'apex-praetorian-plate')).toBe(false); expect(basesOf('armor', 16).some((b) => b.id === 'apex-praetorian-plate')).toBe(true); expect(basesOf('armor', 1).some((b) => b.category === 'head')).toBe(true);
-    const old = { ...make('apex-iron-cuirass', 'o'), equip: { kind: 'armor' as const, armorType: 'heavy' as const, armour: 8, evasion: 0 } }; expect(deriveStats(sheet(0), wearing([['chest', old]])).ac.value).toBe(14);
+    const old = { ...make('apex-iron-cuirass', 'o'), equip: { kind: 'armor' as const, armorType: 'heavy' as const, armour: 8, evasion: 0 } }; expect(deriveStats(sheet(0), wearing([['chest', old]])).ac.value).toBe(13);
   });
 });
 

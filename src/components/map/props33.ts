@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Kit, type Anim } from './props32';
 import { CLOTHY, STONY, WOODY, kitMaterial, pieceGeometry, pieceSize, propsReady, tinted, type Paint } from './kitProps';
 import { std } from './propMats';
+import { RECIPES35 } from './props35';
 
 export interface Ctx { /** distance to the wall behind (0 = none) */ back: number; /** the same thing goes on at −x / +x */ left: boolean; right: boolean }
 type V = [number, number, number];
@@ -15,7 +16,7 @@ const CLOTHS = ['#8a3434', '#3d5a80', '#4f6b3c', '#8a6a2c', '#6a3f6a', '#3f6a68'
 const glow = (c: string, k = 1.3) => std(c, { emissive: new THREE.Color(c), emissiveIntensity: k });
 const glass = (c: string) => std(c, { transparent: true, opacity: 0.55, roughness: 0.12 });
 
-class Kit3 extends Kit {
+export class Kit3 extends Kit {
   constructor(r: (i: number) => number, anim: Anim, public c: Ctx) { super(r, anim); }
   /** z of the wall's face behind the thing. */
   get wall() { return -(this.c.back || 0.8); }
@@ -241,6 +242,7 @@ export const RECIPES: Record<string, Make> = {
   scarecrow: (k) => { k.c3(DW, 0.055, 0.065, 2.0, 0, 1.0, 0, 0, 0, WOODY, 7); k.c3(DW, 0.045, 0.045, 1.6, 0, 1.5, 0, 0, Math.PI / 2, WOODY, 7); k.k(new THREE.CylinderGeometry(0.2, 0.34, 0.85, 12).scale(1.1, 1, 0.75), k.pick(['#6a5238', '#5a6a4a', '#74463a'], 1), CLOTHY, 0, 1.25, 0); for (const s of [-1, 1]) { k.k(new THREE.CylinderGeometry(0.1, 0.13, 0.6, 9), k.pick(['#6a5238', '#5a6a4a', '#74463a'], 1), CLOTHY, s * 0.42, 1.5, 0, 0, 0, Math.PI / 2); for (let i = 0; i < 6; i++) k.ln('#d8b860', [s * 0.72, 1.5, 0], [s * 0.92, 1.42 + i * 0.03, (i - 2.5) * 0.05], 0.012, 0, 4); } k.s3('#d8c08a', 0.2, 0, 1.92, 0, [1, 1.1, 1], CLOTHY); k.c3('#8a6a3c', 0.4, 0.42, 0.03, 0, 2.06, 0, 0.08, 0, CLOTHY, 16); k.k(new THREE.ConeGeometry(0.2, 0.34, 12), '#8a6a3c', CLOTHY, 0.02, 2.24, 0, 0, 0.1); for (const s of [-1, 1]) k.s3('#2a2018', 0.028, s * 0.075, 1.95, 0.19, [1, 1, 1], 0, 1); },
   harp: (k) => { k.b(DW, 0.75, 0.12, 0.45, 0, 0.06, 0); k.ln(GO, [-0.3, 0.1, 0], [-0.35, 1.95, 0], 0.055, STONY, 10); k.ln(GO, [-0.35, 1.95, 0], [0.02, 1.62, 0], 0.05, STONY, 8); k.ln(GO, [0.02, 1.62, 0], [0.5, 1.78, 0], 0.05, STONY, 8); k.ln(MW, [0.5, 1.78, 0], [0.12, 0.14, 0], 0.085, WOODY, 10); for (let i = 0; i < 12; i++) { const t = i / 12; k.ln('#efe6d0', [-0.28 + t * 0.7, 1.86 - Math.sin(t * 3.1) * 0.2, 0], [-0.22 + t * 0.52, 0.25 + t * 0.95, 0], 0.006, 0, 4); } k.s3(GO, 0.09, -0.35, 2.03, 0, [1, 1, 1], STONY, 1); k.p('stool', 0.55, 0, 0.6, 0, 0.9); },
 };
+Object.assign(RECIPES, RECIPES35);
 function horned(k: Kit3, x: number, y: number, z: number) { k.k(new THREE.ConeGeometry(0.05, 0.42, 6), '#2f2a2e', STONY, x, y + 0.2, z, 0, 0, -Math.sign(x) * 0.2); }
 
 export const hasRecipe = (id: string) => propsReady() && id in RECIPES;

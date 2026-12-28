@@ -10,11 +10,12 @@ import { neighbors, parseKey, hexKey } from '../../game/hex';
 import type { TileDef } from '../../campaign/hexScene';
 import type { Biome } from './environment3d';
 
-export type CliffStyle = 'rock' | 'earth' | 'sand' | 'ice' | 'masonry' | 'timber' | 'cave' | 'basalt';
-export const CLIFF_STYLES: CliffStyle[] = ['rock', 'earth', 'sand', 'ice', 'masonry', 'timber', 'cave', 'basalt'];
+export type CliffStyle = 'rock' | 'earth' | 'sand' | 'ice' | 'masonry' | 'timber' | 'cave' | 'basalt' | 'red';
+export const CLIFF_STYLES: CliffStyle[] = ['rock', 'earth', 'sand', 'ice', 'masonry', 'timber', 'cave', 'basalt', 'red'];
 
 const VOTES: Array<[RegExp, CliffStyle, number]> = [
   [/lava|obsidian|ash|basalt|volcan|ember/, 'basalt', 2.5],
+  [/redsand|hoodoo|rockarch/, 'red', 2.4],
   [/snow|ice|frost|glacier/, 'ice', 2], [/sand|dune|desert|cactus|salt|mesa/, 'sand', 2],
   [/cave|stalag|fungi|mushroom|crystal|mine|rail/, 'cave', 1.8],
   [/pier|boardwalk|plank|dock|jetty|deck/, 'timber', 2],
@@ -23,7 +24,7 @@ const VOTES: Array<[RegExp, CliffStyle, number]> = [
   [/dirt|mud|field|farm|garden|grass|flower|bush|tree|pine|birch|hedge|undergrowth|swamp|reed|path|jungle|fern/, 'earth', 1],
 ];
 const vote = (id: string): [CliffStyle, number] | null => { for (const [re, s, w] of VOTES) if (re.test(id)) return [s, w]; return null; };
-const LAND: Record<Biome, CliffStyle> = { plains: 'earth', forest: 'earth', swamp: 'earth', desert: 'sand', snow: 'ice', cave: 'cave', town: 'masonry', coast: 'rock', highland: 'rock' };
+const LAND: Record<Biome, CliffStyle> = { plains: 'earth', forest: 'earth', swamp: 'earth', desert: 'sand', snow: 'ice', cave: 'cave', town: 'masonry', coast: 'rock', highland: 'rock', volcanic: 'basalt', redrock: 'red', jungle: 'rock', fungal: 'cave' };
 
 /** What a drop at hex `k` is made of: the hex itself counts most, then its neighbours, then the land. High drops in green country show the rock under the soil. */
 export function cliffStyle(k: HexKey, look: (k: HexKey) => TileDef | undefined, biome: Biome, levels: number): CliffStyle {
@@ -39,6 +40,7 @@ export const CLIFF: Record<CliffStyle, Look> = {
   rock: { step: 1.5, out: 0.17, rough: 0.13, tones: ['#a39a8a', '#8b8478', '#6d675e'], w: 0.24, h: 0.24 },
   earth: { step: 1.1, out: 0.1, rough: 0.1, tones: ['#6b4e33', '#85643f', '#7a6a55'], w: 0.24, h: 0.22 },
   sand: { step: 2.6, out: 0.13, rough: 0.05, tones: ['#dbb27a', '#c48a55', '#b57a4a'], w: 0.26, h: 0.17 },
+  red: { step: 2.4, out: 0.16, rough: 0.07, tones: ['#c9774a', '#a9532f', '#8c4327'], w: 0.26, h: 0.17 },
   ice: { step: 0.9, out: 0.14, rough: 0.15, tones: ['#eef6fb', '#b9d6e8', '#86b2cf'], w: 0.26, h: 0.34 },
   masonry: { step: 2.6, out: 0.035, rough: 0.012, tones: ['#a69d8e', '#978e80', '#7f786d'], w: 0.34, h: 0.19, square: true },
   timber: { step: 2.2, out: 0.05, rough: 0.012, tones: ['#8b6238', '#79542f', '#614326'], w: 0.5, h: 0.22, square: true },

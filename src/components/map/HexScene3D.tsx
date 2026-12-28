@@ -547,12 +547,12 @@ export default function HexScene3D(p: Props) {
       for (const k of skirt) {
         const h = parseKey(k), ring = distance(h, ORIGIN) - R;
         const edge = hexesInRange(h, ring).map(hexKey).find((n) => tiles.has(n) && fogOf.get(n) !== '.');
-        const c = new THREE.Color(edge ? tiles.get(edge)!.fill : '#6a7a48');
-        if (edge && /wall|water|deep|river|lava|pit|chasm/.test(tiles.get(edge)!.id)) c.set(0x6a7048);
+        const c = edge ? new THREE.Color(tiles.get(edge)!.fill) : landColour(biome, undefined, 0);
+        if (edge && /wall|water|deep|shallow|river|lava|pit|chasm/.test(tiles.get(edge)!.id)) c.copy(landColour(biome, undefined, 0));
         if (recolor) recolor.color(c);
         // (a factor, not a difference: dark greens must not turn black) – and towards the horizon it takes the land's colour
         c.multiplyScalar(1 + ((((h.q * 5 + h.r * 11) % 5) + 5) % 5 - 2) * 0.03).lerp(landColour(biome, season, snow), Math.min(1, (ring / 7) ** 1.3));
-        const sea = !!edge && /deep|shallow|river|lilies|swampwater/.test(tiles.get(edge)!.id); if (sea) c.set(0x3c5a55);
+        const sea = !!edge && /deep|river|swampwater/.test(tiles.get(edge)!.id); if (sea) c.set(0x3c5a55);
         // the first ring closes the board up to the frame (cut level, so hills show their inside there); beyond it the land lies lower
         const rolling = Math.sin(h.q * 1.3 + h.r * 0.7) * 0.16 + Math.sin(h.r * 1.9 - h.q * 0.4) * 0.12;
         cells.set(k, { top: ring === 1 ? BASE + (sea ? -0.3 : 0.02) : BASE - BOARD_LIFT + (sea ? -0.4 : ring >= 6 ? -0.1 : rolling * (1 - ring / 7)), apart: false, family: 'skirt', color: c, wavy: true, kind: 'fog' });
@@ -1354,7 +1354,7 @@ export default function HexScene3D(p: Props) {
       if (cy < floor) cy = floor;
       t.camera.position.set(cx, cy, cz);
       t.camera.lookAt(c.tx, camY.current + 1, c.tz);
-      sightRef.current?.lookAt(c.tx, camY.current, c.tz, Math.min(5.5, c.dist * 0.3));
+      sightRef.current?.lookAt(c.tx, camY.current, c.tz, Math.min(3.6, c.dist * 0.24));
       if (Math.abs(ty - camY.current) > 0.01) dirty.current = true;
       lampStep(t.scene, LAMPS[qualityRef.current], [...t.tokens.children.flatMap((c) => (c.userData.lit ? [c.userData.lit as THREE.Object3D] : [])), ...a.lights], sec);
       if (t.composer) t.composer.render(); else t.renderer.render(t.scene, t.camera);
@@ -1461,7 +1461,7 @@ export default function HexScene3D(p: Props) {
     const t = three.current; if (!t || !p.onOutside || !p.map.hex) return false;
     const r = t.renderer.domElement.getBoundingClientRect(); ray.current.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), t.camera);
     const at = ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(BASE - BOARD_LIFT)), new THREE.Vector3()); if (!at) return false;
-    const h = fromPixel(at.x * HEX_SIZE, at.z * HEX_SIZE, HEX_SIZE), far = distance(h, ORIGIN) - p.map.hex.radius; if (far < 1 || far > 14) return false;
+    const h = fromPixel(at.x * HEX_SIZE, at.z * HEX_SIZE, HEX_SIZE), far = distance(h, ORIGIN) - p.map.hex.radius; if (far < 1 || far > 60) return false;
     p.onOutside(scenePoint(hexKey(h))); return true;
   };
 

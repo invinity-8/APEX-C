@@ -71,9 +71,9 @@ export class SightFog {
           // the cone from the camera to the place it looks at, and a bubble around the camera itself
           vec3 eyeTo = uEyeAim.xyz - cameraPosition, eyeP = vSightW - cameraPosition;
           float eyeL = length(eyeTo), eyeT = dot(eyeP, eyeTo) / (eyeL * eyeL), eyeR = length(eyeP - eyeTo * eyeT);
-          float eyeWide = min(uEyeAim.w, 0.9 + (1.0 - eyeT) * eyeL * 0.34);
+          float eyeWide = min(uEyeAim.w, 0.9 + (1.0 - eyeT) * eyeL * 0.2);
           float hide = (1.0 - smoothstep(eyeWide * 0.62, eyeWide, eyeR)) * step(0.02, eyeT) * (1.0 - smoothstep(0.78, 0.92, eyeT)) * smoothstep(1.0, 1.9, vSightW.y - uEyeAim.y);
-          hide = max(hide, 1.0 - smoothstep(1.6, 4.2, length(eyeP)));
+          hide = max(hide, 1.0 - smoothstep(1.2, 3.0, length(eyeP)));
           // fine grain instead of transparency: no sorting, no flicker
           float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           if (hide > 0.02 && grain < hide * 0.97) discard;

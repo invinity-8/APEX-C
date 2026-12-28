@@ -1500,3 +1500,19 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Kampf.** Zauber mit einem Ziel würfeln Rettungswurf und Schaden selbst (Mind Sliver samt −1d4), Teleports versetzen die Figur, Tränke und Flaschen wirken, Shove und Jump sind Knöpfe, der mögliche Schaden steht am Mauszeiger. Initiative endet mit dem letzten Gegner. Neue Gegner sind etwas stärker (+20 % HP, +1 Treffer; der GM kann das umstellen).
 
 **Journal.** Es schreibt aus Kämpfen, Funden, Reisen und Obelisk-Läufen selbst Kapitel, in drei Tonlagen, und nimmt eigene Sätze auf (`src/game/chronicle.ts`). Kein KI-Dienst: Die Sätze kommen aus festen Bausteinen. Die Notizen liegen im zweiten Reiter.
+
+## APEX 3.5 – Das Brett auf dem Tisch
+
+**Karte.** Das Spielfeld liegt in einem geschnitzten Holzrahmen mit Messingecken, das Land außen liegt tiefer (`frame3d.ts`). Höhenstufen haben eine gegliederte Oberfläche; Fels, Erde, Sandstein, Eis, Mauerwerk, Holz, Basalt oder roter Stein ergibt sich aus Feld, Nachbarn und Landschaft (`cliffs3d.ts`). Was zwischen Kamera und Blickpunkt steht, löst sich auf (`fog3d.ts`).
+
+**Wachsende Karte.** Rechtsklick jenseits des Rahmens fragt den GM. Bei Ja kommen rundum fünf Ringe dazu: Wege, Flüsse und Mauern laufen weiter, Wald bleibt Wald (`extend.ts`). Figuren, Gegner und Gegenstände bleiben auf ihrem Feld. Größte Karte: Radius 40. Im Obelisk nicht möglich.
+
+**Inventar.** Eine Seite: Ausrüstung vor der Paperdoll, die Figur groß daneben, darunter der Rucksack mit zehn Spalten. Taschen zum Sortieren gibt es nicht mehr. Die Truhe ist nur im Lager und im Hideout sichtbar, der Händler zeigt Ware und Preise im selben Raster. Salvage: Knopf an, Items anklicken, oder alle gewöhnlichen, magischen oder seltenen auf einmal; Uniques nur nach Bestätigung. Jedes Basis-Item hat ein eigenes Bild (`itemArt.ts`).
+
+**Charakter.** Fünf Tabs: Character, Inventory, Spells, Appearance, Notes & history.
+
+**Rüstung.** Ein volles Set ergibt 16 / 17 / 18 als Armour, 15 / 16 / 18 als Evasion mit Dexterity +3 / +4 / +5. Zwei Punkte Evasion sind eine AC. Rolls geben zusammen höchstens +1 AC. Bestehende Items ziehen automatisch nach.
+
+**Musik.** Die eingebauten Stücke sind gelöscht. Eigene Dateien lassen sich Kampf, Erkundung oder Menü zuordnen.
+
+**Neu im Baukasten.** Feuerberg, Aschewald, Gletscher, Roter Canyon, Salzebene, Dschungeltempel, Pilzwald, Kristallhöhle, Korallenküste, Tempelgarten, Heiße Quellen, Felstürme; dazu 30 Kartenteile und 14 Figuren.

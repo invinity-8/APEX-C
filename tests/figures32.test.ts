@@ -21,7 +21,7 @@ describe('moving figures', () => {
   it('every preset builds: skinned, finite, a sensible height, feet on the ground – and moves', () => {
     for (const p of FIGURE_PRESETS) {
       const f = buildLowPoly(lookFromPreset(p, 3), 5);
-      if (p.id === 'skeleton') { expect(f.mover).toBeUndefined(); continue; }
+      if (p.look.body === 'skeleton') { expect(f.mover).toBeUndefined(); continue; }
       expect(f.mover, p.id).toBeTruthy();
       expect(f.height, p.id).toBeGreaterThan(0.9); expect(f.height, p.id).toBeLessThan(3.6);
       let meshes = 0; const box = new THREE.Box3(), v = new THREE.Vector3();

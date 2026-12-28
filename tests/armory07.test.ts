@@ -211,7 +211,7 @@ describe('Niri’s Timetwister', () => {
   it('cannot be salvaged, rerolled, augmented or ascended', () => {
     const s = setup();
     s.tokens.sinna.currency = { orb: 1, augment: 1, ascend: 1 };
-    expect(refuse(s, { type: 'itemSalvage', tokenId: 'sinna', itemId: 'niri', rev: 0 })).toMatch(/Unique/);
+    expect(refuse(s, { type: 'itemSalvage', tokenId: 'sinna', itemId: 'niri', rev: 0 })).toMatch(/[Uu]nique/);
     expect(refuse(s, { type: 'itemReroll', tokenId: 'sinna', itemId: 'niri', rev: 0, seed: 1 })).toBeTruthy();
     expect(refuse(s, { type: 'itemAugment', tokenId: 'sinna', itemId: 'niri', rev: 0, seed: 1 })).toBeTruthy();
     expect(refuse(s, { type: 'itemAscend', tokenId: 'sinna', itemId: 'niri', rev: 0, seed: 1 })).toBeTruthy();

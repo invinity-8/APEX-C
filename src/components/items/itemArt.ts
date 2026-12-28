@@ -44,13 +44,13 @@ const CUIRASS = 'M13 11L19 7Q24 15 29 7L35 11L38 22Q37 38 34 50L37 60Q24 66 11 6
 const ROBE = 'M17 8L21 5Q24 10 27 5L31 8L45 30L40 44L34 33L34 50L41 84Q24 88 7 84L14 50L14 33L8 44L3 30Z';
 const body = (id: string, n: string): string => {
   if (/robe|vestment/.test(n)) { const c = /arch/.test(n) ? '#3b2f7d' : /rune/.test(n) ? '#2f5a78' : '#7d7466', t = /arch/.test(n) ? GOLD : /rune/.test(n) ? '#8fe0ff' : '#d0c4a4'; return over(id, ROBE, c, FOLDS, (/acol/.test(n) ? '' : RUNES(t))) + line('M21 6Q24 22 24 48M27 6Q24 22 24 48', t, 1.6) + line('M14 50Q24 54 34 50', t, 2.6) + line('M7 82Q24 86 41 82M4 31L8 42M44 31L40 42', t, 1.8) + (/arch/.test(n) ? dot(24, 48, 3, '#6cc4ff', GOLD) : ''); }
-  if (/padded|quilt/.test(n)) return over(id, TORSO, LINEN, QUILT) + line('M24 13V78', dark(LINEN), 1.2) + rowsOf(20, 72, 9, (y) => dot(24, y, 1.1, LEATHER));
+  if (/padded|quilt/.test(n)) return over(id, /quilt/.test(n) ? VEST : TORSO, /quilt/.test(n) ? '#6f7f8f' : LINEN, QUILT) + line('M24 13V78', dark(LINEN), 1.2) + rowsOf(20, 72, 9, (y) => dot(24, y, 1.1, LEATHER));
   if (/studded/.test(n)) return over(id, VEST, '#6f4526', STUDS) + buckles();
   if (/scout/.test(n)) return over(id, VEST, '#5d6a3a', SEAMS) + line('M12 20L36 48M36 20L12 48', LEATHER, 3) + dot(24, 34, 3, BRONZE, '#241808') + path('M13 10Q24 24 35 10L30 5Q24 11 18 5Z', '#4a5530');
   if (/shadow/.test(n)) return over(id, ROBE, '#26242f', FOLDS) + line('M21 6Q24 20 24 84M27 6Q24 20 24 84', '#6a5f8f', 1.1) + line('M14 50Q24 54 34 50', '#6a5f8f', 2);
   if (/leather/.test(n)) return over(id, VEST, LEATHER, SEAMS) + buckles();
   if (/hide/.test(n)) return over(id, VEST, '#80623f', FUR) + path('M10 14Q24 26 38 14L34 7Q24 14 14 7Z', '#a98a5c') + line('M14 50Q24 54 34 50', '#4c331c', 3);
-  if (/ringed|ring mail/.test(n)) return over(id, TORSO, '#6b4a2c', BIGRINGS) + line('M13 50Q24 54 35 50', '#3a2412', 3);
+  if (/ringed|ring mail/.test(n)) return over(id, TORSO, /mail/.test(n) ? '#5a5f66' : '#6b4a2c', BIGRINGS) + line('M13 50Q24 54 35 50', '#3a2412', 3);
   if (/chain shirt/.test(n)) return over(id, 'M15 9L20 6Q24 13 28 6L33 9L42 17L39 30L35 28L35 60Q24 64 13 60L13 28L9 30L6 17Z', '#7b848e', RINGS);
   if (/chain/.test(n)) return over(id, TORSO, '#7b848e', RINGS) + line('M13 50Q24 54 35 50', LEATHER, 3.4) + dot(24, 52, 2.2, BRONZE);
   if (/scale mail/.test(n)) return over(id, TORSO, '#87919b', SCALES) + line('M13 50Q24 54 35 50', LEATHER, 3);
