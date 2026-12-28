@@ -582,8 +582,8 @@
 /* APEX 1.9 – battle layout: map in the centre, turn order over its top edge, action bar over its bottom edge,
    the detail panel docked right / left / below (components/BattleLayout.tsx) */
 .battle-layout { display: grid; gap: .5rem; min-height: 0; height: 100%; }
-.battle-layout.dock-right { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
-.battle-layout.dock-left { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+.battle-layout.dock-right { grid-template-columns: minmax(0, 1fr) minmax(210px, 290px); }
+.battle-layout.dock-left { grid-template-columns: minmax(210px, 290px) minmax(0, 1fr); }
 .battle-layout.dock-left > .battle-dock { order: -1; }
 .battle-layout.dock-below { grid-template-rows: minmax(520px, 78vh) auto; height: auto; }
 .battle-layout.dock-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(520px, 1fr); }
@@ -805,3 +805,30 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 @keyframes action-spin { to { transform: rotate(360deg); } }
 @keyframes action-in { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .action-note { animation: none; } .action-spin { animation-duration: 2s; } }
+
+/* APEX 3.0 – clear status line, reach badges, last action, undo */
+.combat-status { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .7rem; padding: .3rem .6rem; margin-bottom: .35rem; border-radius: .5rem; border-left: 4px solid #5b646c; background: rgba(12,14,16,.72); font-size: .82rem; color: #dfe3e6; }
+.combat-status b { font-size: .92rem; color: #fff; }
+.combat-status.is-go { border-left-color: #35b37e; background: linear-gradient(90deg, rgba(31,120,82,.38), rgba(12,14,16,.72) 60%); }
+.combat-status.is-free { border-left-color: #6fa87f; }
+.combat-status.is-done, .combat-status.is-ask { border-left-color: #f0b429; background: linear-gradient(90deg, rgba(160,110,20,.42), rgba(12,14,16,.72) 60%); }
+.combat-status.is-wait b { color: #c3c9ce; }
+.combat-status-hint { color: #c3c9ce; font-size: .76rem; display: inline-flex; align-items: center; gap: .35rem; }
+.status-chip { border: 1px solid rgba(232,212,166,.55); border-radius: 999px; padding: .12rem .6rem; font-size: .76rem; color: #f3dc9a; background: rgba(40,32,16,.6); }
+.status-chip:hover:not(:disabled) { background: rgba(232,212,166,.2); }
+.status-chip:disabled { opacity: .5; }
+.status-chip.is-asked { border-style: dashed; color: #ffd98a; }
+.status-chip[data-testid="undo-last"] { margin-left: auto; }
+.hotbar-reach { position: absolute; right: 3px; top: 2px; font-size: .5rem; line-height: 1; color: #cfd6dc; text-shadow: 0 1px 2px #000; }
+.hotbar-end.is-next { animation: end-next 1.4s ease-in-out infinite; }
+@keyframes end-next { 50% { box-shadow: 0 0 0 6px rgba(240,180,41,.28), 0 0 18px rgba(240,180,41,.7); } }
+.combat-more-title { font-size: .72rem; letter-spacing: .04em; color: #cfd6dc; }
+.combat-more-title small { color: #8d969d; margin-left: .4rem; }
+.undo-panel { display: grid; gap: .4rem; font-size: .78rem; margin-bottom: .5rem; }
+.undo-ask { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .5rem .6rem; border-radius: .5rem; border: 1px solid #f0b429; background: rgba(160,110,20,.28); color: #ffeec7; }
+.undo-panel summary { cursor: pointer; color: #c3c9ce; }
+.undo-panel li { display: flex; align-items: center; gap: .4rem; padding: .2rem 0; }
+.history-buttons { display: inline-flex; gap: .25rem; margin-right: .5rem; }
+.turn-ring { animation: turn-ring 1.8s ease-in-out infinite; }
+@keyframes turn-ring { 50% { stroke-opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .turn-ring, .hotbar-end.is-next { animation: none; } }

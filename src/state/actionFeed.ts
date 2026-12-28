@@ -57,6 +57,9 @@ export function sceneActionLabel(input: Record<string, unknown>): string | null 
     case 'feature': return 'Class feature';
     case 'reaction': return input.accept === false ? 'Decline reaction' : 'Reaction';
     case 'hide': return typeof input.op === 'string' ? nice(input.op) : 'Hide';
+    case 'pickup': return 'Pick up';
+    case 'undo': case 'undoMove': return input.cancel ? 'Withdraw request' : 'Undo last action';
+    case 'undoDecide': return input.accept ? 'Take back' : 'Let it stand';
     case 'enemyAdd': return 'Add creature';
     case 'enemyMove': return 'Move creature';
     case 'enemyHp': return 'Hit points';

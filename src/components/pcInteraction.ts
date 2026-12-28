@@ -115,10 +115,16 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const remaining = i.remaining;
   const pathTo = (p: { x: number; y: number }) => hexMovementCost(map, pos, p, moveMode);
   const dashThen = (viaBonus: boolean, x: number, y: number) => { void Promise.resolve(i.act({ action: 'standard', actor: { kind: 'pc', tokenId: i.tokenId }, act: 'dash', ...(viaBonus ? { viaBonus: true } : {}) })).then((ok) => { if (ok !== false) void i.move(x, y); }); };
+  // APEX 3.0 – things on the ground: walk onto the hex (when needed) and pick up
+  const itemAt = (k: string) => (i.snapshot.items ?? []).find((x) => hexKey(hexAt(map, x)) === k);
+  const feet = (k: string) => distance(hexAt(map, pos), parseKey(k)) * 5;
+  const pickUp = (itemId: string) => i.act({ action: 'pickup', tokenId: i.tokenId, itemId });
   /** What a right-click on this hex does now (shown at the pointer). */
   const intentAt = (k: string): MapIntent | null => {
     if (!i.acting) return null;
     const f = figAt(k);
+    const lying = !readySpell && (!f || k === me) ? itemAt(k) : undefined;
+    if (lying && feet(k) <= 5) return { icon: '✋', label: `Pick up ${lying.name}`, tone: 'move' };
     if (k === me) return readySpell && i.ready?.kind === 'spell' && !harmful(readySpell) ? { icon: '✨', label: `${readySpell.name} on yourself`, tone: 'spell' } : null;
     if (f) {
       if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell' };
@@ -143,9 +149,17 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     if (typeof checks === 'string') return { icon: '⛔', label: checks, tone: 'bad' };
     const extra = checks.length ? ` – Athletics ${checks.map((c) => `${c.kind === 'climb' ? 'climb' : 'jump'} ${c.ft} ft DC ${c.dc}`).join(', ')}` : '';
     const icon = checks.some((c) => c.kind === 'jump') ? '🤸' : checks.length ? '🧗' : '👣';
-    if (remaining === null || r.cost <= remaining + 1e-9) return { icon, label: `Move ${r.cost} ft${extra}`, tone: 'move' };
+    if (remaining === null || r.cost <= remaining + 1e-9) return { icon: lying ? '👣✋' : icon, label: lying ? `Walk ${r.cost} ft and pick up ${lying.name}${extra}` : `Move ${r.cost} ft${extra}`, tone: 'move' };
     if (i.dash && (i.dash.action || i.dash.bonus) && r.cost <= remaining + i.dash.speedFt + 1e-9) return { icon: '💨', label: `${r.cost} ft – needs a Dash (right-click to choose)`, tone: 'dash' };
     return { icon: '👣', label: `${r.cost} ft – too far: as far as possible`, tone: 'bad' };
+  };
+  const onHex = (_k: string, p: { x: number; y: number }) => {
+    if (!i.acting) return;
+    if (readyArea && readySpell && i.ready?.kind === 'spell') { void i.act({ action: 'cast', tokenId: i.tokenId, spellId: readySpell.id, slotLevel: i.ready.slotLevel, point: p }); i.setReady(null); return; }
+    const lying = !readySpell && !figAt(_k) ? itemAt(_k) : undefined;
+    if (lying && feet(_k) <= 5) { void pickUp(lying.id); return; }
+    if (lying && i.canMove) { void i.move(p.x, p.y).then((arrived) => { if (arrived) void pickUp(lying.id); }); return; }
+    if (i.canMove) void i.move(p.x, p.y, (p as { alt?: number }).alt);
   };
   return {
     moveMode,
@@ -169,6 +183,8 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     onTokenContext: (id) => {
       const f = figOf(id);
       const isMe = id === i.tokenId;
+      // somebody lying on the ground is no target: the click means the hex (walk there, take the spear)
+      if (!readySpell && f && (isMe ? !!itemAt(me) : f.condition === 'down')) { onHex(hexKey(hexAt(map, f)), hexCentre(map, hexAt(map, f))); return; }
       // an area spell in hand: right-clicking a creature aims the area at its hex (Fireball on the orc)
       if (readyArea && readySpell && i.ready?.kind === 'spell' && f && !isMe) {
         if (!i.acting) return;
@@ -225,10 +241,6 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       }
       i.openTargetMenu(f.id);
     },
-    onHexContext: (_k, p) => {
-      if (!i.acting) return;
-      if (readyArea && readySpell && i.ready?.kind === 'spell') { void i.act({ action: 'cast', tokenId: i.tokenId, spellId: readySpell.id, slotLevel: i.ready.slotLevel, point: p }); i.setReady(null); return; }
-      if (i.canMove) void i.move(p.x, p.y, (p as { alt?: number }).alt);
-    },
+    onHexContext: onHex,
   };
 }

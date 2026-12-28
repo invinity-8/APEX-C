@@ -78,6 +78,7 @@ describe('taking an action back', () => {
     const b = await duel('c0000000-0000-4000-8000-0000000000d3');
     await b.strike(2);
     const undo = (await b.view()).undo![0];
+    expect(undo.label).toContain('attacks'); // the action, not its consequence
     expect(undo.label).toContain('Spear');
     expect((await b.turn({ action: 'undoDecide', id: undo.id, accept: true })).status).toBe(403);
     expect((await b.turn({ action: 'undo', id: undo.id })).status).toBe(200);

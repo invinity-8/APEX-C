@@ -113,7 +113,7 @@ if (require.main === module) (async () => {
         el.dispatchEvent(new MouseEvent('contextmenu', at));
       }, () => JSON.stringify(window.__apex3d.tokens.children.map((c) => [c.userData.tokenId, Math.round(c.position.x * 20), Math.round(c.position.z * 20)]).sort()));
       console.log('   ', (await page.locator('.action-feed').innerText().catch(() => '')).replace(/\s+/g, ' '));
-      await run('end turn', () => document.querySelector('[data-testid=end-turn]').click(), () => document.querySelector('[data-testid=movement-status]').textContent);
+      await run('end turn', () => document.querySelector('[data-testid=end-turn-bar]').click(), () => document.querySelector('[data-testid=movement-status]').textContent);
     }
     if (L.errors.length) console.log('PAGE ERRORS', L.errors);
   } finally { await L.browser.close(); }

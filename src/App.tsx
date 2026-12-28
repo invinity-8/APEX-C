@@ -371,7 +371,7 @@ export default function App({ game }: { game: GameApi }) {
         />
       ),
     },
-    { id: 'legend', title: 'Legend', icon: '🗺', render: () => <LegendContent /> },
+    { id: 'legend', title: 'Legend', icon: '🗺', inactive: arenaOff, render: () => <LegendContent /> },
   );
   const role = isGm ? 'gm' : 'player';
   const defaults = useMemo(

@@ -51,6 +51,7 @@ import {
   type DirectorPlayer,
 } from '../game/sceneDirector';
 import { SceneSurface } from './SceneSurface';
+import { UndoPanel } from './UndoPanel';
 import { SceneThumbnail } from './SceneThumbnail';
 import { HexThumbnail } from './HexThumbnail';
 import { GmLootRolls } from './LootRolls';
@@ -1024,6 +1025,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
               interaction={battle.interaction}
             />}
               dock={(bar) => <>
+                <UndoPanel records={snapshot.undo ?? []} busy={busy} decide={(id, accept) => sceneTurn({ action: 'undoDecide', id, accept })} />
                 <SpawnMarkers sceneId={shownScene.id} markers={shownScene.map.nodes.filter((n) => n.kind === 'enemies')} busy={busy} onSpawned={(m) => { setNotice(m); }} />
                 <EncounterPanel sceneId={shownScene.id} partySizeDefault={Object.keys(snapshot.pcMovement ?? {}).length} library={[]} busy={busy} onPlaced={(m) => { setNotice(m); }} />
                 {selected?.kind === 'npc' && (() => { const npc = gmEnemies.find((e) => e.id === selected.id); return npc ? <NpcBar target={bar} snapshot={snapshot} encounter={gmEncounter} npc={npc} busy={busy} act={sceneTurn} aiOn={aiOn} library={enemyLibrary} attack={npcAttack} setAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} onTarget={(id) => battle.interaction.onTokenContext?.(id)} /> : null; })()}

@@ -53,13 +53,17 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   useEffect(() => { if (!me?.id || ready?.kind !== 'attack') return; try { localStorage.setItem(`apex.defaultAttack.${me.id}`, String(ready.index)); } catch { /* storage unavailable */ } }, [me?.id, ready]);
   useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withSrdSpells(r.sheet.sheet)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
   const [uncertain, setUncertain] = useState<Record<string, unknown> | null>(null);
+  // APEX 3.0 – the last walk of this turn (for “Undo last action”); any other action after it replaces it
+  const [lastWalk, setLastWalk] = useState<{ x: number; y: number; spent: number; turn: string } | null>(null);
+  const turnKey = game.view.sceneEncounter ? `${game.view.sceneEncounter.id}:${game.view.sceneEncounter.turnSerial ?? 0}` : '';
   const pendingRef = useRef(false);
   /** Sends a move; resolves true when the character arrived (not paused by an opportunity attack). */
   async function send(input: Record<string, unknown>): Promise<boolean> {
     if (pendingRef.current) return false;
     pendingRef.current = true; setPending(true);
     if (typeof input.x === 'number' && typeof input.y === 'number') setWalk({ x: input.x, y: input.y, from: Number(input.tokenVersion) || 0 });
-    try { const r = await api.sceneMove(input); setUncertain(null); setMoveMode(false); if (!r.synced) game.online?.refresh(); if (r.paused) setWalk(null); return !r.paused; }
+    const before = scene?.motion?.tokens.find((t) => t.tokenId === me?.id) ?? scene?.spawn, spent = scene?.movement?.spent ?? 0;
+    try { const r = await api.sceneMove(input); setUncertain(null); if (before && scene?.movement?.mode === 'turn') setLastWalk({ x: before.x, y: before.y, spent, turn: turnKey }); setMoveMode(false); if (!r.synced) game.online?.refresh(); if (r.paused) setWalk(null); return !r.paused; }
     catch (e) { setWalk(null); if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) setUncertain(input); else { setUncertain(null); game.online?.refresh(); } return false; }
     finally { pendingRef.current = false; setPending(false); }
   }
@@ -87,12 +91,10 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   const spot = walk && me ? snappedPoint(scene.scene.map as SceneMap, walk) : null;
   const shown = spot && scene.motion ? { ...scene, motion: { ...scene.motion, tokens: scene.motion.tokens.map((t) => (t.tokenId === me!.id ? { ...t, ...spot } : t)) } } : scene;
   const liveEncounter = game.view.sceneEncounter?.status === 'active' ? game.view.sceneEncounter : null;
-  const liveTurn = liveEncounter && liveEncounter.turnIndex >= 0 ? liveEncounter.participants[liveEncounter.turnIndex] : null;
   const mv = scene.movement;
   // consecutive characters act together (block); a character that ended its part waits
   const myTurn = !!me && !!liveEncounter && activeActors(liveEncounter).includes(pcActor(me.id));
   const turnIds = liveEncounter ? activeActors(liveEncounter).map((a) => a.slice(a.indexOf('-') + 1)) : undefined;
-  void liveTurn;
   const free = mv?.mode === 'free';
   const remaining = mv ? Math.max(0, mv.allowance - mv.spent) : 0;
   const canMove = !!mv?.canMove && (free || remaining > 0);
@@ -106,7 +108,7 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   async function sceneAction(input: Record<string, unknown>): Promise<boolean> {
     if (!scene?.scene || pendingRef.current) return false;
     pendingRef.current = true; setPending(true);
-    try { const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); if (!r.synced) game.online?.refresh(); return true; }
+    try { const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); setLastWalk(null); if (!r.synced) game.online?.refresh(); return true; }
     catch { game.online?.refresh(); return false; }
     finally { pendingRef.current = false; setPending(false); }
   }
@@ -130,6 +132,12 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     dash: dashOptions(liveEncounter, pcActor(me.id), mv, mySheet, myTurn),
   });
 
+  const mineUndo = scene.undo?.[0];
+  const walked = lastWalk && lastWalk.turn === turnKey && mv ? mv.spent - lastWalk.spent : 0;
+  const undo = category !== 'battle' || !me ? null
+    : mineUndo?.asked ? { label: mineUndo.label, asked: true, run: () => void sceneAction({ action: 'undo', id: mineUndo.id, cancel: true }) }
+    : lastWalk && walked > 0 ? { label: `${me.name} moved ${Math.round(walked)} ft.`, asked: false, run: () => void sceneAction({ action: 'undoMove', tokenId: me.id, x: lastWalk.x, y: lastWalk.y, ft: walked }) }
+    : mineUndo ? { label: mineUndo.label, asked: false, run: () => void sceneAction({ action: 'undo', id: mineUndo.id }) } : null;
   const canAttack = category === 'battle' && (free || myTurn) && attacks.length > 0;
   const status = !mv ? '' : free ? 'Free movement – no initiative running.' : mv.mode === 'turn' ? (myTurn ? `Your turn · ${remaining.toFixed(0)} ft left` : mv.reason ?? 'Waiting for your turn.') : `${remaining.toFixed(1)} of ${mv.allowance.toFixed(1)} miles left today (day ${scene.clock?.day ?? 1}${scene.clock?.phase === 'night' ? ', night' : ''})`;
   if (category === 'battle' && me) {
@@ -137,15 +145,9 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     return <div className="player-scene">
       <BattleLayout label={scene.scene.name}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<SceneSurface compact snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={!walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
+        map={<SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={!walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
         dock={(bar) => <>
-          <div className="journal-toolbar">
-            <button className="btn btn-gold" disabled={pending || !!uncertain || !canMove} aria-pressed={moveMode} onClick={() => setMoveMode(!moveMode)}>{moveMode ? 'Cancel movement' : 'Move your character'}</button>
-            {myTurn && <button className="btn btn-gold" disabled={pending} onClick={() => void endTurn()} data-testid="end-turn">End turn</button>}
-            <button className="btn btn-ghost" disabled={pending} aria-pressed={!!scene.torch} onClick={() => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch })} data-testid="torch">{scene.torch ? '🔥 Put out light' : '🕯 Light a torch'}</button>
-            <span role="status" data-testid="movement-status">{status}</span>
-          </div>
-          <PlayerCombat snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
+          <PlayerCombat snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
           {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : 'your speed this turn'}.</p>}
           {uncertain && <button className="btn btn-ghost" disabled={pending} onClick={() => void send(uncertain)}>Verify or retry previous movement</button>}

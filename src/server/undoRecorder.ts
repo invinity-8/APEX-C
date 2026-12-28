@@ -15,6 +15,7 @@ export interface UndoRecorder { repo: Repo; start(user: AuthUser, body: Record<s
 
 export function withUndoRecorder(target: Repo): UndoRecorder {
   let job: { user: AuthUser; sceneId: string; id: string; at: number; label: string } | null = null;
+  let named = false;
   let base: GameState | null = null;
   let ops: UndoOp[] = [];
   const before = new Map<string, unknown>();
@@ -33,8 +34,9 @@ export function withUndoRecorder(target: Repo): UndoRecorder {
         return async (cid: string, state: GameState, ...rest: unknown[]) => {
           if (!job || !base) return fn(cid, state, ...rest);
           const { sceneId } = job, was = state.sceneUndo, prev = ops;
-          const text = state.sceneCombatLog?.[sceneId]?.at(-1);
-          if (text && text.id !== base.sceneCombatLog?.[sceneId]?.at(-1)?.id) job.label = text.text.slice(0, 140);
+          // the first new line names the action itself; later ones are its consequences ("The Spear lies …")
+          const old = new Set((base.sceneCombatLog?.[sceneId] ?? []).map((l) => l.id)), text = state.sceneCombatLog?.[sceneId]?.find((l) => !old.has(l.id));
+          if (text && !named) { job.label = text.text.slice(0, 140); named = true; }
           ops = [...ops, ...stateOps(base, state)];
           if (ops.length || sheets.size) keepRecord(state, sceneId, record());
           const version = (await fn(cid, state, ...rest)) as number | null;
@@ -60,6 +62,7 @@ export function withUndoRecorder(target: Repo): UndoRecorder {
     repo,
     start(user, body) {
       if (typeof body.sceneId !== 'string' || typeof body.action !== 'string' || !RECORDED.has(body.action)) return;
+      named = false;
       job = { user, sceneId: body.sceneId, id: `u-${crypto.randomUUID().slice(0, 12)}`, at: Date.now(), label: String(body.action) };
     },
     async finish(cachedRepo) {
