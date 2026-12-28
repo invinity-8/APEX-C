@@ -1,11 +1,19 @@
 /**
- * GM Enemy Library (APEX 1.2): stat blocks of the built-in SRD creatures and the campaign's own creatures and
- * elites. Built-ins can be copied and changed (a copy with the same id replaces the built-in in this campaign).
+ * GM Enemy Library (APEX 1.2, rebuilt in 3.3): families on the left, pictures of the creatures in the middle, the chosen
+ * one on the right – turning in 3D, with stat block, personality, look and its groups. With a live scene next to it
+ * creatures and groups are placed with a click. Built-ins are SRD 5.1 creatures, own creatures and elites the campaign's. Built-ins can be copied and changed (a copy with the same id replaces the built-in in this campaign).
  */
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import { FigureEditor } from './FigureEditor';
 import { GroupLibrary } from './GroupLibrary';
+import { FAMILIES, familyOf, suggestGroup } from '../game/families';
+import { allGroups, groupSize, groupXp, type EnemyGroup } from '../game/groups';
+import { crXp } from '../game/encounters';
+import { creatureFor } from '../game/creatureKinds';
+import { useFigurePictures } from './map/useFigurePictures';
+import type { SceneToken } from './map/HexSceneMap';
+import type { LiveScene } from './CampaignMapDirector';
 import { autoLook, FIGURE_SEXES, SEX_LABEL, type FigureLook, type FigureSex } from '../game/figure';
 import { CreaturePicker } from './CreaturePicker';
 import type { CreatureChoice } from '../game/creatures';
@@ -16,6 +24,8 @@ import type { GameState } from '../game/types';
 import type { DispatchResult } from '../state/gameApi';
 import { ABILITY_KEYS, BUILTIN_BESTIARY, bestiary, displayName, mod, saveBonus, type NpcArea, type NpcAttack, type StatBlock } from '../game/bestiary';
 import { EnemyBadge } from './EnemyBadge';
+
+const FigurePreview = lazy(() => import('./FigurePreview'));
 
 const input = 'rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50 focus:border-gold-400 focus:outline-none';
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
@@ -134,98 +144,135 @@ function Editor({ start, onSave, onCancel, busy }: { start: StatBlock; onSave: (
   );
 }
 
-export function EnemyLibrary({ state, run, busy = false }: { state: GameState; run: (cmd: Command) => Promise<DispatchResult>; busy?: boolean }) {
+/** What the map would draw for a stat block. */
+const asToken = (b: StatBlock): SceneToken => ({ tokenId: `lib-${b.id}`, x: 0, y: 0, name: b.name, color: b.color, enemy: { icon: b.icon, elite: !!b.elite, size: b.size, condition: 'healthy', breed: `${b.name} ${b.type}`.slice(0, 60), ...(b.look ? { look: b.look } : {}), ...(b.creature ? { creature: b.creature } : {}), ...(b.sex ? { sex: b.sex } : {}) } } as unknown as SceneToken);
+const byCr = (a: StatBlock, b: StatBlock) => crXp(a.cr) - crXp(b.cr) || a.name.localeCompare(b.name);
+type Page = 'stats' | 'mind' | 'look' | 'groups';
+
+export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: { state: GameState; run: (cmd: Command) => Promise<DispatchResult>; busy?: boolean; /** APEX 3.3 – the battle map that is live: place creatures on it. */ live?: LiveScene | null; onBack?: () => void }) {
   const all = useMemo(() => bestiary(state), [state]);
-  const [q, setQ] = useState('');
-  const [shown, setShown] = useState<string | null>(all[0]?.id ?? null);
+  const [q, setQ] = useState(''), [family, setFamily] = useState<string>('folk');
+  const [shown, setShown] = useState<string | null>(null);
   const [editing, setEditing] = useState<StatBlock | null>(null);
-  const [figure, setFigure] = useState(false);
-  const [mind, setMind] = useState(false);
-  const [view, setView] = useState<'creatures' | 'groups'>('creatures');
-  const list = all.filter((b) => `${displayName(b)} ${b.type} ${b.cr}`.toLowerCase().includes(q.trim().toLowerCase()));
-  const sel = all.find((b) => b.id === shown) ?? null;
+  const [page, setPage] = useState<Page>('stats');
+  const [withMap, setWithMap] = useState(!!live), [side, setSide] = useState<'enemy' | 'ally'>('enemy'), [placing, setPlacing] = useState(true), [groupPick, setGroupPick] = useState<EnemyGroup | null>(null), [figure, setFigure] = useState<string | null>(null);
+  const [draft, setDraft] = useState<EnemyGroup | null>(null), [luck, setLuck] = useState(0);
   const own = (id: string) => (state.enemyLibrary ?? []).some((b) => b.id === id);
+  const fams = useMemo(() => new Map(all.map((b) => [b.id, familyOf(b)])), [all]), groups = allGroups(state.enemyGroups);
+  const term = q.trim().toLowerCase();
+  const list = (term ? all.filter((b) => `${displayName(b)} ${b.type} cr ${b.cr}`.toLowerCase().includes(term)) : family === 'own' ? all.filter((b) => own(b.id)) : all.filter((b) => fams.get(b.id) === family)).sort(byCr);
+  const sel = all.find((b) => b.id === shown) ?? list[0] ?? null;
+  const tokens = useMemo(() => list.slice(0, 60).map(asToken), [list.map((b) => b.id).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pics = useFigurePictures(tokens, undefined, true);
+  useEffect(() => { if (live) setWithMap(true); }, [live?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (b: StatBlock) => { if ((await run({ type: 'enemyLibrarySave', block: b })).ok) { setEditing(null); setShown(b.id || null); } };
-  // APEX 2.1: the creature's 3D figure (saved on the campaign's copy of the stat block)
-  const saveLook = async (look: FigureLook | null) => {
-    if (!sel) return;
-    const next: StatBlock = { ...structuredClone(sel), source: 'custom' };
-    if (look) { next.look = look; delete next.creature; } else delete next.look;
-    if ((await run({ type: 'enemyLibrarySave', block: next })).ok) setFigure(false);
-  };
-  // APEX 2.8: the figures as men, women or mixed (humanoid figures and creature models)
-  const saveSex = async (sex: FigureSex | null) => {
-    if (!sel) return;
-    const next: StatBlock = { ...structuredClone(sel), source: 'custom' };
-    if (sex) next.sex = sex; else delete next.sex;
-    await run({ type: 'enemyLibrarySave', block: next });
-  };
-  // APEX 2.9: personality and morale
-  const savePersonality = async (p: PersonalityOverride | undefined) => {
-    if (!sel) return;
-    const next: StatBlock = { ...structuredClone(sel), source: 'custom' };
-    if (p) next.personality = p; else delete next.personality;
-    await run({ type: 'enemyLibrarySave', block: next });
-  };
-  // APEX 2.2: or a creature model (beasts, dragons, aberrations …)
-  const saveCreature = async (creature: CreatureChoice | null) => {
-    if (!sel) return;
-    const next: StatBlock = { ...structuredClone(sel), source: 'custom' };
-    if (creature) { next.creature = creature; delete next.look; } else delete next.creature;
-    if ((await run({ type: 'enemyLibrarySave', block: next })).ok) setFigure(false);
-  };
-  const tabs = (
-    <div className="flex gap-1 px-3 pt-3" role="tablist">
-      {(['creatures', 'groups'] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} className={`rounded-t-md px-3 py-1 text-sm ${view === v ? 'bg-ink-800 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => setView(v)} data-testid={`library-tab-${v}`}>{v === 'creatures' ? 'Creatures' : 'Groups'}</button>)}
-    </div>
+  const change = async (f: (b: StatBlock) => void) => { if (!sel) return false; const next: StatBlock = { ...structuredClone(sel), source: 'custom' }; f(next); return (await run({ type: 'enemyLibrarySave', block: next })).ok; };
+  // APEX 2.1 / 2.2: the 3D figure or creature model, saved on the campaign's copy of the stat block
+  const saveLook = async (look: FigureLook | null) => { await change((n) => { if (look) { n.look = look; delete n.creature; } else delete n.look; }); };
+  const saveCreature = async (creature: CreatureChoice | null) => { await change((n) => { if (creature) { n.creature = creature; delete n.look; } else delete n.creature; }); };
+  const saveSex = (sex: FigureSex | null) => change((n) => { if (sex) n.sex = sex; else delete n.sex; });
+  const savePersonality = async (p: PersonalityOverride | undefined) => { await change((n) => { if (p) n.personality = p; else delete n.personality; }); };
+  const place = live && withMap && placing && (sel || groupPick) ? (x: number, y: number) => (groupPick ? live.placeGroup(groupPick.id, x, y, side) : sel && live.place(sel.id, x, y, side)) : undefined;
+  const choose = (id: string) => { setShown(id); setEditing(null); setGroupPick(null); setPlacing(true); };
+  const isAnimal = sel ? !!(sel.creature ?? (/humanoid/i.test(sel.type) ? null : creatureFor(`${sel.name} ${sel.type}`))) : false;
+  const mine = sel ? groups.filter((g) => g.members.some((m) => m.templateId === sel.id)) : [];
+  const groupLine = (g: EnemyGroup) => g.members.map((m) => `${m.count > 1 ? `${m.count}× ` : ''}${all.find((b) => b.id === m.templateId)?.name ?? m.templateId}`).join(', ');
+  const groupCard = (g: EnemyGroup) => (
+    <li key={g.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${groupPick?.id === g.id ? 'border-gold-400 bg-gold-400/10' : 'border-ink-700'}`}>
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full" style={{ background: g.color }} aria-hidden>{g.icon}</span>
+      <span className="min-w-0 flex-1"><b className="text-marble-50">{g.name}</b><span className="block text-marble-400">{groupLine(g)} · {groupSize(g)} creatures · {groupXp(g, all)} XP</span></span>
+      {live && withMap && <button type="button" className="btn btn-gold px-2 py-0.5" onClick={() => { setGroupPick(g); setPlacing(true); }}>Place</button>}
+      <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setDraft(state.enemyGroups?.some((x) => x.id === g.id) ? structuredClone(g) : { ...structuredClone(g), id: `${g.id.replace(/^g-/, 'grp-')}-own`.slice(0, 40), name: `${g.name} (own)`.slice(0, 40), source: 'custom' })}>Edit</button>
+    </li>
   );
-  if (view === 'groups') return <div aria-label="Enemy library" data-testid="enemy-library">{tabs}<div className="p-3"><GroupLibrary custom={state.enemyGroups ?? []} blocks={all} run={run} busy={busy} /></div></div>;
+  const realms = [...new Set(FAMILIES.map((f) => f.realm))];
   return (
-    <>
-    {tabs}
-    <div className="grid gap-3 p-3 lg:grid-cols-[18rem_1fr]" aria-label="Enemy library" data-testid="enemy-library">
-      <section className="panel space-y-2 p-3">
-        <h2 className="font-display text-xl font-black text-gold-200">Enemy Library</h2>
-        <input className={`${input} w-full`} placeholder="Search creatures…" aria-label="Search creatures" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button type="button" className="btn btn-gold w-full" onClick={() => setEditing(blank())}>+ New creature / elite</button>
-        <ul className="space-y-1">
+    <div className={`enemy-library${live && withMap ? ' with-map' : ''}`} aria-label="Enemy library" data-testid="enemy-library">
+      <nav className="library-families" aria-label="Families">
+        <h2>Enemy Library</h2>
+        <input className={`${input} w-full`} type="search" placeholder={`Search ${all.length} creatures…`} aria-label="Search creatures" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" aria-current={!term && family === 'groups'} onClick={() => { setQ(''); setFamily('groups'); }} data-testid="library-tab-groups">⚔ Groups <small>{groups.length}</small></button>
+        <button type="button" aria-current={!term && family === 'own'} onClick={() => { setQ(''); setFamily('own'); }}>✦ This campaign <small>{(state.enemyLibrary ?? []).length}</small></button>
+        {realms.map((r) => <div key={r}><h3>{r}</h3>{FAMILIES.filter((f) => f.realm === r).map((f) => { const n = all.filter((b) => fams.get(b.id) === f.id).length; return n ? <button key={f.id} type="button" aria-current={!term && family === f.id} onClick={() => { setQ(''); setFamily(f.id); setShown(null); setEditing(null); }}>{f.icon} {f.label} <small>{n}</small></button> : null; })}</div>)}
+        <button type="button" className="btn btn-gold" onClick={() => { setEditing(blank()); if (family === 'groups') setFamily('own'); }}>+ New creature</button>
+      </nav>
+      {live && withMap && (
+        <section className="library-live" aria-label="Live scene" data-testid="library-live">
+          <header>
+            <b>🔴 {live.name}</b>
+            <span className="text-marble-300">{place ? <>Click a hex to place <b className="text-gold-200">{groupPick ? groupPick.name : sel ? displayName(sel) : ''}</b></> : 'Choose a creature below and click the map.'}</span>
+            <select aria-label="Side" value={side} onChange={(e) => setSide(e.target.value as 'enemy' | 'ally')}><option value="enemy">as enemy</option><option value="ally">as ally of the party</option></select>
+            {figure && (() => { const c = live.creatures.find((x) => x.id === figure); return c ? <span className="flex items-center gap-1">{c.name} · {c.hp}/{c.maxHp} HP <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={live.busy} onClick={() => { live.remove(c.id); setFigure(null); }}>Remove</button></span> : null; })()}
+            {place && <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setPlacing(false)}>Stop placing</button>}
+            <span className="ml-auto flex gap-1"><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setWithMap(false)}>Hide map</button>{onBack && <button type="button" className="btn btn-gold px-2 py-0.5" onClick={onBack} data-testid="back-to-game">← Back to the game</button>}</span>
+          </header>
+          {(live.error || live.notice) && <p role="status" className={live.error ? 'text-rose-300' : 'text-gold-200'}>{live.error || live.notice}</p>}
+          <div className="library-map">{live.render(place, figure, (id) => setFigure(id))}</div>
+        </section>
+      )}
+      {family === 'groups' && !term && !editing ? (
+        <section className="library-groups">{live && withMap && <ul className="mb-2 grid gap-1 lg:grid-cols-2">{groups.map(groupCard)}</ul>}<GroupLibrary custom={state.enemyGroups ?? []} blocks={all} run={run} busy={busy} /></section>
+      ) : (
+      <>
+      <section className="library-cards" aria-label={term ? 'Search results' : FAMILIES.find((f) => f.id === family)?.label ?? 'Creatures'}>
+        {live && !withMap && <button type="button" className="btn btn-ghost" onClick={() => setWithMap(true)}>🔴 Show the live scene “{live.name}”</button>}
+        <ul>
           {list.map((b) => (
-            <li key={b.id}>
-              <button type="button" className={`flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-xs ${shown === b.id ? 'border-gold-500 bg-gold-400/10' : 'border-ink-700 hover:border-gold-700'}`} onClick={() => (setShown(b.id), setEditing(null), setFigure(false))}>
-                <EnemyBadge icon={b.icon} color={b.color} elite={b.elite} size={26} />
-                <span className="flex-1"><b className="text-marble-50">{displayName(b)}</b><span className="block text-marble-500">CR {b.cr} · AC {b.ac} · HP {b.hp}{own(b.id) ? ' · campaign' : ''}</span></span>
-              </button>
-            </li>
+            <li key={b.id}><button type="button" aria-pressed={sel?.id === b.id} onClick={() => choose(b.id)} data-testid="creature-card">
+              {pics[`lib-${b.id}`] ? <img src={pics[`lib-${b.id}`]} alt="" loading="lazy" /> : <EnemyBadge icon={b.icon} color={b.color} elite={b.elite} size={52} />}
+              <b>{displayName(b)}</b><small>CR {b.cr} · {b.size}{own(b.id) ? ' · ✦' : ''}</small>
+            </button></li>
           ))}
         </ul>
-        <p className="text-[10px] text-marble-500">Built-in creatures: SRD 5.1 (CC BY 4.0), simplified numbers. Place them on a battle map in Game → Scene tools.</p>
+        {!list.length && <p className="p-3 text-sm text-marble-500">{term ? `Nothing found for “${q}”.` : 'No creature here yet. “+ New creature” makes one; “Adjust” on any creature copies it into this campaign.'}</p>}
       </section>
-      <section className="space-y-2">
+      <section className="library-detail" aria-label="Chosen creature">
         {editing ? (
           <Editor key={editing.id || 'new'} start={editing} onSave={(b) => void save(b)} onCancel={() => setEditing(null)} busy={busy} />
         ) : sel ? (
           <>
-            <StatBlockView b={sel} />
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing(own(sel.id) ? sel : { ...structuredClone(sel), source: 'custom' })}>{own(sel.id) ? 'Edit' : BUILTIN_BESTIARY.some((x) => x.id === sel.id) ? 'Adjust for this campaign' : 'Edit'}</button>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing({ ...structuredClone(sel), id: `${sel.id}-elite`.slice(0, 40), elite: true, title: 'the Elite', hp: Math.round(sel.hp * 2), source: 'custom' })}>Make an elite from it</button>
-              <button type="button" className="btn btn-ghost" aria-pressed={figure} onClick={() => setFigure(!figure)} data-testid="enemy-figure">🧍 3D figure{sel.look ? ' ✓' : ''}</button>
-              <button type="button" className="btn btn-ghost" aria-pressed={mind} onClick={() => setMind(!mind)} data-testid="enemy-personality">🧠 Personality{sel.personality ? ' ✓' : ''}</button>
-              <span className="flex items-center gap-0.5 rounded-md border border-ink-700 p-0.5 text-xs" role="radiogroup" aria-label="Figures as men or women" title="3D figures of this creature: men / male animals, women / female animals, or mixed (each figure on its own)" data-testid="enemy-sex">
-                {([null, ...FIGURE_SEXES] as const).map((v) => <button key={v ?? 'auto'} type="button" role="radio" aria-checked={(sel.sex ?? null) === v} disabled={busy} className={`rounded px-1.5 py-0.5 ${(sel.sex ?? null) === v ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => void saveSex(v)} data-testid={`enemy-sex-${v ?? 'auto'}`}>{v ? SEX_LABEL[v] : 'Auto'}</button>)}
-              </span>
-              {own(sel.id) && <button type="button" className="btn btn-ghost hover:text-blood-400" onClick={() => void run({ type: 'enemyLibraryRemove', id: sel.id })}>{BUILTIN_BESTIARY.some((x) => x.id === sel.id) ? 'Restore the SRD version' : 'Delete'}</button>}
+            <div className="library-hero">
+              <Suspense fallback={<div className="grid place-items-center text-xs text-marble-500" style={{ width: 230, height: 264 }}>Loading 3D…</div>}><Preview3D b={sel} /></Suspense>
+              <div className="min-w-0 space-y-1.5 text-xs">
+                <h3 className="font-display text-xl font-bold text-gold-200">{displayName(sel)}</h3>
+                <p className="text-marble-400">{sel.size} {sel.type} · CR {sel.cr} · {crXp(sel.cr)} XP</p>
+                <p className="text-marble-200">AC {sel.ac} · HP {sel.hp} · {sel.speedFt} ft{sel.flyFt ? ` · fly ${sel.flyFt} ft` : ''}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {live && withMap && !placing && <button type="button" className="btn btn-gold px-2 py-0.5" onClick={() => { setGroupPick(null); setPlacing(true); }}>Place on the map</button>}
+                  <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setEditing(own(sel.id) ? sel : { ...structuredClone(sel), source: 'custom' })}>{own(sel.id) ? 'Edit' : 'Adjust for this campaign'}</button>
+                  <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setEditing({ ...structuredClone(sel), id: `${sel.id}-elite`.slice(0, 40), elite: true, title: 'the Elite', hp: Math.round(sel.hp * 2), source: 'custom' })}>Make an elite</button>
+                  {own(sel.id) && <button type="button" className="btn btn-ghost px-2 py-0.5 hover:text-blood-400" onClick={() => void run({ type: 'enemyLibraryRemove', id: sel.id })}>{BUILTIN_BESTIARY.some((x) => x.id === sel.id) ? 'Restore the original' : 'Delete'}</button>}
+                </div>
+              </div>
             </div>
-            {mind && <PersonalityPanel key={`p-${sel.id}-${JSON.stringify(sel.personality ?? {})}`} block={sel} busy={busy} onSave={savePersonality} />}
-            {figure && <CreaturePicker key={`c-${sel.id}`} block={sel} busy={busy} onSave={saveCreature} />}
-            {figure && <FigureEditor key={sel.id} gm value={sel.look ?? autoLook(`${sel.name} ${sel.type}`, sel.id, sel.color, sel.sex)} onSave={saveLook} onCancel={() => setFigure(false)} busy={busy} title={`Humanoid figure – ${displayName(sel)}`} ring={sel.color} />}
-            {figure && !sel.look && !sel.creature && <p className="text-[11px] text-marble-500">Without a saved figure every {sel.name} gets its own variation of the matching preset (bandits, cultists, guards, orcs …). Saving one fixes this look for all of them.</p>}
+            <div className="library-pages" role="tablist" aria-label="About this creature">{([['stats', 'Stat block'], ['mind', `Personality${sel.personality ? ' ✓' : ''}`], ['look', `Look${sel.look || sel.creature ? ' ✓' : ''}`], ['groups', `Groups${mine.length ? ` · ${mine.length}` : ''}`]] as Array<[Page, string]>).map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => setPage(id)} data-testid={`creature-${id}`}>{l}</button>)}</div>
+            {page === 'stats' && <StatBlockView b={sel} />}
+            {page === 'mind' && <PersonalityPanel key={`p-${sel.id}-${JSON.stringify(sel.personality ?? {})}`} block={sel} busy={busy} onSave={savePersonality} />}
+            {page === 'look' && <div className="space-y-2">
+              <span className="flex items-center gap-0.5 rounded-md border border-ink-700 p-0.5 text-xs" role="radiogroup" aria-label="Figures as men or women" title="Men / male animals, women / female animals, or mixed" data-testid="enemy-sex">
+                {([null, ...FIGURE_SEXES] as const).map((v) => <button key={v ?? 'auto'} type="button" role="radio" aria-checked={(sel.sex ?? null) === v} disabled={busy} className={`rounded px-1.5 py-0.5 ${(sel.sex ?? null) === v ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => void saveSex(v)}>{v ? SEX_LABEL[v] : 'Auto'}</button>)}
+              </span>
+              <p className="text-[11px] text-marble-500">{isAnimal ? 'Every one placed on a map gets a coat and markings of its own; no two in a pack look alike.' : `Without a saved figure every ${sel.name} gets its own clothes and face.`}</p>
+              <CreaturePicker key={`c-${sel.id}`} block={sel} busy={busy} onSave={saveCreature} />
+              {/humanoid|undead|giant|fiend|fey|celestial/i.test(sel.type) && <FigureEditor key={sel.id} gm value={sel.look ?? autoLook(`${sel.name} ${sel.type}`, sel.id, sel.color, sel.sex)} onSave={saveLook} onCancel={() => setPage('stats')} busy={busy} title={`Humanoid figure – ${displayName(sel)}`} ring={sel.color} />}
+            </div>}
+            {page === 'groups' && <div className="space-y-2" data-testid="creature-groups">
+              {mine.length ? <ul className="space-y-1">{mine.map(groupCard)}</ul> : <p className="text-xs text-marble-500">No group with this creature yet.</p>}
+              <button type="button" className="btn btn-gold px-3 py-1" onClick={() => { setDraft(suggestGroup(sel, all, luck)); setLuck((n) => n + 1); }} data-testid="suggest-group">✨ Suggest a group around {sel.name}</button>
+            </div>}
+            {draft && <GroupLibrary only={draft} custom={state.enemyGroups ?? []} blocks={all} run={run} busy={busy} onDone={() => setDraft(null)} onAgain={() => { setDraft(suggestGroup(sel, all, luck)); setLuck((n) => n + 1); }} />}
           </>
-        ) : (
-          <p className="text-marble-500">Choose a creature.</p>
-        )}
+        ) : <p className="text-marble-500">Choose a creature.</p>}
       </section>
+      </>
+      )}
+      <p className="library-foot">Built-in creatures: SRD 5.1 (CC BY 4.0), simplified numbers; creatures marked APEX are our own.</p>
     </div>
-    </>
   );
+}
+/** The chosen creature, turning: exactly what stands on the map. */
+function Preview3D({ b }: { b: StatBlock }) {
+  const human = /humanoid/i.test(b.type) || !!b.look, c = b.look ? null : b.creature ?? (human && !b.creature ? null : creatureFor(`${b.name} ${b.type}`)), look = c ? undefined : b.look ?? autoLook(`${b.name} ${b.type}`, `lib-${b.id}`, b.color, b.sex) ?? undefined;
+  const variant = c && b.sex && b.sex !== 'mixed' && c.variant !== 'young' ? b.sex : c?.variant;
+  return <FigurePreview key={b.id} {...(c ? { creature: { kind: c.kind, ...(c.tint ? { tint: c.tint } : {}), ...(variant ? { variant } : {}) } } : { look: look ?? undefined })} ring={b.color} size={230} />;
 }

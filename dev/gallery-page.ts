@@ -46,6 +46,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const R = await import('../src/components/map/figureRig');
     await new Promise<void>((ok) => { R.loadRig(ok); });
     const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
+    { const B = await import('../src/components/map/beastRig'); await new Promise<void>((ok) => { B.loadBeasts(ok); }); }
     const list = FIGURE_PRESETS.filter((p) => !ids.length || ids.includes(p.id));
     for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); if (move && f.mover) { f.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(at ?? 1) / 20); } items.push({ name: p.id, obj: f.group }); }
   }
@@ -67,5 +68,26 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
   }
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d')!; c.drawImage(r.domElement, 0, 0); c.font = '12px sans-serif'; c.fillStyle = '#1a140c';
   items.forEach((it, i) => c.fillText(it.name, (i % cols) * cw + 4, Math.floor(i / cols) * ch + 13));
+  return cv.toDataURL('image/png');
+}
+
+/** The pictures of the tile library (public/thumbs/tiles.webp): every battle tile, 72 px, 20 in a row, in the order of the list. */
+export async function atlas(from: number, to: number): Promise<string> {
+  await new Promise<void>((ok) => { loadProps(ok); }); const N = await import('../src/components/map/nature3d'), FL = await import('../src/components/map/flora3d'), W3 = await import('../src/components/map/walls33'), SM = await import('../src/components/map/smart3d'), WD = await import('../src/components/map/world3d'), HO = await import('../src/components/map/houses3d'), RU = await import('../src/components/map/rugs3d'); await new Promise<void>((ok) => { N.loadNature(ok); });
+  const px = 72, cols = 20, list = TILESETS.battle, cv = document.createElement('canvas'); cv.width = cols * px; cv.height = Math.ceil(list.length / cols) * px; const c = cv.getContext('2d')!;
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(px * 2, px * 2); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15; r.setClearColor(0, 0);
+  for (let i = from; i < Math.min(to, list.length); i++) {
+    const t = list[i], g = new THREE.Group(), rnd = (j: number) => { const x = Math.sin(73.1 + i * 3.7 + j * 12.9898) * 43758.5453; return x - Math.floor(x); }, anim = { crowns: [], flames: [] } as never;
+    const tex = WD.surfaceTexture(WD.surfaceOf(t.id)), base = new THREE.CylinderGeometry(1, 1, 0.12, 6), uv = base.attributes.uv, P = base.attributes.position; for (let j = 0; j < uv.count; j++) uv.setXY(j, P.getX(j) * 0.8, P.getZ(j) * 0.8);
+    const wall = /wall|window|door|archway|curtainway|portcullis|bars|railing|fence|hedge|palisade|gate|stainedglass/.test(t.id), stand = !wall && /table|bed|chair|chest/.test(t.id); void stand;
+    const b = new THREE.Mesh(base, new THREE.MeshStandardMaterial({ color: wall && !/^#[4-6]f/.test(t.fill) ? '#7d8a55' : t.fill, map: tex, roughness: 1 })); b.position.y = -0.06; g.add(b);
+    const line = (k: string) => (k === '0,0' ? { id: t.id, cost: t.cost } : k === '1,0' || k === '-1,0' ? { id: /door|window|arch|curtain|portcullis|stained|cracked|gate/.test(t.id) && !/^(fence|hedge)/.test(t.id) ? 'wall' : t.id, cost: null } : { id: 'grass', cost: 1 });
+    const pl = new N.Planter(); FL.growOn(pl, { id: t.id, look: line as never, k: '0,0', rnd, x: 0, z: 0, y: () => 0, biome: 'temperate' as never, tint: (x: THREE.Color) => x, dense: 1 } as never); for (const x of pl.build({ time: { value: 0 }, rock: 'moss', leaves: 1, sway: false, shadow: false, own: (q: THREE.Material) => q } as never)) g.add(x);
+    if (RU.RUGS.has(t.id)) g.add(RU.buildRug(t.id, ['0,0'], () => ({ x: 0, z: 0, y: 0 }), line as never, 3)); else if (HO.isHouse(t.id)) g.add(HO.buildHouse(t.id, ['0,0'], 0, line as never, new THREE.MeshStandardMaterial({ color: '#8f8678' })));
+    else if (!FL.GROWS.has(t.id)) { const j = SM.joinedProp(t.id, line as never, '0,0', rnd), p = j?.children.length ? j : kitProp(t.id, rnd, anim, { back: 0, left: false, right: false }) ?? tileProp(t.id, t.fill, rnd, anim); if (p) { if (!j?.children.length) p.rotation.y = 0.35; g.add(p); } }
+    void W3; g.updateMatrixWorld(true); const s = new THREE.Scene(); s.add(new THREE.HemisphereLight(0xe8efff, 0x8a7a5a, 1.7)); const sun = new THREE.DirectionalLight(0xffeccb, 2.6); sun.position.set(-3, 5, 4); s.add(sun, g);
+    const box = new THREE.Box3().setFromObject(g), h = Math.max(0.35, box.max.y), w = Math.max(1.9, Math.min(3.4, box.max.x - box.min.x)), d = Math.max(w * 1.5, h * 1.72 + 1.15), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100); cam.position.set(d * 0.42, h * 0.5 + d * 0.78, d * 1.18); cam.lookAt(0, h * 0.44 - 0.08, 0);
+    r.render(s, cam); c.drawImage(r.domElement, (i % cols) * px, Math.floor(i / cols) * px, px, px);
+  }
   return cv.toDataURL('image/png');
 }

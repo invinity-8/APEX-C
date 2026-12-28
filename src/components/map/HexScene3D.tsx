@@ -73,6 +73,8 @@ interface Props {
   reach?: Map<HexKey, { cost: number }> | null;
   onTokenClick?: (tokenId: string) => void;
   onHexClick?: (key: HexKey, point: { x: number; y: number }) => void;
+  /** APEX 3.3 – editor: the left button paints from hex to hex, the right one moves the map. */
+  paintDrag?: boolean;
   onHexContext?: (key: HexKey, point: { x: number; y: number }) => void;
   onTokenContext?: (tokenId: string) => void;
   pathFrom?: { x: number; y: number } | null;
@@ -95,7 +97,7 @@ interface Props {
   /** APEX 2.4 – the moving figure can fly: its current altitude (ft). Shows the reach as a 3D volume around it. */
   flyAlt?: number | null;
   /** APEX 2.5 – time of day (hours), weather, season and snow of the scene. */
-  env?: { hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
+  env?: { /** APEX 3.3 – light the GM set by hand; the time of day only counts without it. */ light?: 'bright' | 'dim' | 'dark'; hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
   /** APEX 2.4 – sneaking: awareness rings of the opponents and (GM) spotted / heard marks. */
   stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
   /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
@@ -286,7 +288,8 @@ export default function HexScene3D(p: Props) {
   // --- APEX 2.5: sky, sun and fog from the time of day and the weather (or the map's 3D mood, APEX 2.1)
   const biome = useMemo(() => biomeOf(tiles), [tiles]);
   const envRef = useRef<{ sky?: ReturnType<typeof buildSky>; backdrop?: Backdrop; weather?: WeatherFx; light?: Light; recolorFill?: (l: Light) => void }>({});
-  const hourNow = p.env?.hour ?? (p.phase === 'night' ? 0.5 : p.phase === 'dusk' ? 19.2 : 12);
+  const byHand = p.env?.light, clockHour = p.env?.hour;
+  const hourNow = byHand === 'dark' ? 0.5 : byHand === 'dim' ? 19.1 : byHand === 'bright' ? (clockHour !== undefined && clockHour >= 7.5 && clockHour <= 17.5 ? clockHour : 12) : clockHour ?? (p.phase === 'night' ? 0.5 : p.phase === 'dusk' ? 19.2 : 12);
   const hourKey = Math.round(hourNow * 4) / 4; // re-light every quarter hour
   const weather = p.env?.weather ?? 'clear';
   const weatherKey = JSON.stringify(weather);
@@ -922,7 +925,7 @@ export default function HexScene3D(p: Props) {
   const under = JSON.stringify((p.tokens ?? []).filter((tk) => !tk.enemy || tk.tokenId === p.selectedTokenId || p.turnIds?.includes(tk.tokenId)).map((tk) => hexKey(hexAt(p.map, tk))));
   useEffect(() => {
     const at = new Set(JSON.parse(under) as HexKey[]);
-    for (const r of roofList.current) r.obj.visible = roofs === 'on' || (roofs === 'auto' && ![...r.inside].some((k) => at.has(k) || (p.fog !== undefined && !p.gm && fogOf.get(k) === 'v')));
+    for (const r of roofList.current) r.obj.visible = roofs === 'on' || (roofs === 'auto' && p.paintDrag === undefined && ![...r.inside].some((k) => at.has(k) || (p.fog !== undefined && !p.gm && fogOf.get(k) === 'v')));
     dirty.current = true;
   }, [under, roofs, fogOf, tiles, height, kit, roofsKey, plants, quality, nodesKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 3.0: last-seen figures (grey) and things on the ground
@@ -1386,6 +1389,7 @@ export default function HexScene3D(p: Props) {
     drag.current = { button: e.button, x: e.clientX, y: e.clientY, moved: false };
     if (e.button === 1) e.preventDefault();
   };
+  const painted = useRef<HexKey | null>(null);
   const onPointerMove = (e: React.PointerEvent) => {
     if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1401,7 +1405,13 @@ export default function HexScene3D(p: Props) {
       }
     }
     const d = drag.current;
-    if (d && (d.button === 0 || d.button === 1)) {
+    if (d && d.button === 0 && p.paintDrag && !e.shiftKey) {
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
+      const k = d.moved ? pick(e).hex : undefined;
+      if (k && k !== painted.current) { painted.current = k; setHover(k); p.onHexClick?.(k, scenePoint(k)); }
+      return;
+    }
+    if (d && (d.button === 0 || d.button === 1 || (d.button === 2 && p.paintDrag))) {
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
       d.x = e.clientX; d.y = e.clientY;
@@ -1432,7 +1442,7 @@ export default function HexScene3D(p: Props) {
       if (wasPinch || touches.current.size) { drag.current = null; return; } // ending a pinch is no tap
     }
     const d = drag.current;
-    drag.current = null;
+    drag.current = null; painted.current = null;
     if (!d || d.moved || d.button !== 0) return;
     const hit = pick(e);
     if (hit.token && p.onTokenClick) return p.onTokenClick(hit.token);

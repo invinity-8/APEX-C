@@ -18,9 +18,9 @@ const cache = new Map<string, string | null>();
 /** Waits for the moving figures (at most a moment), so pictures show the same people as the map. */
 export const portraitsReady = () => new Promise<void>((ok) => { const t = setTimeout(ok, 2500); loadRig(() => loadBeasts(() => { clearTimeout(t); ok(); })); });
 
-export function figurePortrait(tk: SceneToken, tone?: string, size = 112): string | null {
+export function figurePortrait(tk: SceneToken, tone?: string, size = 112, /** APEX 3.3 – the whole creature instead of its head (library) */ whole = false): string | null {
   const e = tk.enemy;
-  const key = JSON.stringify([!!rigData(), beastsReady(), e?.look, e?.breed, e?.creature, e?.seed ?? tk.tokenId, e?.sex, tk.name, tk.color, tone, size]);
+  const key = JSON.stringify([!!rigData(), beastsReady(), e?.look, e?.breed, e?.creature, e?.seed ?? tk.tokenId, e?.sex, tk.name, tk.color, tone, size, whole]);
   if (cache.has(key)) return cache.get(key)!;
   let url: string | null = null;
   try {
@@ -28,7 +28,7 @@ export function figurePortrait(tk: SceneToken, tone?: string, size = 112): strin
     const creature = cid ? buildCreature(cid.kind, cid.tint, false, cid.variant) : null;
     if (creature && e?.seed && e.breed && !(cid?.tint && cid.kind === 'dragon')) applyCoat(creature.group, individualOf(e.breed, e.seed, tone));
     const look = creature ? null : figureLook(tk);
-    if (creature) url = shoot(creature.group, size, creature.head ? new THREE.Vector3(...creature.head) : undefined);
+    if (creature) url = shoot(creature.group, size, !whole && creature.head ? new THREE.Vector3(...creature.head) : undefined);
     else if (look) { const fig = buildLowPoly(look); url = shoot(fig.group, size, undefined, fig.head); }
   } catch { url = null; }
   cache.set(key, url);

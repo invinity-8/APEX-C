@@ -8,7 +8,7 @@ const idle = (run: () => void): (() => void) => {
   return () => window.clearTimeout(h);
 };
 
-export function useFigurePictures(tokens: SceneToken[], tone?: string): Record<string, string> {
+export function useFigurePictures(tokens: SceneToken[], tone?: string, whole = false): Record<string, string> {
   const [pics, setPics] = useState<Record<string, string>>({});
   const want = tokens.filter((t) => t.enemy);
   const sig = JSON.stringify(want.map((t) => [t.tokenId, t.name, t.color, t.enemy?.look, t.enemy?.breed, t.enemy?.creature, t.enemy?.seed, t.enemy?.sex]));
@@ -19,7 +19,7 @@ export function useFigurePictures(tokens: SceneToken[], tone?: string): Record<s
       await portraitsReady();
       const next = (i: number) => {
         if (!live || i >= want.length) return;
-        const url = figurePortrait(want[i], tone);
+        const url = figurePortrait(want[i], tone, whole ? 150 : undefined, whole);
         if (url) setPics((p) => (p[want[i].tokenId] === url ? p : { ...p, [want[i].tokenId]: url }));
         cancel = idle(() => next(i + 1));
       };

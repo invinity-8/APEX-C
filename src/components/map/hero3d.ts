@@ -150,7 +150,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   // ---- materials
   const S = (c: string, surface: Surface, o: { rough?: number; metal?: number; glow?: number; side?: boolean } = {}) => skin(c, { surface, rough: o.rough ?? 0.8, ...(o.metal ? { metal: o.metal } : {}), ...(o.glow ? { glow: o.glow } : {}), ...(o.side ? { side: true } : {}) });
   const skinC = zombie ? mixHex(look.skin, '#7a8a6a', 0.5) : look.skin;
-  const skinM = bone ? S('#d8d0b8', 'bone', { rough: 0.7 }) : S(skinC, a.snout ? 'scales' : 'skin', { rough: a.snout ? 0.75 : 0.62 });
+  const skinM = bone ? S('#d8d0b8', 'bone', { rough: 0.7 }) : S(skinC, look.beast && look.beast !== 'lizard' ? 'fur' : a.snout || look.beast ? 'scales' : 'skin', { rough: a.snout ? 0.75 : 0.62 });
   const skinD = S(tone(skinC, 0.72), 'skin', { rough: 0.7 });
   const prim = S(quiet(look.primary), 'cloth', { rough: 0.92 }), primD = S(tone(quiet(look.primary), 0.66), 'cloth', { rough: 0.92 });
   const sec = S(quiet(look.secondary), 'cloth', { rough: 0.9 });
@@ -359,8 +359,8 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   // APEX 2.11 – a sculpted head (head3d.ts) for every face; skulls and snouts keep their own build
   const kind = look.body, brute = kind === 'orc' || kind === 'ogre';
   const F: FaceShape | null = a.snout || bone ? null : {
-    w: 0.8 * (1 + G.wide * 0.07) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: hs[1] * (1 + G.tall * 0.06), d: 0.95 * hs[2],
-    jaw: (look.face === 'strongjaw' ? 0.88 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.12 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.13),
+    w: 0.8 * (1 + G.wide * 0.07) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: hs[1] * (brute ? 0.9 : 1) * (1 + G.tall * 0.06), d: 0.95 * hs[2],
+    jaw: (look.face === 'strongjaw' ? 0.88 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.3 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.13),
     brow: G.brow * 0.018 + (fem ? 0.025 : 0.055) + (brute ? 0.06 : kind === 'dwarf' || kind === 'goblin' ? 0.03 : 0) + (look.brows === 'bushy' ? 0.01 : 0),
     cheek: (kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03) + G.cheek * 0.022,
     nose: look.nose === 'none' ? 0.02 : (fem ? 0.12 : 0.16) * (look.nose === 'broad' ? 1.1 : look.nose === 'long' ? 1.3 : ['small', 'button', 'snub'].includes(look.nose) ? 0.7 : 1) * (kind === 'goblin' ? 1.6 : kind === 'dwarf' ? 1.25 : brute ? 0.7 : 1) * (1 + G.nose * 0.3),

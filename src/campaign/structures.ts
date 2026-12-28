@@ -77,6 +77,14 @@ export function placeStructure(data: HexSceneData, s: Structure, at: HexKey, tur
   if (data.heights && keys.length) { const level = Math.round(heightLookup({ hex: data })(at)); hex = setHeights(hex, keys, () => level); }
   return { hex, keys, middle: at };
 }
+/** Turns the rim of an area into a wall with one door – at a path if there is one, else on the side of the map's middle. */
+export function encloseArea(data: HexSceneData, area: HexKey[], wall: TileId, door: TileId = 'door'): HexSceneData {
+  const tiles = decodeTiles(data), set = new Set(area.filter((k) => tiles.has(k))), rim = [...set].filter((k) => neighbors(parseKey(k)).some((n) => !set.has(hexKey(n)))); if (rim.length < 6 || rim.length === set.size) return data;
+  const wallSet = new Set(rim), out = paintHexes(data, rim, wall);
+  const good = rim.filter((k) => { const ns = neighbors(parseKey(k)).map(hexKey); return ns.some((n) => set.has(n) && !wallSet.has(n)) && ns.some((n) => !set.has(n) && tiles.has(n) && tiles.get(n)!.cost !== null) && ns.filter((n) => wallSet.has(n)).length === 2; });
+  const way = (k: HexKey) => neighbors(parseKey(k)).filter((n) => /dirt|cobbles|gravel/.test(tiles.get(hexKey(n))?.id ?? '') && !set.has(hexKey(n))).length, mid = (k: HexKey) => { const h = parseKey(k); return Math.abs(h.q) + Math.abs(h.r) + Math.abs(h.q + h.r); };
+  const at = [...good].sort((a, b) => way(b) - way(a) || mid(a) - mid(b))[0]; return at ? paintHexes(out, [at], door) : out;
+}
 /** Radius a building needs. */
 export const structureReach = (s: Structure) => Math.max(...[...planShell(s)].map((h) => (Math.abs(h.q) + Math.abs(h.r) + Math.abs(h.q + h.r)) / 2));
 function* planShell(s: Structure): Generator<Axial> { for (let q = s.shell.q[0]; q <= s.shell.q[1]; q++) for (let r = s.shell.r[0]; r <= s.shell.r[1]; r++) if (q + r >= s.shell.s[0] && q + r <= s.shell.s[1]) yield { q, r }; }

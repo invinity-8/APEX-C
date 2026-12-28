@@ -46,7 +46,7 @@ import { battleFeatures, inspirationDie, rageDamage, spendUse } from '../game/cl
 import { findBeast } from '../game/beastCatalog.js';
 import { elementOf, pushFx, type SceneFx } from '../game/sceneFx.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
-import { allGroups, groupTemplates, spotsAround } from '../game/groups.js';
+import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiStep } from '../game/enemyAi.js';
 import { sceneTone } from '../game/individual.js';
 import { offerFor } from '../game/reactionPrefs.js';
@@ -161,15 +161,17 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   const seed = Number.isSafeInteger(v.seed) ? (v.seed as number) : 1;
   const blocks = bestiary(ctx.state);
   // APEX 2.1 – spawn the enemy group of one spawn marker (or of all markers) on the free hexes around it
-  if (v.op === 'spawnGroup' || v.op === 'spawnAll') {
-    const markers = map.nodes.filter((n) => n.kind === 'enemies' && n.group && (v.op === 'spawnAll' || n.id === v.nodeId));
+  // APEX 3.3 – 'placeGroup': a group from the Enemy Library straight onto the live map
+  const direct = v.op === 'placeGroup' && typeof v.groupId === 'string' && typeof v.x === 'number' && typeof v.y === 'number' ? [{ group: v.groupId, x: v.x, y: v.y, label: allGroups(ctx.state.enemyGroups).find((g) => g.id === v.groupId)?.name ?? 'Group', count: 1 }] : null;
+  if (v.op === 'spawnGroup' || v.op === 'spawnAll' || direct) {
+    const markers = direct ?? map.nodes.filter((n) => n.kind === 'enemies' && n.group && (v.op === 'spawnAll' || n.id === v.nodeId));
     if (!markers.length) return { status: 404, body: { error: 'No enemy spawn marker on the published map.' } };
     const groups = allGroups(ctx.state.enemyGroups);
     const pcs = await ctx.pcs!(scene.id, map);
     const occupied = new Set([...pcs.map((p) => hexKeyAt(map, p)), ...enemiesOf(ctx.state, scene.id).filter((e) => !e.defeated).map((e) => hexKeyAt(map, e))]);
     const plan: Array<{ templateId: string; at: { x: number; y: number } }> = [];
     for (const m of markers) {
-      const gr = groups.find((x) => x.id === m.group);
+      const gr = groups.find((x) => x.id === m.group) ?? singleGroup(m.group!, blocks, m.count ?? 1);
       if (!gr) continue;
       const ids = groupTemplates(gr).filter((id) => !!statBlock(ctx.state!, id));
       const spots = spotsAround(map, m, ids.length, occupied);
@@ -181,7 +183,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const names: string[] = [];
       for (const item of plan) {
         const newId = `en-${crypto.randomUUID().slice(0, 8)}`;
-        const r = addEnemy(st, scene.id, newId, item.templateId, item.at, undefined, d20(), 'enemy', sceneTone(map.palette));
+        const r = addEnemy(st, scene.id, newId, item.templateId, item.at, undefined, d20(), direct && v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette));
         if (!r.ok) return r;
         st = r.state;
         names.push(enemiesOf(st, scene.id).find((x) => x.id === newId)!.name);

@@ -76,6 +76,8 @@ export const BUILTIN_GROUPS: EnemyGroup[] = [
 export const groupSize = (gr: EnemyGroup) => gr.members.reduce((n, m) => n + m.count, 0);
 export const groupTemplates = (gr: EnemyGroup) => gr.members.flatMap((m) => Array.from({ length: m.count }, () => m.templateId));
 export const groupXp = (gr: EnemyGroup, blocks: StatBlock[]) => groupTemplates(gr).reduce((n, id) => n + crXp(blocks.find((b) => b.id === id)?.cr ?? '0'), 0);
+/** APEX 3.3 – one kind of creature as a “group” of its own: marker groups named one-<stat block>, count in the marker. */
+export const singleGroup = (id: string, blocks: ReadonlyArray<Pick<StatBlock, 'id' | 'name' | 'color'>>, count = 1): EnemyGroup | null => { const b = id.startsWith('one-') ? blocks.find((x) => x.id === id.slice(4)) : undefined; return b ? { id, name: count > 1 ? `${count} × ${b.name}` : b.name, icon: '•', color: b.color, members: [{ templateId: b.id, count: Math.max(1, Math.min(12, count)) }], source: 'APEX' } : null; };
 export const allGroups = (custom: EnemyGroup[] | undefined) => [...BUILTIN_GROUPS.filter((b) => !(custom ?? []).some((c) => c.id === b.id)), ...(custom ?? [])];
 
 /** Validates a group from the client (ids against the given stat blocks). */

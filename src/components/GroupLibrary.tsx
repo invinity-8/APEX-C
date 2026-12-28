@@ -11,17 +11,18 @@ import { allGroups, groupSize, groupXp, type EnemyGroup } from '../game/groups';
 const input = 'rounded border border-ink-600 bg-ink-900 px-1.5 py-1 text-xs text-marble-50 focus:border-gold-400 focus:outline-none';
 const ICONS = ['⚔', '🗡', '🏹', '🪓', '🕯', '⛧', '💀', '👺', '👹', '🐺', '🕷', '🐻', '👊', '💰', '🔥', '🛡', '☠', '🐉'];
 
-export function GroupLibrary({ custom, blocks, run, busy }: { custom: EnemyGroup[]; blocks: StatBlock[]; run: (cmd: Command) => Promise<DispatchResult>; busy: boolean }) {
+export function GroupLibrary({ custom, blocks, run, busy, only, onDone, onAgain }: { custom: EnemyGroup[]; blocks: StatBlock[]; run: (cmd: Command) => Promise<DispatchResult>; busy: boolean; /** APEX 3.3 – just the editor for this group (inside a creature's page). */ only?: EnemyGroup; onDone?: () => void; onAgain?: () => void }) {
   const groups = allGroups(custom);
   const [shown, setShown] = useState(groups[0]?.id ?? '');
-  const [editing, setEditing] = useState<EnemyGroup | null>(null);
+  const [editing, setEditing] = useState<EnemyGroup | null>(only ?? null);
+  const [given, setGiven] = useState(only); if (only && only !== given) { setGiven(only); setEditing(only); }
   const sel = groups.find((g) => g.id === shown);
   const name = (id: string) => blocks.find((b) => b.id === id)?.name ?? id;
-  const save = async (g: EnemyGroup) => { if ((await run({ type: 'enemyGroupSave', group: g })).ok) { setEditing(null); setShown(g.id); } };
+  const save = async (g: EnemyGroup) => { if ((await run({ type: 'enemyGroupSave', group: g })).ok) { setEditing(null); setShown(g.id); onDone?.(); } };
   const own = (id: string) => custom.some((g) => g.id === id);
   return (
-    <div className="grid gap-3 lg:grid-cols-[18rem_1fr]" data-testid="group-library">
-      <section className="panel space-y-2 p-3">
+    <div className={only ? '' : 'grid gap-3 lg:grid-cols-[18rem_1fr]'} data-testid="group-library">
+      {!only && <section className="panel space-y-2 p-3">
         <button type="button" className="btn btn-gold w-full" onClick={() => setEditing({ id: `grp-${Math.random().toString(36).slice(2, 8)}`, name: 'New group', icon: '⚔', color: '#7a3a3a', members: [{ templateId: blocks[0]?.id ?? 'bandit', count: 3 }], source: 'custom' })} data-testid="new-group">+ New group</button>
         <ul className="space-y-1">
           {groups.map((g) => (
@@ -33,7 +34,7 @@ export function GroupLibrary({ custom, blocks, run, busy }: { custom: EnemyGroup
             </li>
           ))}
         </ul>
-      </section>
+      </section>}
       <section className="space-y-2">
         {editing ? (
           <form className="space-y-2 rounded-lg border border-gold-600/60 bg-ink-950/90 p-3 text-xs" onSubmit={(e) => { e.preventDefault(); void save(editing); }} aria-label="Edit group" data-testid="group-editor">
@@ -57,7 +58,8 @@ export function GroupLibrary({ custom, blocks, run, busy }: { custom: EnemyGroup
             <p className={groupSize(editing) > 12 ? 'text-rose-300' : 'text-marble-400'}>{groupSize(editing)} / 12 creatures · {groupXp(editing, blocks)} XP</p>
             <div className="flex gap-2">
               <button type="submit" className="btn btn-gold" disabled={busy || groupSize(editing) > 12 || !editing.name.trim()} data-testid="save-group">Save group</button>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+              <button type="button" className="btn btn-ghost" onClick={() => { setEditing(null); onDone?.(); }}>Cancel</button>
+              {onAgain && <button type="button" className="btn btn-ghost" onClick={onAgain}>🎲 Another suggestion</button>}
             </div>
           </form>
         ) : sel ? (
