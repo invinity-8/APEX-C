@@ -17,7 +17,7 @@ export function ammoOf(weapon: string): AmmoKind | null {
   const id = /crossbow|armbrust/i.test(weapon) ? 'bolt' : /\b(long|short)?\s?bow\b|langbogen|kurzbogen/i.test(weapon) ? 'arrow' : /\bsling\b|schleuder/i.test(weapon) ? 'bullet' : /blowgun|blasrohr/i.test(weapon) ? 'needle' : null;
   return KINDS.find((k) => k.id === id) ?? null;
 }
-const stacks = (t: Pick<Token, 'inventory'>, kind: AmmoKind): Item[] => (t.inventory ?? []).filter((i) => !i.equip && i.quantity > 0 && kind.re.test(i.name) && !/quiver|case|bow\b|köcher/i.test(i.name));
+const stacks = (t: Pick<Token, 'inventory'>, kind: AmmoKind): Item[] => (t.inventory ?? []).filter((i) => !i.equip && i.quantity > 0 && kind.re.test(i.name) && !/quiver|case|bow\b|köcher|scroll|wand|staff|spell|potion|lightning|cutter|cloth|thread|sewing/i.test(i.name));
 /** Pieces left; null when this character's ammunition is not tracked. */
 export function ammoLeft(t: Pick<Token, 'inventory' | 'ammoOut'>, kind: AmmoKind): number | null {
   const n = stacks(t, kind).reduce((s, i) => s + i.quantity, 0);

@@ -1371,3 +1371,36 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 - Echte Datenbank, Vercel-Deployment, echte Grafikkarten und Handys.
 - Aufheben ist durch Tests abgedeckt, im Browser aber nicht durchgeklickt.
 - Undo in Hideout-, Figuren-, Gegner- und Persönlichkeits-Editor ist eingebaut, aber nicht im Browser geprüft.
+
+## APEX 3.1 – Ready Action und Gegnerzüge zum Zuschauen
+
+- **Ready Action** (unter „More actions“): Was, wann und bei wem, mit einem Satz als Vorschau („When an enemy comes within 5 ft: Longsword“).
+  - Vorbereiten lassen sich Angriff, Zauber, Bewegung und freier Text. Auslöser: Gegner kommt nah, bewegt sich, greift an oder zaubert, eigene Worte.
+  - Die App erkennt den Auslöser, hält die Bewegung des Gegners an und fragt. Bei eigenen Worten löst der Spieler selbst aus.
+  - Kosten nach Regel: Aktion jetzt, Reaktion beim Auslösen. Ein Zauber verbraucht den Slot sofort und hält Konzentration. Ungenutztes verfällt am Beginn des nächsten eigenen Zuges.
+  - Eine vorbereitete **Bewegung** eines Spielers bestätigt der GM mit einem Klick. Die Datenbank lässt Figuren außerhalb des eigenen Zuges nur vom GM setzen; das wurde bewusst nicht umgangen.
+  - Auch Gegner können Angriffe vorbereiten. Spieler sehen nur, dass etwas vorbereitet ist.
+- **Gegnerzüge:** Bewegungen und Angriffe laufen nacheinander ab, auf dem wirklich gegangenen Weg. Dazu Ausfallschritt, Haltung, Symbol und ein Satz über der Karte („Black wolf moves 10 ft“). Kommt viel auf einmal, läuft es schneller. Bei reduzierter Bewegung im System entfällt die Wiedergabe.
+- **Regeln:**
+  - Deckung (+2 oder +5 auf RK und Geschicklichkeitswürfe gegen Flächen) durch Mauern, Kisten, andere Kreaturen. Sie steht vor dem Klick am Mauszeiger.
+  - Loading, Heavy für kleine Völker, Reach bei Gelegenheitsangriffen, Zweiwaffenkampf: Nach dem Angriff schlägt die Nebenhand als Bonusaktion.
+  - Munition: Pfeile, Bolzen, Kugeln und Nadeln im Inventar werden mitgezählt, nach dem Kampf ist die Hälfte einsammelbar. Wer keine Munition im Inventar führt, schießt weiter ohne Zählung.
+  - Der Hide-Knopf nennt die Gegner, die einen gerade sehen.
+- **Inventar und Karte:** Gegenstände auf das eigene Feld legen („Lay down“) oder einer Figur daneben geben („Give to …“).
+- **GM-Ansicht im Kampf:** Angriffe, Flächen, Rufe, Verstecken und Zugende gibt es nur noch in der Aktionsleiste. Seltenes steht unter „More actions…“.
+- **3D:** Steinmauern laufen gerade durch, mit Mauerwerk, Eckpfeilern und passenden Torbögen. Beim Aufdecken neuer Felder werden Grafikprogramme nicht mehr neu übersetzt.
+- **Daten:** keine Migration. Neue Felder im Spielstand: `sceneAmmo`, `ammoOut` je Figur.
+
+**Messung** (Mock-Server, Software-Grafik, je ein Lauf, daher nur ein Anhaltspunkt): längste Blockade beim Laufen mit Aufdecken 302 → 181 ms.
+
+**Geprüft**
+- 699 Tests, Typprüfung und Produktions-Build grün.
+- Im Browser (Mock-Server):
+  - Ready-Angriff als Spieler in 2D und 3D samt Abfrage und Wiedergabe der Gegnerzüge.
+  - Ready-Bewegung mit Bestätigung durch den GM, Ready eines Gegners.
+  - Pfeilzähler, Hide-Hinweis, Ablegen eines Gegenstands, neue Mauern in 3D.
+
+**Nicht geprüft / offen**
+- Echte Datenbank, Vercel-Deployment, echte Grafikkarten, Handys und mehrere Spieler gleichzeitig.
+- Nur durch Tests abgedeckt, nicht durchgeklickt: vorbereitete Zauber, Zweiwaffenkampf, Weitergeben, Einsammeln der Munition.
+- Deckung liest die App aus der Karte. Sonderfälle entscheidet der GM mit „roll with advantage/disadvantage“ oder von Hand.

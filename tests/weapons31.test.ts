@@ -84,6 +84,7 @@ describe('ammunition', () => {
     const t = { id: 'a', inventory: [item('b', 'Longbow', ['ranged'])] } as unknown as Token;
     const kind = ammoOf('Longbow')!;
     expect(ammoLeft(t, kind)).toBeNull();
+    expect(ammoLeft({ inventory: [{ ...arrows(1), name: 'Scroll of Fire Bolt' }] }, ammoOf('Light Crossbow')!)).toBeNull();
     t.inventory.push(arrows(3));
     const st = { tokens: { a: t } } as unknown as GameState;
     for (const left of [2, 1, 0]) expect(shoot(st, 's', 'a', kind)?.left).toBe(left);

@@ -32,9 +32,6 @@ export function weaponProblem(use: WeaponUse | null, kind: 'attack' | 'bonus' | 
 /** Small creatures have disadvantage with heavy weapons. */
 export const heavyForSmall = (use: WeaponUse | null, sheet: Pick<CharacterSheet, 'details'> | null) => !!use?.properties.includes('heavy') && !!sheet?.details.some((d) => (/race|species|size|volk/i.test(d.label) && /halfling|gnome|goblin|kobold|\bsmall\b|\bklein\b/i.test(d.value)));
 
-/** Two-Weapon Fighting style: the off-hand attack adds the ability modifier. */
-export const twoWeaponStyle = (sheet: Pick<CharacterSheet, 'abilities'> | null) => has(sheet, /two-weapon fighting/i);
-
 /** Longest melee reach of what the character holds (for opportunity attacks). */
 export function reachOf(token: Pick<Token, 'inventory' | 'equipment'>): number {
   const e = token.equipment;
