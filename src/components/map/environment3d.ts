@@ -185,7 +185,7 @@ export function buildBackdrop(biome: Biome, mapRadiusWorld: number, groundY: num
       m.compose(new THREE.Vector3(Math.cos(a) * r, groundY, Math.sin(a) * r), new THREE.Quaternion(), new THREE.Vector3(k, k * (0.8 + rnd() * 0.6), k));
       treeMesh.setMatrixAt(i, m);
     }
-    treeMesh.castShadow = false;
+    treeMesh.castShadow = false; treeMesh.name = 'simple-trees';
     group.add(treeMesh);
   }
   const groundBase = C(b.ground), treeBase = C(b.tree), nearBase = C(b.near), farBase = C(b.far);

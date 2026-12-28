@@ -15,7 +15,7 @@ const put = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x:
 
 /** Hewn stone in courses (shared by all walls): the texture repeats every 2 units along and 1.7 units up. */
 let masonryMat: THREE.MeshStandardMaterial | null = null;
-function masonry(): THREE.MeshStandardMaterial {
+export function masonry(): THREE.MeshStandardMaterial {
   if (masonryMat) return masonryMat;
   const cv = document.createElement('canvas'); cv.width = cv.height = 256;
   const g = cv.getContext('2d')!;

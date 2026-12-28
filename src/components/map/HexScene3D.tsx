@@ -32,15 +32,16 @@ import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { SceneFx } from '../../game/sceneFx';
 import { actIcon, FX_COLOR } from './CombatFx';
 import { growOn, GROWS, rockLook } from './flora3d';
+import { buildHouse, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
-import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Light, type WeatherFx } from './environment3d';
+import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
 import { fromPixel } from '../../game/hex';
 import { sceneTone } from '../../game/individual';
 import { SightFog } from './fog3d';
-import { edgeDetails, isThinWall, joinedProp } from './smart3d';
+import { edgeDetails, isThinWall, joinedProp, masonry } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
 import type { MapGhost } from './HexSceneMap';
 
@@ -306,11 +307,25 @@ export default function HexScene3D(p: Props) {
     const ringGeo = new THREE.RingGeometry((R + 5) * 1.5, (R + 5) * 1.5 + 420, 64, 1);
     const plain = e.backdrop.group.children[0] as THREE.Mesh;
     plain.geometry.dispose(); plain.geometry = ringGeo;
+    // APEX 3.2 – the land goes on: the same painted ground, and real trees on it
+    if (biome !== 'cave') { const pm = plain.material as THREE.MeshStandardMaterial; pm.map = surfaceTexture(biome === 'desert' || biome === 'snow' ? 'smooth' : 'grass'); groundSurface(pm); pm.needsUpdate = true; }
+    if (natureReady()) {
+      const simple = e.backdrop.group.getObjectByName('simple-trees'); if (simple) simple.visible = false;
+      const kinds: Partial<Record<Biome, Array<[string, number, string]>>> = {
+        forest: [['CommonTree_1', 0.95, '#6a9a3a'], ['CommonTree_2', 0.9, '#74a23c'], ['Pine_1', 1, '#3f7a44'], ['Pine_5', 0.85, '#437c42'], ['Bush_Large', 0.8, '#5f8f38']], plains: [['CommonTree_1', 0.9, '#78a83c'], ['CommonTree_5', 0.9, '#80ad42'], ['Bush_Large', 0.7, '#6b9a3c'], ['Rock_Medium_1', 0.7, '#fff']],
+        town: [['CommonTree_2', 0.9, '#78a83c'], ['Bush_Large', 0.7, '#6b9a3c']], swamp: [['DeadTree_2', 0.55, '#fff'], ['Bush_Large', 0.8, '#66803a'], ['TwistedTree_2', 0.36, '#768a40']], snow: [['Pine_1', 1, '#4a765c'], ['Pine_2', 1, '#4f7c60'], ['Rock_Big_2', 0.7, '#fff']],
+        coast: [['CommonTree_5', 0.9, '#80ad42'], ['Rock_Medium_3', 0.8, '#fff']], highland: [['Pine_4', 0.8, '#437c42'], ['Rock_Big_1', 0.9, '#fff'], ['Rock_Big_2', 0.9, '#fff']], desert: [['Rock_Big_2', 1.1, '#fff'], ['DeadTree_1', 0.5, '#fff'], ['Rock_Big_1', 1, '#fff']],
+      };
+      const list = kinds[biome] ?? [], pl = new Planter(), n = !list.length ? 0 : biome === 'forest' ? 130 : biome === 'desert' ? 24 : 60, r0 = (R + 6) * 1.55; let s = R * 991 + tiles.size;
+      const rnd = () => { s = (s * 16807 + 7) % 2147483647; return s / 2147483647; };
+      for (let i = 0; i < n; i++) { const a = rnd() * 6.283, r = r0 + rnd() ** 1.7 * 70, [name, k, c] = list[Math.floor(rnd() * list.length)], leaf = new THREE.Color(c).offsetHSL((rnd() - 0.5) * 0.05, 0, (rnd() - 0.5) * 0.08); if (recolor) recolor.color(leaf); pl.add(name, Math.cos(a) * r, BASE - 0.1, Math.sin(a) * r, rnd() * 6.283, k * (0.8 + rnd() * 0.5), leaf); }
+      for (const m of pl.build({ time: anim.current.time, rock: rockLook(biome), leaves: 0.55, sway: false, shadow: false, own: (x) => x })) e.backdrop.group.add(m);
+    }
     t.scene.add(e.backdrop.group);
     if (e.light) e.backdrop.set(e.light, season, snow);
     dirty.current = true;
     return () => { if (e.backdrop) { t.scene.remove(e.backdrop.group); e.backdrop.dispose(); e.backdrop = undefined; } };
-  }, [biome, p.map.hex?.radius]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [biome, p.map.hex?.radius, plants, recolor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- APEX 2.5: clouds, rain and snow
   useEffect(() => {
@@ -410,8 +425,8 @@ export default function HexScene3D(p: Props) {
     const known = new Set(keys);
     const lookAt = (k: HexKey) => (known.has(k) ? tiles.get(k) : undefined);
     const footing = new Map<HexKey, TileDef>();
-    for (const k of keys) if (tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) {
-      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !/door|gate|water|shallow|stairs/.test(x.id));
+    for (const k of keys) if ((tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) || isHouse(tiles.get(k)!.id)) {
+      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !/door|gate|water|shallow|stairs|table|bed|pier|bridge/.test(x.id));
       const count = (x: TileDef) => near.filter((y) => y.id === x.id).length;
       footing.set(k, near.sort((a, b) => count(b) - count(a) || a.id.localeCompare(b.id))[0] ?? tiles.get(k)!);
     }
@@ -431,8 +446,11 @@ export default function HexScene3D(p: Props) {
         col.offsetHSL(0, 0, (((parseKey(k).q * 7 + parseKey(k).r * 13) % 5) - 2) * 0.008);
         const under = footing.get(k);
         if (under) { col.set(under.fill); if (recolor) recolor.color(col); }
-        const ground = under ? surfaceOf(under.id) : fam;
-        cells.set(k, { top: under ? top(k) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && (ground === 'grass' || ground === 'earth'), kind: kindOf(under?.id ?? tile.id), rank: rankOf(ground) });
+        // the bed of a stream: sand and mud, darker where it is deep
+        const bed = water && !/bridge|pier/.test(tile.id);
+        if (bed) { col.set(/deep|canal/.test(tile.id) ? '#3c5a55' : /swamp/.test(tile.id) ? '#4d5030' : '#a5946a'); if (recolor) recolor.color(col); }
+        const ground = under ? surfaceOf(under.id) : bed ? 'earth' : fam;
+        cells.set(k, { top: under ? top(k) : bed ? top(k) - (/deep|canal/.test(tile.id) ? 0.62 : 0.34) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && !bed && (ground === 'grass' || ground === 'earth'), kind: kindOf(under?.id ?? tile.id), rank: rankOf(ground) });
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.userData.keys = list;
@@ -510,6 +528,7 @@ export default function HexScene3D(p: Props) {
         growOn(planter, { id: tile.id, look, k, rnd, x: w.x, z: w.z, y: (dx, dz) => terrain.surfaceY(k, dx, dz) + (water ? 0.16 : 0), biome, tint: tintLeaf, dense: qcfg.grass > 20 ? 1 : qcfg.grass > 0 ? 0.7 : 0.35 });
         if (GROWS.has(tile.id)) continue;
       }
+      if (isHouse(tile.id)) continue; // whole houses below
       const joined = joinedProp(tile.id, look, k, rnd);
       if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
       const prop = tileProp(tile.id, tile.fill, rnd, anim.current);
@@ -518,6 +537,8 @@ export default function HexScene3D(p: Props) {
       prop.rotation.y = joined ? (joined.userData.turn as number) : rnd(77) * Math.PI * 2;
       props.add(prop);
     }
+    // APEX 3.2 – neighbouring hexes of one kind of building are one house
+    for (const group of clusters(keys.filter((k) => isHouse(tiles.get(k)!.id)), (a, b) => tiles.get(a)!.id === tiles.get(b)!.id && Math.abs(top(a) - top(b)) < 0.6)) props.add(buildHouse(tiles.get(group[0])!.id, group, Math.max(...group.map(top)), look, masonry()));
     if (planter) for (const m of planter.build({ time: anim.current.time, rock: rockLook(biome), leaves: qcfg.shadow ? 1 : 0.55, sway: true, shadow: qcfg.shadow > 0, own: mine })) t.dynamic.add(m);
     // APEX 2.1 – performance: all static prop meshes are merged into one mesh per material (a few draw calls instead
     // of thousands); animated parts (crowns, flames, wings) stay separate objects
@@ -603,13 +624,16 @@ export default function HexScene3D(p: Props) {
       const wet = keys.filter((k) => /deep|shallow|water|river|lilies/.test(tiles.get(k)!.id)), wetSet = new Set(wet);
       if (wet.length) {
         const pos: number[] = [], colr: number[] = [], idx: number[] = [];
+        const hue = (k: HexKey) => { const id = tiles.get(k)!.id, c = new THREE.Color(tiles.get(k)!.fill).lerp(new THREE.Color(/swamp/.test(id) ? 0x5d6b3c : /deep|canal/.test(id) ? 0x2a7388 : 0x6fbdb8), 0.6); if (recolor) recolor.color(c); return c; };
+        // shallow runs into deep: a corner has the mean colour of the water around it
+        const meet = new Map<string, { c: THREE.Color; n: number; y: number }>(), ck = (c: { x: number; z: number }) => `${Math.round(c.x * 50)},${Math.round(c.z * 50)}`;
+        for (const k of wet) for (const c of terrain.corners(k)) { const m = meet.get(ck(c)) ?? { c: new THREE.Color(0, 0, 0), n: 0, y: 0 }; m.c.add(hue(k)); m.n++; m.y += top(k) - 0.07; meet.set(ck(c), m); }
         for (const k of wet) {
-          const h = parseKey(k), w = toWorld(center(h)), cs = terrain.corners(k), y = top(k) - 0.07, base = new THREE.Color(tiles.get(k)!.fill).offsetHSL(0, 0.08, /deep|canal/.test(tiles.get(k)!.id) ? 0.0 : 0.08), n = pos.length / 3;
-          if (recolor) recolor.color(base);
+          const h = parseKey(k), w = toWorld(center(h)), cs = terrain.corners(k), y = top(k) - 0.07, base = hue(k), n = pos.length / 3;
           // which corners lie on the shore: there the sheet reaches under the land and foams
           const ns = neighbors(h).map(hexKey), shore = (i: number) => [ns[(6 - i) % 6], ns[(7 - i) % 6]].some((x) => !wetSet.has(x) && tiles.has(x));
           pos.push(w.x, y, w.z); colr.push(base.r, base.g, base.b, 0);
-          for (let i = 0; i < 6; i++) { const s0 = shore(i), out = s0 ? 1.16 : 1; pos.push(w.x + (cs[i].x - w.x) * out, y, w.z + (cs[i].z - w.z) * out); colr.push(base.r, base.g, base.b, s0 ? 1 : 0); }
+          for (let i = 0; i < 6; i++) { const s0 = shore(i), out = s0 ? 1.12 : 1, m = meet.get(ck(cs[i]))!; pos.push(w.x + (cs[i].x - w.x) * out, m.y / m.n, w.z + (cs[i].z - w.z) * out); colr.push(m.c.r / m.n, m.c.g / m.n, m.c.b / m.n, s0 ? 1 : 0); }
           for (let i = 0; i < 6; i++) idx.push(n, n + 1 + ((i + 1) % 6), n + 1 + i);
         }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 4)); g.setIndex(idx); g.computeVertexNormals();
@@ -1603,7 +1627,7 @@ function rippleTexture(): THREE.Texture {
 }
 /** APEX 2.4 – water that flows: two ripple layers drift across the surface in world space. */
 function waterMaterial(time: { value: number }): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.86, roughness: 0.16, metalness: 0.1, side: THREE.DoubleSide, map: rippleTexture(), depthWrite: false });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.86, roughness: 0.36, metalness: 0, side: THREE.DoubleSide, map: rippleTexture(), depthWrite: false });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uApexTime = time;
     sh.vertexShader = sh.vertexShader
