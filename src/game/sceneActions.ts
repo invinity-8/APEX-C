@@ -245,6 +245,7 @@ export interface PendingHit {
   crit: boolean;
   natural20: boolean;
   damage: number;
+  damageType?: string;
   text: string;
   turnSerial: number;
 }
@@ -274,6 +275,8 @@ export interface SpellPlan {
   /** 0 = cantrip */
   slotLevel: number;
   mode: 'attack' | 'save' | 'utility';
+  /** APEX 3.4 – half the damage on a successful save */
+  half?: boolean;
   save?: string;
   rangeFt: number | null;
   damage: string | null;
@@ -337,7 +340,9 @@ export function planSpell(sheet: CharacterSheet, spellId: string, slotLevel: num
   const save = /(strength|dexterity|constitution|intelligence|wisdom|charisma) saving throw/.exec(text)?.[1];
   const mode: SpellPlan['mode'] = /(ranged|melee) spell attack/.test(text) ? 'attack' : save ? 'save' : 'utility';
   const ct = spell.castingTime.toLowerCase();
-  return { spell, slotLevel, mode, save, rangeFt: spellRangeFt(spell.range), damage: spellDamage(spell, slotLevel, characterLevel), bonusAction: /bonus/.test(ct), reaction: /reaction/.test(ct) };
+  // nothing on a successful save, unless the spell says “half”
+  const half = mode === 'save' && spell.level > 0 && /half/.test(text);
+  return { spell, slotLevel, mode, save, half, rangeFt: spellRangeFt(spell.range), damage: spellDamage(spell, slotLevel, characterLevel), bonusAction: /bonus/.test(ct), reaction: /reaction/.test(ct) };
 }
 
 /** Sheet with one slot of the level spent (null for cantrips: no slot). */

@@ -18,6 +18,9 @@
  *  - Commands are re-validated by executeCommand() against the latest stored state and written
  *    with optimistic locking (version check) – concurrent writes cannot overwrite each other.
  */
+import { witness } from '../game/chronicle.js';
+import { itemRulesOf } from '../game/items/rules.js';
+import { hpBonusOf } from '../game/gearSheet.js';
 import { withUndoRecorder, type UndoRecorder } from './undoRecorder.js';
 import { createDemoState, MAX_RADIUS, MIN_RADIUS } from '../data/demo.js';
 import { CHARACTER_COMMANDS, executeCommand, validateMove, type Command } from '../game/commands.js';
@@ -806,6 +809,7 @@ async function runCommand(user: AuthUser, body: unknown, repo: Repo): Promise<Ca
           const after = res.state.tokens[affectedTokenId];
           if (before && after && !isWearingArmor(before) && isWearingArmor(after)) after.armorWornAt = new Date().toISOString();
         }
+        witness(stored.state, res.state);
         const version = await repo.saveState(user.campaignId, res.state, stored.version, user.id);
         if (version === null) continue; // somebody else wrote first → re-validate against the fresh state
 
@@ -987,7 +991,7 @@ async function partyVitals(user: AuthUser, repo: Repo): Promise<{ members: Party
     .map((t) => {
       const hp = vitals[t.id] as { current?: unknown; max?: unknown; temp?: unknown } | null | undefined;
       const valid = hp && Number.isFinite(hp.current) && Number.isFinite(hp.max);
-      return { tokenId: t.id, hp: valid ? { current: Number(hp.current), max: Number(hp.max), temp: Number(hp.temp) || 0 } : null };
+      return { tokenId: t.id, hp: valid ? { current: Number(hp.current), max: Number(hp.max) + hpBonusOf(emptySheet(), t, itemRulesOf(state)), temp: Number(hp.temp) || 0 } : null };
     });
   return { members };
 }
@@ -1015,6 +1019,11 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
   const state = (await repo.loadState(user.campaignId))?.state ?? null;
   const tokenId = sheetAccess(user, body.tokenId, state);
   const cid = user.campaignId;
+  const extraHp = (sh: CharacterSheet) => hpBonusOf(sh, state!.tokens[tokenId], itemRulesOf(state!));
+  // APEX 3.4 – inside the Obelisk nobody heals or refills by hand: only potions, spells and rests of the trial count
+  const trial = user.role !== 'gm' && !!state!.obelisk?.runs?.[user.id]?.tokenIds.includes(tokenId);
+  const gain = body.action === 'heal' || body.action === 'tempHp' || (body.action === 'adjust' && Number(body.delta) > 0) || String(body.action).startsWith('import') || (body.action === 'save' && body.reason !== undefined && body.reason !== 'edit');
+  if (trial && gain) throw new HttpError(409, 'Not inside the Obelisk – use a potion, a spell or a feature.', 'rejected');
 
   if (body.action === 'save') {
     const parsed = parseSheet(body.sheet);
@@ -1047,7 +1056,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       const violation = preparationViolation(before, parsed.sheet);
       if (violation) throw new HttpError(422, violation);
     }
-    const safeSheet = { ...parsed.sheet, spellEffects: currentParsed?.ok ? currentParsed.sheet.spellEffects : [] };
+    const safeSheet = { ...parsed.sheet, spellEffects: currentParsed?.ok ? currentParsed.sheet.spellEffects : [], ...(trial && currentParsed?.ok ? { hitPoints: currentParsed.sheet.hitPoints, resources: currentParsed.sheet.resources, attributes: currentParsed.sheet.attributes, attacks: currentParsed.sheet.attacks, spells: currentParsed.sheet.spells } : {}) };
     const v = await repo.saveSheet(cid, tokenId, safeSheet, body.expectedVersion, user.id);
     if (v === null) {
       throw new HttpError(409, 'This character sheet was changed on another device. The latest version has been loaded – please check it and save again.', 'sheet_conflict', undefined, {
@@ -1073,7 +1082,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
         r.current = Math.max(0, Math.min(r.max ?? 100000, r.current + delta));
       } else {
         if (!sheet.hitPoints) throw new HttpError(400, 'This character sheet has no hit points.');
-        if (target === 'hp') sheet.hitPoints.current = Math.max(-sheet.hitPoints.max, Math.min(sheet.hitPoints.max, sheet.hitPoints.current + delta));
+        if (target === 'hp') sheet.hitPoints.current = Math.max(-sheet.hitPoints.max, Math.min(sheet.hitPoints.max + extraHp(sheet), sheet.hitPoints.current + delta));
         else sheet.hitPoints.temp = Math.max(0, Math.min(100000, sheet.hitPoints.temp + delta));
       }
       const v = await repo.saveSheet(cid, tokenId, sheet, cur?.version ?? 0, user.id);
@@ -1148,7 +1157,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
         r = applyDamage(sheet, amount(body.amount));
         break;
       case 'heal':
-        r = applyHealing(sheet, amount(body.amount));
+        r = applyHealing(sheet, amount(body.amount), extraHp(sheet));
         break;
       case 'tempHp': {
         const mode = body.mode === 'grant' || body.mode === 'replace' || body.mode === 'remove' ? body.mode : null;

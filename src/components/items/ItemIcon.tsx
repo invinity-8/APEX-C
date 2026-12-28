@@ -85,16 +85,16 @@ function glyphFor(item: Pick<Item, 'baseId' | 'kind' | 'equip' | 'name'>): Glyph
 }
 
 const METAL: Record<string, string> = { light: '#c49a6c', medium: '#d4a95a', heavy: '#c9d1dc', none: '#d9cfb8' };
-const FRAME: Record<string, string> = { normal: '#6b6f78', magic: '#5b8cff', rare: '#e8c547', unique: '#e0803a', none: '#3c4049' };
+const FRAME: Record<string, string> = { normal: '#6b6f78', magic: '#5b8cff', rare: '#e8c547', unique: '#a0622f', none: '#3c4049' };
 
-export function ItemIcon({ item, size = 28 }: { item: Pick<Item, 'baseId' | 'kind' | 'equip' | 'name' | 'rarity' | 'identified'>; size?: number }) {
+export function ItemIcon({ item, size = 28, bare = false }: { item: Pick<Item, 'baseId' | 'kind' | 'equip' | 'name' | 'rarity' | 'identified'>; size?: number; /** without its own frame (the grid draws one) */ bare?: boolean }) {
   const g = glyphFor(item);
   const tint = item.equip?.armorType ? METAL[item.equip.armorType] : METAL.none;
   const frame = FRAME[item.rarity ?? 'none'];
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-md"
-      style={{ width: size, height: size, background: 'radial-gradient(circle at 35% 30%, #2a2e36, #121418)', boxShadow: `inset 0 0 0 1.5px ${frame}` }}
+      style={bare ? { width: size, height: size } : { width: size, height: size, background: 'radial-gradient(circle at 35% 30%, #2a2e36, #121418)', boxShadow: `inset 0 0 0 1.5px ${frame}` }}
       aria-hidden
       data-icon={g}
     >

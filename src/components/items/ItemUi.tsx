@@ -4,6 +4,7 @@
  */
 import { useState, type FormEvent } from 'react';
 import { EQUIP_SLOTS, SLOT_LABEL, activeSlots, equipmentOf, itemBonuses, slotOfItem, type Equipment, type EquipSlot } from '../../game/equipment';
+import { defenceOf } from '../../game/items/armour';
 import { baseItem } from '../../game/items/bases';
 import { balanceOf, CURRENCIES, type CurrencyId } from '../../game/items/currency';
 import { modifier, modText } from '../../game/items/modifiers';
@@ -11,7 +12,6 @@ import { uniqueDef } from '../../game/items/uniques';
 import type { CarryLoad } from '../../game/items/weight';
 import { formatReduction } from '../../game/items/resistance';
 import { DEFAULT_ITEM_RULES, RARITY_LABEL, type ItemRules } from '../../game/items/rules';
-import { cubeCostForNextLevel, unlockedCubeOperations, CUBE_MAX_LEVEL } from '../../game/items/cubeProgression';
 import type { Item } from '../../game/types';
 import { RARITY_STYLE } from '../itemPresentation';
 
@@ -60,24 +60,6 @@ export function CurrencyIcon({ id, size = 20 }: { id: CurrencyId; size?: number 
           <path d="M12 3l1 18M6.5 12l11-2.5" stroke={c} strokeWidth=".8" opacity=".7" />
         </>
       )}
-      {id === 'cubeFragment' && (
-        <>
-          <path d="M12 2.5 19 7v9l-7 5.5L5 16V7z" fill="#142d31" stroke={c} strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="m12 5 2.3 4.1-2.7 1.5 2 4.8-5-5.7 2.7-1.5z" fill={c} opacity=".9" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-/** The Imperial Transmutation Cube – original APEX glyph (basalt cube, gold bands, eagle facet). */
-export function CubeIcon({ size = 28, locked = false }: { size?: number; locked?: boolean }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0" style={{ opacity: locked ? 0.45 : 1 }}>
-      <path d="M12 2.5l8 4.5v10l-8 4.5-8-4.5V7z" fill="#1c1a1f" stroke="#c09b58" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M4 7l8 4.5 8-4.5M12 11.5v10" fill="none" stroke="#c09b58" strokeWidth="1" opacity=".8" />
-      <path d="M12 6.2l1 1.6 1.8.2-1.3 1.1.4 1.8L12 10l-1.6.9.4-1.8-1.3-1.1 1.8-.2z" fill="#e3c25b" />
-      {locked && <path d="M9 15.5h6v4H9zM10.2 15.5v-1.4a1.8 1.8 0 0 1 3.6 0v1.4" fill="none" stroke="#b9b2a2" strokeWidth="1" />}
     </svg>
   );
 }
@@ -86,13 +68,11 @@ const VAULT_GROUPS: Array<{ label: string; ids: CurrencyId[] }> = [
   { label: 'Coin', ids: ['gold'] },
   { label: 'Orbs & seals', ids: ['seal', 'orb', 'augment', 'ascend'] },
   { label: 'Arcane materials', ids: ['fragment'] },
-  { label: 'Cube progression', ids: ['cubeFragment'] },
 ];
 
 /**
  * Currency Vault (APEX 0.7): compact icon grid with stack counts, tooltips and click-to-inspect, plus a small action
- * panel. Basic functions (balances, combining fragments into Orbs of Renewal) are always available; Arcane
- * Transmutation needs the Imperial Transmutation Cube – the server enforces it, the lock here only explains it.
+ * panel. Every currency works for everybody (APEX 3.4).
  */
 export function CurrencyBar({
   currency,
@@ -101,10 +81,6 @@ export function CurrencyBar({
   onCombine,
   onTransmute,
   lastTransmute,
-  transmuteUnlocked = false,
-  cubeProgression,
-  cubeCarried = false,
-  onCubeUpgrade,
 }: {
   currency: Partial<Record<CurrencyId, number>> | undefined;
   currencyRev: number;
@@ -112,10 +88,6 @@ export function CurrencyBar({
   onCombine?: (sets: number, currencyRev: number) => Promise<boolean>;
   onTransmute?: (sets: number, currencyRev: number) => Promise<boolean>;
   lastTransmute?: { rev: number; result: Partial<Record<CurrencyId, number>> };
-  transmuteUnlocked?: boolean;
-  cubeProgression?: { level: number; gmOverride?: boolean; legacyEntitlement?: boolean };
-  cubeCarried?: boolean;
-  onCubeUpgrade?: (expectedLevel: number, currencyRev: number) => Promise<boolean>;
 }) {
   const purse = { currency };
   const per = rules.fragmentsPerOrb;
@@ -129,10 +101,6 @@ export function CurrencyBar({
   const w = [rules.transmuteWeightRenewal, rules.transmuteWeightAugment, rules.transmuteWeightAscension];
   const wSum = w.reduce((a, b) => a + b, 0) || 1;
   const odds = (i: number) => `${Math.round((w[i] / wSum) * 100)}%`;
-  const cubeLevel = Math.max(0, Math.min(CUBE_MAX_LEVEL, cubeProgression?.level ?? 0));
-  const cubeFragments = balanceOf(purse, 'cubeFragment');
-  const cubeCost = cubeCostForNextLevel(cubeLevel, rules);
-  const canUpgradeCube = (cubeCarried || transmuteUnlocked || cubeLevel > 0) && cubeCost !== null && cubeFragments >= cubeCost;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (panel === 'combine' && onCombine && (await onCombine(Math.min(sets, max), currencyRev))) (setPanel(null), setSets(1));
@@ -143,10 +111,6 @@ export function CurrencyBar({
     <section className="apex-vault panel p-2.5" aria-label="Currency vault">
       <div className="mb-1.5 flex items-center gap-2">
         <h3 className="panel-title flex-1">Currency vault</h3>
-        <span className={`flex items-center gap-1 text-[10px] ${transmuteUnlocked ? 'text-gold-200' : 'text-marble-500'}`} data-testid="cube-status" title={transmuteUnlocked ? 'Imperial Transmutation Cube: Arcane Transmutation unlocked' : 'Acquire the Imperial Transmutation Cube to unlock Arcane Transmutation'}>
-          <CubeIcon size={18} locked={!transmuteUnlocked} />
-          {transmuteUnlocked ? 'Cube unlocked' : 'Cube locked'}
-        </span>
       </div>
       <div className="flex flex-wrap gap-3">
         {VAULT_GROUPS.map((g) => (
@@ -188,26 +152,6 @@ export function CurrencyBar({
           </div>
         </div>
       )}
-      {cubeProgression && (
-        <div className="mt-2 rounded-md border border-teal-800/70 bg-teal-950/30 p-2 text-xs" data-testid="cube-progression">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-teal-200">Cube level {cubeLevel} / {CUBE_MAX_LEVEL}</strong>
-            {cubeProgression.gmOverride && <span className="rounded border border-gold-500/40 px-1.5 py-0.5 text-gold-200">GM permanent override</span>}
-            {cubeProgression.legacyEntitlement && <span className="text-marble-400">Legacy crafting rights preserved</span>}
-            {!cubeCarried && !transmuteUnlocked && cubeLevel === 0 && <span className="text-marble-400">Carry the Cube to begin progression.</span>}
-          </div>
-          <progress className="mt-1.5 h-2 w-full accent-teal-400" max={CUBE_MAX_LEVEL} value={cubeLevel} aria-label={`Cube progression level ${cubeLevel} of ${CUBE_MAX_LEVEL}`} />
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-marble-300">
-            {unlockedCubeOperations().filter((o) => o.level <= cubeLevel).map((o) => <span key={o.level} className="text-teal-200">✓ {o.label}</span>)}
-            {unlockedCubeOperations().filter((o) => o.level > cubeLevel).map((o) => <span key={o.level} className="text-marble-500">🔒 {o.label}</span>)}
-          </div>
-          {cubeCost !== null && <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span>Next level: {cubeFragments} / {cubeCost} Cube Fragments</span>
-            {onCubeUpgrade && !cubeProgression.gmOverride && <button className="btn btn-ghost px-2 py-0.5" disabled={!canUpgradeCube} onClick={async () => { await onCubeUpgrade(cubeLevel, currencyRev); }} data-testid="cube-upgrade">Upgrade to level {cubeLevel + 1}</button>}
-          </div>}
-          {cubeLevel === CUBE_MAX_LEVEL && <p className="mt-1 text-marble-400">Advanced crafting is reserved for a future release.</p>}
-        </div>
-      )}
       {(onCombine || onTransmute) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-ink-700 pt-2 text-xs">
           {onCombine && (
@@ -218,17 +162,16 @@ export function CurrencyBar({
           {onTransmute && (
             <button
               className={`btn px-2 py-0.5 text-[11px] ${panel === 'transmute' ? 'btn-active' : 'btn-ghost'}`}
-              disabled={!transmuteUnlocked || tMax < 1}
-              title={!transmuteUnlocked ? 'Requires the Imperial Transmutation Cube' : `${tPer} Arcane Fragments → 1 random Orb`}
+              disabled={tMax < 1}
+              title={`${tPer} Arcane Fragments → 1 random Orb`}
               onClick={() => (setPanel(panel === 'transmute' ? null : 'transmute'), setSets(1))}
             >
               <span className="inline-flex items-center gap-1">
-                <CubeIcon size={14} locked={!transmuteUnlocked} /> Arcane Transmutation
+                ✦ Arcane Transmutation
               </span>
             </button>
           )}
-          {!transmuteUnlocked && onTransmute && <span className="text-[10px] text-marble-500">Arcane Transmutation unlocks with the Imperial Transmutation Cube.</span>}
-          {transmuteUnlocked && max < 1 && tMax < 1 && <span className="text-[10px] text-marble-500">Requires {Math.min(per, tPer)} Arcane Fragments.</span>}
+          {max < 1 && tMax < 1 && <span className="text-[10px] text-marble-500">Requires {Math.min(per, tPer)} Arcane Fragments.</span>}
         </div>
       )}
       {lastTransmute && shownRev !== null && lastTransmute.rev === shownRev && (
@@ -275,7 +218,8 @@ export function baseStatLines(item: Item): string[] {
   const base = baseItem(item.baseId);
   const out: string[] = [];
   if (e?.kind === 'weapon') out.push(`${e.damage ?? '?'} ${e.damageType ?? ''}`.trim() + (e.properties?.length ? ` · ${e.properties.join(', ')}` : ''));
-  if (e?.kind === 'armor' && e.armorBase) out.push(`AC ${e.armorBase}${e.armorType === 'heavy' ? '' : e.armorType === 'medium' ? ' + Dex (max 2)' : ' + Dex'} · ${e.armorType} armour`);
+  const slot = e && ({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as Partial<Record<string, 'body' | 'head' | 'hands' | 'feet'>>)[e.kind], own = slot && e ? defenceOf(slot, e, base?.equip) : null;
+  if (own) out.push(own.kind === 'armour' ? `${own.value} Armour (no Dexterity)` : own.kind === 'evasion' ? `${own.value} Evasion (with your Dexterity)` : `${own.value} Energy Shield`);
   if (e?.acBonus) out.push(`AC ${fmt(e.acBonus)}`);
   if (e?.attackBonus) out.push(`${fmt(e.attackBonus)} to attack and damage`);
   if (base?.description && base.category === 'weapon') out.push(base.description);
@@ -400,7 +344,8 @@ export function ItemInspect({
       </div>
       {uniqueDef(item.uniqueId) && (
         <div className="mt-2 border-t border-ink-700 pt-1.5" data-unique={item.uniqueId}>
-          <p className="italic text-[#d9a273]">{uniqueDef(item.uniqueId)!.flavor}</p>
+          <p className="italic text-[#c08a5c]">{uniqueDef(item.uniqueId)!.flavor}</p>
+          {!!uniqueDef(item.uniqueId)!.lines?.length && <ul className="mt-1 space-y-0.5 text-[#d9a273]" data-testid="unique-lines">{uniqueDef(item.uniqueId)!.lines!.map((l) => <li key={l}>✧ {l}</li>)}</ul>}
           {uniqueDef(item.uniqueId)!.ability && (
             <div className="mt-1.5 rounded-md border border-[#c9733a]/50 bg-[#c9733a]/10 p-2">
               <p className="font-semibold text-[#e8a06a]">

@@ -4,20 +4,20 @@
  * server's AI), and the result dialog. GM: the Obelisk tab (records, keystones, losses to give back, trials in
  * progress) and an alert when a character falls (a toast, and a browser notification while APEX is open).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { api, type ObeliskCharacter, type ObeliskReply, type ObeliskStatus } from '../online/api';
-import { DANGER_LABEL, OBELISK_MAX, OBELISK_UNLOCK_STEP, dangerFor, emptyRecord, tierPlan, type Danger, type ObeliskAlert } from '../game/obelisk';
+import { api, type ObeliskReply, type ObeliskStatus } from '../online/api';
+import { DANGER_LABEL, GATE_EVERY, OBELISK_MAX, clockText, climbOf, dangerFor, emptyRecord, tierPlan, type Danger, type ObeliskAlert, type ObeliskTime } from '../game/obelisk';
 import type { GameState } from '../game/types';
 import { play } from '../audio/sound';
-import type { GameApi } from '../state/gameApi';
-import { ObeliskRiskDialog } from './Downtime';
+import { guardianOf } from '../game/obeliskBosses';
+import type { DeathRecap } from '../game/deathRecap';
+import { ItemReveal } from './ItemReveal';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const DANGER_TONE: Record<Danger, string> = {
   trivial: 'text-marble-500', comfortable: 'text-emerald-300', challenging: 'text-gold-300', dangerous: 'text-amber-400', deadly: 'text-blood-400',
 };
-const LOOT_LABEL: Record<string, string> = { standard: '', minion: '', elite: 'Elite', boss: 'Guardian' };
 
 /** The obelisk emblem (inline SVG, glowing runes). */
 export function ObeliskGlyph({ className = 'h-10 w-6' }: { className?: string }) {
@@ -50,105 +50,104 @@ export type ObeliskHook = ReturnType<typeof useObelisk>;
 
 // ---------------------------------------------------------------- players
 
-/** The player's Obelisk tab. */
-export function ObeliskPanel({ ob, onEntered, game }: { ob: ObeliskHook; onEntered: () => void; game?: GameApi }) {
+/** The player's Obelisk window: the climb from the last safe point to the next guardian. */
+export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: () => void }) {
   const { status, error, load } = ob;
   const chars = status?.characters ?? [];
   const [pick, setPick] = useState<string | null>(null);
   const me = chars.find((c) => c.tokenId === pick) ?? chars[0] ?? null;
-  const [tier, setTier] = useState<number | null>(null);
+  const [choice, setChoice] = useState<{ tier: number; boss: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const [risk, setRisk] = useState(false);
-  useEffect(() => { if (me) setTier((t) => (t && t <= me.record.unlocked ? t : me.record.unlocked)); }, [me?.tokenId, me?.record.unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
-  const act = async (input: Record<string, unknown>, after?: (r: ObeliskReply) => void) => {
-    setBusy(true); setNote('');
-    try { const r = await api.obeliskAction(input); if (r.message) setNote(r.message); after?.(r); await load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
-  };
+  const r = me ? climbOf({ ...emptyRecord(), ...me.record }) : null, last = me?.record.last;
+  const step = r ? `${me!.tokenId}:${r.unlocked}:${r.gate ?? ''}` : '';
+  useEffect(() => { if (r) setChoice(r.gate ? { tier: r.gate, boss: true } : { tier: r.unlocked, boss: false }); }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!status) return <div className="p-6 text-sm text-marble-500">{error || 'The Obelisk stirs…'}</div>;
-  if (!me) return <div className="p-6 text-sm text-marble-500">No character of yours can enter the Obelisk yet.</div>;
-  const r = me.record;
-  const run = status.run;
-  const closed = !status.anytime && !status.downtime;
-  const cost = status.keystonesRequired;
-  const plan = tier ? tierPlan(tier) : null;
-  const danger = tier ? dangerFor(tier, me.level) : null;
-  const sealed = Array.from({ length: Math.min(OBELISK_UNLOCK_STEP, OBELISK_MAX - r.unlocked) }, (_, i) => r.unlocked + i + 1);
+  if (!me || !r) return <div className="p-6 text-sm text-marble-500">No character of yours can enter the Obelisk yet.</div>;
+  const enter = async () => {
+    if (!choice) return;
+    setBusy(true); setNote('');
+    try { const a = await api.obeliskAction({ action: 'start', tokenId: me.tokenId, tier: choice.tier, ...(choice.boss ? { boss: true } : {}) }); if (a.message) setNote(a.message); if (a.run) { play('door'); onEntered(); } await load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
+  };
+  const run = status.run, closed = !status.anytime && !status.downtime, floor = r.floor ?? 1;
+  const price = choice && (choice.boss || status.keystonesRequired) ? 1 : 0, plan = choice ? tierPlan(choice.tier) : null, guard = choice?.boss ? guardianOf(choice.tier) : null;
+  const danger: Danger | null = choice ? (choice.boss ? 'deadly' : dangerFor(choice.tier, me.level)) : null;
+  // the steps of this stretch: the tiers since the safe point, the guardian, and the next one behind him
+  const from = Math.max(1, Math.floor((r.unlocked - 1) / GATE_EVERY) * GATE_EVERY + 1), steps = Array.from({ length: GATE_EVERY }, (_, i) => from + i), gateTier = from + GATE_EVERY - 1, gateDone = floor > gateTier;
+  const node = (key: string, on: boolean, open: boolean, done: boolean, label: ReactNode, title: string, click: () => void, boss = false) => (
+    <button key={key} type="button" role="option" aria-selected={on} disabled={!open} title={title} onClick={click} className={`climb-step ${boss ? 'climb-boss' : ''} ${on ? 'climb-on' : ''} ${done ? 'climb-done' : ''}`} data-testid={boss ? 'obelisk-gate' : undefined}>{label}</button>
+  );
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="obelisk-panel">
       <header className="obelisk-hero relative overflow-hidden rounded-2xl border border-gold-700/40 p-5">
         <div className="relative z-10 flex flex-wrap items-center gap-4">
           <ObeliskGlyph className="h-20 w-12 shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="font-display text-[11px] uppercase tracking-[0.35em] text-gold-400">Solo trials</p>
             <h1 className="font-display text-3xl font-bold tracking-wide text-marble-50">The Obelisk</h1>
-            <p className="mt-1 max-w-xl text-sm text-marble-300">Step alone into a fight the Obelisk weaves for you. Clear a tier and two more awaken. Fall, and the Obelisk keeps what you carried – your level stays yours.</p>
+            <p className="mt-1 max-w-xl text-sm text-marble-300">Climb alone. After every fourth tier a guardian bars the way; slay him and you never fall below him again. Death costs you no item – only the way back up.</p>
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             <Stat label="Highest" value={r.best || '–'} />
-            <Stat label="Keystones" value={r.keystones} />
-            <Stat label="Falls" value={r.deaths} />
+            <Stat label="Keys" value={r.keystones} />
+            <Stat label="Safe at" value={floor} />
           </div>
         </div>
       </header>
-      {chars.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          {chars.map((c) => <button key={c.tokenId} className={`btn ${c.tokenId === me.tokenId ? 'btn-active' : 'btn-ghost'}`} onClick={() => setPick(c.tokenId)}>{c.name}{c.level ? ` · Lv ${c.level}` : ''}</button>)}
-        </div>
-      )}
+      {chars.length > 1 && <div className="flex flex-wrap gap-1.5">{chars.map((c) => <button key={c.tokenId} className={`btn ${c.tokenId === me.tokenId ? 'btn-active' : 'btn-ghost'}`} onClick={() => setPick(c.tokenId)}>{c.name}{c.level ? ` · Lv ${c.level}` : ''}</button>)}</div>}
       {note && <p role="status" className="rounded-lg border border-gold-700/40 bg-ink-900/80 px-3 py-2 text-sm text-gold-200">{note}</p>}
-      {r.wipe && (
-        <section className="panel border-blood-600/60 p-4" data-testid="obelisk-wipe">
-          <p className="panel-title text-blood-400">You fell at tier {r.wipe.tier}</p>
-          <p className="mt-1 text-sm text-marble-200">The Obelisk claimed your inventory ({r.wipe.count} item{r.wipe.count === 1 ? '' : 's'}). Your level, purse and quest items remain. Your GM has been told and may give single items back.</p>
-          <button className="btn btn-danger mt-3 px-4 py-2 text-sm" disabled={busy} onClick={() => void act({ action: 'acceptWipe', tokenId: me.tokenId })} data-testid="obelisk-accept-wipe">Accept Inventory Wipe</button>
-        </section>
-      )}
       {run ? (
         <section className="panel p-4">
           <p className="panel-title">Trial in progress</p>
-          <p className="mt-1 text-sm text-marble-200">Tier {run.tier} · {run.name}. Your fight is on the 🗺 Game tab – the Obelisk moves the enemies on their turns.</p>
+          <p className="mt-1 text-sm text-marble-200">{run.name}. The extraction obelisk on the map is the only way out.</p>
           <button className="btn btn-gold mt-3 px-4 py-2 text-sm" onClick={onEntered}>To the fight</button>
         </section>
       ) : (
-        <section className="panel space-y-3 p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <p className="panel-title">Choose your tier</p>
-            <p className="text-xs text-marble-500">{r.unlocked} of {OBELISK_MAX} awakened</p>
+        <section className="panel space-y-4 p-4">
+          <div className="climb" role="listbox" aria-label="Obelisk tiers">
+            {steps.map((t) => node(`t${t}`, !choice?.boss && choice?.tier === t, t <= r.unlocked, t < r.unlocked || r.gate === t || gateDone, t, t <= r.unlocked ? `Tier ${t} – ${DANGER_LABEL[dangerFor(t, me.level)]}` : `Clear tier ${t - 1} first`, () => setChoice({ tier: t, boss: false })))}
+            {node('gate', !!choice?.boss, r.gate === gateTier, gateDone, <><span className="text-xl">☠</span><span className="text-[10px]">{guardianOf(gateTier).name}</span></>, r.gate === gateTier ? `${guardianOf(gateTier).name}, ${guardianOf(gateTier).title}` : gateDone ? 'Slain – your safe point' : `Waits after tier ${gateTier}`, () => setChoice({ tier: gateTier, boss: true }), true)}
+            {node('next', false, false, false, `🔒 ${gateTier + 1}`, `Behind ${guardianOf(gateTier).name}`, () => undefined)}
           </div>
-          <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-10" role="listbox" aria-label="Obelisk tiers">
-            {Array.from({ length: r.unlocked }, (_, i) => i + 1).map((t) => {
-              const d = dangerFor(t, me.level), p = tierPlan(t);
-              return (
-                <button key={t} role="option" aria-selected={t === tier} onClick={() => setTier(t)} title={`Tier ${t} – ${DANGER_LABEL[d]}${p.loot !== 'standard' ? ` · ${LOOT_LABEL[p.loot]}` : ''}`}
-                  className={`relative rounded-md border px-1 py-1.5 text-sm font-semibold tabular-nums transition-colors ${t === tier ? 'border-gold-300 bg-gold-400/20 text-gold-100 shadow-[0_0_14px_-4px_rgba(226,192,122,.8)]' : 'border-ink-600 bg-ink-800 text-marble-200 hover:border-gold-600'}`}>
-                  {t}
-                  {p.loot !== 'standard' && <span className={`absolute right-0.5 top-0 text-[8px] ${p.loot === 'boss' ? 'text-arcane-300' : 'text-gold-400'}`}>◆</span>}
-                  <span className={`block h-0.5 rounded ${d === 'deadly' ? 'bg-blood-500' : d === 'dangerous' ? 'bg-amber-500' : d === 'challenging' ? 'bg-gold-500' : 'bg-emerald-600/60'}`} />
-                </button>
-              );
-            })}
-            {sealed.map((t) => <span key={t} className="grid place-items-center rounded-md border border-dashed border-ink-600 py-1.5 text-sm text-marble-600" title="Sealed – clear a lower tier">🔒</span>)}
-          </div>
-          {tier && plan && danger && (
+          {floor > 1 && <label className="flex items-center gap-2 text-xs text-marble-400">An earlier tier again <input type="number" min={1} max={r.unlocked} value={choice?.tier ?? r.unlocked} onChange={(e) => setChoice({ tier: Math.max(1, Math.min(r.unlocked, Math.round(Number(e.target.value) || 1))), boss: false })} className="w-20 rounded border border-ink-600 bg-ink-800 px-2 py-0.5 text-marble-50" /></label>}
+          {choice && plan && danger && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-600 bg-ink-900/70 p-3">
-              <div>
-                <p className="font-display text-lg text-marble-50">Tier {tier}{plan.loot !== 'standard' ? <span className="ml-2 text-xs uppercase tracking-widest text-arcane-300">{LOOT_LABEL[plan.loot]} spoils</span> : null}</p>
-                <p className={`text-sm ${DANGER_TONE[danger]}`}>{DANGER_LABEL[danger]} for {me.name}{me.level ? '' : ' (no level on the sheet – counted as level 1)'}</p>
-                {cost && <p className="text-xs text-marble-400">Costs 1 keystone · you hold {r.keystones}</p>}
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-lg text-marble-50">{guard ? `${guard.name}, ${guard.title}` : `Tier ${choice.tier}`}</p>
+                <p className={`text-sm ${DANGER_TONE[danger]}`}>{guard ? guard.hint : `${DANGER_LABEL[danger]} for ${me.name}`}</p>
+                {price > 0 && <p className="text-xs text-marble-400">Costs 1 key · you hold {r.keystones}</p>}
               </div>
-              <button className="btn btn-gold px-5 py-2 text-sm" disabled={busy || closed || !!r.wipe || (cost && r.keystones < 1)} data-testid="obelisk-enter"
-                onClick={() => (game ? setRisk(true) : void act({ action: 'start', tokenId: me.tokenId, tier }, (res) => { if (res.run) { play('door'); onEntered(); } }))}>
-                {busy ? 'The Obelisk wakes…' : 'Enter the Obelisk'}
-              </button>
+              <button className="btn btn-gold px-5 py-2 text-sm" disabled={busy || closed || r.keystones < price} data-testid="obelisk-enter" onClick={() => void enter()}>{busy ? 'The Obelisk wakes…' : guard ? 'Open the gate' : 'Enter the Obelisk'}</button>
             </div>
           )}
         </section>
       )}
-      {closed && <p role="note" className="rounded-lg border border-arcane-500/40 bg-ink-900/70 px-3 py-2 text-sm text-arcane-300">The Obelisk sleeps while the adventure runs. It opens during downtime – when your GM sends the party to camp or home.</p>}
-      {risk && game && tier && <ObeliskRiskDialog game={game} tokenId={me.tokenId} onCancel={() => setRisk(false)} onEnter={() => { setRisk(false); void act({ action: 'start', tokenId: me.tokenId, tier }, (res) => { if (res.run) { play('door'); onEntered(); } }); }} />}
-      {r.last && <LastResult last={r.last} />}
-      <p className="text-xs text-marble-500">A trial uses your character as it is – your gear and abilities. Hit points, spell slots and timed effects are restored to their campaign values afterwards. You may withdraw while above half your hit points; below that, the fight decides.</p>
+      {closed && <p role="note" className="rounded-lg border border-arcane-500/40 bg-ink-900/70 px-3 py-2 text-sm text-arcane-300">The Obelisk sleeps while the adventure runs. It opens during downtime.</p>}
+      {last?.outcome === 'defeat' && last.recap && <section className="panel p-4"><p className="panel-title text-blood-400">What killed you last time</p><Recap recap={last.recap} /></section>}
+      <Leaderboard board={status.board ?? []} me={me.tokenId} tier={choice?.tier ?? r.unlocked} boss={!!choice?.boss} />
+      <p className="text-xs text-marble-500">Hit points, spell slots and timed effects are put back to their campaign values afterwards. Inside, nobody can be healed by hand – only by potions, spells and rest you bring along.</p>
+    </div>
+  );
+}
+
+/** Best times: the chosen step first, then who climbed highest. */
+function Leaderboard({ board, me, tier, boss }: { board: ObeliskTime[]; me: string; tier: number; boss: boolean }) {
+  if (!board.length) return null;
+  const here = board.filter((b) => b.tier === tier && !!b.boss === boss).slice(0, 8), high = new Map<string, ObeliskTime>();
+  for (const b of board) if (!high.has(b.tokenId)) high.set(b.tokenId, b);
+  const list = (title: string, rows: ObeliskTime[], what: (b: ObeliskTime) => string) => (
+    <div><p className="label mb-1">{title}</p>{rows.length ? <ol className="space-y-0.5 text-sm">{rows.map((b, i) => <li key={`${b.tokenId}${b.tier}`} className={`flex justify-between rounded px-2 py-0.5 ${b.tokenId === me ? 'bg-gold-400/10 text-gold-100' : 'text-marble-200'}`}><span>{i + 1}. {b.name}</span><span className="tabular-nums">{what(b)}</span></li>)}</ol> : <p className="text-xs text-marble-500">Nobody yet.</p>}</div>
+  );
+  return <section className="panel p-4" data-testid="obelisk-board"><p className="panel-title">Leaderboard</p><div className="mt-2 grid gap-4 sm:grid-cols-2">{list(boss ? `Fastest against ${guardianOf(tier).name}` : `Fastest on tier ${tier}`, here, (b) => clockText(b.ms))}{list('Highest climb', [...high.values()].slice(0, 8), (b) => `${b.boss ? 'Guardian ' : 'Tier '}${b.boss ? b.tier / GATE_EVERY : b.tier} · ${clockText(b.ms)}`)}</div></section>;
+}
+
+/** Death recap: the last blow, where the damage came from, the last lines of the fight. */
+function Recap({ recap }: { recap: DeathRecap }) {
+  const most = recap.sources[0]?.total || 1;
+  return (
+    <div className="mt-2 space-y-2 text-left text-sm text-marble-200" data-testid="death-recap">
+      {recap.killer ? <p>Killing blow: <b className="text-blood-300">{recap.killer}</b>{recap.blow ? ` with ${recap.blow}` : ''}{recap.amount ? ` for ${recap.amount} damage` : ''}.</p> : <p>The last blow was not seen.</p>}
+      {recap.sources.length > 0 && <ul className="space-y-1">{recap.sources.map((s) => <li key={s.name} className="text-xs"><span className="flex justify-between"><span>{s.name} · {s.hits} hit{s.hits === 1 ? '' : 's'}</span><b className="tabular-nums">{s.total}</b></span><span className="block h-1.5 rounded bg-ink-700"><span className="block h-full rounded bg-blood-500" style={{ width: `${(s.total / most) * 100}%` }} /></span></li>)}</ul>}
+      {recap.lines.length > 0 && <details><summary className="cursor-pointer text-xs text-marble-400">The last moments{recap.rounds ? ` (round ${recap.rounds})` : ''}</summary><ol className="mt-1 max-h-40 space-y-1 overflow-y-auto text-xs text-marble-400">{recap.lines.map((l, i) => <li key={i}>{l}</li>)}</ol></details>}
     </div>
   );
 }
@@ -157,29 +156,22 @@ function Stat({ label, value }: { label: string; value: number | string }) {
   return <div className="rounded-lg border border-gold-700/30 bg-ink-950/60 px-3 py-1.5"><p className="font-display text-xl text-gold-200 tabular-nums">{value}</p><p className="text-[10px] uppercase tracking-wider text-marble-500">{label}</p></div>;
 }
 
-function LastResult({ last }: { last: NonNullable<ObeliskCharacter['record']['last']> }) {
-  const tone = last.outcome === 'victory' ? 'text-gold-300' : last.outcome === 'defeat' ? 'text-blood-400' : 'text-marble-300';
-  const title = last.outcome === 'victory' ? `Tier ${last.tier} cleared` : last.outcome === 'defeat' ? `Fallen at tier ${last.tier}` : last.outcome === 'withdrawn' ? `Withdrew from tier ${last.tier}` : `Called back from tier ${last.tier}`;
-  return (
-    <section className="panel p-4">
-      <p className={`panel-title ${tone}`}>Last trial · {new Date(last.at).toLocaleString()}</p>
-      <p className="mt-1 text-sm text-marble-100">{title}</p>
-      {last.loot?.length ? <p className="mt-1 text-sm text-marble-300">Spoils: {last.loot.join(', ')}</p> : null}
-    </section>
-  );
-}
-
 /**
  * Keeps a trial going while the player is in one: asks the server for one beat after the other (faster while the
  * enemies act, slower while it is the player's turn) and shows the outcome.
  */
-export function ObeliskRunner({ ob, refresh, openTab }: { ob: ObeliskHook; refresh: () => void; openTab: () => void }) {
+export function ObeliskRunner({ ob, refresh, onResult }: { ob: ObeliskHook; refresh: () => void; /** a result is (no longer) on the screen */ onResult?: (open: boolean) => void }) {
   const run = ob.status?.run ?? null;
   const [result, setResult] = useState<ObeliskReply | null>(null);
   const [tickNo, setTickNo] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [spoils, setSpoils] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const runId = run?.id;
+  useEffect(() => { if (!runId) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [runId]);
+  useEffect(() => { onResult?.(!!result); }, [!!result]); // eslint-disable-line react-hooks/exhaustive-deps
+  const close = useCallback(() => { setResult(null); setSpoils(false); refresh(); }, [refresh]);
   useEffect(() => {
     if (!runId) return;
     let live = true;
@@ -202,40 +194,37 @@ export function ObeliskRunner({ ob, refresh, openTab }: { ob: ObeliskHook; refre
     setBusy(true); setNote('');
     try { const r = await api.obeliskAction({ action: 'withdraw' }); if (r.outcome) setResult(r); refresh(); await ob.load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
   };
-  const acceptWipe = async (tokenId: string) => {
-    setBusy(true);
-    try { await api.obeliskAction({ action: 'acceptWipe', tokenId }); await ob.load(); setResult(null); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
-  };
-  const lead = result ? (ob.status?.characters ?? []).find((c) => c.record.wipe) : null;
   return (
     <>
       {run && (
         <div className="fixed top-2 left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 items-center gap-3 rounded-full border border-arcane-400/50 bg-ink-950/90 px-4 py-1.5 text-xs text-marble-100 shadow-[0_0_24px_-6px_rgba(127,214,255,.6)]" data-testid="obelisk-banner">
           <ObeliskGlyph className="h-6 w-4" />
-          <span className="font-display tracking-wide">Obelisk · Tier {run.tier}</span>
-          <span className="hidden text-marble-400 sm:inline">{run.name}</span>
-          <button className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={busy} onClick={() => void withdraw()}>Withdraw</button>
+          <span className="font-display tracking-wide">{run.boss ?? `Obelisk · Tier ${run.tier}`}</span>
+          <span className="tabular-nums text-gold-200">{clockText(now - Date.parse(run.startedAt))}</span>
+          <button className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={busy} title="Works only next to the extraction obelisk on this map" onClick={() => void withdraw()} data-testid="obelisk-extract">Extract</button>
           {note && <span className="text-blood-300">{note}</span>}
         </div>
       )}
-      {result && createPortal(
-        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" data-testid="obelisk-result">
-          <div className={`obelisk-result panel w-full max-w-md p-6 text-center ${result.outcome === 'defeat' ? 'border-blood-600/70' : ''}`}>
+      {result && spoils && <ItemReveal items={result.items ?? []} title="The Obelisk yields" onDone={close} />}
+      {result && !spoils && createPortal(
+        <div className="fixed inset-0 z-[90] grid place-items-center overflow-y-auto bg-black/75 p-4" role="dialog" aria-modal="true" data-testid="obelisk-result">
+          <div className={`obelisk-result panel w-full max-w-lg p-6 text-center ${result.outcome === 'defeat' ? 'border-blood-600/70' : ''}`}>
             <ObeliskGlyph className="mx-auto h-16 w-10" />
-            <h2 className={`mt-2 font-display text-2xl tracking-wide ${result.outcome === 'victory' ? 'text-gold-200' : result.outcome === 'defeat' ? 'text-blood-400' : 'text-marble-100'}`}>
-              {result.outcome === 'victory' ? `Tier ${result.tier} cleared` : result.outcome === 'defeat' ? 'You have fallen' : result.outcome === 'withdrawn' ? 'You withdraw' : 'Called back'}
-            </h2>
-            <p className="mt-2 text-sm text-marble-300">{result.message}</p>
-            {result.outcome === 'victory' && <p className="mt-2 text-sm text-gold-300">Tiers up to {Math.min(OBELISK_MAX, (result.tier ?? 1) + OBELISK_UNLOCK_STEP)} have awakened.</p>}
-            {result.outcome === 'victory' && result.loot?.length ? <ul className="mt-3 space-y-1 text-left text-sm text-marble-100">{result.loot.map((l, i) => <li key={i} className="rounded border border-gold-700/30 bg-ink-900/70 px-2 py-1">◆ {l}</li>)}</ul> : null}
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              {result.outcome === 'defeat' && lead ? (
-                <button className="btn btn-danger px-4 py-2 text-sm" disabled={busy} onClick={() => void acceptWipe(lead.tokenId)} data-testid="obelisk-result-accept">Accept Inventory Wipe</button>
-              ) : (
-                <button className="btn btn-gold px-4 py-2 text-sm" onClick={() => { setResult(null); openTab(); }}>To the Obelisk</button>
-              )}
-              <button className="btn btn-ghost px-4 py-2 text-sm" onClick={() => setResult(null)}>Close</button>
-            </div>
+            {result.outcome === 'victory' ? <>
+              <p className="mt-2 font-display text-xs uppercase tracking-[0.4em] text-gold-400">Congratulations</p>
+              <h2 className="font-display text-3xl tracking-wide text-gold-200">{result.boss ? `${result.boss} is slain` : `Tier ${result.tier} cleared`}</h2>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <Stat label={result.best ? 'Time · your best' : 'Time'} value={clockText(result.ms ?? 0)} />
+                <Stat label={`Leaderboard, of ${result.of ?? 1}`} value={`#${result.place ?? 1}`} />
+              </div>
+              <p className="mt-4 text-sm text-gold-300">{result.boss ? `Safe point: you will never fall below tier ${result.floor}.` : result.gate ? `A guardian bars the way: ${guardianOf(result.gate).name}, ${guardianOf(result.gate).title}.` : `Tier ${result.unlocked} awakens.`}</p>
+              {!!result.keys && <p className="mt-1 text-sm text-arcane-300">🗝 You found {result.keys === 1 ? 'an Obelisk key' : `${result.keys} Obelisk keys`}.</p>}
+            </> : <>
+              <h2 className={`mt-2 font-display text-2xl tracking-wide ${result.outcome === 'defeat' ? 'text-blood-400' : 'text-marble-100'}`}>{result.outcome === 'defeat' ? 'You have fallen' : result.outcome === 'withdrawn' ? 'You got away' : 'Called back'}</h2>
+              {result.outcome === 'defeat' && result.recap ? <Recap recap={result.recap} /> : <p className="mt-2 text-sm text-marble-300">{result.message}</p>}
+              {result.outcome === 'defeat' && <p className="mt-3 text-sm text-marble-300">Your items are safe. The climb begins again at tier {result.floor}.</p>}
+            </>}
+            <button autoFocus className="btn btn-gold mt-5 px-8 py-2 text-base" onClick={() => (result.outcome === 'victory' && result.items?.length ? setSpoils(true) : close())} data-testid="obelisk-continue">Continue</button>
           </div>
         </div>, document.body)}
     </>
@@ -254,7 +243,7 @@ export function ObeliskAlerts({ state, notify, openTab }: { state: GameState; no
     const fresh = alerts.filter((a) => !seen.current!.has(a.id));
     for (const a of fresh) {
       seen.current.add(a.id);
-      const text = `☠ ${a.name} fell at Obelisk tier ${a.tier} – ${a.count} item${a.count === 1 ? '' : 's'} lost. You can give items back in the Obelisk tab.`;
+      const text = `☠ ${a.name} fell at Obelisk tier ${a.tier}${a.killer ? ` – slain by ${a.killer}` : ''}.`;
       notify(text, 'info');
       try {
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -268,7 +257,7 @@ export function ObeliskAlerts({ state, notify, openTab }: { state: GameState; no
 }
 
 /** The GM's Obelisk tab. */
-export function ObeliskGm({ state, notify }: { state: GameState; notify: (text: string, kind?: 'error' | 'info') => void }) {
+export function ObeliskGm({ state, notify, watch }: { /** show the trial on the Game tab */ watch?: (sceneId: string) => void; state: GameState; notify: (text: string, kind?: 'error' | 'info') => void }) {
   const ob = useObelisk(true, state.obelisk);
   const [busy, setBusy] = useState(false);
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
@@ -289,11 +278,11 @@ export function ObeliskGm({ state, notify }: { state: GameState; notify: (text: 
           <ObeliskGlyph className="h-16 w-10" />
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-2xl font-bold tracking-wide text-marble-50">The Obelisk</h1>
-            <p className="text-sm text-marble-300">Solo trials your players run between sessions. You only step in when someone falls.</p>
+            <p className="text-sm text-marble-300">Solo trials your players run between sessions. You can watch every one of them live.</p>
           </div>
           <label className="flex items-center gap-2 text-sm text-marble-200">
             <input type="checkbox" checked={!!o?.keystonesRequired} disabled={busy} onChange={(e) => void act({ action: 'required', on: e.target.checked })} />
-            A trial costs a keystone
+            Every trial costs a key (guardians always do)
           </label>
           <label className="flex items-center gap-2 text-sm text-marble-200">
             <input type="checkbox" checked={!!o?.anytime} disabled={busy} onChange={(e) => void act({ action: 'anytime', on: e.target.checked })} />
@@ -307,7 +296,7 @@ export function ObeliskGm({ state, notify }: { state: GameState; notify: (text: 
         <section className="panel border-blood-600/50 p-4">
           <div className="flex items-center justify-between"><p className="panel-title text-blood-400">Falls</p><button className="btn btn-ghost" disabled={busy} onClick={() => void act({ action: 'dismiss', id: null })}>Dismiss all</button></div>
           <ul className="mt-2 space-y-1 text-sm">
-            {alerts.map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-ink-600 bg-ink-900/70 px-2 py-1"><span>☠ <b>{a.name}</b> fell at tier {a.tier} · {a.count} item{a.count === 1 ? '' : 's'} · {new Date(a.at).toLocaleString()}</span><button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'dismiss', id: a.id })}>Dismiss</button></li>)}
+            {alerts.map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-ink-600 bg-ink-900/70 px-2 py-1"><span>☠ <b>{a.name}</b> fell at tier {a.tier} {a.killer ? `· slain by ${a.killer} ` : ''}· {new Date(a.at).toLocaleString()}</span><button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'dismiss', id: a.id })}>Dismiss</button></li>)}
           </ul>
         </section>
       )}
@@ -315,7 +304,7 @@ export function ObeliskGm({ state, notify }: { state: GameState; notify: (text: 
         <section className="panel p-4">
           <p className="panel-title">Trials in progress</p>
           <ul className="mt-2 space-y-1 text-sm">
-            {runs.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2"><span>{state.tokens[r.tokenId]?.name ?? 'A hero'} · tier {r.tier} · {r.name}</span><button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'end', userId: r.userId })}>Call back (no reward, no loss)</button></li>)}
+            {runs.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2"><span>{state.tokens[r.tokenId]?.name ?? 'A hero'} · tier {r.tier} · {r.name}</span>{watch && <button className="btn btn-gold ml-auto px-3 py-0.5" onClick={() => watch(r.sceneId)} data-testid="obelisk-watch">👁 View</button>}<button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'end', userId: r.userId })}>Call back (no reward, no loss)</button></li>)}
           </ul>
         </section>
       )}
@@ -323,7 +312,7 @@ export function ObeliskGm({ state, notify }: { state: GameState; notify: (text: 
         <p className="panel-title">Characters</p>
         <div className="mt-2 space-y-3">
           {players.map((t) => {
-            const r = { ...emptyRecord(), ...(records[t.id] ?? {}) };
+            const r = climbOf({ ...emptyRecord(), ...(records[t.id] ?? {}) });
             const losses = (r.losses ?? []).filter((l) => l.items.length);
             return (
               <div key={t.id} className="rounded-lg border border-ink-600 bg-ink-900/60 p-3">
@@ -333,11 +322,12 @@ export function ObeliskGm({ state, notify }: { state: GameState; notify: (text: 
                   <span className="chip">Best {r.best || '–'}</span>
                   <span className="chip">Clears {r.clears}</span>
                   <span className="chip">Falls {r.deaths}</span>
-                  {r.wipe && <span className="chip border-blood-600 text-blood-300">Wipe not yet accepted</span>}
+                  <span className="chip">Safe at {r.floor}</span>
+                  {r.gate && <span className="chip">At {guardianOf(r.gate).name}’s gate</span>}
                   <span className="ml-auto flex items-center gap-1">
-                    <span className="text-marble-400">Keystones {r.keystones}</span>
-                    <button className="btn btn-ghost px-2 py-0.5" disabled={busy || r.keystones < 1} onClick={() => void act({ action: 'keystones', tokenId: t.id, delta: -1 })} aria-label={`Take a keystone from ${t.name}`}>−</button>
-                    <button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'keystones', tokenId: t.id, delta: 1 })} aria-label={`Give ${t.name} a keystone`}>+</button>
+                    <span className="text-marble-400">Keys {r.keystones}</span>
+                    <button className="btn btn-ghost px-2 py-0.5" disabled={busy || r.keystones < 1} onClick={() => void act({ action: 'keystones', tokenId: t.id, delta: -1 })} aria-label={`Take a key from ${t.name}`}>−</button>
+                    <button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'keystones', tokenId: t.id, delta: 1 })} aria-label={`Give ${t.name} a key`}>+</button>
                   </span>
                   <label className="flex items-center gap-1 text-marble-400">Open up to
                     <input type="number" min={1} max={OBELISK_MAX} defaultValue={r.unlocked} key={r.unlocked} className="w-16 rounded border border-ink-600 bg-ink-800 px-1 py-0.5 text-marble-50"

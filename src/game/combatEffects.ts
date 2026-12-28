@@ -32,6 +32,14 @@ export interface EffectMods {
   toHit?: number;
   /** Bonus die to attack rolls (Bless '1d4', Bane '-1d4', Inspiration '1d8'). */
   toHitDie?: string;
+  /** APEX 3.4 – bonus die on saving throws (Bless, Bane, Mind Sliver). */
+  saveDie?: string;
+  /** Halves elemental damage; no falling damage; one deadly blow leaves 1 HP; damage to melee attackers; gone from the map for now. */
+  resistEnergy?: boolean;
+  featherFall?: boolean;
+  deathWard?: boolean;
+  retaliate?: string;
+  away?: boolean;
   /** The bonus die is used up by the next attack (Bardic Inspiration). */
   once?: boolean;
   incapacitated?: boolean;
@@ -245,7 +253,7 @@ export const effectiveAc = (state: Pick<GameState, 'sceneEffects'>, sceneId: str
 export function speedWith(effects: Array<Pick<SceneEffect, 'mods'>>, base: number): number {
   if (effects.some((e) => e.mods.speedZero)) return 0;
   const plus = effects.reduce((s, e) => s + (e.mods.speed ?? 0), 0);
-  const mult = Math.max(1, ...effects.map((e) => e.mods.speedMult ?? 1));
+  const slow = Math.min(1, ...effects.map((e) => e.mods.speedMult ?? 1)), mult = Math.max(1, ...effects.map((e) => e.mods.speedMult ?? 1)) * slow;
   return Math.max(0, (base + plus) * mult);
 }
 export const effectiveSpeed = (state: Pick<GameState, 'sceneEffects'>, sceneId: string, actor: string, base: number) => speedWith(effectsOf(state, sceneId, actor), base);

@@ -38,7 +38,7 @@ describe('base item catalogue', () => {
     for (const b of BASE_ITEMS) {
       if (b.source.name === 'SRD 5.1') expect(b.source.attribution).toMatch(/CC BY 4\.0/);
       if (b.category === 'weapon') expect(b.equip?.damage).toMatch(/^\d+d\d+$|^1$/);
-      if (b.category === 'armor') expect((b.equip?.armorBase ?? 0) + (b.equip?.armour ?? 0)).toBeGreaterThan(0);
+      if (b.category === 'armor') expect((b.equip?.armour ?? 0) + (b.equip?.evasion ?? 0) + (b.equip?.es ?? 0)).toBeGreaterThan(0);
     }
     expect(baseItem('srd-longsword')?.equip).toMatchObject({ damage: '1d8', damageType: 'slashing' });
     expect(baseItem('srd-plate-armor')?.requirements?.str).toBe(15);
@@ -215,7 +215,7 @@ describe('equipment integration', () => {
     const plate = { ...make('srd-plate-armor', 'pl', [{ modId: 'ac', tier: 1, value: 1 }]) };
     const d = deriveStats(sheet, withItems([helm, plate], { chest: 'pl' }));
     expect(d.ac.source).toBe('derived');
-    expect(d.ac.value).toBe(18 + 1);
+    expect(d.ac.value).toBe(16 + 1);
     const ringAc = { ...ring1, mods: [{ modId: 'ac', tier: 1, value: 1 }] }; // forced for the test only
     const d2 = deriveStats(sheet, withItems([ringAc], { ring1: 'r1' }));
     expect(d2.ac.source).toBe('imported');

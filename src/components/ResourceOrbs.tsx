@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { effectiveOrbs, orbValue, spellSlotLevels, suggestedResources, walkingSpeed, movePointsForSpeed, type OrbValue } from '../game/resources';
 import { newEntryId, type CharacterSheet, type OrbSource } from '../game/sheet';
+import { deriveStats } from '../game/equipment';
+import { hpBonusOf } from '../game/gearSheet';
 import type { TokenView } from '../game/visibility';
 import type { GameApi } from '../state/gameApi';
 
@@ -15,7 +17,7 @@ const HEALTH: Palette = { deep: '#3a0f10', mid: '#8e2f2f', light: '#d0605a' };
 const ARCANE: Palette = { deep: '#141d3a', mid: '#2f4c8e', light: '#6f8fd8' };
 const VERDANT: Palette = { deep: '#14261b', mid: '#405b49', light: '#7fa489' };
 
-export function Orb({ label, halves, size = 112, testId, shield = 0 }: { label: string; halves: Array<{ value: OrbValue | null; palette: Palette }>; size?: number; testId?: string; /** APEX 0.7: temporary HP as a fraction of max HP – drawn as a separate outer ring */ shield?: number }) {
+export function Orb({ label, halves, size = 112, testId, shield = 0, es }: { /** APEX 3.4 – Energy Shield left and at most */ es?: { value: number; max: number } | null; label: string; halves: Array<{ value: OrbValue | null; palette: Palette }>; size?: number; testId?: string; /** APEX 0.7: temporary HP as a fraction of max HP – drawn as a separate outer ring */ shield?: number }) {
   const id = useId().replace(/:/g, '');
   const split = halves.length === 2;
   const r = 44;
@@ -23,7 +25,7 @@ export function Orb({ label, halves, size = 112, testId, shield = 0 }: { label: 
   const desc = halves.map((h) => (h.value ? `${h.value.label} ${h.value.current} of ${h.value.max}` : 'not configured')).join('; ');
   return (
     <figure className="apex-orb" style={{ width: size }} data-testid={testId} aria-label={`${label}: ${desc}`} role="img">
-      <svg viewBox="0 0 100 100" width={size} height={size}>
+      <svg viewBox="-5 -5 110 110" width={size} height={size}>
         <defs>
           <clipPath id={`c${id}`}>
             <circle cx="50" cy="50" r={r} />
@@ -70,6 +72,12 @@ export function Orb({ label, halves, size = 112, testId, shield = 0 }: { label: 
         ))}
       {shield > 0 && (
           <circle data-testid="temp-hp-ring" cx="50" cy="50" r="48.5" fill="none" stroke="#6fb1e0" strokeWidth="2.5" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.min(100, Math.max(6, shield * 100))} 100`} transform="rotate(-90 50 50)" opacity=".95" />
+        )}
+        {es && es.max > 0 && (
+          <g data-testid="energy-shield">
+            <path d="M50 -1 A51 51 0 0 0 50 101" fill="none" stroke="#17324a" strokeWidth="5" strokeLinecap="round" />
+            {es.value > 0 && <path className="orb-es" d="M50 101 A51 51 0 0 1 50 -1" fill="none" stroke="#63bdff" strokeWidth="5" strokeLinecap="round" pathLength={100} strokeDasharray={`${(es.value / es.max) * 100} 200`} />}
+          </g>
         )}
       </svg>
       <figcaption className="apex-orb-caption">
@@ -135,6 +143,10 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
   const slots = spellSlotLevels(sheet);
   const speed = walkingSpeed(sheet);
   const d = token.details;
+  const inScene = game.scene?.vitals?.[token.id], esMax = d ? deriveStats(sheet, { inventory: d.inventory ?? [], equipment: d.equipment, armorWornAt: d.armorWornAt }, game.view.itemRules).energyShield.value : 0;
+  const es = inScene?.esMax ? { value: inScene.es ?? 0, max: inScene.esMax } : esMax ? { value: esMax, max: esMax } : null;
+  const inTrial = /^Obelisk · /.test(game.scene?.scene?.name ?? '');
+  const extraHp = d ? hpBonusOf(sheet, { inventory: d.inventory ?? [], equipment: d.equipment }, game.view.itemRules) : 0;
   return (
     <div className="space-y-3 text-xs" data-testid="vitals">
       <div className="flex items-start justify-around gap-2">
@@ -142,14 +154,15 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
           {ws ? (
             <Orb label={`${ws.formName} (Wild Shape)`} testId="orb-health" shield={hp && ws.maxHp ? hp.temp / ws.maxHp : 0} halves={[{ value: { label: ws.formName, current: ws.hp, max: ws.maxHp, fill: ws.hp / ws.maxHp, source: { type: 'spellSlots' } }, palette: VERDANT }]} />
           ) : (
-            <Orb label="Health" testId="orb-health" shield={hp && hp.max ? hp.temp / hp.max : 0} halves={[{ value: hp ? { label: 'HP', current: hp.current, max: hp.max, fill: hp.max ? hp.current / hp.max : 0, source: { type: 'spellSlots' } } : null, palette: HEALTH }]} />
+            <Orb label="Health" testId="orb-health" es={es} shield={hp && hp.max ? hp.temp / hp.max : 0} halves={[{ value: hp ? { label: 'HP', current: hp.current, max: hp.max + extraHp, fill: hp.max ? hp.current / (hp.max + extraHp) : 0, source: { type: 'spellSlots' } } : null, palette: HEALTH }]} />
           )}
           <span className="label" data-testid="health-label">
             {ws ? `🐾 ${ws.formName} ${ws.hp}/${ws.maxHp}` : 'Health'}
+            {es ? <span className="text-sky-300" title="Energy Shield – takes damage first, full again after every fight"> · ◐ {es.value}/{es.max}</span> : ''}
             {hp?.temp ? <span className="text-[#6fb1e0]"> · 🛡 +{hp.temp} temp</span> : ''}
           </span>
           {ws && hp && <span className="text-[10px] text-marble-500">Own HP {hp.current}/{hp.max} (kept)</span>}
-          {canEdit && hp && (
+          {canEdit && hp && !inTrial && (
             <div className="flex gap-1">
               <button className="btn btn-ghost h-7 w-9 px-0" aria-label="Lose 1 hit point" onClick={() => void hpChange('damage', 1)}>
                 −1

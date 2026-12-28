@@ -3,6 +3,8 @@ import { againOf, lastActOf, loadLast, saveLast, type LastAct } from './again';
 import { play } from '../audio/sound';
 import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
+import { hexAt, tileLookup } from '../campaign/hexScene';
+import { hexKey } from '../game/hex';
 import { noteInfo } from '../state/actionFeed';
 import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
@@ -21,7 +23,7 @@ import type { SanctuarySettings } from '../server/sanctuary';
 import type { SceneFigure } from '../server/sceneLocal';
 import { sceneTone } from '../game/individual';
 
-export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'character' | 'inventory') => void }) {
+export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (screen: 'character' | 'inventory') => void; /** APEX 3.4 – at camp and at home: the chest and the Obelisk on the map can be opened */ openWindow?: (w: 'chest' | 'obelisk') => void }) {
   const scene = game.scene;
   const me = game.view.tokens.find(t => t.id === game.view.viewerId);
   const [background, setBackground] = useState(() => { try { return localStorage.getItem('apex.sanctuary.background') ?? 'campaign'; } catch { return 'campaign'; } });
@@ -155,7 +157,7 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   const attacksNow = mySheet && me ? withShillelagh(attacks, mySheet, !mySheet.wildShape && !!scene.self?.[me.id]?.effects.some(e => e.key === 'shillelagh')) : attacks;
   // APEX 1.4 map interaction (shared with the GM acting for a character): reach, path, LoS, right-click rules
   const acting = category === 'battle' && (myTurn || free);
-  const interaction: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
+  const base: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
     ready, setReady, standard, setStandard, token: game.view.tokens.find((t) => t.id === me.id)?.details,
     setSpellTargets, act: (input) => sceneAction(input), move: (x, y, alt) => move(x, y, true, alt),
@@ -163,6 +165,15 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     focusKey: myTurn && liveEncounter ? `${liveEncounter.id}:${liveEncounter.turnSerial ?? 0}` : null,
     dash: dashOptions(liveEncounter, pcActor(me.id), mv, mySheet, myTurn),
   });
+
+  // APEX 3.4 – the chest and the Obelisk of camp and hideout open with a click
+  const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;
+  const standsAt = (key: string): 'chest' | 'obelisk' | null => { const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
+  const interaction: SceneInteraction = !homeMap ? base : { ...base,
+    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'chest' ? '🧰' : '◭', label: w === 'chest' ? 'Open your chest' : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
+    menuAt: (k, p) => (standsAt(k) ? null : base.menuAt?.(k, p) ?? null),
+    onHexContext: (k, p) => { const w = standsAt(k); if (w) openWindow!(w); else base.onHexContext?.(k, p); } };
+  const clickThing = homeMap?.hex ? (x: number, y: number) => { const w = standsAt(hexKey(hexAt(homeMap, { x, y }))); if (w) openWindow!(w); } : undefined;
 
   // APEX 3.2 – “Again”: the same thing once more, or the same weapon / spell in hand when its target is gone
   const again = !me || !last || category !== 'battle' ? null : againOf(last, { figures: scene.figures ?? [], attacks: attacksNow, sheet: mySheet, act: (input) => void sceneAction(input), hand: setReady });
@@ -179,7 +190,7 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     return <div className="player-scene">
       <BattleLayout label={scene.scene.name}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
+        map={<SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
         dock={(bar) => <>
           <PlayerCombat again={again} standard={standard} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}

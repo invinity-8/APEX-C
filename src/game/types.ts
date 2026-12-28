@@ -221,10 +221,6 @@ export interface Token {
   lastTransmute?: { rev: number; result: Partial<Record<CurrencyId, number>> };
   /** APEX 0.7: cosmetic rewards granted by the GM and the player's choice among them (never affects rules). */
   cosmetics?: CharacterCosmetics;
-  /** APEX 0.7: GM-granted permanent Arcane Transmutation access (otherwise carrying the cube unlocks it). */
-  cubeAccess?: boolean;
-  /** APEX 0.9: earned Cube level, unspent Cube Fragments and GM adjustment marker. */
-  cubeProgression?: { level: number; gmOverride?: boolean; legacyEntitlement?: boolean };
   /** APEX 0.7: Sneak mode – each step costs double movement points. Not invisibility: being unseen still needs a Stealth check. */
   sneaking?: boolean;
   /** APEX 2.9 – the 3D figure shows the equipped gear (true) instead of the Appearance tab's look (gearLook.ts). */
@@ -238,6 +234,9 @@ export interface Token {
   /** APEX 2.1: the low-poly 3D figure built in the figure editor (cosmetic, public). */
   figure?: FigureLook;
   /** APEX 0.7: Niri's Timetwister – a postponed turn waiting for the GM (bound to the character, not the item). */
+  /** APEX 3.4 – what this character lived through (chronicle.ts) and how the journal tells it. */
+  chronicle?: import('./chronicle.js').Fact[];
+  chronicleVoice?: import('./chronicle.js').Voice;
   timeTwist?: { itemId: string; itemName: string; day: number; phase: Phase };
 }
 
@@ -462,6 +461,11 @@ export interface GameState {
   sceneAmmo?: Record<string, Record<string, Array<{ item: Omit<import('./types.js').Item, 'quantity'>; shot: number }>>>;
   /** APEX 3.3 – before a fight: how much each enemy has noticed and what the characters hear (see alertness.ts). */
   sceneAlert?: Record<string, import('./alertness.js').SceneAlert>;
+  /** APEX 3.4 – what Energy Shields have lost, and which once-per-fight powers of uniques are used up. */
+  /** APEX 3.4 – how strong newly placed enemies are (missing: hardy). */
+  foeStrength?: import('./sceneCombat.js').FoeStrength;
+  sceneShield?: Record<string, Record<string, import('./gearSheet.js').ShieldLoss>>;
+  sceneUsed?: Record<string, Record<string, string>>;
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;

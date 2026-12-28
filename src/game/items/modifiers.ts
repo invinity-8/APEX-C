@@ -25,6 +25,8 @@ export type ModEffect =
   | { type: 'toHit' }
   | { type: 'ac' }
   | { type: 'maxHp' }
+  /** APEX 3.4 */
+  | { type: 'energyShield' }
   | { type: 'save'; ability: SaveAbility }
   | { type: 'skill'; skill: string }
   | { type: 'initiative' }
@@ -151,6 +153,18 @@ export const MODIFIERS: ModDef[] = [
     effect: { type: 'maxHp' },
     text: '+{v} maximum hit points',
     description: 'Extra hit points while equipped (shown next to the sheet value, never written into it).',
+  },
+  {
+    id: 'energy-shield',
+    name: 'Warded',
+    affix: 'prefix',
+    family: 'energy-shield',
+    // never on armour or evasion pieces: a piece has one defence
+    tags: ['arcane', 'jewellery'],
+    tiers: [t(1, 1, 1, 3, 500), t(2, 10, 3, 6, 320), t(3, 20, 6, 10, 160)],
+    effect: { type: 'energyShield' },
+    text: '+{v} Energy Shield',
+    description: 'Extra hit points that are lost first and return after every fight.',
   },
   ...(['beasts', 'undead', 'fiends', 'constructs'] as Creature[]).map(
     (c): ModDef => ({

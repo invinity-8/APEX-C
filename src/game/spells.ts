@@ -10,7 +10,8 @@ export function isWearingArmor(token: Pick<Token, 'inventory' | 'equipment'>): b
   const eq = equipmentOf(token);
   const chestId = activeSlots(eq).includes('chest') ? eq.slots.chest : undefined;
   const item = token.inventory.find((candidate) => candidate.id === chestId);
-  return item?.equip?.kind === 'armor';
+  // arcane cloth (Energy Shield) is no armour
+  return item?.equip?.kind === 'armor' && item.equip.es === undefined;
 }
 
 export function activeMageArmor(sheet: CharacterSheet, armorWornAt?: string, nowMs = Date.now()) {

@@ -1,10 +1,13 @@
 /**
- * APEX 2.11 – the Obelisk: solo trials between sessions. A player sends their own character into a random fight
- * (the random encounter creator, the enemy AI and the loot drafts do the work) – no GM needed. Tiers run from 1 to
- * 150: tier 1 is a level-1 fight, tier 150 is as hard as a level-25 fight would be (characters stop at 20, so beyond
- * that the fights grow). Only tier 1 is open at first; every clear opens the next two. Death costs the inventory
- * (never the level): the GM is alerted and can give single items back; the player accepts the wipe to go on.
- * Keystones are a resource the GM hands out; the GM decides whether a trial costs one.
+ * APEX 2.11 – the Obelisk: solo trials between sessions; APEX 3.4 – the climb. A player sends their own character into
+ * a random fight – no GM needed. Tiers run from 1 to 150 (tier 1 is a level-1 fight, tier 150 like level 25).
+ *
+ *   1 · 2 · 3 · 4 · BOSS · 5 · 6 · 7 · 8 · BOSS · 9 …
+ *
+ * A cleared tier opens the next one. After every fourth waits a GUARDIAN: his gate costs one key, his fall is a SAFE
+ * POINT. Death takes no items and no level – but the climb starts again at the last safe point (tier 1 without one).
+ * Keys are found in the Obelisk itself; whoever stands before a gate without one is given it. A trial is left only at
+ * its EXTRACTION OBELISK, somewhere on the map – fleeing enemies run there, too. Times go on a leaderboard.
  *
  * This module is pure (no I/O): tiers, proposals, records, loot, the wipe and the restore.
  */
@@ -14,21 +17,25 @@ import type { StatBlock } from './bestiary.js';
 import type { CharacterSheet } from './sheet.js';
 import type { Item, Token } from './types.js';
 import { proposeEncounter, type EncounterProposal } from './randomEncounter.js';
-import { reconcileEquipment } from './equipment.js';
-import { rollDraft, ROLLED_CATEGORIES, QUEST_BASE, type Encounter } from './items/lootDraft.js';
+import { rollDraft, ROLLED_CATEGORIES, type Encounter } from './items/lootDraft.js';
 import { addToInventory, draftItem, setBalance } from './items/loot.js';
 import { balanceOf, MAX_CURRENCY } from './items/currency.js';
 import { seededRng } from './items/generate.js';
-import { CUBE_BASE } from './items/cubeProgression.js';
 
 export const OBELISK_MAX = 150;
 /** The level tier 150 is worth. */
 export const OBELISK_TOP_LEVEL = 25;
 /** Tiers opened by a clear. */
-export const OBELISK_UNLOCK_STEP = 2;
+export const OBELISK_UNLOCK_STEP = 1;
+/** A guardian stands after every so many tiers. */
+export const GATE_EVERY = 4;
+/** Chance that a cleared tier holds a key. */
+export const KEY_CHANCE = 0.3;
+export const isGate = (tier: number) => tier % GATE_EVERY === 0;
+/** The safe point a guardian after `tier` opens. */
+export const floorAfter = (tier: number) => Math.min(OBELISK_MAX, tier + 1);
 export const MAX_KEYSTONES = 999;
-const MAX_ALERTS = 30;
-const MAX_LOSSES = 5;
+export const MAX_ALERTS = 30;
 const MAX_LOG = 40;
 
 export const clampTier = (n: number) => Math.max(1, Math.min(OBELISK_MAX, Math.floor(Number.isFinite(n) ? n : 1)));
@@ -44,7 +51,7 @@ export interface TierPlan {
   /** The party size the encounter is planned for (grows beyond level 20 – the fight is "level 25"). */
   partySize: number;
   difficulty: Difficulty;
-  /** Loot class of the fight: every 10th tier a boss, every 5th an elite. */
+  /** Loot class of the fight: every 4th tier an elite, its guardian a boss. */
   loot: Encounter;
 }
 
@@ -59,7 +66,7 @@ export function tierPlan(tier: number, members = 1): TierPlan {
   const over = Math.max(0, L - 20);
   const partySize = Math.max(1, members) * (1 + over * 0.2);
   const difficulty: Difficulty = L >= 20 ? 'deadly' : frac < 0.25 ? 'easy' : frac < 0.5 ? 'medium' : frac < 0.8 ? 'hard' : 'deadly';
-  const loot: Encounter = t % 10 === 0 ? 'boss' : t % 5 === 0 ? 'elite' : 'standard';
+  const loot: Encounter = t % GATE_EVERY === 0 ? 'elite' : 'standard';
   return { tier: t, level: L, partyLevel, partySize, difficulty, loot };
 }
 
@@ -114,6 +121,12 @@ export interface ObeliskRecord {
   /** Highest tier cleared. */
   best: number;
   keystones: number;
+  /** APEX 3.4 – the tier a death throws back to. */
+  floor?: number;
+  /** The guardian after this tier waits (the next tiers stay shut until he falls). */
+  gate?: number;
+  /** Guardians slain. */
+  bosses?: number;
   clears: number;
   deaths: number;
   /** A wipe the player has not accepted yet (no new trial until then). */
@@ -136,8 +149,14 @@ export interface ObeliskRun {
   startedAt: string;
   name: string;
   snapshot: Record<string, SheetSnap>;
+  /** APEX 3.4 – a guardian's fight; which of his tricks were played. */
+  boss?: { id: string; name: string; enemyId?: string; done: string[] };
+  /** Where the extraction obelisk stands. */
+  extract?: { x: number; y: number };
 }
-export interface ObeliskAlert { id: string; at: string; tokenId: string; name: string; tier: number; count: number; lossId: string }
+/** Leaderboard entry: the best time of a character on a tier. */
+export interface ObeliskTime { tokenId: string; name: string; tier: number; boss?: boolean; ms: number; at: string }
+export interface ObeliskAlert { /** APEX 3.4 – what killed them */ killer?: string; id: string; at: string; tokenId: string; name: string; tier: number; count: number; lossId: string }
 export interface ObeliskState {
   /** The GM's choice: a trial costs one keystone. */
   keystonesRequired?: boolean;
@@ -149,36 +168,42 @@ export interface ObeliskState {
   /** Deaths the GM has not looked at yet. */
   alerts?: ObeliskAlert[];
   log?: Array<{ at: string; text: string }>;
+  /** APEX 3.4 – best times (sorted: higher tiers first, then faster). */
+  board?: ObeliskTime[];
 }
 
 export const emptyRecord = (): ObeliskRecord => ({ unlocked: 1, best: 0, keystones: 0, clears: 0, deaths: 0 });
 export const obeliskOf = (s: { obelisk?: ObeliskState }): ObeliskState => s.obelisk ?? { records: {} };
-export const recordOf = (s: { obelisk?: ObeliskState }, tokenId: string): ObeliskRecord => ({ ...emptyRecord(), ...(s.obelisk?.records[tokenId] ?? {}) });
-
-/** After a clear: the next two tiers open, the best tier and the clears count go up. */
-export function afterClear(r: ObeliskRecord, tier: number): ObeliskRecord {
-  const t = clampTier(tier);
-  return { ...r, unlocked: Math.max(r.unlocked, Math.min(OBELISK_MAX, t + OBELISK_UNLOCK_STEP)), best: Math.max(r.best, t), clears: r.clears + 1 };
+export const recordOf = (s: { obelisk?: ObeliskState }, tokenId: string): ObeliskRecord => climbOf({ ...emptyRecord(), ...(s.obelisk?.records[tokenId] ?? {}) });
+/** Records from before 3.4 get the safe point their best tier has earned, and nobody waits for a wipe any more. */
+export function climbOf(r: ObeliskRecord): ObeliskRecord {
+  const { wipe: _old, ...rest } = r; void _old;
+  if (rest.floor !== undefined) return rest;
+  const floor = Math.floor(rest.best / GATE_EVERY) * GATE_EVERY + 1;
+  return { ...rest, floor, bosses: Math.floor(rest.best / GATE_EVERY), unlocked: Math.max(floor, Math.min(rest.unlocked, floor + GATE_EVERY - 1)) };
 }
 
-/** Quest items and the Transmutation Cube are campaign progress, not gear: a wipe leaves them. */
-export const survivesWipe = (i: Item) => !!i.quest || i.baseId === QUEST_BASE || i.baseId === CUBE_BASE;
-
-/** Empties a character's inventory (equipment included); returns what was taken. The purse and the level stay. */
-export function wipeInventory(t: Token): Item[] {
-  const taken = t.inventory.filter((i) => !survivesWipe(i));
-  t.inventory = t.inventory.filter(survivesWipe);
-  reconcileEquipment(t);
-  return taken;
+/** After a cleared tier: the next one opens – or, after every fourth, the guardian's gate. */
+export function afterClear(r: ObeliskRecord, tier: number, boss = false): ObeliskRecord {
+  const t = clampTier(tier), next = floorAfter(t), base = { ...climbOf(r), best: Math.max(r.best, t), clears: r.clears + 1 };
+  if (boss) { const { gate: _open, ...rest } = base; void _open; return { ...rest, floor: Math.max(base.floor ?? 1, next), unlocked: Math.max(base.unlocked, next), bosses: Math.max(base.bosses ?? 0, t / GATE_EVERY) }; }
+  if (isGate(t) && (base.floor ?? 1) <= t) return { ...base, gate: t };
+  return { ...base, unlocked: Math.max(base.unlocked, next) };
 }
+/** A death: no item is lost, the climb begins again at the safe point. */
+export function afterDeath(r: ObeliskRecord): ObeliskRecord { const { gate: _g, ...rest } = climbOf(r); void _g; return { ...rest, unlocked: rest.floor ?? 1, deaths: r.deaths + 1 }; }
+/** Keys found with a clear (`roll` 0…1): by luck, always before a gate one cannot pay. */
+export const keysFound = (after: ObeliskRecord, roll: number, boss: boolean) => Math.max(boss || roll < KEY_CHANCE ? 1 : 0, after.gate && after.keystones < 1 ? 1 : 0);
 
-/** Records a death: wipe pending, the loss kept for the GM, an alert. Mutates `ob`. */
-export function recordDeath(ob: ObeliskState, t: Token, tier: number, items: Item[], at: string, id: string): void {
-  const r = { ...emptyRecord(), ...(ob.records[t.id] ?? {}) };
-  const loss: ObeliskLoss = { id, at, tier, items };
-  ob.records[t.id] = { ...r, deaths: r.deaths + 1, wipe: { lossId: id, at, tier, count: items.length }, losses: [loss, ...(r.losses ?? [])].slice(0, MAX_LOSSES) };
-  ob.alerts = [{ id, at, tokenId: t.id, name: t.name, tier, count: items.length, lossId: id }, ...(ob.alerts ?? [])].slice(0, MAX_ALERTS);
+/** Puts a time on the board; returns the place among all who cleared that tier (1 = fastest). */
+export function rankTime(ob: ObeliskState, e: ObeliskTime): { place: number; of: number; best: boolean } {
+  const same = (x: ObeliskTime) => x.tier === e.tier && !!x.boss === !!e.boss, old = (ob.board ?? []).find((x) => same(x) && x.tokenId === e.tokenId), best = !old || e.ms < old.ms;
+  const list = [...(ob.board ?? []).filter((x) => x !== old), best ? e : old!].sort((a, b) => b.tier - a.tier || Number(!!b.boss) - Number(!!a.boss) || a.ms - b.ms);
+  ob.board = list.slice(0, 200);
+  const here = list.filter(same);
+  return { place: here.filter((x) => x.tokenId !== e.tokenId && x.ms < e.ms).length + 1, of: here.length, best };
 }
+export const clockText = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** The GM gives one lost item back (or all of a loss). Mutates the token and `ob`; returns an error text or null. */
 export function restoreLost(ob: ObeliskState, t: Token, lossId: string, itemId: string | null): string | null {
@@ -197,15 +222,6 @@ export function restoreLost(ob: ObeliskState, t: Token, lossId: string, itemId: 
   return null;
 }
 
-/** The player accepts the wipe: the next trial may start. */
-export function acceptWipe(ob: ObeliskState, tokenId: string): boolean {
-  const r = ob.records[tokenId];
-  if (!r?.wipe) return false;
-  const { wipe: _done, ...rest } = r;
-  ob.records[tokenId] = rest;
-  return true;
-}
-
 export function obeliskLog(ob: ObeliskState, at: string, text: string): void {
   ob.log = [{ at, text }, ...(ob.log ?? [])].slice(0, MAX_LOG);
 }
@@ -217,9 +233,9 @@ export function obeliskLog(ob: ObeliskState, at: string, text: string): void {
  * 20 through the elite/boss tables), straight into the character's inventory; currency bundles go into the purse.
  * Returns the names of what was given. Mutates the token.
  */
-export function obeliskLoot(t: Token, tier: number, seed: number, day: number, runId: string): string[] {
+export function obeliskLoot(t: Token, tier: number, seed: number, day: number, runId: string, boss = false, items: Item[] = []): string[] {
   const p = tierPlan(tier);
-  const cls: Encounter = p.level > 20 && p.loot === 'standard' ? 'elite' : p.loot;
+  const cls: Encounter = boss ? 'boss' : p.level > 20 && p.loot === 'standard' ? 'elite' : p.loot;
   const entries = rollDraft(cls, Math.round(p.level), ROLLED_CATEGORIES, seededRng(seed), `ob-${runId.slice(0, 8)}`);
   const got: string[] = [];
   entries.forEach((e, n) => {
@@ -230,8 +246,8 @@ export function obeliskLoot(t: Token, tier: number, seed: number, day: number, r
     if (item.grant) {
       const next = Math.min(MAX_CURRENCY, balanceOf(t, item.grant.currency) + item.grant.amount);
       setBalance(t, item.grant.currency, next);
-      got.push(item.name);
-    } else if (!addToInventory(t, item)) got.push(item.quantity > 1 ? `${item.name} ×${item.quantity}` : item.name);
+      got.push(item.name); items.push(item);
+    } else if (!addToInventory(t, item) && items.push(item)) got.push(item.quantity > 1 ? `${item.name} ×${item.quantity}` : item.name);
   });
   return got;
 }
@@ -244,19 +260,19 @@ export interface FightView {
   /** Hit points of the trial's characters. */
   heroes: Array<{ current: number; wildShape?: boolean }>;
 }
-/** Victory when no foe stands and fights any more (defeated – or, for foes that have morale, surrendered or fled in panic); defeat when every hero is down. */
+/** Victory when no foe stands and fights any more (defeated – or, for foes that have morale, surrendered; who only runs is still in the fight until it has escaped); defeat when every hero is down. */
 export function fightOutcome(v: FightView): 'victory' | 'defeat' | null {
   if (v.heroes.length && v.heroes.every((h) => h.current <= 0 && !h.wildShape)) return 'defeat';
   const hostile = v.foes.filter((e) => (e.side ?? 'enemy') === 'enemy');
-  if (hostile.length && hostile.every((e) => e.defeated || e.hp <= 0 || e.morale?.surrendered || e.morale?.broken)) return 'victory';
+  if (hostile.length && hostile.every((e) => e.defeated || e.hp <= 0 || e.morale?.surrendered)) return 'victory';
   return null;
 }
 
 /** Full strength for the trial: hit points, no temporary HP, every resource (spell slots, uses) refilled. */
-export function freshSheet<T extends Pick<CharacterSheet, 'hitPoints' | 'resources'>>(s: T): T {
+export function freshSheet<T extends Pick<CharacterSheet, 'hitPoints' | 'resources'>>(s: T, extraHp = 0): T {
   return {
     ...s,
-    hitPoints: s.hitPoints ? { ...s.hitPoints, current: s.hitPoints.max, temp: 0 } : s.hitPoints,
+    hitPoints: s.hitPoints ? { ...s.hitPoints, current: s.hitPoints.max + extraHp, temp: 0 } : s.hitPoints,
     resources: s.resources.map((r) => (r.max !== null && r.max > 0 ? { ...r, current: r.max } : r)),
   };
 }

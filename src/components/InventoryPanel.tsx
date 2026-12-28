@@ -8,6 +8,7 @@
  * short undo window, split and merge of plain stacks, clear "equipped" badges. Free-text items stay first-class:
  * "Old iron key wrapped in red cloth" needs no template.
  */
+import { DEFENCE_LABEL, defenceOf } from '../game/items/armour';
 import { HandOver } from './HandOver';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Command } from '../game/commands';
@@ -226,11 +227,7 @@ export function InventoryPanel({ token, run, busy, rules = DEFAULT_ITEM_RULES, i
         rules={rules}
         onCombine={async (sets, currencyRev) => (await run({ type: 'combineFragments', tokenId: token.id, sets, currencyRev })).ok}
         onTransmute={async (sets, currencyRev) => (await run({ type: 'transmuteFragments', tokenId: token.id, sets, currencyRev })).ok}
-        cubeProgression={details.cubeProgression}
-        cubeCarried={!!details.cubeCarried}
-        onCubeUpgrade={async (expectedLevel, currencyRev) => (await run({ type: 'cubeUpgrade', tokenId: token.id, expectedLevel, currencyRev })).ok}
         lastTransmute={details.lastTransmute}
-        transmuteUnlocked={!!details.transmuteUnlocked}
       />
         </div>
       </div>
@@ -321,7 +318,7 @@ export function InventoryPanel({ token, run, busy, rules = DEFAULT_ITEM_RULES, i
   );
 }
 
-interface CardProps {
+export interface CardProps {
   game?: GameApi;
   token: TokenView;
   container: { id: string; name: string };
@@ -486,7 +483,7 @@ const VERDICT: Record<Verdict, { label: string; className: string; title: string
   same: { label: '＝ Same', className: 'border-ink-500 text-marble-400', title: 'No derived number changes' },
 };
 
-function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Item; inactiveSet?: boolean }) {
+export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Item; inactiveSet?: boolean }) {
   const { token, item, containers, run, reorderable } = props;
   const [mode, setMode] = useState<'view' | 'edit' | 'split' | 'reroll' | 'salvage' | 'revoke' | 'augment' | 'ascend' | 'activate'>('view');
   const [inspect, setInspect] = useState(false);
@@ -826,7 +823,7 @@ function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Item; inac
 /** Item action menu: every action is listed; unavailable ones are disabled with the reason shown. */
 function ItemActions(props: CardProps & { item: Item; close: () => void; onInspect: () => void; onMode: (m: 'edit' | 'reroll' | 'salvage' | 'revoke' | 'augment' | 'ascend' | 'activate') => void; onRevealed: () => void }) {
   const { token, item, run, eq } = props;
-  const purse = { currency: token.details?.currency, cubeAccess: token.details?.cubeAccess, cubeProgression: token.details?.cubeProgression, inventory: token.details?.inventory ?? [] };
+  const purse = { currency: token.details?.currency };
   const actor = props.isGm ? ({ role: 'gm' } as const) : ({ role: 'player', tokenId: token.id } as const);
   const slot = slotOfItem(eq, item.id);
   const target = suggestSlot(eq, item);
@@ -948,8 +945,7 @@ function ArmourLine({ item }: { item: Item }) {
   if (!e) return null;
   const base = baseItem(item.baseId);
   const bits: string[] = [];
-  if (e.armorBase) bits.push(`AC ${e.armorBase} ${e.armorType ?? ''} suit${e.armorType === 'medium' ? ' (Dex max +2)' : e.armorType === 'heavy' ? ' (no Dex)' : ' (+ Dex)'}`);
-  if (e.armour !== undefined || e.evasion !== undefined) bits.push(`${e.armorType ?? 'light'} · Armour ${e.armour ?? 0} · Evasion ${e.evasion ?? 0}`);
+  { const d = defenceOf(({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as const)[e.kind as 'armor'] ?? 'body', e); if (d) bits.push(`${DEFENCE_LABEL[d.kind]} +${d.value}`); }
   if (e.acBonus) bits.push(`+${e.acBonus} AC`);
   if (e.damage) bits.push(`${e.damage}${e.versatileDamage ? ` / ${e.versatileDamage}` : ''} ${e.damageType ?? ''}`.trim());
   if (base?.requirements?.str) bits.push(`STR ${base.requirements.str}`);

@@ -17,6 +17,7 @@ import type { SceneEncounter } from '../game/types';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import { STANDARD_ACTIONS, budgetOf, characterLevel, ordinal, pcActor, planSpell, reactionUsed, spellSlots } from '../game/sceneActions';
 import { parseRangeFt } from '../game/sceneCombat';
+import { damageRange, useOf } from '../game/potions';
 import { hexAt } from '../campaign/hexScene';
 import { distance } from '../game/hex';
 import { flanks } from '../game/combatEffects';
@@ -35,7 +36,9 @@ import { attackIcon, combatStatus, handHint } from './combatStatus';
 import { MODE_LABEL, REACTION_KINDS, REACTION_LABEL, modesFor, offerFor, reactionMode, type ReactionKind, type ReactionMode, type ReactionPrefs } from '../game/reactionPrefs';
 
 /** The attack or spell "in hand": its range is shown on the map, area spells are aimed with a right-click. */
-export type ReadyAction = { kind: 'attack'; index: number } | { kind: 'spell'; spellId: string; slotLevel: number } | null;
+export type ReadyAction = { kind: 'attack'; index: number } | { kind: 'spell'; spellId: string; slotLevel: number }
+  /** APEX 3.4 – shove (away or to the ground), a jump, something to throw or to give */
+  | { kind: 'shove'; mode: 'push' | 'prone' } | { kind: 'jump' } | { kind: 'item'; itemId: string; name: string; throws: boolean } | null;
 
 interface Props {
   /** APEX 3.2 – the last thing done, once more. */
@@ -173,11 +176,19 @@ export function PlayerCombat(given: Props) {
     );
   };
 
+  // APEX 3.4 – what can be drunk, thrown or applied
+  const [itemsOpen, setItemsOpen] = useState(false);
+  const usable = (p.token?.inventory ?? []).flatMap((i) => { const use = useOf(i); return use && i.quantity > 0 ? [{ i, use }] : []; });
+  const drink = (i: Item, target?: Record<string, unknown>) => { p.act({ action: 'useItem', tokenId, itemId: i.id, ...(target ? { target } : {}) }); setItemsOpen(false); };
+  const besideMe = friends.filter((x) => (feetTo(x) ?? 99) <= 5);
+  /** “ · 8–64 damage (avg 28)” of a spell at the slot it would use. */
+  const spellHurt = (id: string, level: number) => { const plan = sheet ? planSpell(sheet, id, slotFor(id, level), lvl) : { error: '' }, d = !('error' in plan) && plan.damage ? damageRange(plan.damage) : ''; return d ? `\n${d}` : ''; };
+
   // ---- APEX 1.9 quick bar (Baldur's-Gate style): customizable slots, drag & drop from the panel, saved per character
   const allQuick: QuickItem[] = [
     ...p.attacks.map((_, i) => ({ k: 'attack', i }) as QuickItem),
     ...spells.map((sp) => ({ k: 'spell', id: sp.id }) as QuickItem),
-    ...(['dash', 'disengage', 'dodge', 'hide', 'search', 'help', 'useObject'] as const).map((id) => ({ k: 'act', id }) as QuickItem),
+    ...(['dash', 'disengage', 'dodge', 'hide', 'useObject', 'jump', 'shovePush', 'shoveProne', 'search', 'help'] as const).map((id) => ({ k: 'act', id }) as QuickItem),
     ...features.map((f) => ({ k: 'feature', id: f.id }) as QuickItem),
     ...(['ready', 'torch', 'bonusOther'] as const).filter((id) => id !== 'torch' || !!p.torch).map((id) => ({ k: 'act', id }) as QuickItem),
     ...own.map((o) => ({ k: 'own', id: o.id }) as QuickItem),
@@ -194,12 +205,12 @@ export function PlayerCombat(given: Props) {
       const a = p.attacks[q.i]; if (!a) return null;
       const at = attackIcon(a);
       const off = !!encounter && offHandNow(a, b), kind = ammoOf(a.name), left = kind && p.token ? ammoLeft(p.token, kind) : null;
-      return { icon: at.icon, label: `${sameStandard(p.standard, { k: 'attack', i: q.i }) ? '★ ' : ''}${a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦')}`, title: `${a.name} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}\nClick to take it in hand, then right-click an enemy.${off ? '\nOff hand: now possible as your bonus action.' : ''}${left !== null ? `\n${left} ${kind!.label} left` : ''}`, reach: at.reach, ...(left !== null ? { badge: left } : {}), cost: off ? 'bonus' : 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct || left === 0 };
+      return { icon: at.icon, label: `${sameStandard(p.standard, { k: 'attack', i: q.i }) ? '★ ' : ''}${a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦')}`, title: `${a.name} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}${damageRange(a.damage) ? `\n${damageRange(a.damage)}` : ''}\nClick to take it in hand, then right-click an enemy.${off ? '\nOff hand: now possible as your bonus action.' : ''}${left !== null ? `\n${left} ${kind!.label} left` : ''}`, reach: at.reach, ...(left !== null ? { badge: left } : {}), cost: off ? 'bonus' : 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct || left === 0 };
     }
     if (q.k === 'spell') {
       const sp = spells.find((x) => x.id === q.id); if (!sp) return null;
       const noSlot = sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0);
-      return { icon: supportive(sp) ? '✚' : '✦', label: sp.name, title: `${sp.name} · ${sp.level ? `${ordinal(sp.level)} level` : 'cantrip'} · ${sp.range}`, cost: /bonus/i.test(sp.castingTime) ? 'bonus' : /reaction/i.test(sp.castingTime) ? undefined : 'action', level: sp.level, on: p.ready?.kind === 'spell' && p.ready.spellId === sp.id, disabled: noSlot || !canAct, tone: supportive(sp) ? 'support' : 'spell' };
+      return { icon: supportive(sp) ? '✚' : '✦', label: sp.name, title: `${sp.name} · ${sp.level ? `${ordinal(sp.level)} level` : 'cantrip'} · ${sp.range}${spellHurt(sp.id, sp.level)}`, cost: /bonus/i.test(sp.castingTime) ? 'bonus' : /reaction/i.test(sp.castingTime) ? undefined : 'action', level: sp.level, on: p.ready?.kind === 'spell' && p.ready.spellId === sp.id, disabled: noSlot || !canAct, tone: supportive(sp) ? 'support' : 'spell' };
     }
     if (q.k === 'own') {
       const o = own.find((x) => x.id === q.id); if (!o) return null;
@@ -209,6 +220,9 @@ export function PlayerCombat(given: Props) {
     if (q.k === 'act' && q.id === 'ready') return { icon: '⏳', label: 'Ready …', cost: 'action', on: readyOpen, disabled: !encounter || !p.myTurn || !!b.action, title: 'Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later' };
     if (q.k === 'act' && q.id === 'torch') return p.torch ? { icon: p.torch.on ? '🔥' : '🕯', label: p.torch.on ? 'Put out light' : 'Light a torch', on: p.torch.on, disabled: p.pending, title: 'A torch: bright light for 20 ft, dim light for another 20 ft – and everyone sees you' } : null;
     if (q.k === 'act' && q.id === 'bonusOther') return { icon: '✧', label: 'Bonus used', cost: 'bonus', disabled: !encounter || !p.myTurn || !!b.bonus, title: 'Mark your bonus action as used for something the app does not know' };
+    if (q.k === 'act' && (q.id === 'shovePush' || q.id === 'shoveProne')) { const mode = q.id === 'shovePush' ? 'push' : 'prone'; return { icon: mode === 'push' ? '🫸' : '🦵', label: mode === 'push' ? 'Shove' : 'Knock down', cost: 'action', on: p.ready?.kind === 'shove' && p.ready.mode === mode, disabled: !canAct || !!beast || (!!encounter && !!b.action && !b.attackAction), title: `Your Athletics against their Athletics or Acrobatics; ${mode === 'push' ? '5 ft away from you' : 'they fall prone'}. Takes the place of one attack.\nClick, then right-click an enemy.` }; }
+    if (q.k === 'act' && q.id === 'jump') return { icon: '🤸', label: 'Jump', on: p.ready?.kind === 'jump', disabled: !canAct, title: 'Leap over a gap, water or a low wall: as far as your Strength in feet (at least 10). Costs that much movement; far or dangerous jumps need Athletics.\nClick, then right-click where you want to land.' };
+    if (q.k === 'act' && q.id === 'useObject') return { icon: '🧪', label: 'Use item', cost: 'action', on: itemsOpen || p.ready?.kind === 'item', badge: usable.length || undefined, disabled: !canAct, title: usable.length ? `Potions, flasks and kits: ${usable.map((x) => x.i.name).join(', ')}` : 'Nothing in your pack can be used up.' };
     if (q.k === 'act') {
       const a = STANDARD_ACTIONS.find((x) => x.id === q.id);
       const label = q.id === 'hide' ? (hidden ? 'Unhide' : encounter ? 'Hide' : 'Sneak') : q.id === 'useObject' ? 'Object' : a?.label ?? q.id;
@@ -233,6 +247,9 @@ export function PlayerCombat(given: Props) {
       if (q.id === 'ready') return setReadyOpen((v) => !v);
       if (q.id === 'torch') return p.torch?.toggle();
       if (q.id === 'hide') return hideNow();
+      if (q.id === 'jump') return p.setReady(p.ready?.kind === 'jump' ? null : { kind: 'jump' });
+      if (q.id === 'shovePush' || q.id === 'shoveProne') { const mode = q.id === 'shovePush' ? 'push' as const : 'prone' as const; return p.setReady(p.ready?.kind === 'shove' && p.ready.mode === mode ? null : { kind: 'shove', mode }); }
+      if (q.id === 'useObject') return setItemsOpen((v) => !v);
       return standard(q.id);
     }
     const f = features.find((x) => x.id === q.id);
@@ -352,6 +369,24 @@ export function PlayerCombat(given: Props) {
           </div>
         );
       })()}
+      {itemsOpen && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-gold-700/60 bg-ink-900/90 px-2 py-1.5" data-testid="use-items" role="group" aria-label="Use an item">
+          {usable.map(({ i, use }) => <span key={i.id} className="flex items-center gap-1 rounded-md border border-ink-600 px-1.5 py-0.5">
+            <span title={use.label}>{i.name}{i.quantity > 1 ? ` ×${i.quantity}` : ''} <small className="text-marble-400">{use.dice ?? ''}</small></span>
+            {use.kind === 'throw' ? <button type="button" className="btn btn-gold px-2 py-0.5" onClick={() => { p.setReady({ kind: 'item', itemId: i.id, name: i.name, throws: true }); setItemsOpen(false); }}>Throw …</button> : <>
+              {use.kind !== 'stabilise' && <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !canAct} onClick={() => drink(i)} data-testid="drink">{use.kind === 'heal' ? 'Drink' : 'Use'}</button>}
+              {use.kind !== 'other' && besideMe.map((x) => <button key={x.id} type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending || !canAct} onClick={() => drink(i, x.kind === 'pc' ? { kind: 'pc', tokenId: x.tokenId } : { kind: 'npc', id: x.id })}>Give {x.name}</button>)}</>}
+          </span>)}
+          {!usable.length && <span className="text-marble-400">Nothing in your pack can be drunk, thrown or used up.</span>}
+          <button type="button" className="ml-auto text-marble-500 hover:text-gold-200" aria-label="Close" onClick={() => setItemsOpen(false)}>✕</button>
+        </div>
+      )}
+      {(p.ready?.kind === 'shove' || p.ready?.kind === 'jump' || p.ready?.kind === 'item') && (
+        <div className="flex items-center gap-2 rounded-lg border border-gold-700/60 bg-ink-900/90 px-2 py-1.5 text-gold-100" data-testid="ready-move">
+          <span className="flex-1">{p.ready.kind === 'jump' ? '🤸 Right-click where you want to land.' : p.ready.kind === 'shove' ? `${p.ready.mode === 'push' ? '🫸 Right-click an enemy next to you to push it 5 ft away.' : '🦵 Right-click an enemy next to you to knock it down.'}` : `🧪 Right-click the target of ${p.ready.name} (20 ft).`}</span>
+          <button type="button" className="text-marble-500 hover:text-gold-200" aria-label="Put it away" onClick={() => p.setReady(null)}>✕</button>
+        </div>
+      )}
       {p.onTargetFigure && prefs.targets && (() => {
         // the target strip: what is in reach of the attack or spell in hand (allies for support spells)
         const atk = p.ready?.kind === 'attack' ? p.attacks[p.ready.index] : undefined;

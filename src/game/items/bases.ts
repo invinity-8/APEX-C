@@ -16,10 +16,10 @@
  *    their value comes from rolled modifiers or GM decisions. They are NOT official D&D items.
  */
 import type { ArmorType, ItemEquip, ItemKind, WeaponProperty } from '../equipment.js';
-import { PIECE_RATINGS, type PieceSlot } from './armour.js';
+import { pieceDefence, suitDefence, type PieceSlot } from './armour.js';
 
 export type BaseCategory = 'weapon' | 'armor' | 'shield' | 'ring' | 'amulet' | 'cloak' | 'head' | 'gloves' | 'boots' | 'belt' | 'gear' | 'consumable' | 'material' | 'quest' | 'currency';
-export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'hands' | 'feet' | 'belt' | 'cloak';
+export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'hands' | 'feet' | 'belt' | 'cloak' | 'arcane';
 
 export interface ItemSource {
   name: 'SRD 5.1' | 'APEX';
@@ -135,10 +135,10 @@ const GENERIC: G[] = [
 ];
 
 // ---------------------------------------------------------------- APEX 1.0 armour pieces (armour / evasion, see armour.ts)
-// Tiers of the same slot and weight class share their ratings (bounded accuracy); a higher tier drops from a higher
-// item level and is lighter, quieter or needs less Strength. Modifiers depend on the ITEM level, never on the base
+// APEX 3.4: a piece has ONE defence – heavy and medium give armour, light evasion, arcane cloth Energy Shield. A higher
+// tier drops from a higher item level, protects a little better and is lighter, quieter or needs less Strength. Modifiers depend on the ITEM level, never on the base
 // tier – a great roll can land on a humble base.
-type P = [name: string, slot: 'armor' | 'head' | 'gloves' | 'boots', type: ArmorType, dropLevel: number, weight: number, price: number, stealth: boolean, str: number | undefined, description: string];
+type P = [name: string, slot: 'armor' | 'head' | 'gloves' | 'boots', type: ArmorType | 'arcane', dropLevel: number, weight: number, price: number, stealth: boolean, str: number | undefined, description: string];
 const PIECES: P[] = [
   // body
   ['Quilted Jerkin', 'armor', 'light', 1, 6, 5, false, undefined, 'Layers of quilted linen – light and quiet.'],
@@ -180,6 +180,19 @@ const PIECES: P[] = [
   ['Iron Sabatons', 'boots', 'heavy', 1, 5, 10, true, undefined, 'Plated iron foot armour.'],
   ['Plated Greaves', 'boots', 'heavy', 8, 5, 90, true, undefined, 'Full steel greaves and sabatons.'],
   ['Praetorian Sabatons', 'boots', 'heavy', 16, 4, 300, true, undefined, 'Gilded sabatons of the guard.'],
+  // arcane cloth (APEX 3.4): Energy Shield
+  ['Acolyte Robe', 'armor', 'arcane', 1, 4, 10, false, undefined, 'Plain cloth stitched with a warding thread.'],
+  ['Runewoven Robe', 'armor', 'arcane', 8, 4, 220, false, undefined, 'Runes run through the weave like veins.'],
+  ['Archmage Vestments', 'armor', 'arcane', 16, 4, 900, false, undefined, 'The air around it hums, blue and thin.'],
+  ['Acolyte Cowl', 'head', 'arcane', 1, 1, 4, false, undefined, 'A hood with a warding seam.'],
+  ['Runewoven Circlet', 'head', 'arcane', 8, 0.5, 70, false, undefined, 'A band of silver wire and small runes.'],
+  ['Archmage Diadem', 'head', 'arcane', 16, 0.5, 320, false, undefined, 'A blue stone looks out over the brow.'],
+  ['Acolyte Wraps', 'gloves', 'arcane', 1, 0.5, 3, false, undefined, 'Linen wraps with ink sigils.'],
+  ['Runewoven Gloves', 'gloves', 'arcane', 8, 0.5, 60, false, undefined, 'Fingertips that leave faint light.'],
+  ['Archmage Gloves', 'gloves', 'arcane', 16, 0.5, 300, false, undefined, 'Spell and hand are one in them.'],
+  ['Acolyte Slippers', 'boots', 'arcane', 1, 0.5, 3, false, undefined, 'Soft shoes from a temple school.'],
+  ['Runewoven Slippers', 'boots', 'arcane', 8, 0.5, 60, false, undefined, 'They never quite touch the ground.'],
+  ['Archmage Slippers', 'boots', 'arcane', 16, 0.5, 300, false, undefined, 'Every step leaves a ring of light.'],
 ];
 const PIECE_SLOT: Record<P[1], PieceSlot> = { armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' };
 const PIECE_TAGS: Record<P[1], ModTag[]> = { armor: ['armour'], head: ['head'], gloves: ['hands'], boots: ['feet'] };
@@ -207,19 +220,11 @@ const OTHER: I[] = [
     'Holds up to 500 pounds, not exceeding a volume of 64 cubic feet; the bag always weighs 15 pounds. Retrieving an item is an action. Placing it inside another extradimensional space is not allowed in APEX (it would destroy both).',
   ],
   ['Iron Ingot', 'material', 'metal', 1, 1, true, APEX, 'Raw material.'],
-  [
-    'Imperial Transmutation Cube',
-    'gear',
-    'artifact',
-    3,
-    undefined,
-    false,
-    APEX,
-    'A palm-sized cube of black basalt banded in gold, its faces etched with the eagle and the labyrinth. Whoever carries it can perform Arcane Transmutation (fragments into random Orbs).',
-  ],
   ['Arcane Dust', 'material', 'reagent', 0, 5, true, APEX, 'Glittering residue of controlled magic.'],
   ['Quest Token', 'quest', 'quest', 0, undefined, false, APEX, 'A story object – rename it and describe it for your campaign.'],
 ];
+
+const rating = (d: { kind: 'armour' | 'evasion' | 'es'; value: number }) => ({ [d.kind]: d.value }) as Partial<Record<'armour' | 'evasion' | 'es', number>>;
 
 export const BASE_ITEMS: BaseItem[] = [
   ...WEAPONS.map(([name, subtype, price, damage, type, weight, props, versatile]): BaseItem => ({
@@ -239,7 +244,7 @@ export const BASE_ITEMS: BaseItem[] = [
     name,
     category: 'armor',
     subtype: `${type} armor`,
-    equip: { kind: 'armor', armorType: type, armorBase: base },
+    equip: { kind: 'armor', armorType: type, armorBase: base, ...rating(suitDefence(type, base)) },
     weight,
     price,
     requirements: str ? { str } : undefined,
@@ -252,14 +257,14 @@ export const BASE_ITEMS: BaseItem[] = [
     name,
     category: slot,
     subtype: `${type} ${slot === 'armor' ? 'armour' : slot === 'head' ? 'helmet' : slot}`,
-    equip: { kind: slot, armorType: type, ...PIECE_RATINGS[PIECE_SLOT[slot]][type] },
+    equip: { kind: slot, ...(type === 'arcane' ? {} : { armorType: type }), ...rating(pieceDefence(PIECE_SLOT[slot], type, dropLevel)) },
     weight,
     price,
     dropLevel,
     requirements: str ? { str } : undefined,
     stealthDisadvantage: stealth,
     // light pieces are clothing (skills, travel flavour); heavy body pieces also roll armour mods (thorns, AC)
-    modTags: [...PIECE_TAGS[slot], ...(type === 'light' ? (['clothing'] as ModTag[]) : []), ...(type === 'heavy' && slot !== 'armor' ? (['armour'] as ModTag[]) : [])],
+    modTags: [...PIECE_TAGS[slot], ...(type === 'light' || type === 'arcane' ? (['clothing'] as ModTag[]) : []), ...(type === 'arcane' ? (['arcane'] as ModTag[]) : []), ...(type === 'heavy' && slot !== 'armor' ? (['armour'] as ModTag[]) : [])],
     description,
     source: APEX,
   })),

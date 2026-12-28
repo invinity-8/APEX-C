@@ -15,13 +15,15 @@ import { areaHexes, parseArea } from '../campaign/hexArea';
 import { hexAt, hexCentre, hexMovementCost, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
 import { CHECK_ICON, climbFt, modeFor, wayText } from '../campaign/climbing';
 import { pcAthletics } from '../game/perception';
+import { jumpPlan } from '../campaign/jumping';
+import { damageRange } from '../game/potions';
 import { attackChoices, edgeText, previewEdge, sameStandard, type AttackChoice, type Standard } from './attackChoice';
 import type { Item } from '../game/types';
 import { lineOfSight, sightRules } from '../campaign/hexVision';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
-import { budgetOf, characterLevel, spellRangeFt } from '../game/sceneActions';
+import { budgetOf, characterLevel, planSpell, spellRangeFt } from '../game/sceneActions';
 import { spellCount, spellEffectOf, spellHealing, supportive } from '../game/spellEffects';
 
 /** Attack roll, saving throw or damage: a spell for enemies, not friends (unless the table says otherwise). */
@@ -167,23 +169,48 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return !!b.action && !b.attackAction && !b.hasted; };
   /** The attack a right-click makes at once: the standard one while it reaches, or the only one there is. */
   const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 ? ok[0] : null); };
-  const note = (c: AttackChoice) => [c.walk ? `walk ${c.walk.cost} ft` : '', ...edgeText(c)].filter(Boolean).join(' · ');
+  const note = (c: AttackChoice) => [c.hurt, c.walk ? `walk ${c.walk.cost} ft` : '', ...edgeText(c)].filter(Boolean).join(' · ');
+  const jumping = i.ready?.kind === 'jump', shoving = i.ready?.kind === 'shove' ? i.ready.mode : null, flask = i.ready?.kind === 'item' ? i.ready : null;
+  const leaping = readySpell ? spellEffectOf(readySpell)?.teleport : undefined;
+  const leapTo = (k: string) => {
+    if (figAt(k)) return `${figAt(k)!.name} stands there`;
+    if (!i.sheet) return 'no sheet';
+    const w = jumpPlan(map, pos, hexCentre(map, parseKey(k)), i.sheet, !!i.snapshot.self?.[i.tokenId]?.effects.some((e) => e.key === 'jump'));
+    return typeof w !== 'string' && i.remaining !== null && w.ft > i.remaining ? `${w.ft} ft – only ${i.remaining} ft of movement left` : w;
+  };
+  /** Shove: walk up when needed. */
+  const shoveNow = (f: (typeof figures)[number]) => {
+    const push = () => void i.act({ action: 'shove', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, mode: shoving });
+    i.setReady(null);
+    if (distance(hexAt(map, pos), hexAt(map, f)) <= 1) { push(); return; }
+    const spot = i.canMove ? approachHex(map, pos, f, 5, occupied(), i.remaining) : null;
+    if (spot) void i.move(spot.x, spot.y).then((arrived) => { if (arrived) push(); }); else i.notify(`${f.name} cannot be reached this turn.`);
+  };
+  const spellHurt = () => { const plan = readySpell && i.sheet && i.ready?.kind === 'spell' ? planSpell(i.sheet, readySpell.id, i.ready.slotLevel, characterLevel(i.sheet)) : null; return plan && !('error' in plan) && plan.damage ? damageRange(plan.damage) : ''; };
   /** What a right-click on this hex does now (shown at the pointer). */
   const intentAt = (k: string, aimFt = 0): MapIntent | null => {
     if (!i.acting) return null;
     const f = figAt(k);
     const lying = !readySpell && (!f || k === me) ? itemAt(k) : undefined;
     if (lying && feet(k) <= 5) return { icon: '✋', label: `Pick up ${lying.name}`, tone: 'move' };
+    // APEX 3.4 – a jump, a shove or a flask in hand
+    if (jumping) { const w = leapTo(k); return typeof w === 'string' ? { icon: '⛔', label: w, tone: 'bad' } : { icon: '🤸', label: `Jump ${w.ft} ft${w.dc ? ` – Athletics DC ${w.dc}` : ''}`, tone: 'move' }; }
+    if (shoving || flask) {
+      if (!f || (shoving && (f.kind === 'pc' || f.side === 'ally'))) return shoving ? null : { icon: '🧪', label: `Choose who ${flask!.name} is thrown at`, tone: 'menu' };
+      if (flask) return feet(k) > 20 ? { icon: '⛔', label: `${f.name} is ${feet(k)} ft away (20 ft)`, tone: 'bad' } : { icon: '🧪', label: `${flask.name} → ${f.name}`, tone: 'attack' };
+      return { icon: `${feet(k) > 5 ? '👣' : ''}${shoving === 'push' ? '🫸' : '🦵'}`, label: `${shoving === 'push' ? 'Shove' : 'Knock down'} ${f.name}`, tone: 'attack' };
+    }
+    if (leaping && readySpell) return { icon: feet(k) <= leaping ? '✨' : '⛔', label: feet(k) <= leaping ? `${readySpell.name}: ${feet(k)} ft to here` : `${readySpell.name} reaches ${leaping} ft`, tone: feet(k) <= leaping ? 'spell' : 'bad' };
     if (k === me) return readySpell && i.ready?.kind === 'spell' && !harmful(readySpell) ? { icon: '✨', label: `${readySpell.name} on yourself`, tone: 'spell' } : null;
     if (f) {
-      if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell' };
+      if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) };
       const friendly = f.kind === 'pc' || f.side === 'ally';
-      if (readySpell) return friendly && harmful(readySpell) ? { icon: '⛔', label: `${readySpell.name} would harm ${f.name}`, tone: 'bad' } : !friendly || !harmful(readySpell) ? { icon: '✨', label: `${readySpell.name} → ${f.name}`, tone: 'spell' } : null;
+      if (readySpell) return friendly && harmful(readySpell) ? { icon: '⛔', label: `${readySpell.name} would harm ${f.name}`, tone: 'bad' } : !friendly || !harmful(readySpell) ? { icon: '✨', label: `${readySpell.name} → ${f.name}`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) } : null;
       if (friendly) return null;
       if (readyAttack && atkRange) {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         const ranged = !!atkRange.rangeFt;
-        if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) return { icon: ranged ? '🏹' : '🗡️', label: `${readyAttack.name} → ${f.name}${atkRange.rangeFt && dist > atkRange.rangeFt ? ' (long range: disadvantage)' : ''}${shelter(f)}`, tone: 'attack', ...(() => { const e = previewEdge(i.snapshot, { actor: `pc-${i.tokenId}`, x: pos.x, y: pos.y, party: true }, f, { melee: !ranged, ...(atkRange.rangeFt ? { rangeFt: atkRange.rangeFt } : {}) }); return e.edge ? { edge: e.edge, note: e.reasons.join(', ') } : {}; })() };
+        if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) return { icon: ranged ? '🏹' : '🗡️', label: `${readyAttack.name} → ${f.name}${atkRange.rangeFt && dist > atkRange.rangeFt ? ' (long range: disadvantage)' : ''}${shelter(f)}`, tone: 'attack', ...(() => { const e = previewEdge(i.snapshot, { actor: `pc-${i.tokenId}`, x: pos.x, y: pos.y, party: true }, f, { melee: !ranged, ...(atkRange.rangeFt ? { rangeFt: atkRange.rangeFt } : {}) }); return { ...(e.edge ? { edge: e.edge } : {}), note: [damageRange(readyAttack.damage), e.edge ? e.reasons.join(', ') : ''].filter(Boolean).join(' · ') }; })() };
         if (ranged) return { icon: '⛔', label: `${f.name} is out of range (${dist} ft)`, tone: 'bad' };
         return { icon: '👣🗡️', label: `Walk up and ${readyAttack.name} → ${f.name}`, tone: 'attack' };
       }
@@ -192,7 +219,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       if (!c) return { icon: '⛔', label: `${f.name}: ${list[0]?.why ?? 'nothing to attack with'}`, tone: 'bad' };
       return { icon: `${c.walk ? '👣' : ''}${c.icon}`, label: one ? `${c.name} → ${f.name}` : `Attack ${f.name} … (${c.name}?)`, tone: c.what.k === 'spell' ? 'spell' : 'attack', edge: c.edge, note: note(c) };
     }
-    if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell' };
+    if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) };
     if (!i.canMove) return null;
     const goal = { ...hexCentre(map, parseKey(k)), alt: aimFt }, r = pathTo(goal), top = climbFt(tileAt(k)?.id);
     if (!r.ok && top && !moveMode.fly && !aimFt) return { icon: '🧗', label: `${tileAt(k)!.label}: Shift + mouse wheel to climb it (up to ${top} ft)`, tone: 'menu' };
@@ -209,6 +236,9 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   };
   const onHex = (_k: string, p: { x: number; y: number }) => {
     if (!i.acting) return;
+    if (jumping) { const w = leapTo(_k); if (typeof w === 'string') i.notify(`Cannot jump: ${w}`); else { void i.act({ action: 'jump', tokenId: i.tokenId, point: { x: p.x, y: p.y } }); i.setReady(null); } return; }
+    if (shoving || flask) return;
+    if (leaping && readySpell && i.ready?.kind === 'spell') { void i.act({ action: 'cast', tokenId: i.tokenId, spellId: readySpell.id, slotLevel: i.ready.slotLevel, point: { x: p.x, y: p.y } }); i.setReady(null); return; }
     if (readyArea && readySpell && i.ready?.kind === 'spell') { void i.act({ action: 'cast', tokenId: i.tokenId, spellId: readySpell.id, slotLevel: i.ready.slotLevel, point: p }); i.setReady(null); return; }
     const lying = !readySpell && !figAt(_k) ? itemAt(_k) : undefined;
     if (lying && feet(_k) <= 5) { void pickUp(lying.id); return; }
@@ -220,7 +250,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     moveMode,
     tokenMenu: (id) => {
       const f = figOf(id);
-      if (!i.acting || readySpell || readyAttack || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f)) return null;
+      if (!i.acting || i.ready || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f)) return null;
       const ok = choicesFor(f).filter((c) => c.ok);
       if (!ok.length) return null;
       return [...ok.slice(0, 6).map((c) => ({ icon: c.icon, label: c.name, edge: c.edge, note: note(c), run: () => doChoice(c, f), ...(i.setStandard ? { star: { on: sameStandard(c.what, i.standard), toggle: () => i.setStandard!(sameStandard(c.what, i.standard) ? null : c.what) } } : {}) })),
@@ -229,7 +259,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     intentAt,
     pathDash: i.dash && (i.dash.action || i.dash.bonus) ? i.dash.speedFt : 0,
     menuAt: (k, p) => {
-      if (!i.acting || !i.canMove || readyArea || remaining === null || figAt(k)) return null;
+      if (!i.acting || !i.canMove || readyArea || jumping || leaping || remaining === null || figAt(k)) return null;
       const r = pathTo(p);
       if (!r.ok || r.cost <= remaining + 1e-9) return null;
       return moveMenu(r.steps, r.cost, remaining, i.dash ?? null, (x, y) => void i.move(x, y, p.alt), dashThen, p);
@@ -246,6 +276,10 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     onTokenContext: (id) => {
       const f = figOf(id);
       const isMe = id === i.tokenId;
+      if (!i.acting && i.ready) return;
+      if (jumping) { i.notify('Choose a free hex to land on.'); return; }
+      if (shoving) { if (f && f.kind === 'enemy' && f.side !== 'ally' && f.condition !== 'down') shoveNow(f); return; }
+      if (flask) { if (f && !isMe) { void i.act({ action: 'useItem', tokenId: i.tokenId, itemId: flask.itemId, target: f.kind === 'pc' ? { kind: 'pc', tokenId: f.tokenId } : { kind: 'npc', id: f.id } }); i.setReady(null); } return; }
       // somebody lying on the ground is no target: the click means the hex (walk there, take the spear)
       if (!readySpell && f && (isMe ? !!itemAt(me) : f.condition === 'down')) { onHex(hexKey(hexAt(map, f)), hexCentre(map, hexAt(map, f))); return; }
       // an area spell in hand: right-clicking a creature aims the area at its hex (Fireball on the orc)

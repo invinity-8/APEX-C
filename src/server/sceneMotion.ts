@@ -2,12 +2,13 @@ import { parseMap, regionMilesPerHour, type MapNode } from '../campaign/maps.js'
 import { afterMove, tense } from './alertness.js';
 import { movementCost, snappedPoint } from '../campaign/sceneMovement.js';
 import type { AuthUser, Repo } from './repo.js';
-import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, visionFor } from './sceneLocal.js';
+import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, gearOf, visionFor } from './sceneLocal.js';
 import { enemiesOf, logCombat } from '../game/sceneCombat.js';
 import { pcAthletics } from '../game/perception.js';
 import { sceneContext } from './sceneRuntime.js';
 import { fallDamage, hazardHarm, pausedMoveOf, planAltitude, planInterruption, pauseText, registerInterruption, rollPathChecks } from './sceneTurns.js';
-import { heightLookup, hexAt, hexMovementCost, pathChecks, pathDrops } from '../campaign/hexScene.js';
+import { HAZARD, heightLookup, hexAt, hexMovementCost, pathChecks, pathDrops } from '../campaign/hexScene.js';
+import { jumpPlan } from '../campaign/jumping.js';
 import { findBeast } from '../game/beastCatalog.js';
 import { effectsOf } from '../game/combatEffects.js';
 import { altitudeOf, flightCost, pcSpeeds, setAltitude } from '../game/altitude.js';
@@ -81,6 +82,10 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const beast = sheet.wildShape ? findBeast(state!.state.customBeasts, sheet.wildShape.formId) : undefined;
   const speeds = battleHex ? pcSpeeds(sheet, beast ?? null, effectsOf(state!.state, scene.id, actor)) : { fly: 0, climb: 0 };
   const air = battleHex ? planAltitude(map, start, to, altitudeOf(state!.state, scene.id, actor), typeof v.alt === 'number' ? v.alt : undefined, speeds) : null;
+  // APEX 3.4 – a jump is a straight line over whatever lies between
+  const leap = v.jump === true && battleHex && air && typeof air !== 'string' ? jumpPlan(map, start, to, await gearOf(ctx, token.id), effectsOf(state!.state, scene.id, actor).some((e) => e.key === 'jump')) : null;
+  if (typeof leap === 'string') return { status: 422, body: { error: `${token.name} ${leap}` } };
+  if (leap && air && typeof air !== 'string') { air.mode = { fly: true }; air.verticalFt = 0; air.to = 0; }
   if (typeof air === 'string') return { status: 422, body: { error: `${token.name} ${air}` } };
   const endAltWanted = air?.to ?? 0;
   // Two figures never share a spot (battle and region hex maps) – flyers may be above or below another creature.
@@ -121,10 +126,14 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
       const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p, i) => ({ ...p, z: z(p, air?.mode.fly || i === path.steps.length - 1 ? endAltWanted : 0) }))];
       stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'pc', tokenId: token.id }, points, declined);
       if (stop) { dest = points[stop.stop]; cost = stop.last ? checked.cost : stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
+      if (leap?.dc) {
+        athletics = rollPathChecks([{ at: leap.edge, kind: 'jump', dc: leap.dc, ft: leap.ft, ...(leap.tile ? { tile: leap.tile } : {}) }], pcAthletics(await gearOf(ctx, token.id)), token.name, stop ? stop.stop : Infinity);
+        if (athletics.stop !== null) { stop = null; const n = path.steps.length, k = leap.tile ? (HAZARD.test(leap.tile) ? Math.min(n, leap.edge + 1) : leap.edge) : Math.max(0, n - 1); if (!leap.tile || !HAZARD.test(leap.tile)) delete athletics.fell; athletics.stop = k; dest = points[k]; cost = k === 0 ? 0 : path.steps[k - 1].cost; }
+      }
       if (air && !air.mode.fly) {
         const checks = pathChecks(map, path.path, hexAt(map, start), air.mode);
         if (typeof checks === 'string') return { status: 422, body: { error: checks } };
-        athletics = rollPathChecks(checks, pcAthletics(sheet), token.name, stop ? stop.stop : Infinity);
+        athletics = rollPathChecks(checks, pcAthletics(await gearOf(ctx, token.id)), token.name, stop ? stop.stop : Infinity);
         if (athletics.stop !== null) { stop = null; dest = points[athletics.stop]; cost = athletics.stop === 0 ? 0 : path.steps[athletics.stop - 1].cost; }
       }
     }
@@ -197,6 +206,19 @@ export async function placePc(user: AuthUser, repo: Repo, sceneId: string, token
   const owner = await ownerAssignmentOf(repo, user.campaignId, tokenId);
   const local = await repo.sceneMotion.localSnapshot(user.campaignId, sceneId, user.id, [tokenId]);
   const row = local.tokens.find((t) => t.tokenId === tokenId);
-  const gm: AuthUser = { ...user, role: 'gm' };
+  // the server decided this step (a shove, a teleport, a step taken back): written by the GM profile, as the database asks for
+  const all = await repo.profiles(user.campaignId), master = all.some((p) => p.userId === user.id && p.role === 'gm') ? null : all.find((p) => p.role === 'gm' && p.active);
+  const gm: AuthUser = master ? { ...user, id: master.userId, role: 'gm', profileKey: master.key, tokenIds: [] } : { ...user, role: 'gm' };
   return performMove(gm, repo, { action: 'place', requestId: crypto.randomUUID(), sceneId, tokenId, x: to.x, y: to.y, sceneRevision: scene.revision, assignmentRevision: owner?.revision ?? 0, tokenVersion: row?.version ?? 0, epoch: 0 }, [], true);
+}
+
+/** A jump of the player's own character (rules: jumpPlan). */
+export async function jumpPc(user: AuthUser, repo: Repo, sceneId: string, tokenId: string, to: { x: number; y: number }): Promise<SceneResult> {
+  if (!repo.sceneMotion || !repo.sceneRuntime) return { status: 503, body: { error: 'Scene movement unavailable.' } };
+  const scene = await repo.sceneRuntime.scene(user.campaignId, sceneId);
+  if (!scene) return { status: 404, body: { error: 'Scene unavailable.' } };
+  const owner = await ownerAssignmentOf(repo, user.campaignId, tokenId);
+  const local = await repo.sceneMotion.localSnapshot(user.campaignId, sceneId, user.id, [tokenId]);
+  const row = local.tokens.find((t) => t.tokenId === tokenId);
+  return performMove(user, repo, { action: 'move', jump: true, requestId: crypto.randomUUID(), sceneId, tokenId, x: to.x, y: to.y, sceneRevision: scene.revision, assignmentRevision: owner?.revision ?? 0, tokenVersion: row?.version ?? 0, epoch: row?.epoch ?? 0 }, [], true);
 }

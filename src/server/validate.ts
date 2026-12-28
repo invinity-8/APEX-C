@@ -202,15 +202,6 @@ export function parseCommand(raw: unknown): ParseResult {
     case 'gmTimeTwist':
       if (!isId(c.tokenId) || !oneOf(c.action, ['resolve', 'cancel'] as const)) return bad('gmTimeTwist');
       return { ok: true, command: { type: 'gmTimeTwist', tokenId: c.tokenId, action: c.action } };
-    case 'gmSetCubeAccess':
-      if (!isId(c.tokenId) || typeof c.permanent !== 'boolean') return bad('gmSetCubeAccess');
-      return { ok: true, command: { type: 'gmSetCubeAccess', tokenId: c.tokenId, permanent: c.permanent } };
-    case 'gmSetCubeProgression':
-      if (!isId(c.tokenId) || !isInt(c.level, 5)) return bad('gmSetCubeProgression');
-      return { ok: true, command: { type: 'gmSetCubeProgression', tokenId: c.tokenId, level: c.level } };
-    case 'cubeUpgrade':
-      if (!isId(c.tokenId) || !isInt(c.expectedLevel, 5) || !isInt(c.currencyRev, 1e9)) return bad('cubeUpgrade');
-      return { ok: true, command: { type: 'cubeUpgrade', tokenId: c.tokenId, expectedLevel: c.expectedLevel, currencyRev: c.currencyRev } };
     case 'gmRechargeItem':
       if (!isId(c.tokenId) || !isId(c.itemId)) return bad('gmRechargeItem');
       return { ok: true, command: { type: 'gmRechargeItem', tokenId: c.tokenId, itemId: c.itemId } };
@@ -233,6 +224,12 @@ export function parseCommand(raw: unknown): ParseResult {
     case 'enemyLibraryRemove':
       if (typeof c.id !== 'string' || !/^[a-z0-9-]{2,40}$/.test(c.id)) return bad('id');
       return { ok: true, command: { type: 'enemyLibraryRemove', id: c.id } };
+    case 'setFoeStrength': return oneOf(c.strength, ['normal', 'hardy', 'fierce'] as const) ? { ok: true, command: { type: 'setFoeStrength', strength: c.strength } } : bad('strength');
+    case 'chronicleNote':
+      if (!isId(c.tokenId) || typeof c.text !== 'string' || !c.text.trim() || c.text.length > 1200 || !isInt(c.day, 100_000)) return bad('chronicleNote');
+      return { ok: true, command: { type: 'chronicleNote', tokenId: c.tokenId, text: c.text, day: c.day } };
+    case 'chronicleRemove': return isId(c.tokenId) && typeof c.id === 'string' && c.id.length <= 80 ? { ok: true, command: { type: 'chronicleRemove', tokenId: c.tokenId, id: c.id } } : bad('chronicleRemove');
+    case 'chronicleVoice': return isId(c.tokenId) && oneOf(c.voice, ['heroic', 'wry', 'grim'] as const) ? { ok: true, command: { type: 'chronicleVoice', tokenId: c.tokenId, voice: c.voice } } : bad('chronicleVoice');
     case 'setItemRules': {
       if (c.rules === null) return { ok: true, command: { type: 'setItemRules', rules: null } };
       if (!isObj(c.rules)) return bad('rules');

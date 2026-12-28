@@ -8,6 +8,8 @@
  * In online mode the browser only sends commands to the server, which runs
  * exactly this function. Players therefore cannot cheat.
  */
+import { remember, type Voice } from './chronicle.js';
+import type { FoeStrength } from './sceneCombat.js';
 import { parseGroup } from './groups.js';
 import type { FigureLook } from './figure.js';
 import { ITEM_RULE_LIMITS, type ItemRules } from './items/rules.js';
@@ -45,6 +47,11 @@ export type Command =
   | { type: 'move'; tokenId: string; to: Axial }
   | { type: 'place'; tokenId: string; to: Axial }
   | { type: 'endDay' }
+  /** APEX 3.4 – the journal: own words in the story, the voice it is told in; how strong new enemies are (GM). */
+  | { type: 'chronicleNote'; tokenId: string; text: string; day: number }
+  | { type: 'chronicleRemove'; tokenId: string; id: string }
+  | { type: 'chronicleVoice'; tokenId: string; voice: Voice }
+  | { type: 'setFoeStrength'; strength: FoeStrength }
   | { type: 'setItemRules'; rules: Partial<ItemRules> | null }
   /** APEX 1.2: the GM's enemy library (own creatures and elites). */
   | { type: 'enemyLibrarySave'; block: import('./bestiary.js').StatBlock }
@@ -121,6 +128,9 @@ export type Command =
 /** Commands a player may send for their OWN character (besides 'move'). */
 export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'setAppearance',
+  'chronicleNote',
+  'chronicleRemove',
+  'chronicleVoice',
   'setSneak',
   'setReactionPref',
   'setFigureGear',
@@ -144,7 +154,6 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'itemReroll',
   'itemSalvage',
   'combineFragments',
-  'cubeUpgrade',
   'itemAugment',
   'itemAscend',
   'transmuteFragments',
@@ -455,6 +464,15 @@ export function executeCommand(prev: GameState, actor: Actor, cmd: Command): Com
     case 'enemyGroupRemove':
       state.enemyGroups = (state.enemyGroups ?? []).filter((x) => x.id !== cmd.id);
       return { ok: true, state };
+    case 'setFoeStrength': state.foeStrength = cmd.strength; return { ok: true, state };
+    case 'chronicleNote': {
+      const t = state.tokens[cmd.tokenId], list = t.chronicle ?? [], day = Math.max(1, Math.min(state.day, cmd.day)), n = list.filter((f) => f.kind === 'note').length;
+      if (n >= 60) return fail(prev, 'Your journal holds 60 lines of your own – share or remove some first.');
+      remember(t, { id: `note-${Date.now().toString(36)}-${n}`, day, kind: 'note', text: cmd.text.trim() });
+      return { ok: true, state };
+    }
+    case 'chronicleRemove': { const t = state.tokens[cmd.tokenId]; t.chronicle = (t.chronicle ?? []).filter((f) => f.id !== cmd.id || f.kind !== 'note'); return { ok: true, state }; }
+    case 'chronicleVoice': state.tokens[cmd.tokenId].chronicleVoice = cmd.voice; return { ok: true, state };
     case 'setItemRules': {
       if (cmd.rules === null) {
         delete state.itemRules;

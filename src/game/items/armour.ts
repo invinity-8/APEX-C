@@ -1,75 +1,60 @@
 /**
- * APEX 1.0 armour pieces: Armour and Evasion, translated into D&D Armor Class.
+ * APEX 3.4 armour: every worn piece (body, head, hands, feet) carries exactly ONE defence –
+ *  - ARMOUR (heavy and medium pieces): high numbers, no Dexterity;
+ *  - EVASION (light pieces): low numbers, your Dexterity modifier counts in full;
+ *  - ENERGY SHIELD (arcane cloth): no Armor Class, but a buffer of extra hit points that is lost first and comes back
+ *    after every fight.
+ * Armour and evasion compete: Armor Class is the HIGHER of
+ *      10 + Σ armour      and      10 + Dexterity + Σ evasion
+ * so a mixed outfit wastes pieces and a consistent one pays off. Shields, rings and other bonuses come on top of
+ * either. A full set of the same tier lands on the same Armor Class for both ways (17 · 18 · 20) at the Dexterity a
+ * hero of that tier has (+3 · +4 · +5).
  *
- * Inspired by action-RPG armour/evasion bases, but expressed in 5e terms so bounded accuracy holds:
- *  - every armour slot (body, head, hands, feet) carries an ARMOUR rating and an EVASION rating (half-AC units);
- *  - Armor Class = 10 + ⌊Σ armour / 2⌋ + Dexterity modifier, where Dexterity counts at most ⌊Σ evasion / 2⌋
- *    (and at most the body piece's 5e limit: light no limit, medium +2, heavy +0);
- *  - an empty slot (or a piece without ratings, e.g. a plain cap from an old save) counts as light: no armour,
- *    full evasion – so unarmoured stays 10 + Dex.
- * Light pieces trade armour for evasion, heavy pieces the reverse. Whatever the mix, the best result for a given
- * Dexterity lands at 17–18 – the same ceiling as SRD plate – so collecting and mixing pieces is a choice of style,
- * weight and stealth rather than raw power (see docs/game/ITEMIZATION_BALANCE.md §16).
- *
- * SRD body armours (Plate Armor, Leather Armor …) are complete suits: their SRD Armor Class already includes helmet,
- * gauntlets and greaves, so while one is worn the other pieces add only their modifiers, not their ratings.
+ * Older items keep working: their defence follows from the base item, else from the SRD armour class.
  */
 import type { ArmorType } from '../equipment.js';
 
 export type PieceSlot = 'body' | 'head' | 'hands' | 'feet';
 export const PIECE_SLOTS: PieceSlot[] = ['body', 'head', 'hands', 'feet'];
+export type DefenceKind = 'armour' | 'evasion' | 'es';
+export const DEFENCE_LABEL: Record<DefenceKind, string> = { armour: 'Armour', evasion: 'Evasion', es: 'Energy Shield' };
+export interface Defence { kind: DefenceKind; value: number }
 
-/** Armour / evasion ratings (half-AC units) per slot and weight class. */
-export const PIECE_RATINGS: Record<PieceSlot, Record<ArmorType, { armour: number; evasion: number }>> = {
-  body: { light: { armour: 2, evasion: 6 }, medium: { armour: 5, evasion: 2 }, heavy: { armour: 8, evasion: 0 } },
-  head: { light: { armour: 1, evasion: 2 }, medium: { armour: 2, evasion: 1 }, heavy: { armour: 3, evasion: 0 } },
-  hands: { light: { armour: 1, evasion: 2 }, medium: { armour: 2, evasion: 1 }, heavy: { armour: 3, evasion: 0 } },
-  feet: { light: { armour: 1, evasion: 2 }, medium: { armour: 2, evasion: 1 }, heavy: { armour: 3, evasion: 0 } },
+/** Value of a piece per tier (drops from item level 1 · 8 · 16). */
+export const PIECE_VALUES: Record<DefenceKind, Record<PieceSlot, [number, number, number]>> = {
+  armour: { body: [4, 5, 6], head: [1, 1, 2], hands: [1, 1, 1], feet: [1, 1, 1] },
+  evasion: { body: [1, 1, 2], head: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
+  es: { body: [4, 9, 16], head: [2, 4, 7], hands: [1, 3, 5], feet: [1, 3, 5] },
 };
-
-/** What an empty slot (or an unrated piece) counts as: no armour, light evasion. */
-export const EMPTY_RATING = (slot: PieceSlot) => ({ armour: 0, evasion: PIECE_RATINGS[slot].light.evasion });
-
-/** 5e Dexterity limit of the body piece's weight class. */
-export const BODY_DEX_LIMIT: Record<ArmorType, number> = { light: Infinity, medium: 2, heavy: 0 };
-
-export interface PieceInput {
-  slot: PieceSlot;
-  /** null = empty slot / unrated piece */
-  rating: { armour: number; evasion: number; type?: ArmorType } | null;
-  name?: string;
+export const tierOfDrop = (dropLevel = 1): 0 | 1 | 2 => (dropLevel >= 16 ? 2 : dropLevel >= 8 ? 1 : 0);
+export const kindOfType = (t: ArmorType | undefined): DefenceKind => (t === 'heavy' || t === 'medium' ? 'armour' : 'evasion');
+/** Medium pieces are a little weaker than heavy ones on the body, but need no Strength. */
+export function pieceDefence(slot: PieceSlot, type: ArmorType | 'arcane', dropLevel: number): Defence {
+  const kind: DefenceKind = type === 'arcane' ? 'es' : kindOfType(type), v = PIECE_VALUES[kind][slot][tierOfDrop(dropLevel)];
+  return { kind, value: type === 'medium' && slot === 'body' ? v - 1 : v };
 }
+/** A complete SRD suit as a body piece: helmet, gloves and boots add their part now. */
+export const suitDefence = (type: ArmorType | undefined, armorBase: number): Defence => (type === 'heavy'
+  ? { kind: 'armour', value: Math.max(2, armorBase - 12) } : { kind: type === 'medium' ? 'armour' : 'evasion', value: Math.max(1, armorBase - 10) });
 
-export interface PieceResult {
-  armour: number;
-  evasion: number;
-  /** Armor Class from armour (⌊Σ armour / 2⌋). */
-  acFromArmour: number;
-  /** Highest Dexterity modifier that still counts. */
-  dexLimit: number;
-  /** Overall feel of the worn mix (for display): light / medium / heavy. */
-  weightClass: ArmorType;
-}
-
-export function combinePieces(pieces: PieceInput[]): PieceResult {
-  let armour = 0;
-  let evasion = 0;
-  let body: ArmorType = 'light';
-  let heaviness = 0;
-  for (const slot of PIECE_SLOTS) {
-    const p = pieces.find((x) => x.slot === slot)?.rating ?? null;
-    const r = p ?? EMPTY_RATING(slot);
-    armour += r.armour;
-    evasion += r.evasion;
-    if (slot === 'body' && p?.type) body = p.type;
-    heaviness += (p?.type === 'heavy' ? 2 : p?.type === 'medium' ? 1 : 0) * (slot === 'body' ? 2 : 1);
+type EquipLike = { armorType?: ArmorType; armorBase?: number; armour?: number; evasion?: number; es?: number };
+/** The defence of a worn piece; `base` = the equipment of its base item (older copies follow it). */
+export function defenceOf(slot: PieceSlot, own: EquipLike | undefined, base?: EquipLike): Defence | null {
+  for (const e of [base, own]) {
+    if (!e) continue;
+    const set = (['armour', 'evasion', 'es'] as const).filter((k) => e[k] !== undefined);
+    if (set.length === 1) return { kind: set[0], value: e[set[0]]! };
   }
-  const dexLimit = Math.min(BODY_DEX_LIMIT[body], Math.floor(evasion / 2));
-  return { armour, evasion, acFromArmour: Math.floor(armour / 2), dexLimit, weightClass: heaviness >= 7 ? 'heavy' : heaviness >= 3 ? 'medium' : 'light' };
+  if (!own) return null;
+  if (own.armorBase) return suitDefence(own.armorType, own.armorBase);
+  return own.armour !== undefined || own.evasion !== undefined ? pieceDefence(slot, own.armorType ?? 'light', 1) : null;
 }
 
-/** Best Armor Class a piece mix gives at a Dexterity modifier (used in tests and the balance table). */
-export const pieceAc = (pieces: PieceInput[], dex: number) => {
-  const r = combinePieces(pieces);
-  return 10 + r.acFromArmour + Math.min(dex, r.dexLimit);
-};
+export interface PieceInput { slot: PieceSlot; name?: string; defence: Defence | null }
+export interface PieceResult { armour: number; evasion: number; es: number; /** Armor Class of each way */ byArmour: number; byEvasion: number; kind: 'armour' | 'evasion'; ac: number }
+export function combinePieces(pieces: PieceInput[], dex: number): PieceResult {
+  const sum = (k: DefenceKind) => pieces.reduce((n, p) => n + (p.defence?.kind === k ? p.defence.value : 0), 0);
+  const armour = sum('armour'), evasion = sum('evasion'), es = sum('es');
+  const byArmour = armour ? 10 + armour : 0, byEvasion = 10 + dex + evasion, kind = byArmour > byEvasion ? 'armour' : 'evasion';
+  return { armour, evasion, es, byArmour, byEvasion, kind, ac: Math.max(byArmour, byEvasion) };
+}

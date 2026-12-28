@@ -158,9 +158,9 @@ describe('API: battle actions', () => {
     // Next round, Sinna casts Burning Hands with a 2nd-level slot (upcast): the slot is spent on the server
     await toTurn(`npc-${goblin.id}`);
     await toTurn(`pc-${sinna}`);
-    const cast = await turn(scene.id, { action: 'cast', tokenId: sinna, spellId: 'bh', slotLevel: 2 }, 'hannah');
+    const cast = await turn(scene.id, { action: 'cast', tokenId: sinna, spellId: 'bh', slotLevel: 2, point: { x: goblin.x, y: goblin.y } }, 'hannah');
     expect(cast.status, JSON.stringify(cast.body)).toBe(200);
-    expect((cast.body as { message: string }).message).toMatch(/Burning Hands \(2nd-level slot, upcast\).*Dexterity save DC 13/);
+    expect((cast.body as { message: string }).message).toMatch(/Burning Hands \(2nd-level slot, upcast\).*DC 13 Dexterity save/);
     const slots = ((await request('hannah', 'sheet', undefined, { token: sinna })).body as SheetPayload).sheet.resources.map((r) => r.current);
     expect(slots).toEqual([2, 0]);
     expect((await turn(scene.id, { action: 'cast', tokenId: sinna, spellId: 'fb', slotLevel: 0, target: { kind: 'npc', id: goblin.id } }, 'hannah')).status).toBe(409); // action used

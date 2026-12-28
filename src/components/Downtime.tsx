@@ -9,10 +9,8 @@ import { api, type DowntimeStatus } from '../online/api';
 import type { GameApi } from '../state/gameApi';
 import type { SceneMap } from '../campaign/maps';
 import type { SceneDefinition } from '../server/scenes';
-import type { Item } from '../game/types';
 import { KEEPSAKES, KEEPSAKE_LABEL, type Keepsake } from '../game/downtime';
 import { useEditHistory } from '../state/editHistory';
-import { survivesWipe } from '../game/obelisk';
 
 const HexSceneEditor = lazy(() => import('./HexSceneEditor').then((m) => ({ default: m.HexSceneEditor })));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -22,32 +20,6 @@ export function useDowntime(trigger: unknown) {
   const load = useCallback(async () => { try { setStatus(await api.downtime()); } catch { /* shown elsewhere */ } }, []);
   useEffect(() => { void load(); }, [trigger, load]);
   return { status, load };
-}
-
-/** The character's pack and chest (move items between them). */
-function ChestCard({ game, tokenId, open, act }: { game: GameApi; tokenId: string; open: boolean; act: (input: Record<string, unknown>) => Promise<void> }) {
-  const t = game.view.tokens.find((x) => x.id === tokenId);
-  const d = t?.details;
-  if (!t || !d) return null;
-  const worn = new Set(Object.values(d.equipment?.slots ?? {}).filter(Boolean) as string[]);
-  const pack = d.inventory ?? [], chest = d.stash ?? [];
-  const row = (i: Item, where: 'pack' | 'chest') => (
-    <li key={i.id} className="flex items-center gap-2 rounded border border-ink-700 bg-ink-900/60 px-2 py-1">
-      <span className="min-w-0 flex-1 truncate">{i.quantity > 1 ? `${i.quantity}× ` : ''}{i.name}{worn.has(i.id) && <span className="ml-1.5 text-[10px] uppercase tracking-wider text-gold-300">worn</span>}</span>
-      <button type="button" className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={!open} onClick={() => void act({ action: where === 'pack' ? 'stashPut' : 'stashTake', tokenId, itemId: i.id })}>{where === 'pack' ? '→ Chest' : '→ Pack'}</button>
-    </li>
-  );
-  return (
-    <section className="panel space-y-2 p-3" data-testid="chest-card">
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="panel-title">{t.name} · Pack and chest</p>
-        <button type="button" className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={!open || !pack.some((i) => !worn.has(i.id))} onClick={() => void act({ action: 'stashUnworn', tokenId })}>Store everything not worn</button></div>
-      {!open && <p className="text-xs text-marble-500">Your chest stays at camp or at home – it opens during downtime.</p>}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div><p className="label mb-1">Carried ({pack.length})</p><ul className="max-h-64 space-y-1 overflow-y-auto text-xs">{pack.map((i) => row(i, 'pack'))}</ul></div>
-        <div><p className="label mb-1">Chest ({chest.length})</p><ul className="max-h-64 space-y-1 overflow-y-auto text-xs">{chest.length ? chest.map((i) => row(i, 'chest')) : <li className="text-marble-500">Empty.</li>}</ul></div>
-      </div>
-    </section>
-  );
 }
 
 /** The terrain editor for the player's own hideout. */
@@ -72,7 +44,7 @@ function HideoutEditor({ map: start, onClose, onSaved }: { map: SceneMap; onClos
     </div>, document.body);
 }
 
-export function DowntimePlayer({ game, characters }: { game: GameApi; characters: string[] }) {
+export function DowntimePlayer({ game, openChest }: { game: GameApi; openChest: () => void }) {
   const { status, load } = useDowntime(game.view);
   const [note, setNote] = useState('');
   const [editing, setEditing] = useState(false);
@@ -110,44 +82,13 @@ export function DowntimePlayer({ game, characters }: { game: GameApi; characters
           <button key={k} type="button" aria-pressed={keep.has(k)} className={`chip ${keep.has(k) ? 'border-gold-400 text-gold-100' : 'text-marble-400'}`} onClick={() => void act({ action: 'keep', keep: keep.has(k) ? [...keep].filter((x) => x !== k) : [...keep, k] })}>{keep.has(k) ? '✓ ' : ''}{KEEPSAKE_LABEL[k]}</button>
         ))}</div>}
       </section>
-      {characters.map((id) => <ChestCard key={id} game={game} tokenId={id} open={open} act={act} />)}
+      <section className="panel flex flex-wrap items-center gap-3 p-3">
+        <button type="button" className="btn btn-gold px-4 py-1.5" disabled={!open} onClick={openChest} data-testid="open-chest">🧰 Open your chest</button>
+        <span className="text-xs text-marble-500">{open ? 'On the map too: click the chest that stands at your camp or hideout.' : 'Your chest stays at camp or at home – it opens during downtime.'}</span>
+      </section>
       {editing && h?.map ? <HideoutEditor map={h.map as SceneMap} onClose={() => setEditing(false)} onSaved={(m) => { setNote(m); void load(); }} /> : null}
     </div>
   );
-}
-
-/** Before the Obelisk: what is at risk (everything carried), with a way to leave things in the chest. */
-export function ObeliskRiskDialog({ game, tokenId, onEnter, onCancel }: { game: GameApi; tokenId: string; onEnter: () => void; onCancel: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
-  const t = game.view.tokens.find((x) => x.id === tokenId);
-  const d = t?.details;
-  const worn = new Set(Object.values(d?.equipment?.slots ?? {}).filter(Boolean) as string[]);
-  const pack = d?.inventory ?? [];
-  const risk = pack.filter((i) => !survivesWipe(i)), safe = pack.filter((i) => survivesWipe(i));
-  const act = async (input: Record<string, unknown>) => { setBusy(true); setNote(''); try { await api.downtimeAction(input); game.online?.refresh(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
-  return createPortal(
-    <div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Before the Obelisk" data-testid="obelisk-risk">
-      <div className="obelisk-result panel w-full max-w-lg space-y-3 p-5">
-        <h2 className="font-display text-xl text-gold-200">Before you enter</h2>
-        <p className="text-sm text-marble-300">If you fall in the Obelisk, everything you carry is lost. Leave what you cannot risk in your chest. Quest items and the Cube are always safe.</p>
-        {note && <p role="alert" className="text-sm text-blood-300">{note}</p>}
-        <ul className="max-h-72 space-y-1 overflow-y-auto text-xs">
-          {risk.length ? risk.map((i) => (
-            <li key={i.id} className="flex items-center gap-2 rounded border border-blood-700/40 bg-blood-900/10 px-2 py-1">
-              <span className="min-w-0 flex-1 truncate">{i.quantity > 1 ? `${i.quantity}× ` : ''}{i.name}{worn.has(i.id) && <span className="ml-1.5 text-[10px] uppercase tracking-wider text-gold-300">worn</span>}</span>
-              <button type="button" className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={busy} onClick={() => void act({ action: 'stashPut', tokenId, itemId: i.id })}>→ Chest</button>
-            </li>
-          )) : <li className="text-marble-400">Nothing at risk.</li>}
-          {safe.map((i) => <li key={i.id} className="px-2 text-marble-500">✓ {i.name} (safe)</li>)}
-        </ul>
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn btn-ghost" disabled={busy || !risk.some((i) => !worn.has(i.id))} onClick={() => void act({ action: 'stashUnworn', tokenId })}>Store everything not worn</button>
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn btn-gold" disabled={busy} onClick={onEnter} data-testid="obelisk-risk-enter">Enter the Obelisk</button>
-        </div>
-      </div>
-    </div>, document.body);
 }
 
 /** The GM's downtime controls. */

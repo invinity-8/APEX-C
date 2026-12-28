@@ -7,6 +7,7 @@ import type { EffectMods } from './combatEffects.js';
 import type { ConditionId } from './combatEffects.js';
 import type { AbilityKey } from './bestiary.js';
 import type { SheetSpell } from './sheet.js';
+import { MORE_EFFECTS, spellKey } from './spellBook.js';
 
 export type Targeting = 'enemy' | 'ally' | 'self' | 'point' | 'none';
 
@@ -29,12 +30,22 @@ export interface SpellEffectDef {
   removes?: ConditionId[];
   /** The effect sits on the TARGET but works for the caster (Hunter's Mark: +1d6 on the caster's hits). */
   mark?: string;
+  // ---- APEX 3.4 (spellBook.ts)
+  /** While it runs, casting it again costs no slot (Spiritual Weapon, Moonbeam …). */ repeat?: boolean;
+  /** The caster heals half of the damage (Vampiric Touch). */ drain?: boolean;
+  /** Feet the caster may leap to a point it sees. */ teleport?: number;
+  /** Hit points of creatures it can overcome, weakest first (Sleep). */ pool?: string; poolPerSlot?: string;
+  /** Works only on creatures with at most this many hit points; `slays`: they die. */ hpAtMost?: number; slays?: boolean;
+  /** Ends spells on the target. */ dispels?: boolean;
+  /** Brings a fallen creature back with this many hit points. */ revives?: number;
+  /** Fixed healing. */ healFlat?: number; healFlatPerSlot?: number;
+  /** The caster sheds light. */ light?: boolean;
 }
 
 const T = (d: SpellEffectDef) => d;
 export const SPELL_EFFECTS: Record<string, SpellEffectDef> = {
-  'bless': T({ targeting: 'ally', targets: 3, perSlot: 1, effect: { key: 'bless', name: 'Blessed', mods: { toHitDie: '1d4' } } }),
-  'bane': T({ targeting: 'enemy', targets: 3, perSlot: 1, save: 'cha', effect: { key: 'bane', name: 'Baned', mods: { toHitDie: '-1d4' } } }),
+  'bless': T({ targeting: 'ally', targets: 3, perSlot: 1, effect: { key: 'bless', name: 'Blessed', mods: { toHitDie: '1d4', saveDie: '1d4' } } }),
+  'bane': T({ targeting: 'enemy', targets: 3, perSlot: 1, save: 'cha', effect: { key: 'bane', name: 'Baned', mods: { toHitDie: '-1d4', saveDie: '-1d4' } } }),
   'shield of faith': T({ targeting: 'ally', targets: 1, effect: { key: 'shield-of-faith', name: 'Shield of Faith', mods: { ac: 2 } } }),
   'shield': T({ targeting: 'self', effect: { key: 'shield', name: 'Shield', mods: { ac: 5 }, untilStartOfCaster: true } }),
   "hunter's mark": T({ targeting: 'enemy', targets: 1, mark: '1d6', effect: { key: 'hunters-mark', name: "Hunter's Mark", mods: { markDamage: '1d6' } } }),
@@ -74,7 +85,7 @@ export const SPELL_EFFECTS: Record<string, SpellEffectDef> = {
   'eldritch blast': T({ targeting: 'enemy', projectiles: { base: 1, byLevel: [[5, 2], [11, 3], [17, 4]], damage: '1d10', label: 'beam' } }),
 };
 
-export const spellEffectOf = (spell: Pick<SheetSpell, 'name'>) => SPELL_EFFECTS[spell.name.trim().toLowerCase().replace(/'/g, '’').replace('hunter’s', "hunter's")] ?? SPELL_EFFECTS[spell.name.trim().toLowerCase()];
+export const spellEffectOf = (spell: Pick<SheetSpell, 'name'>): SpellEffectDef | undefined => SPELL_EFFECTS[spell.name.trim().toLowerCase().replace(/'/g, '’').replace('hunter’s', "hunter's")] ?? SPELL_EFFECTS[spell.name.trim().toLowerCase()] ?? MORE_EFFECTS[spellKey(spell.name)];
 
 /** Number of targets / projectiles at a slot level. */
 export function spellCount(def: SpellEffectDef, spellLevel: number, slotLevel: number, characterLevel: number): number {

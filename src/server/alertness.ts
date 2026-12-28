@@ -19,7 +19,7 @@ import { distance, hexKey, parseKey, type Axial, type HexKey } from '../game/hex
 import { pushFx } from '../game/sceneFx.js';
 import { npcPassivePerception, npcStealth, pcPassivePerception, pcStealth } from '../game/perception.js';
 import { LIMIT, WARY, attention, hears, nearness, nextLevel, rimOf, soundOf, temperOf, type Heard, type HeardView, type SceneAlert, type Temper } from '../game/alertness.js';
-import { clockFor, sheetOf } from './sceneLocal.js';
+import { clockFor, gearOf } from './sceneLocal.js';
 import { sceneContext } from './sceneRuntime.js';
 import { aiProfileOf, battleFigures, mutate, personalityFor, startFight, type Scene } from './sceneTurns.js';
 
@@ -55,7 +55,7 @@ export async function afterMove(user: AuthUser, repo: Repo, scene: Scene, map: S
     let gain = 0, at: Axial | null = null;
     for (const f of movers) {
       const actor = `pc-${f.id}`, hidden = hiddenOf(state, scene.id, actor), ways = mover.kind === 'pc' ? path : [hexAt(map, f)];
-      const bonus = hidden ? pcStealth(await sheetOf(ctx, f.id)) : 0;
+      const bonus = hidden ? pcStealth(await gearOf(ctx, f.id)) : 0;
       const r = attention(map, lighting, { at: hexAt(map, e), altFt: alt(`npc-${e.id}`), passive: npcPassivePerception(state, e), darkvisionFt: e.darkvisionFt }, { path: ways, altFt: alt(actor), sneak: hidden ? { total: hidden.value ?? 0, check: d20() + bonus } : null, lit: torchesOf(state, scene.id).includes(f.id) });
       if (r.gain > gain) { gain = r.gain; at = ways[ways.length - 1]; }
     }
@@ -68,7 +68,7 @@ export async function afterMove(user: AuthUser, repo: Repo, scene: Scene, map: S
   // 2. what the characters hear of enemies they do not see
   let heard = (alert.heard ?? []).filter((h) => list.some((e) => e.id === h.from));
   for (const f of mover.kind === 'pc' ? movers : pcs) {
-    const passive = pcPassivePerception(await sheetOf(ctx, f.id)), own = hexAt(map, f);
+    const passive = pcPassivePerception(await gearOf(ctx, f.id)), own = hexAt(map, f);
     const from = mover.kind === 'pc' ? list : list.filter((e) => e.id === mover.id);
     heard = heard.filter((h) => h.by !== f.id || (mover.kind === 'npc' && h.from !== mover.id));
     heard.push(...listen(state, scene.id, map, f.id, own, passive, from, sees));

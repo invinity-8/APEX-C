@@ -2,6 +2,8 @@
  * Scene-local view and movement rules (server only). Shared by the player snapshot, the GM focus and
  * scene movement so that what a player sees and what the server accepts always agree.
  */
+import { gearSheet } from '../game/gearSheet.js';
+import { itemRulesOf } from '../game/items/rules.js';
 import { npcPassivePerception } from '../game/perception.js';
 import { gearLook } from '../game/gearLook.js';
 import { wornItems } from '../game/equipment.js';
@@ -77,7 +79,7 @@ export function figuresFor(state: GameState, sceneId: string, map: SceneMap, pcs
     out.push({ id: `pc-${p.tokenId}`, kind: 'pc', tokenId: p.tokenId, name: t.name, color: t.color, x: p.x, y: p.y, condition: 'healthy', torch: torches.has(p.tokenId), ...(look ? { look } : {}), ...fx(`pc-${p.tokenId}`) });
   }
   for (const e of enemiesOf(state, sceneId)) {
-    if (!seen(e) || !noticed(`npc-${e.id}`, e.side === 'ally' ? 'party' : 'enemy')) continue;
+    if (e.escaped || !seen(e) || !noticed(`npc-${e.id}`, e.side === 'ally' ? 'party' : 'enemy')) continue;
     const block = statBlock(state, e.templateId);
     out.push({ ...fx(`npc-${e.id}`), id: e.id, kind: 'enemy', side: e.side ?? 'enemy', ...(e.elite ? { elite: true } : {}), ...(block ? { size: block.size, build: buildOf(`${block.type} ${block.name}`, e.flyFt), ...(e.look ?? block.look ? { look: e.look ?? block.look } : { breed: `${block.name} ${block.type}`.slice(0, 60), ...(block.creature ? { creature: block.creature } : {}) }) } : {}), ...((e.sex ?? block?.sex) ? { sex: e.sex ?? block?.sex } : {}), ...(e.seed ? { seed: e.seed } : {}), ...(e.morale?.surrendered ? { morale: 'surrendered' as const } : e.morale?.broken ? { morale: 'broken' as const } : gm && (e.morale?.fatigue ?? 0) > 0 ? { morale: 'shaken' as const } : {}), reachFt: npcReach(e), ...(enemyCarriesLight(e, block?.type) ? { torch: true } : {}), perception: npcPassivePerception(state, e), ...((e.darkvisionFt ?? block?.darkvisionFt) ? { darkvisionFt: e.darkvisionFt ?? block?.darkvisionFt } : {}), name: e.name, color: e.color, icon: e.icon, x: e.x, y: e.y, condition: condition(e.hp, e.maxHp), ...(gm ? { hp: e.hp, maxHp: e.maxHp, ac: e.ac, ...(e.tempHp ? { tempHp: e.tempHp } : {}) } : {}) });
   }
@@ -108,6 +110,8 @@ export interface ViewerMovement {
 }
 
 export const sheetOf = async (ctx: SceneViewContext, tokenId: string) => (await ctx.loadSheet(tokenId)) ?? emptySheet();
+/** APEX 3.4 – the sheet with everything the worn gear adds (for rolling, never for saving). */
+export const gearOf = async (ctx: SceneViewContext, tokenId: string) => gearSheet(await sheetOf(ctx, tokenId), ctx.state?.tokens[tokenId], ctx.state ? itemRulesOf(ctx.state) : undefined);
 
 /** Darkvision from the character sheet ("Vision / senses": "Darkvision 60 ft."). */
 export function sheetDarkvision(sheet: CharacterSheet): number {

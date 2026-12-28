@@ -147,13 +147,11 @@ export function PlayerJournal({ sceneReference }: { sceneReference?: { id:string
   const sharingLabel = { private: '🔒 private', gm: '👁 shared with the GM', party: '👥 shared with the party' } as const;
   return <section className="journal-book" aria-label="Campaign journal" data-testid="journal-book">
     <header className="journal-book-bar">
-      <h3>📖 Campaign Journal</h3>
-      <span className="journal-book-hint">Personal notes stay private unless you share them. Save before changing tabs.</span>
+      <h3>Notes</h3>
       <span className="journal-book-actions">
-        <button type="button" disabled={busy} onClick={() => open()}>✒ New entry</button>
-        <button type="button" disabled={busy} onClick={() => open(undefined, 'People')}>👤 New person</button>
-        <button type="button" disabled={busy} onClick={() => open(undefined, 'Places')}>🏰 New place</button>
-        <button type="button" disabled={busy} onClick={() => void download()} title="Export personal journal (.md)">⤓ Export (.md)</button>
+        <button type="button" disabled={busy} onClick={() => open()}>✒ New note</button>
+        <button type="button" disabled={busy} onClick={() => open(undefined, 'People')}>👤 Person</button>
+        <button type="button" disabled={busy} onClick={() => open(undefined, 'Places')}>🏰 Place</button>
       </span>
     </header>
     {(error || notice) && <div className="journal-book-messages">{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</div>}
@@ -171,6 +169,7 @@ export function PlayerJournal({ sceneReference }: { sceneReference?: { id:string
           <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(o => !o)} title="More filters">⋯</button>
         </div>
         {filtersOpen && <div className="journal-filters">
+          <button type="button" className="journal-link" disabled={busy} onClick={() => void download()} title="Export personal journal (.md)">⤓ Export (.md)</button>
           <label>Category filter <input list={categoryList+'-filter'} placeholder="All categories" maxLength={80} value={category} onChange={e=>setCategory(e.target.value)} /></label><datalist id={categoryList+'-filter'}>{[...new Set([...categories,...entries.map(e=>e.category)])].map(c=><option key={c} value={c}/>)}</datalist>
           <label>Tag filter <input maxLength={40} value={tag} onChange={e=>setTag(e.target.value)} /></label>
           <label>Sort <select value={sort} onChange={e=>setSort(e.target.value as 'newest'|'oldest')}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
@@ -202,14 +201,16 @@ export function PlayerJournal({ sceneReference }: { sceneReference?: { id:string
           <fieldset disabled={busy || readOnly}>
             <input className="journal-title-input" aria-label="Title" placeholder="Title of the page" required maxLength={200} value={draft.title} onChange={e => change({ title: e.target.value })} />
             <div className="journal-write-meta">
+              <label>Visibility <select value={draft.sharing} onChange={e => change({ sharing: e.target.value as JournalDraft['sharing'] })}><option value="private">Private</option><option value="gm">Shared with GM</option><option value="party">Shared with party</option></select></label>
+              <details className="journal-more"><summary>Chapter, date, tags, links …</summary><div className="journal-write-meta">
               <label>Category <input required list={categoryList} maxLength={80} value={draft.category} onChange={e => change({ category:e.target.value })} /></label><datalist id={categoryList}>{categories.map(c=><option key={c} value={c}/>)}</datalist>
               <label>In-game date <input maxLength={120} value={draft.game_date} onChange={e => change({ game_date: e.target.value })} /></label>
               <label>Tags (comma separated) <input value={draft.tags.join(', ')} onChange={e => change({ tags: e.target.value.split(',').map(t => t.trim()).slice(0, 20) })} /></label>
               <label>Scene reference <select value={draft.scene_id ?? ''} onChange={e=>change({scene_id:e.target.value||null})}><option value="">No scene</option>{sceneReference && <option value={sceneReference.id}>{sceneReference.name}</option>}{draft.scene_id && draft.scene_id!==sceneReference?.id && <option value={draft.scene_id}>Previously recorded scene</option>}</select></label>
-              <label>Visibility <select value={draft.sharing} onChange={e => change({ sharing: e.target.value as JournalDraft['sharing'] })}><option value="private">Private</option><option value="gm">Shared with GM</option><option value="party">Shared with party</option></select></label>
               <label className="journal-check"><input type="checkbox" checked={draft.pinned} onChange={e => change({ pinned: e.target.checked })} /> Pin entry</label>
             </div>
-            <div className="journal-insert"><select aria-label="Link a person or place" value={selectedReference} onChange={e => setSelectedReference(e.target.value)}><option value="">Link a person or place…</option>{referenceEntries.map(entry => <option key={entry.id} value={entry.id}>{entry.category}: {entry.title}</option>)}</select><button type="button" disabled={!selectedReference || busy} onClick={insertReference}>Insert link at cursor</button></div>
+            <div className="journal-insert"><select aria-label="Link a person or place" value={selectedReference} onChange={e => setSelectedReference(e.target.value)}><option value="">Link a person or place…</option>{referenceEntries.map(entry => <option key={entry.id} value={entry.id}>{entry.category}: {entry.title}</option>)}</select><button type="button" disabled={!selectedReference || busy} onClick={insertReference}>Insert link at cursor</button></div></details>
+            </div>
             <textarea id={writingId} aria-label="Notes (Markdown)" className="journal-writing" placeholder="Write here… (Markdown: # heading, **bold**, - list)" required maxLength={100000} value={draft.body} onChange={e => change({ body: e.target.value })} />
             <div className="journal-write-foot">
               <label>Image attachment <input type="file" accept="image/png,image/jpeg,image/webp" disabled={editing.version===0} onChange={e=>{ void upload(e.target.files?.[0]); e.target.value=''; }} /></label>

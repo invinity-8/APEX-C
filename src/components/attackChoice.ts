@@ -12,7 +12,8 @@ import { lineOfSight, sightRules } from '../campaign/hexVision';
 import { attackMods, flanks } from '../game/combatEffects';
 import { distance } from '../game/hex';
 import { parseBonus, parseDamage, parseRangeFt } from '../game/sceneCombat';
-import { spellRangeFt } from '../game/sceneActions';
+import { damageRange } from '../game/potions';
+import { characterLevel, planSpell, spellRangeFt } from '../game/sceneActions';
 import { supportive } from '../game/spellEffects';
 import { heavyForSmall, weaponUse } from '../game/weaponRules';
 import { parseArea } from '../campaign/hexArea';
@@ -26,6 +27,7 @@ export interface AttackChoice {
   /** Walk here first (melee). */
   walk?: { x: number; y: number; cost: number };
   edge: 'adv' | 'dis' | null; reasons: string[]; cover: 0 | 2 | 5; coverWhy: string; score: number;
+  /** APEX 3.4 – “4–11 damage (avg 7.5)” */ hurt: string;
 }
 export const sameStandard = (a: Standard | null | undefined, b: Standard | null | undefined) => !!a && !!b && a.k === b.k && (a.k === 'attack' ? a.i === (b as { i: number }).i : a.id === (b as { id: string }).id);
 
@@ -68,26 +70,27 @@ export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
   };
   const chance = (bonus: number, cover: number, edge: AttackChoice['edge']) => { const p = Math.max(0.05, Math.min(0.95, (21 + bonus - 14 - cover) / 20)); return edge === 'adv' ? 1 - (1 - p) ** 2 : edge === 'dis' ? p * p : p; };
   const list: AttackChoice[] = [];
-  const add = (key: string, what: Standard, icon: string, name: string, bonus: number, avg: number, r: { reachFt: number; rangeFt?: number; longRangeFt?: number }, heavy = false) => {
+  const add = (key: string, what: Standard, icon: string, name: string, bonus: number, avg: number, r: { reachFt: number; rangeFt?: number; longRangeFt?: number }, heavy = false, hurt = '') => {
     const far = distance(hexAt(map, i.pos), hexAt(map, f)) * 5, max = r.longRangeFt ?? r.rangeFt ?? r.reachFt;
     const seen = far <= 5 || lineOfSight(hexAt(map, i.pos), hexAt(map, f), sight.blocks, sight.height);
     let walk: AttackChoice['walk'], ok = far <= max && seen, why = ok ? undefined : far > max ? `${far} ft away` : 'no line of sight';
     if (!ok && !r.rangeFt) { const w = i.approach(r.reachFt); if (w) { walk = w; ok = true; why = undefined; } else why = 'too far to walk up'; }
     const j = judge(walk ?? i.pos, !r.rangeFt, r.rangeFt, heavy);
-    list.push({ key, what, icon, name, ok, why, walk, edge: j.edge, reasons: j.reasons, cover: j.cover, coverWhy: j.coverWhy, score: (ok ? 100 : 0) + chance(bonus, j.cover, j.edge) * avg - (walk ? 0.5 : 0) });
+    list.push({ key, what, icon, name, ok, why, walk, edge: j.edge, reasons: j.reasons, cover: j.cover, coverWhy: j.coverWhy, hurt, score: (ok ? 100 : 0) + chance(bonus, j.cover, j.edge) * avg - (walk ? 0.5 : 0) });
   };
   i.attacks.forEach((a, index) => {
     const r = parseRangeFt(`${a.range} ${a.notes}`), d = parseDamage(a.damage);
     const itemId = (a as { itemId?: string }).itemId;
     const heavy = !!i.token && heavyForSmall(weaponUse(i.token, itemId, a.name), i.sheet);
     const off = /-other$/.test(a.id); // the other weapon set: possible, but not what one means by "attack"
-    add(`a${index}`, { k: 'attack', i: index }, /\(throw\)/i.test(a.name) ? '🎯' : r.rangeFt ? '🏹' : '🗡️', a.name.replace(' (equipped)', ''), parseBonus(a.bonus) ?? 0, d ? (d.count * (d.sides + 1)) / 2 + d.mod - (off ? 3 : 0) : 1, r, heavy);
+    add(`a${index}`, { k: 'attack', i: index }, /\(throw\)/i.test(a.name) ? '🎯' : r.rangeFt ? '🏹' : '🗡️', a.name.replace(' (equipped)', ''), parseBonus(a.bonus) ?? 0, d ? (d.count * (d.sides + 1)) / 2 + d.mod - (off ? 3 : 0) : 1, r, heavy, damageRange(a.damage));
   });
   if (!i.sheet?.wildShape) for (const s of i.sheet?.spells ?? []) {
     if (s.level !== 0 || supportive(s) || parseArea(`${s.range} ${s.description}`) || !/spell attack|saving throw|\bdamage\b/i.test(s.description)) continue;
-    const dice = /(\d{1,2})d(\d{1,3})/.exec(s.description);
+    const plan = planSpell(i.sheet!, s.id, 0, characterLevel(i.sheet!)), text = 'error' in plan ? '' : plan.damage ?? '';
+    const dice = /(\d{1,2})d(\d{1,3})/.exec(text || s.description);
     const rangeFt = spellRangeFt(s.range) ?? 5, touch = rangeFt <= 5;
-    add(`s${s.id}`, { k: 'spell', id: s.id }, '✨', s.name, 5, dice ? (Number(dice[1]) * (Number(dice[2]) + 1)) / 2 : 2, touch ? { reachFt: 5 } : { reachFt: 5, rangeFt });
+    add(`s${s.id}`, { k: 'spell', id: s.id }, '✨', s.name, 5, dice ? (Number(dice[1]) * (Number(dice[2]) + 1)) / 2 : 2, touch ? { reachFt: 5 } : { reachFt: 5, rangeFt }, false, damageRange(text));
     // a saving throw instead of an attack roll: advantage, disadvantage and cover of the attack do not matter
     if (!/spell attack/i.test(s.description)) Object.assign(list[list.length - 1], { edge: null, reasons: ['saving throw'], cover: 0, coverWhy: '' });
   }

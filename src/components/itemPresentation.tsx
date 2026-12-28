@@ -35,7 +35,7 @@ export const RARITY_STYLE: Record<Rarity, { label: string; color: string; border
   normal: { label: 'Normal', color: '#c8c3b8', border: 'rgba(200,195,184,.45)' },
   magic: { label: 'Magic', color: '#7da2ff', border: 'rgba(125,162,255,.6)' },
   rare: { label: 'Rare', color: '#e3c25b', border: 'rgba(227,194,91,.7)' },
-  unique: { label: 'Unique', color: '#c9733a', border: 'rgba(201,115,58,.7)' },
+  unique: { label: 'Unique', color: '#b0713f', border: 'rgba(160,98,50,.85)' },
 };
 
 /** Item name with rarity colour AND a text label (never colour alone). */
