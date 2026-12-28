@@ -39,7 +39,7 @@ describe('last seen figures', () => {
 
 describe('smart tiles', () => {
   it('a path through a wall is a door, over water a bridge – and the other way round', () => {
-    expect([smartTile('wall', 'dirt'), smartTile('citywall', 'cobbles'), smartTile('deep', 'dirt'), smartTile('dirt', 'wall'), smartTile('grass', 'wall'), smartTile('door', 'dirt'), smartTile('fence', 'dirt')]).toEqual(['door', 'gate', 'bridge', 'door', 'wall', 'door', 'dirt']);
+    expect([smartTile('wall', 'dirt'), smartTile('citywall', 'cobbles'), smartTile('deep', 'dirt'), smartTile('dirt', 'wall'), smartTile('grass', 'wall'), smartTile('door', 'dirt'), smartTile('fence', 'dirt')]).toEqual(['door', 'gate', 'bridge', 'door', 'wall', 'door', 'fencegate']);
   });
   it('the door knows the line of its wall, the bridge the way', () => {
     let d = hex;

@@ -11,6 +11,7 @@
  *    size (tiny … gargantuan), coloured by the creature;
  *  - a compact label (name, life bar, effect icons) floats above each figure.
  */
+import { TILES32 } from '../../campaign/tiles32';
 import type { Mover } from './figureRig';
 import type { RigFigure } from './rigHero';
 import * as THREE from 'three';
@@ -352,7 +353,9 @@ function webTexture(): THREE.Texture {
 
 const texCache = new Map<string, THREE.Texture>();
 /** Texture family of a tile's top surface. */
-export const surfaceOf = (id: string): string => (['stone', 'cavefloor', 'citywall', 'tower', 'hearth', 'forge', 'sarcophagus', 'bones', 'cage', 'throne'].includes(id) ? 'flag' : ['wood', 'bridge', 'pier', 'counter', 'bookshelf', 'chest', 'weaponrack', 'barn', 'cottage'].includes(id) ? 'planks' : ['cobbles', 'townhouse', 'timberhouse', 'shop', 'gate', 'stall', 'fountain', 'lamppost', 'bench', 'planter', 'grate', 'banner', 'well'].includes(id) ? 'cobbles' : id === 'marble' ? 'marble' : id === 'carpet' ? 'carpet' : ['sand', 'snow', 'ice'].includes(id) ? 'smooth' : ['dirt', 'mud', 'rubble', 'veggies', 'cart', 'woodpile', 'haystack', 'wheat', 'windmill', 'signpost', 'trough'].includes(id) ? 'earth' : 'grass');
+const FILL32: Record<string, string> = { '#8a5f36': 'planks', '#8d8a83': 'flag', '#5a544c': 'cave', '#8a8580': 'cobbles', '#8a6f4a': 'earth', '#6a5236': 'earth', '#d6bd85': 'smooth', '#c9b178': 'smooth', '#6a5a3a': 'earth', '#6a3a4a': 'planks', '#7a5a3a': 'earth', '#8f8a78': 'earth', '#4a3a5e': 'flag', '#77736c': 'grass', '#5f7a45': 'grass' };
+const SURF32 = new Map(TILES32.map((t) => [t[0], FILL32[t[4]] ?? 'grass']));
+export const surfaceOf = (id: string): string => SURF32.get(id) ?? (['cavefloor', 'rubble', 'rocks'].includes(id) ? 'cave' : ['stone', 'citywall', 'tower', 'hearth', 'forge', 'sarcophagus', 'bones', 'cage', 'throne'].includes(id) ? 'flag' : ['wood', 'bridge', 'pier', 'counter', 'bookshelf', 'chest', 'weaponrack', 'barn', 'cottage'].includes(id) ? 'planks' : ['cobbles', 'townhouse', 'timberhouse', 'shop', 'gate', 'stall', 'fountain', 'lamppost', 'bench', 'planter', 'grate', 'banner', 'well'].includes(id) ? 'cobbles' : id === 'marble' ? 'marble' : id === 'carpet' ? 'carpet' : ['sand', 'snow', 'ice'].includes(id) ? 'smooth' : ['dirt', 'mud', 'rubble', 'veggies', 'cart', 'woodpile', 'haystack', 'wheat', 'windmill', 'signpost', 'trough'].includes(id) ? 'earth' : 'grass');
 export function surfaceTexture(kind: string): THREE.Texture {
   const hit = texCache.get(kind);
   if (hit) return hit;
@@ -365,9 +368,14 @@ export function surfaceTexture(kind: string): THREE.Texture {
   /** Broad soft patches, lighter and darker, that wrap round the edges. */
   const soft = (n: number, r0: number, r1: number, dark: number, light: number) => { for (let i = 0; i < n; i++) { const x = rnd() * 256, y = rnd() * 256, r = r0 + rnd() * (r1 - r0), up = rnd() > 0.5, a = rnd() * (up ? light : dark); for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) { const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); const c = up ? '255,255,250' : '90,90,90'; gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`); g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); } } };
   if (kind === 'flag') {
-    for (let y = 0; y < 256; y += 64) for (let x = (y / 64) % 2 ? -32 : 0; x < 256; x += 64) { const v = 205 + Math.floor(rnd() * 40); g.fillStyle = `rgb(${v},${v},${v - 4})`; g.fillRect(x + 3, y + 3, 58, 58); }
-    g.strokeStyle = 'rgba(70,70,70,0.6)'; g.lineWidth = 3; for (let y = 0; y <= 256; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
-    speckle(900, 0.4);
+    // laid flagstones: rows of different heights, slabs of different lengths, worn edges
+    g.fillStyle = '#8f8b83'; g.fillRect(0, 0, 256, 256);
+    for (let y = 0, r = 0; y < 256; r++) { const h = [46, 38, 52, 40, 44, 36][r % 6], hh = Math.min(h, 256 - y); let x = -((r * 37) % 60); while (x < 256) { const w = 44 + rnd() * 44, v = 214 + rnd() * 36, u = rnd() * 9; for (const ox of [0, 256]) { g.fillStyle = `rgb(${v},${v - u * 0.4},${v - u})`; g.beginPath(); g.roundRect(x + ox + 1.6, y + 1.6, w - 3.2, hh - 3.2, 5); g.fill(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x + ox + 5, y + 2.6); g.lineTo(x + ox + w - 6, y + 2.6); g.stroke(); } x += w; } y += hh; }
+    soft(40, 14, 50, 0.16, 0.14); speckle(700, 0.25);
+  } else if (kind === 'cave') {
+    soft(90, 14, 56, 0.24, 0.2);
+    for (let i = 0; i < 26; i++) { let x = rnd() * 256, y = rnd() * 256; g.strokeStyle = `rgba(60,56,50,${0.2 + rnd() * 0.25})`; g.lineWidth = 1 + rnd() * 1.6; g.beginPath(); g.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (rnd() - 0.5) * 34; y += (rnd() - 0.5) * 34; g.lineTo(x, y); } g.stroke(); }
+    for (let i = 0; i < 60; i++) { const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 4; g.fillStyle = 'rgba(50,46,40,.35)'; g.beginPath(); g.ellipse(x + 1, y + 1.5, r * 1.2, r, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(250,248,242,.5)'; g.beginPath(); g.ellipse(x, y, r * 1.1, r * 0.8, 0, 0, 7); g.fill(); }
   } else if (kind === 'planks') {
     for (let x = 0; x < 256; x += 32) { const v = 190 + Math.floor(rnd() * 50); g.fillStyle = `rgb(${v},${v - 10},${v - 25})`; g.fillRect(x + 1, 0, 30, 256); g.fillStyle = 'rgba(60,40,20,0.5)'; g.fillRect(x, 0, 2, 256); g.fillRect(x, Math.floor(rnd() * 256), 32, 2); }
     for (let i = 0; i < 120; i++) { g.strokeStyle = `rgba(90,60,30,${0.15 + rnd() * 0.15})`; g.beginPath(); const x = rnd() * 256; g.moveTo(x, 0); g.lineTo(x + (rnd() - 0.5) * 6, 256); g.stroke(); }

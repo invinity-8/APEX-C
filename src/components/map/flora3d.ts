@@ -21,7 +21,7 @@ const BUSHES = ['Bush_Common', 'Bush_Common_Flowers', 'Bush_Large', 'Bush_Large_
 const FLOWERS = ['Flower_1_Group', 'Flower_2_Group', 'Flower_3_Group', 'Flower_4_Group', 'Flower_7_Group'];
 const TALL = ['Grass_Common_Tall', 'Grass_Wispy_Tall'];
 /** Tiles whose old prop is replaced by plants and rocks. */
-export const GROWS = new Set(['tree', 'pine', 'birch', 'orchard', 'deadtree', 'bush', 'boulder', 'rocks', 'rubble', 'undergrowth', 'tallgrass', 'wheat', 'flowers', 'swampwater', 'lilies']);
+export const GROWS = new Set(['tree', 'pine', 'birch', 'orchard', 'deadtree', 'bush', 'boulder', 'rocks', 'rubble', 'undergrowth', 'tallgrass', 'wheat', 'flowers', 'swampwater', 'lilies', 'oldtree', 'fernery', 'reeds', 'mossrock', 'gravelpath', 'sand', 'snow']);
 export const rockLook = (b: Biome): RockLook => (b === 'desert' ? 'sand' : b === 'snow' ? 'snow' : b === 'cave' || b === 'town' ? 'bare' : 'moss');
 const isWet = (id: string) => /water|deep|shallow|lilies/.test(id);
 const isTree = (id: string) => id in TREES;
@@ -48,6 +48,13 @@ export function growOn(p: Planter, s: Spot): void {
     return;
   }
   switch (id) {
+    case 'oldtree': { put('CherryBlossom_5', 0, 0, 0.4, leaf('#86a83e', 0.03), 0, 1.05, 0.05); for (let i = 0; i < 4; i++) put(i % 2 ? 'Fern_1' : 'Mushroom_RedCap', ...ring(i, 0.6, 0.92), i % 2 ? 0.17 : 0.24, leaf(DARK), 4 + i); put('Mushroom_Laetiporus', 0.22, 0.2, 0.3, leaf('#fff'), 9, 1, -0.75); break; }
+    case 'fernery': for (let i = 0; i < 9; i++) put(i % 4 === 3 ? 'Fern_2' : 'Fern_1', ...ring(i, 0.08, 0.86), 0.17 + rnd(i + 5) * 0.1, leaf(DARK, 0.05, i), i); break;
+    case 'reeds': for (let i = 0; i < 12; i++) put(i % 3 ? 'Grass_Wispy_Tall' : 'Grass_Common_Tall', ...ring(i, 0.05, 0.92), 0.62 + rnd(i + 5) * 0.3, leaf('#93994f', 0.03, i), i, 1.35); break;
+    case 'berrybush': put('Bush_Common', 0, 0, 1.0, leaf('#5f8a38'), 0, 1, 0.05); break;
+    case 'mossrock': put(`Rock_Big_${1 + Math.floor(rnd(2) * 2)}`, 0, 0, 0.42, leaf('#fff'), 0, 1.35, 0.12); put('Rock_Medium_3', ...ring(1, 0.5, 0.65), 0.3, leaf('#fff'), 1, 1, 0.08); put('Bush_Common', ...ring(2, 0.5, 0.7), 0.45, leaf('#6b9a3c'), 2); put('Fern_1', ...ring(3, 0.7, 0.9), 0.18, leaf(DARK), 3); break;
+    case 'gravelpath': put('RockPath_Round_Wide', 0, 0, 0.74, leaf('#fff'), 0, 1, 0.01); break;
+    case 'fairyring': case 'runestone': case 'laundry': case 'doghouse': case 'archerytarget': case 'cookpot': for (let i = 0; i < 4; i++) put(i % 2 ? 'Clover_1' : 'Grass_Common_Short', ...ring(i, 0.5, 0.92), i % 2 ? 0.17 : 0.3, leaf(GREEN, 0.05, i), i); break;
     case 'bush': { const n = 1 + Math.round(rnd(1)); for (let i = 0; i < n; i++) { const b = BUSHES[Math.floor(rnd(2 + i) * BUSHES.length)]; const [x, z] = n > 1 ? ring(i, 0.2, 0.42) : [0, 0]; put(b, x, z, (/Large/.test(b) ? 0.46 : /Long/.test(b) ? 0.7 : 0.9) * (0.85 + rnd(5 + i) * 0.3), leaf('#6b9a3c', 0.06, i), i, 1, 0.05); } break; }
     case 'boulder': { const big = rnd(1) > 0.6; put(big ? `Rock_Big_${1 + Math.floor(rnd(2) * 2)}` : `Rock_Medium_${1 + Math.floor(rnd(2) * 4)}`, 0, 0, big ? 0.34 : 0.47, leaf('#fff'), 0, 0.9 + rnd(3) * 0.3, 0.12); if (rnd(4) > 0.4) put(`Rock_Medium_${1 + Math.floor(rnd(5) * 4)}`, ...ring(3, 0.6, 0.75), 0.16, leaf('#fff'), 3, 1, 0.05); if (!dry && s.biome !== 'cave') put(rnd(6) > 0.5 ? 'Fern_1' : 'Grass_Wispy_Short', ...ring(5, 0.7, 0.9), rnd(6) > 0.5 ? 0.14 : 0.35, leaf(GREEN), 5); break; }
     case 'rocks': for (let i = 0; i < 3; i++) put(`Rock_Medium_${1 + Math.floor(rnd(i) * 4)}`, ...ring(i, 0.15, 0.7), 0.09 + rnd(i + 5) * 0.09, leaf('#fff'), i, 0.8, 0.03); for (let i = 0; i < 5; i++) put(i % 2 ? `Pebble_Round_${i}` : ['Pebble_Square_1', 'Pebble_Square_4', 'Pebble_Square_6'][i >> 1], ...ring(10 + i, 0.2, 0.9), 0.7 + rnd(i + 20) * 0.7, leaf('#fff'), 10 + i); break;
@@ -56,7 +63,7 @@ export function growOn(p: Planter, s: Spot): void {
     case 'tallgrass': for (let i = 0; i < 6 + few(5); i++) put(i % 3 ? TALL[i % 2] : 'Grass_Common_Tall', ...ring(i, 0.05, 0.9), 0.36 + rnd(i + 60) * 0.18, leaf(dry ? '#c2ab58' : '#93a850', 0.05, i), i); if (rnd(3) > 0.6) put(FLOWERS[Math.floor(rnd(4) * 5)], ...ring(20, 0.2, 0.7), 0.3, leaf('#fff'), 20); break;
     case 'wheat': for (let i = 0; i < 8 + few(7); i++) put('Grass_Wheat', ...ring(i, 0.03, 0.92), 0.44 + rnd(i + 60) * 0.12, leaf('#dcb64e', 0.03, i), i); if (rnd(3) > 0.85) put('Flower_3_Group', ...ring(20, 0.2, 0.7), 0.28, leaf('#fff'), 20); break;
     case 'flowers': { const main = Math.floor(rnd(1) * 5); for (let i = 0; i < 4 + few(3); i++) put(FLOWERS[rnd(i + 2) > 0.35 ? main : Math.floor(rnd(i + 20) * 5)], ...ring(i, 0.05, 0.86), 0.24 + rnd(i + 50) * 0.12, leaf('#fff'), i); for (let i = 0; i < few(4); i++) put('Grass_Common_Short', ...ring(12 + i, 0.1, 0.9), 0.32, leaf(GREEN, 0.05, i), 12 + i); if (rnd(9) > 0.5) put('Clover_1', ...ring(30, 0.2, 0.8), 0.2, leaf('#fff'), 30); break; }
-    case 'swampwater': for (let i = 0; i < 5; i++) put('Grass_Wispy_Tall', ...ring(i, 0.3, 0.92), 0.55 + rnd(i + 9) * 0.3, leaf('#7d8a45', 0.04, i), i, 1.25, 0.1); if (rnd(3) > 0.5) put('Flower_6', ...ring(9, 0, 0.5), 0.55, leaf('#fff'), 9, 1, -0.08); break;
+    case 'swampwater': if (rnd(1) > 0.35) { const a = rnd(2) * 6.28, n = 2 + few(3); for (let i = 0; i < n; i++) put('Grass_Wispy_Tall', Math.cos(a) * 0.55 + (rnd(i + 3) - 0.5) * 0.4, Math.sin(a) * 0.55 + (rnd(i + 6) - 0.5) * 0.4, 0.5 + rnd(i + 9) * 0.3, leaf('#7d8a45', 0.04, i), i, 1.25, 0.1); } if (rnd(3) > 0.6) for (let i = 0; i < 3; i++) put(i ? 'Plant_7' : 'Flower_6', ...ring(9 + i, 0, 0.6), 0.45, leaf('#fff'), 9, 1, -0.08); break;
     case 'lilies': for (let i = 0; i < 5; i++) put('Flower_6', ...ring(i, 0.05, 0.72), 0.36 + rnd(i + 9) * 0.3, leaf('#fff'), i, 1, -0.08); break;
     case 'log': case 'stump': put('Mushroom_Oyster', ...ring(1, 0.35, 0.5), 0.13, leaf('#fff'), 1); put('Fern_1', ...ring(2, 0.6, 0.85), 0.14, leaf(DARK), 2); break;
     case 'gravestone': case 'well': case 'shrine': case 'statue': case 'ruinwall': case 'fence': case 'stonewall': case 'palisade': for (let i = 0; i < few(3); i++) put(i % 2 ? 'Grass_Wispy_Short' : rnd(i + 3) > 0.5 ? 'Clover_1' : 'Grass_Common_Short', ...ring(i, 0.6, 0.9), i % 2 ? 0.4 : 0.26, leaf(GREEN, 0.05, i), i); break;

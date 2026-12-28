@@ -31,19 +31,20 @@ import { LEVEL, buildFigure, surfaceOf, surfaceTexture, tileProp } from './world
 import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { SceneFx } from '../../game/sceneFx';
 import { actIcon, FX_COLOR } from './CombatFx';
+import { masonry } from './propMats';
 import { loadRig, rigData } from './figureRig';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { buildHouse, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
-import { isWall } from '../../campaign/smartTiles';
+import { facing, isWall, standsOn } from '../../campaign/smartTiles';
 import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
 import { fromPixel } from '../../game/hex';
 import { sceneTone } from '../../game/individual';
 import { SightFog } from './fog3d';
-import { edgeDetails, isThinWall, joinedProp, masonry } from './smart3d';
+import { edgeDetails, isThinWall, joinedProp } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
 import type { MapGhost } from './HexSceneMap';
 
@@ -403,7 +404,7 @@ export default function HexScene3D(p: Props) {
     geo.translate(0, 1, 0); // top face at y = 1, bottom at 0
     // APEX 2.0: one instanced mesh per surface family (grass, earth, flagstones, planks, cobbles, marble, carpet …);
     // tops textured and tinted by the tile colour, sides as layered rock
-    const side = new THREE.MeshStandardMaterial({ color: 0x9a8a74, roughness: 1, flatShading: true, map: rockTexture() });
+    const side = new THREE.MeshStandardMaterial({ color: 0x9c9080, roughness: 1, flatShading: true, map: rockTexture() });
     // cliff sides keep their rock colour (no tile tint from the instance colour)
     side.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', ''); };
     const families = new Map<string, HexKey[]>();
@@ -429,8 +430,8 @@ export default function HexScene3D(p: Props) {
     const known = new Set(keys);
     const lookAt = (k: HexKey) => (known.has(k) ? tiles.get(k) : undefined);
     const footing = new Map<HexKey, TileDef>();
-    for (const k of keys) if ((tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) || isHouse(tiles.get(k)!.id)) {
-      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !/door|gate|water|shallow|stairs|table|bed|pier|bridge/.test(x.id));
+    for (const k of keys) if ((tiles.get(k)!.id === 'wall' && isThinWall('wall', lookAt, k)) || isHouse(tiles.get(k)!.id) || standsOn(tiles.get(k)!.id)) {
+      const near = hexesInRange(parseKey(k), 1).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !standsOn(x.id) && !/door|gate|water|shallow|stairs|table|bed|pier|bridge|boardwalk|rails|stones|minebeam|lilies/.test(x.id));
       const count = (x: TileDef) => near.filter((y) => y.id === x.id).length;
       footing.set(k, near.sort((a, b) => count(b) - count(a) || a.id.localeCompare(b.id))[0] ?? tiles.get(k)!);
     }
@@ -534,11 +535,12 @@ export default function HexScene3D(p: Props) {
       }
       if (isHouse(tile.id)) continue; // whole houses below
       const joined = joinedProp(tile.id, look, k, rnd);
+      if (joined?.userData.empty) continue;
       if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
       const prop = tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
       prop.position.set(w.x, top(k), w.z);
-      prop.rotation.y = joined ? (joined.userData.turn as number) : rnd(77) * Math.PI * 2;
+      prop.rotation.y = joined ? (joined.userData.turn as number) : facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
       props.add(prop);
     }
     // APEX 3.2 – neighbouring hexes of one kind of building are one house
@@ -637,8 +639,11 @@ export default function HexScene3D(p: Props) {
           // which corners lie on the shore: there the sheet reaches under the land and foams
           const ns = neighbors(h).map(hexKey), shore = (i: number) => [ns[(6 - i) % 6], ns[(7 - i) % 6]].some((x) => !wetSet.has(x) && tiles.has(x));
           pos.push(w.x, y, w.z); colr.push(base.r, base.g, base.b, 0);
-          for (let i = 0; i < 6; i++) { const s0 = shore(i), out = s0 ? 1.12 : 1, m = meet.get(ck(cs[i]))!; pos.push(w.x + (cs[i].x - w.x) * out, m.y / m.n, w.z + (cs[i].z - w.z) * out); colr.push(m.c.r / m.n, m.c.g / m.n, m.c.b / m.n, s0 ? 1 : 0); }
-          for (let i = 0; i < 6; i++) idx.push(n, n + 1 + ((i + 1) % 6), n + 1 + i);
+          // twelve points round the hex: corners and the middle of each side (foam only on sides that touch land)
+          const foamy = /swamp/.test(tiles.get(k)!.id) ? 0.35 : 1;
+          const rim = Array.from({ length: 6 }, (_, i) => { const s0 = shore(i), out = s0 ? 1.12 : 1, m = meet.get(ck(cs[i]))!; return { x: w.x + (cs[i].x - w.x) * out, z: w.z + (cs[i].z - w.z) * out, y: m.y / m.n, r: m.c.r / m.n, g: m.c.g / m.n, b: m.c.b / m.n, f: s0 ? foamy : 0 }; });
+          for (let i = 0; i < 6; i++) { const a = rim[i], b = rim[(i + 1) % 6], side = ns[(6 - i) % 6], land = !wetSet.has(side) && tiles.has(side) ? foamy : 0; pos.push(a.x, a.y, a.z); colr.push(a.r, a.g, a.b, a.f); pos.push((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); colr.push((a.r + b.r) / 2, (a.g + b.g) / 2, (a.b + b.b) / 2, land); }
+          for (let i = 0; i < 12; i++) idx.push(n, n + 1 + ((i + 1) % 12), n + 1 + i);
         }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 4)); g.setIndex(idx); g.computeVertexNormals();
         const wm = mine(waterMaterial(anim.current.time)), sheet = new THREE.Mesh(g, wm); sheet.renderOrder = 2; sheet.receiveShadow = true;
@@ -1415,9 +1420,9 @@ export default function HexScene3D(p: Props) {
  * go to them (carried ones first), unused ones stay dark.
  */
 /** Kinds of ground whose borders are drawn smoothly (terrain3d.ts). */
-const kindOf = (id: string) => (/deep|shallow|water|river|lilies|pier|boat/.test(id) ? 'water' : /^(dirt|cobbles|mud|cart|signpost|stall|lamppost|bench|well|fountain|planter|banner|grate)$/.test(id) ? 'path' : /^(sand|snow|ice|cavefloor|lava|pit|cavewall)$/.test(id) ? id : /^(stone|wood|marble|carpet|table|crates|barrels|bed|altar|brazier|counter|bookshelf|chest|hearth|forge|weaponrack|throne|sarcophagus|cage|urns|pillar|statue|stairs)$/.test(id) ? 'floor' : 'green');
+const kindOf = (id: string) => (/deep|shallow|water$|river|lilies|pier|boat|steppingstones/.test(id) ? 'water' : /^(dirt|cobbles|mud|cart|signpost|stall|lamppost|bench|well|fountain|planter|banner|grate|gravelpath|fencegate|hedgearch|noticeboard|handcart|sundial|belltower|oven|rails)$/.test(id) ? 'path' : /^(sand|snow|ice|cavefloor|lava|pit|cavewall)$/.test(id) ? id : /^(stone|wood|marble|carpet|table|crates|barrels|bed|altar|brazier|counter|bookshelf|chest|hearth|forge|weaponrack|throne|sarcophagus|cage|urns|pillar|statue|stairs|wartable|feasttable|stools|desk|wardrobe|alchemy|cauldron|winerack|candelabra|rug|harp|globe|loom|bath|brokenpillar|lever|pedestal|coffin|skullpile|treasure|chains|eggs|ritual|portal|obelisk|lionstatue|equestrian)$/.test(id) ? 'floor' : 'green');
 /** Living ground creeps over the edge of what is worn or built. */
-const rankOf = (family: string) => (family === 'grass' ? 3 : family === 'earth' ? 2 : family === 'smooth' ? 2 : family === 'cobbles' || family === 'flag' ? 1 : 0);
+const rankOf = (family: string) => (family === 'grass' ? 3 : family === 'earth' ? 2 : family === 'smooth' ? 2 : family === 'cobbles' || family === 'flag' || family === 'cave' ? 1 : 0);
 const LAMPS: Record<Quality3D, number> = { low: 2, medium: 5, high: 8, ultra: 10 };
 interface Lamp { color: THREE.Color; intensity: number; distance: number; decay: number; flicker?: boolean; phase?: number }
 function lampAt(color: THREE.ColorRepresentation, intensity: number, distanceTo: number, decay: number): THREE.Object3D {
@@ -1595,8 +1600,15 @@ function rockTexture(): THREE.Texture {
   g.fillStyle = '#d8d0c4'; g.fillRect(0, 0, 256, 256);
   let s = 11;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  for (let y = 0; y < 256; y += 6 + Math.floor(rnd() * 10)) { g.fillStyle = `rgba(90,80,70,${0.15 + rnd() * 0.25})`; g.fillRect(0, y, 256, 1 + rnd() * 2); }
-  for (let i = 0; i < 900; i++) { const v = 150 + Math.floor(rnd() * 90); g.fillStyle = `rgba(${v},${v - 8},${v - 16},0.5)`; g.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 5, 1 + rnd() * 2); }
+  // APEX 3.2 – broken rock: facets that catch light above and lie in shadow below, cracks between them
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * 256, y = rnd() * 256, r = 14 + rnd() * 30, n = 5 + Math.floor(rnd() * 3), up = rnd(), turn = rnd() * 6;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      const cx = x + ox, cy = y + oy; if (cx < -50 || cx > 306 || cy < -50 || cy > 306) continue;
+      g.beginPath(); for (let k = 0; k < n; k++) { const a = turn + (k / n) * 6.283, q = r * (0.75 + ((k * 7919 + i * 31) % 10) / 28); g.lineTo(cx + Math.cos(a) * q * 1.25, cy + Math.sin(a) * q * 0.8); } g.closePath();
+      const gr = g.createLinearGradient(cx, cy - r * 0.8, cx, cy + r * 0.8), v = 205 + up * 45; gr.addColorStop(0, `rgb(${v},${v - 5},${v - 12})`); gr.addColorStop(1, `rgb(${v - 62},${v - 68},${v - 74})`); g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(62,54,46,.45)'; g.lineWidth = 1.6; g.stroke();
+    }
+  }
   rockTex = new THREE.CanvasTexture(cv);
   rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping;
   rockTex.colorSpace = THREE.SRGBColorSpace;

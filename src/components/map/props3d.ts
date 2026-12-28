@@ -6,12 +6,15 @@
  * painted hexes reads as one house with a lively roofscape (thatch, red tiles, slate …).
  */
 import * as THREE from 'three';
+import { kitMat } from './propMats';
+import { prop32 } from './props32';
 
 const cache = new Map<string, THREE.Material>();
 function M(color: THREE.ColorRepresentation, o: { glow?: boolean; metal?: boolean; rough?: number; side?: boolean; opacity?: number } = {}): THREE.Material {
   const c = new THREE.Color(color);
   const key = `${c.getHexString()}|${JSON.stringify(o)}`;
   let m = cache.get(key);
+  if (!m && !o.glow && !o.metal && !o.opacity && !o.side && typeof color === 'string') { const k = kitMat(color); if (k) { cache.set(key, k); return k; } } // APEX 3.2 – painted wood and stone
   if (!m) {
     m = new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: o.rough ?? (o.metal ? 0.35 : 0.9), metalness: o.metal ? 0.6 : 0, ...(o.glow ? { emissive: c, emissiveIntensity: 1 } : {}), ...(o.side ? { side: THREE.DoubleSide } : {}), ...(o.opacity ? { transparent: true, opacity: o.opacity } : {}) });
     cache.set(key, m);
@@ -238,6 +241,6 @@ export function propV21(id: string, fill: string, rnd: (i: number) => number, an
     case 'totem': put(g, cyl(0.22, 0.28, 2.8, 6), M('#7a5a36'), 0, 1.4, 0); for (let i = 0; i < 3; i++) { put(g, box(0.5, 0.42, 0.5), M(['#b3261e', '#2d4f8f', '#d8b25a'][i]), 0, 0.7 + i * 0.75, 0, 0, i * 0.4, 0); put(g, box(0.3, 0.06, 0.05), M('#141210'), 0, 0.75 + i * 0.75, 0.26, 0, i * 0.4, 0); } put(g, box(1.2, 0.12, 0.2), M('#7a5a36'), 0, 2.6, 0); put(g, ico(0.18, 0), M('#e8dcc0'), 0, 2.95, 0); return g;
     case 'dummy': put(g, box(0.08, 1.9, 0.08), M(DARKWOOD), 0, 0.95, 0); put(g, cyl(0.28, 0.24, 0.8, 7), M('#c8b890'), 0, 1.25, 0); put(g, box(1.0, 0.12, 0.12), M('#c8b890'), 0, 1.45, 0); put(g, ico(0.2, 0), M('#c8b890'), 0, 1.85, 0); put(g, box(0.5, 0.1, 0.5), M(DARKWOOD), 0, 0.05, 0); put(g, box(0.06, 0.06, 0.5), M('#b3261e'), 0, 1.3, 0.3, 0.4); return g;
     case 'ladder': for (const x of [-0.25, 0.25]) put(g, box(0.06, 2.0, 0.06), M(WOOD), x, 1.0, 0.6, -0.25); for (let i = 0; i < 6; i++) put(g, box(0.5, 0.04, 0.05), M(WOOD), 0, 0.2 + i * 0.32, 0.6 - (0.2 + i * 0.32) * 0.25, -0.25); return g;
-    default: void fill; return null;
+    default: void fill; return prop32(id, rnd, anim); // APEX 3.2
   }
 }

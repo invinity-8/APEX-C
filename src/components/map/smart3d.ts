@@ -4,8 +4,9 @@
  * grass and stones and flowers line the paths. Merged with the other props, so it adds triangles but no draw calls.
  */
 import * as THREE from 'three';
-import type { HexKey } from '../../game/hex';
+import { hexKey, neighbors, parseKey, type HexKey } from '../../game/hex';
 import { beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
+import { masonry } from './propMats';
 import { LEVEL, std } from './world3d';
 
 const APOTHEM = Math.sqrt(3) / 2;
@@ -13,28 +14,6 @@ const WALL_H = LEVEL * 2;
 type Rnd = (i: number) => number;
 const put = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
 
-/** Hewn stone in courses (shared by all walls): the texture repeats every 2 units along and 1.7 units up. */
-let masonryMat: THREE.MeshStandardMaterial | null = null;
-export function masonry(): THREE.MeshStandardMaterial {
-  if (masonryMat) return masonryMat;
-  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
-  const g = cv.getContext('2d')!;
-  g.fillStyle = '#7d7364'; g.fillRect(0, 0, 256, 256);
-  let s = 23;
-  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  for (let row = 0; row < 6; row++) {
-    const y = Math.round((row * 256) / 6), h = Math.round(((row + 1) * 256) / 6) - y - 3;
-    let x = row % 2 ? -22 : 0;
-    while (x < 256) {
-      const w = Math.min(34 + rnd() * 34, 256 + (row % 2 ? 22 : 0) - x), v = 158 + rnd() * 40, warm = rnd() * 10;
-      for (const ox of [0, 256, -256]) { g.fillStyle = `rgb(${v + warm},${v},${v - 12 - warm})`; g.beginPath(); g.roundRect(x + ox, y, Math.max(4, w - 3), h, 5); g.fill(); g.fillStyle = 'rgba(255,250,235,.16)'; g.fillRect(x + ox + 3, y + 2, Math.max(1, w - 9), 3); }
-      x += w;
-    }
-  }
-  for (let i = 0; i < 500; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(60,52,42,.10)' : 'rgba(255,250,240,.10)'; g.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 3, 1 + rnd() * 2); }
-  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  return (masonryMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
-}
 /** A stone block whose courses keep their size and run on from `u0` along the wall. */
 function stoneBlock(len: number, h: number, depth: number, u0 = 0): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(len, h, depth), pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
@@ -101,6 +80,14 @@ function arch(): THREE.BufferGeometry {
 /** The joined version of a tile's prop, already turned the right way; null = the tile stands alone (use the plain prop). */
 export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
   if (isThinWall(id, look, k)) return wallRun(look, k, rnd);
+  // a canal has one kerb along its banks, not one round every hex
+  if (id === 'canalwater') {
+    const g = new THREE.Group(), m = std(0xa39a8a, { roughness: 1 });
+    neighbors(parseKey(k)).forEach((n, d) => { const t = look(hexKey(n)); if (!t || /canalwater|bridge|deep|shallow|watergate/.test(t.id)) return; const a = dirAngle(d); put(g, new THREE.BoxGeometry(1.06, 0.26, 0.2), m, Math.cos(a) * 0.84, 0.06, Math.sin(a) * 0.84, -a + Math.PI / 2); });
+    return g.children.length ? g : Object.assign(g, { userData: { empty: true } });
+  }
+  // passages and ways turned the right way; the model itself comes from the tile library
+  if (['fencegate', 'hedgearch', 'watergate', 'rails', 'minecart', 'boardwalk', 'minebeam', 'steppingstones'].includes(id)) { const { angle: a } = linksOf(look, k); return a === null ? null : Object.assign(new THREE.Group(), { userData: { turn: -a } }); }
   if (!['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier'].includes(id)) return null;
   const { links, angle } = linksOf(look, k);
   const g = new THREE.Group();

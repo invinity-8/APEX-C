@@ -10,6 +10,8 @@
  *
  * Pure functions – shared by the editor, the renderers and the server movement/vision rules.
  */
+import { LAYOUTS32, layout32, type Layout32 } from './layouts32.js';
+import { TILES32, code32 } from './tiles32.js';
 import { ORIGIN, distance, fromPixel, hexKey, hexesInRange, hexCount, neighbors, parseKey, toPixel, type Axial, type HexKey } from '../game/hex.js';
 import { dijkstra, pathTo } from '../game/movement.js';
 import { generateArena } from '../game/mapgen.js';
@@ -218,6 +220,8 @@ const BATTLE_TILES: TileDef[] = [
     ['dummy', 'ù', 'Training dummy', null, false, '#8a6f4a', 'Farm & village', 'statue', '#c8b890'],
     ['ladder', 'ú', 'Ladder', 1, false, '#8a8580', 'Structures', 'stairs', '#7a5230', undefined, 'Climb up or down one level at no extra cost.'],
   ] as Def[]).map(make),
+  // APEX 3.2 – 72 more (tiles32.ts)
+  ...TILES32.map((d, i) => make([d[0], code32(i), d[1], d[2], d[3], d[4], d[5], d[6] as TileStyle, d[7], d[8], d[9]])),
 ];
 export const TILESETS: Record<TileSet, TileDef[]> = { region: REGION_TILES, battle: BATTLE_TILES };
 const BY_CODE: Record<TileSet, Map<string, TileDef>> = { region: new Map(REGION_TILES.map((t) => [t.code, t])), battle: new Map(BATTLE_TILES.map((t) => [t.code, t])) };
@@ -388,7 +392,7 @@ export function sceneElevation(h: Axial, terrain: TerrainType): number {
 
 export type HexPreset = 'blank' | 'wilderness' | 'forest' | 'river' | 'ruins' | 'dungeon' | 'camp' | 'cave' | 'highlands' | 'village' | 'swamp' | 'temple' | 'chasm' | 'desert' | 'winter'
   | 'farmstead' | 'hamlet' | 'orchard' | 'graveyard' | 'manor' | 'market' | 'streets' | 'docks' | 'citygate' | 'tavern' | 'crypt'
-  | 'bridge' | 'gorge' | 'tradingpost' | 'crossroads' | 'watchtower' | 'mine' | 'battlefield' | 'stonecircle' | 'shipwreck' | 'lavafield' | 'waterfall' | 'caravan' | 'lakeshore' | 'spiderlair';
+  | 'bridge' | 'gorge' | 'tradingpost' | 'crossroads' | 'watchtower' | 'mine' | 'battlefield' | 'stonecircle' | 'shipwreck' | 'lavafield' | 'waterfall' | 'caravan' | 'lakeshore' | 'spiderlair' | Layout32;
 export const PRESETS: Record<TileSet, Array<{ id: HexPreset; label: string }>> = {
   region: [
     { id: 'wilderness', label: 'Wilderness (Arena generator)' },
@@ -438,6 +442,7 @@ export const PRESETS: Record<TileSet, Array<{ id: HexPreset; label: string }>> =
     { id: 'caravan', label: 'Site · Ambushed caravan on a forest road' },
     { id: 'lakeshore', label: 'Site · Lake shore with a pier and a hut' },
     { id: 'spiderlair', label: 'Site · Webbed hollow (spider lair)' },
+    ...LAYOUTS32,
     { id: 'blank', label: 'Open field' },
   ],
 };
@@ -529,6 +534,8 @@ function generateBattleSceneFlat(preset: HexPreset, radius: number, seed: number
       return ground(h);
     });
   }
+  const more = layout32(preset, r, seed, { encode: (fn) => encodeTiles(r, 'battle', fn), levels: withLevels, noise: valueNoise, hash: hash2, line: hexLine });
+  if (more) return more;
   const settled = settlementScene(preset, r, seed, rnd, ground);
   if (settled) return settled;
   const themed = themedBattleScene(preset, r, seed, rnd, ground);
