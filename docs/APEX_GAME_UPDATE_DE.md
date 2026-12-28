@@ -1441,6 +1441,7 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 - Musik: Tonhöhe und Lautstärke gemessen, aber nicht angehört.
 
 **Nicht geprüft / offen**
-- Echte Grafikkarten, Handys, echte Datenbank. Die Karte ist deutlich aufwendiger zu zeichnen als in 3.1.
+- Echte Grafikkarten, Handys, echte Datenbank.
+- **Tempo:** Ohne Grafikkarte (Software-Grafik, großer Wald, Stufe „low“) braucht ein Bild etwa 500 statt 184 ms. Dafür sind es 130 statt 849 Zeichenaufrufe, was echten Grafikkarten hilft. Wie es sich dort auswirkt, muss der Test zeigen. Ohne eigene Wahl senkt die Karte ihre Qualität selbst; die 2D-Karte bleibt die leichte Alternative.
 - „Again“ und eigene Ready-Knöpfe sind durch Tests abgedeckt, aber nur teilweise durchgeklickt.
 - Die 2D-Karte zeigt die neuen Teile mit einfachen Symbolen.

@@ -330,16 +330,16 @@ export default function HexScene3D(p: Props) {
         town: [['CommonTree_2', 0.9, '#78a83c'], ['Bush_Large', 0.7, '#6b9a3c']], swamp: [['DeadTree_2', 0.55, '#fff'], ['Bush_Large', 0.8, '#66803a'], ['TwistedTree_2', 0.36, '#768a40']], snow: [['Pine_1', 1, '#4a765c'], ['Pine_2', 1, '#4f7c60'], ['Rock_Big_2', 0.7, '#fff']],
         coast: [['CommonTree_5', 0.9, '#80ad42'], ['Rock_Medium_3', 0.8, '#fff']], highland: [['Pine_4', 0.8, '#437c42'], ['Rock_Big_1', 0.9, '#fff'], ['Rock_Big_2', 0.9, '#fff']], desert: [['Rock_Big_2', 1.1, '#fff'], ['DeadTree_1', 0.5, '#fff'], ['Rock_Big_1', 1, '#fff']],
       };
-      const list = kinds[biome] ?? [], pl = new Planter(), n = !list.length ? 0 : biome === 'forest' ? 130 : biome === 'desert' ? 24 : 60, r0 = (R + 6) * 1.55; let s = R * 991 + tiles.size;
+      const full = kinds[biome] ?? [], list = qcfg.shadow ? full : full.filter(([m]) => /CommonTree_5|Pine_5|Rock/.test(m)), pl = new Planter(), n = !list.length ? 0 : Math.round((biome === 'forest' ? 130 : biome === 'desert' ? 24 : 60) * (qcfg.shadow ? qcfg.bloom ? 1 : 0.6 : 0.3)), r0 = (R + 6) * 1.55; let s = R * 991 + tiles.size;
       const rnd = () => { s = (s * 16807 + 7) % 2147483647; return s / 2147483647; };
       for (let i = 0; i < n; i++) { const a = rnd() * 6.283, r = r0 + rnd() ** 1.7 * 70, [name, k, c] = list[Math.floor(rnd() * list.length)], leaf = new THREE.Color(c).offsetHSL((rnd() - 0.5) * 0.05, 0, (rnd() - 0.5) * 0.08); if (recolor) recolor.color(leaf); pl.add(name, Math.cos(a) * r, BASE - 0.1, Math.sin(a) * r, rnd() * 6.283, k * (0.8 + rnd() * 0.5), leaf); }
-      for (const m of pl.build({ time: anim.current.time, rock: rockLook(biome), leaves: 0.55, sway: false, shadow: false, own: (x) => x })) e.backdrop.group.add(m);
+      for (const m of pl.build({ time: anim.current.time, rock: rockLook(biome), leaves: qcfg.shadow ? 0.5 : 0.3, sway: false, shadow: false, simple: true, own: (x) => x })) e.backdrop.group.add(m);
     }
     t.scene.add(e.backdrop.group);
     if (e.light) e.backdrop.set(e.light, season, snow);
     dirty.current = true;
     return () => { if (e.backdrop) { t.scene.remove(e.backdrop.group); e.backdrop.dispose(); e.backdrop = undefined; } };
-  }, [biome, p.map.hex?.radius, plants, recolor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [biome, p.map.hex?.radius, plants, recolor, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- APEX 2.5: clouds, rain and snow
   useEffect(() => {
@@ -539,7 +539,7 @@ export default function HexScene3D(p: Props) {
       if (edge) { edge.position.set(w.x, top(k), w.z); props.add(edge); }
       if (planter) {
         const water = /deep|shallow|water|river|lilies/.test(tile.id);
-        growOn(planter, { id: tile.id, look, k, rnd, x: w.x, z: w.z, y: (dx, dz) => terrain.surfaceY(k, dx, dz) + (water ? 0.16 : 0), biome, tint: tintLeaf, dense: qcfg.grass > 20 ? 1 : qcfg.grass > 0 ? 0.7 : 0.35 });
+        growOn(planter, { id: tile.id, look, k, rnd, x: w.x, z: w.z, y: (dx, dz) => terrain.surfaceY(k, dx, dz) + (water ? 0.16 : 0), biome, tint: tintLeaf, dense: qcfg.grass > 20 ? 1 : qcfg.grass > 0 ? 0.7 : 0.1, light: !qcfg.shadow });
         if (GROWS.has(tile.id)) continue;
       }
       if (isHouse(tile.id)) continue; // whole houses below
@@ -554,7 +554,7 @@ export default function HexScene3D(p: Props) {
     }
     // APEX 3.2 – neighbouring hexes of one kind of building are one house
     for (const group of clusters(keys.filter((k) => isHouse(tiles.get(k)!.id)), (a, b) => tiles.get(a)!.id === tiles.get(b)!.id && Math.abs(top(a) - top(b)) < 0.6)) props.add(buildHouse(tiles.get(group[0])!.id, group, Math.max(...group.map(top)), look, masonry()));
-    if (planter) for (const m of planter.build({ time: anim.current.time, rock: rockLook(biome), leaves: qcfg.shadow ? 1 : 0.55, sway: true, shadow: qcfg.shadow > 0, own: mine })) t.dynamic.add(m);
+    if (planter) for (const m of planter.build({ time: anim.current.time, rock: rockLook(biome), leaves: qcfg.shadow ? qcfg.bloom ? 1 : 0.75 : 0.35, sway: qcfg.fps > 0, shadow: qcfg.shadow > 0, simple: !qcfg.bloom, own: mine })) t.dynamic.add(m);
     // APEX 2.1 – performance: all static prop meshes are merged into one mesh per material (a few draw calls instead
     // of thousands); animated parts (crowns, flames, wings) stay separate objects
     props.updateMatrixWorld(true);
@@ -594,7 +594,7 @@ export default function HexScene3D(p: Props) {
           tufts.add(i % 3 === 2 ? 'Grass_Wispy_Short' : 'Grass_Common_Short', w.x + x, terrain.surfaceY(k, x, z) - 0.03, w.z + z, rnd(i + 20) * 6.283, 0.2 + rnd(i + 30) * 0.13, gc);
         }
       }
-      for (const m of tufts.build({ time: anim.current.time, rock: 'moss', leaves: 1, sway: true, shadow: false, own: mine })) t.dynamic.add(m);
+      for (const m of tufts.build({ time: anim.current.time, rock: 'moss', leaves: 1, sway: true, shadow: false, simple: true, own: mine })) t.dynamic.add(m);
     } else if (grassKeys.length && qcfg.grass > 0) {
       const per = qcfg.grass;
       const blade = new THREE.BufferGeometry();

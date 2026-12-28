@@ -58,31 +58,31 @@ export function watch(points: THREE.Vector3[]) { watched.count.value = Math.min(
 export type RockLook = 'moss' | 'bare' | 'sand' | 'snow';
 
 /** Material of a part. Leaves and grass: colour from the instance, darker inside and below, swaying. */
-export function natureMaterial(name: string, height: number, time: { value: number }, rock: RockLook, sway: boolean): THREE.MeshStandardMaterial {
+export function natureMaterial(name: string, height: number, time: { value: number }, rock: RockLook, sway: boolean, simple = false): THREE.Material {
   const mask = /^(Leaves_|Leaves$|Grass|Flowers)/.test(name), tree = /^Leaves_|^Grass/.test(name), stone = /Rocks/.test(name);
-  const m = new THREE.MeshStandardMaterial({ map: textures.get(name) ?? null, roughness: stone ? 0.95 : 1, metalness: 0, ...(mask ? { side: THREE.DoubleSide, ...(name === 'Grass' ? {} : { alphaTest: 0.4 }) } : {}) });
+  // `simple`: a cheaper light model for weak devices
+  const m = new (simple ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial)({ map: textures.get(name) ?? null, ...(simple ? {} : { roughness: stone ? 0.95 : 1, metalness: 0 }), ...(mask ? { side: THREE.DoubleSide, ...(name === 'Grass' ? {} : { alphaTest: 0.4 }) } : {}) });
   const h = height.toFixed(3);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
     if (!stone) {
+      // see-through in front of figures: worked out per corner, not per pixel (cheap), drawn as a fixed pattern of holes
       sh.uniforms.uWatch = watched.points; sh.uniforms.uWatchN = watched.count;
-      sh.vertexShader = `varying vec3 vLeafW;\n${sh.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
+      sh.vertexShader = `uniform vec3 uWatch[${WATCH}];\nuniform int uWatchN;\nvarying float vHide;\n${sh.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
         #ifdef USE_INSTANCING
-          vLeafW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+          vec3 leafW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
         #else
-          vLeafW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        #endif`);
-      sh.fragmentShader = `varying vec3 vLeafW;\nuniform vec3 uWatch[${WATCH}];\nuniform int uWatchN;\n${sh.fragmentShader}`
-        .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-          float hide = 0.0;
-          for (int i = 0; i < ${WATCH}; i++) {
-            if (i >= uWatchN) break;
-            vec3 way = uWatch[i] - cameraPosition; float len = length(way); way /= len;
-            vec3 rel = vLeafW - cameraPosition; float along = dot(rel, way);
-            if (along < len - 0.6) hide = max(hide, 1.0 - smoothstep(1.0, 1.9, length(rel - way * along)));
-          }
-          // a fixed pattern of holes instead of blending: no sorting, no cost
-          if (hide > 0.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < hide * 1.01) discard;`);
+          vec3 leafW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif
+        vHide = 0.0;
+        for (int i = 0; i < ${WATCH}; i++) {
+          if (i >= uWatchN) break;
+          vec3 way = uWatch[i] - cameraPosition; float len = length(way); way /= len;
+          vec3 rel = leafW - cameraPosition; float along = dot(rel, way);
+          if (along < len - 0.6) vHide = max(vHide, 1.0 - smoothstep(1.0, 1.9, length(rel - way * along)));
+        }`);
+      sh.fragmentShader = `varying float vHide;\n${sh.fragmentShader}`.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+          if (vHide > 0.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < vHide * 1.01) discard;`);
     }
     if (mask) {
       sh.vertexShader = `uniform float uTime;\nvarying float vUp;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -109,7 +109,7 @@ export function natureMaterial(name: string, height: number, time: { value: numb
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\nfloat grey = dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15));\ndiffuseColor.rgb = pow(vec3(grey), vec3(0.85)) * ${c};`);
     }
   };
-  m.customProgramCacheKey = () => `nature:${name}:${h}:${rock}:${sway}`;
+  m.customProgramCacheKey = () => `nature:${name}:${h}:${rock}:${sway}:${simple}`;
   return m;
 }
 
@@ -126,13 +126,13 @@ export class Planter {
   }
   get size() { return [...this.list.values()].reduce((n, l) => n + l.length, 0); }
   /** `leaves`: share of the leaf cards drawn (quality). */
-  build(o: { time: { value: number }; rock: RockLook; leaves: number; sway: boolean; shadow: boolean; own: <M extends THREE.Material>(m: M) => M }): THREE.InstancedMesh[] {
+  build(o: { time: { value: number }; rock: RockLook; leaves: number; sway: boolean; shadow: boolean; simple?: boolean; own: <M extends THREE.Material>(m: M) => M }): THREE.InstancedMesh[] {
     const out: THREE.InstancedMesh[] = [], mats = new Map<string, THREE.Material>();
     for (const [name, items] of this.list) {
       const model = models.get(name)!, small = model.height * items[0].m.getMaxScaleOnAxis() < 0.5;
       for (const p of model.parts) {
         const key = `${p.mat}|${p.leafy ? model.height.toFixed(1) : ''}`;
-        let mat = mats.get(key); if (!mat) { mat = o.own(natureMaterial(p.mat, model.height, o.time, o.rock, o.sway && p.leafy)); mats.set(key, mat); }
+        let mat = mats.get(key); if (!mat) { mat = o.own(natureMaterial(p.mat, model.height, o.time, o.rock, o.sway && p.leafy, o.simple)); mats.set(key, mat); }
         const geo = p.geo.clone(); // the attributes are shared on the graphics card only per geometry; cheap for these sizes
         if (p.leafy && o.leaves < 1 && p.count > 900) geo.setDrawRange(0, Math.floor((p.count * o.leaves) / 6) * 6);
         const mesh = new THREE.InstancedMesh(geo, mat, items.length);

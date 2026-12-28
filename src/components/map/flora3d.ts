@@ -17,6 +17,8 @@ const TREES: Record<string, Array<[string, number]>> = {
   orchard: [['CherryBlossom_2', 0.28], ['CherryBlossom_5', 0.27]],
   deadtree: [['DeadTree_1', 0.46], ['DeadTree_2', 0.42], ['DeadTree_3', 0.36], ['DeadTree_4', 0.36]],
 };
+/** Trees with few triangles. */
+const LIGHT = new Set(['CommonTree_3', 'CommonTree_5', 'Pine_5', 'Pine_4', 'Birch_5']);
 const BUSHES = ['Bush_Common', 'Bush_Common_Flowers', 'Bush_Large', 'Bush_Large_Flowers', 'Bush_Long_1'];
 const FLOWERS = ['Flower_1_Group', 'Flower_2_Group', 'Flower_3_Group', 'Flower_4_Group', 'Flower_7_Group'];
 const TALL = ['Grass_Common_Tall', 'Grass_Wispy_Tall'];
@@ -28,7 +30,7 @@ const isTree = (id: string) => id in TREES;
 const soft = (id: string) => /grass|undergrowth|flowers|tree$|^tree|pine|birch|orchard|bush/.test(id);
 
 export interface Spot { id: string; look: Look; k: HexKey; rnd: (i: number) => number; x: number; z: number; /** ground at a point of the hex */ y: (dx: number, dz: number) => number; biome: Biome;
-  /** Season / scheme applied to a leaf colour. */ tint: (c: THREE.Color) => THREE.Color; /** 0 … 1: how much small stuff */ dense: number }
+  /** Season / scheme applied to a leaf colour. */ tint: (c: THREE.Color) => THREE.Color; /** 0 … 1: how much small stuff */ dense: number; /** only the lightest trees (weak devices) */ light?: boolean }
 
 export function growOn(p: Planter, s: Spot): void {
   const { id, rnd } = s;
@@ -40,7 +42,7 @@ export function growOn(p: Planter, s: Spot): void {
   const few = (n: number) => Math.round(n * s.dense);
 
   if (isTree(id)) {
-    const list = TREES[id], [name, size] = list[Math.floor(rnd(1) * rnd(2) * list.length * 0.999 + (rnd(3) > 0.5 ? rnd(4) * list.length * 0.3 : 0)) % list.length];
+    const all = TREES[id], few1 = s.light ? all.filter(([m]) => LIGHT.has(m)) : all, list = few1.length ? few1 : all, [name, size] = list[Math.floor(rnd(1) * rnd(2) * list.length * 0.999 + (rnd(3) > 0.5 ? rnd(4) * list.length * 0.3 : 0)) % list.length];
     const [dx, dz] = ring(0, 0, 0.28), hue = id === 'pine' ? (/Giant/.test(name) ? '#3f7044' : '#3f7d46') : id === 'birch' ? '#a9b44a' : id === 'orchard' ? '#f2aec6' : /Thick/.test(name) ? '#5d9440' : /Twisted/.test(name) ? '#8cab45' : '#78a83c';
     put(name, dx, dz, size * (0.86 + rnd(5) * 0.3), leaf(hue, 0.07), 0, 0.94 + rnd(6) * 0.12, 0.04);
     for (let i = 0; i < few(3); i++) { const [x, z] = ring(10 + i, 0.55, 0.95); const r = rnd(30 + i); if (r < 0.4) put(id === 'pine' ? 'Fern_2' : 'Fern_1', x, z, 0.13 + r * 0.08, leaf(DARK), 10 + i); else if (r < 0.62) put(TALL[i % 2], x, z, 0.28, leaf(GREEN), 10 + i); else if (r < 0.74 && id !== 'deadtree') put('Mushroom_Common', x, z, 0.4, leaf('#fff'), 10 + i); else if (r < 0.84) put(`Pebble_Round_${1 + (i % 5)}`, x, z, 0.8, leaf('#fff'), 10 + i); }
