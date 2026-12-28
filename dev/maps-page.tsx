@@ -12,10 +12,11 @@ export function show(preset: string, radius: number, seed: number, quality: stri
   localStorage.setItem('apex.3d.quality', quality);
   document.body.innerHTML = '<div id="stage" style="width:900px;height:600px"></div>';
   // “house:tavern” – one building of the structure library on a meadow; “+roof” keeps its roof on
+  const foggy = preset.endsWith('~fog'); if (foggy) preset = preset.slice(0, -4); // “forest~fog”: what a player sees who knows only the middle
   const [kind, id] = preset.split(':'), [name, roof] = (id ?? '').split('+'); localStorage.setItem('apex.3d.roofs', roof ? 'on' : kind === 'house' ? 'off' : 'auto');
   let data = generateBattleScene((kind === 'house' ? 'meadow' : preset) as HexPreset, radius, seed);
   if (kind === 'house') { data = paintHexes({ ...data, heights: undefined, fine: undefined }, hexesInRange(ORIGIN, radius).map(hexKey), 'grass'); data = placeStructure(data, structure(name)!, '0,0', 0, seed).hex; }
   const map = { ...hexSceneMap(emptyMap('battle'), data) };
   const tokens = looks.map((l, i) => ({ tokenId: `t${i}`, ...hexCentre(map, { q: i * 2 - looks.length + 1, r: 1 }), name: l, color: '#8bb5dc', enemy: { icon: '?', ally: i % 2 === 0, condition: 'healthy', look: undefined, breed: l } }));
-  createRoot(document.getElementById('stage')!).render(<HexScene3D map={map} label={preset} tokens={tokens as never} gm phase="day" env={{ hour: 10 } as never} />);
+  createRoot(document.getElementById('stage')!).render(<HexScene3D map={map} label={preset} tokens={tokens as never} gm={!foggy} fog={foggy ? hexesInRange(ORIGIN, radius).map((h) => { const d = (Math.abs(h.q) + Math.abs(h.r) + Math.abs(h.q + h.r)) / 2; return d <= 5 ? 'v' : d <= 7 && h.q > -2 ? 'e' : '.'; }).join('') : undefined} phase="day" env={{ hour: 10 } as never} />);
 }

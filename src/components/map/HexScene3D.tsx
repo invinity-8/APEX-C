@@ -41,11 +41,12 @@ import { WALL_TALL } from './walls33';
 import { INDOOR, findBuildings } from '../../campaign/rooms';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { mergeByMaterial } from './merge3d';
+import { buildMist } from './mist3d';
 import { buildHouse, buildRoof, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
 import { dirAngle, facing, isWall, isWallish, linksOf, standsOn } from '../../campaign/smartTiles';
-import { biomeHasSky, biomeOf, buildBackdrop, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
+import { biomeHasSky, biomeOf, buildBackdrop, landColour, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
 import { fromPixel } from '../../game/hex';
@@ -337,9 +338,7 @@ export default function HexScene3D(p: Props) {
     const R = p.map.hex.radius;
     e.backdrop = buildBackdrop(biome, (R + 5) * 1.5, BASE - 0.04, (R * 7 + tiles.size) % 97 + 1);
     // the plain starts inside the skirt of hexes around the map (see the terrain effect), so there is no gap
-    const ringGeo = new THREE.RingGeometry((R + 5) * 1.5, (R + 5) * 1.5 + 420, 64, 1);
     const plain = e.backdrop.group.children[0] as THREE.Mesh;
-    plain.geometry.dispose(); plain.geometry = ringGeo;
     // APEX 3.2 – the land goes on: the same painted ground, and real trees on it
     if (biome !== 'cave') { const pm = plain.material as THREE.MeshStandardMaterial; pm.map = surfaceTexture(biome === 'desert' || biome === 'snow' ? 'smooth' : 'grass'); groundSurface(pm); pm.needsUpdate = true; }
     if (natureReady()) {
@@ -503,6 +502,9 @@ export default function HexScene3D(p: Props) {
     // neighbours, in a plain fog colour (parchment by day, ash at dusk, dark at night). Around the map a skirt of
     // land rings (the edge's colours, heights fading to the plain) leads into the horizon instead of a cliff edge.
     const fogMat = surfaceMat('fog') as THREE.MeshStandardMaterial;
+    // APEX 3.3 – what stands at the edge goes on behind it: woods stay woods, a town has more houses
+    let mist: ReturnType<typeof buildMist> | null = null;
+    const beyond: Array<{ k: HexKey; ring: number; edge: TileDef }> = [];
     {
       const R = p.map.hex.radius;
       const known = new Map<HexKey, number>();
@@ -534,6 +536,8 @@ export default function HexScene3D(p: Props) {
         });
         mesh.instanceMatrix.needsUpdate = true; mesh.userData.keys = unknown;
         t.scene.add(mesh); t.ground.push(mesh);
+        // APEX 3.3 – mist drifts over what nobody has seen
+        mist = buildMist(unknown, (k) => BASE + (est.get(k) ?? 0) * LEVEL, anim.current.time); t.dynamic.add(mist.mesh);
       }
       for (const k of skirt) {
         const h = parseKey(k), ring = distance(h, ORIGIN) - R;
@@ -541,10 +545,13 @@ export default function HexScene3D(p: Props) {
         const c = new THREE.Color(edge ? tiles.get(edge)!.fill : '#6a7a48');
         if (edge && /wall|water|deep|river|lava|pit|chasm/.test(tiles.get(edge)!.id)) c.set(0x6a7048);
         if (recolor) recolor.color(c);
-        c.offsetHSL(0, 0, (((h.q * 5 + h.r * 11) % 5) - 2) * 0.012 - ring * 0.01);
-        cells.set(k, { top: BASE + (est.get(k) ?? 0) * LEVEL, family: 'skirt', color: c, wavy: true, kind: 'fog' });
+        // (a factor, not a difference: dark greens must not turn black) – and towards the horizon it takes the land's colour
+        c.multiplyScalar(1 + ((((h.q * 5 + h.r * 11) % 5) + 5) % 5 - 2) * 0.03).lerp(landColour(biome, season, snow), Math.min(1, (ring / 7) ** 1.3));
+        const sea = !!edge && /deep|shallow|river|lilies|swampwater/.test(tiles.get(edge)!.id); if (sea) c.set(0x3c5a55);
+        cells.set(k, { top: sea ? BASE - 0.5 : ring >= 6 ? BASE - 0.1 : BASE + (est.get(k) ?? 0) * LEVEL, family: 'skirt', color: c, wavy: true, kind: 'fog' });
+        if (edge) beyond.push({ k, ring, edge: tiles.get(edge)! });
       }
-      envRef.current.recolorFill = (l) => { fogMat.color.copy(unknownColour(l)); };
+      envRef.current.recolorFill = (l) => { const u = unknownColour(l); fogMat.color.copy(u).lerp(new THREE.Color(0x39423c), 0.7).multiplyScalar(0.55); mist?.colour(u.clone().multiplyScalar(0.3).lerp(new THREE.Color(0x232a38), 0.45), u.clone().lerp(new THREE.Color(l.fog), 0.35).multiplyScalar(0.8)); };
       if (envRef.current.light) envRef.current.recolorFill(envRef.current.light);
     }
     const wallMat = side.clone(); wallMat.side = THREE.DoubleSide; wallMat.onBeforeCompile = side.onBeforeCompile; mine(wallMat);
@@ -610,6 +617,18 @@ export default function HexScene3D(p: Props) {
       const eave = Math.max(...b.all.map((k) => BASE + height(k) * LEVEL)) + WALL_TALL, obj = mergeByMaterial(buildRoof(b.all, eave, parseKey(b.all[0]).q * 31 + b.all.length));
       obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = sight.own(recolor ? recolor.material(m.material as THREE.Material) : m.material as THREE.Material); m.userData.roof = true; } });
       t.dynamic.add(obj); roofList.current.push({ obj, inside: new Set(b.inside) });
+    }
+    {
+      const far = quality === 'low' ? 2 : quality === 'medium' ? 4 : 6, homes: HexKey[] = [], home = new Map<HexKey, string>(), meadow = () => ({ id: 'grass', cost: 1 });
+      for (const { k, ring, edge } of beyond) {
+        if (ring > far) continue;
+        const h = parseKey(k), w = toWorld(center(h)), rnd = (i: number) => { const v = Math.sin(h.q * 91.7 + h.r * 33.1 + i * 12.9898) * 43758.5453; return v - Math.floor(v); }, y = cells.get(k)!.top;
+        if (isHouse(edge.id)) { if (rnd(1) < 0.86 - ring * 0.12) { homes.push(k); home.set(k, edge.id); } continue; }
+        if (!planter || rnd(2) > 0.95 - ring * 0.11) continue;
+        const id = GROWS.has(edge.id) && !/water|lilies|reeds|rubble/.test(edge.id) ? edge.id : /grass|dirt|undergrowth|flowers/.test(edge.id) ? ['tallgrass', 'bush', 'undergrowth', 'flowers', 'tree', 'rocks'][Math.floor(rnd(3) * (biome === 'forest' ? 6 : 4))] : edge.id === 'snow' ? (rnd(4) > 0.7 ? 'pine' : null) : null;
+        if (id) growOn(planter, { id, look: meadow as never, k, rnd, x: w.x, z: w.z, y: () => y, biome, tint: tintLeaf, dense: 0.25, light: true });
+      }
+      for (const group of clusters(homes, (a, b) => home.get(a) === home.get(b))) if (group.length < 14) props.add(buildHouse(home.get(group[0])!, group, cells.get(group[0])!.top, meadow as never, masonry()));
     }
     // APEX 3.2 – neighbouring hexes of one kind of building are one house
     for (const group of clusters(keys.filter((k) => isHouse(tiles.get(k)!.id)), (a, b) => tiles.get(a)!.id === tiles.get(b)!.id && Math.abs(top(a) - top(b)) < 0.6)) props.add(buildHouse(tiles.get(group[0])!.id, group, Math.max(...group.map(top)), look, masonry()));
@@ -696,20 +715,22 @@ export default function HexScene3D(p: Props) {
     }
     // APEX 3.2 – water: one sheet per map with a soft shore (foam where it meets land), deeper water darker
     {
-      const wet = keys.filter((k) => /deep|shallow|water|river|lilies/.test(tiles.get(k)!.id)), wetSet = new Set(wet);
+      // (a lake or the sea at the map's edge goes on behind it)
+      const sea = new Map(beyond.filter((x) => /deep|shallow|river|lilies|swampwater/.test(x.edge.id)).map((x) => [x.k, x.edge])), wdef = (k: HexKey) => tiles.get(k) ?? sea.get(k)!, wtop = (k: HexKey) => (sea.has(k) ? BASE : top(k));
+      const wet = [...keys.filter((k) => /deep|shallow|water|river|lilies/.test(tiles.get(k)!.id)), ...sea.keys()], wetSet = new Set(wet);
       if (wet.length) {
         const pos: number[] = [], colr: number[] = [], idx: number[] = [];
-        const hue = (k: HexKey) => { const id = tiles.get(k)!.id, c = new THREE.Color(tiles.get(k)!.fill).lerp(new THREE.Color(/swamp/.test(id) ? 0x5d6b3c : /deep|canal/.test(id) ? 0x2a7388 : 0x6fbdb8), 0.6); if (recolor) recolor.color(c); return c; };
+        const hue = (k: HexKey) => { const id = wdef(k).id, c = new THREE.Color(wdef(k).fill).lerp(new THREE.Color(/swamp/.test(id) ? 0x5d6b3c : /deep|canal/.test(id) ? 0x2a7388 : 0x6fbdb8), 0.6); if (recolor) recolor.color(c); return c; };
         // shallow runs into deep: a corner has the mean colour of the water around it
         const meet = new Map<string, { c: THREE.Color; n: number; y: number }>(), ck = (c: { x: number; z: number }) => `${Math.round(c.x * 50)},${Math.round(c.z * 50)}`;
-        for (const k of wet) for (const c of terrain.corners(k)) { const m = meet.get(ck(c)) ?? { c: new THREE.Color(0, 0, 0), n: 0, y: 0 }; m.c.add(hue(k)); m.n++; m.y += top(k) - 0.07; meet.set(ck(c), m); }
+        for (const k of wet) for (const c of terrain.corners(k)) { const m = meet.get(ck(c)) ?? { c: new THREE.Color(0, 0, 0), n: 0, y: 0 }; m.c.add(hue(k)); m.n++; m.y += wtop(k) - 0.07; meet.set(ck(c), m); }
         for (const k of wet) {
-          const h = parseKey(k), w = toWorld(center(h)), cs = terrain.corners(k), y = top(k) - 0.07, base = hue(k), n = pos.length / 3;
+          const h = parseKey(k), w = toWorld(center(h)), cs = terrain.corners(k), y = wtop(k) - 0.07, base = hue(k), n = pos.length / 3;
           // which corners lie on the shore: there the sheet reaches under the land and foams
           const ns = neighbors(h).map(hexKey), shore = (i: number) => [ns[(6 - i) % 6], ns[(7 - i) % 6]].some((x) => !wetSet.has(x) && tiles.has(x));
           pos.push(w.x, y, w.z); colr.push(base.r, base.g, base.b, 0);
           // twelve points round the hex: corners and the middle of each side (foam only on sides that touch land)
-          const foamy = /swamp/.test(tiles.get(k)!.id) ? 0.35 : 1;
+          const foamy = /swamp/.test(wdef(k).id) ? 0.35 : 1;
           const rim = Array.from({ length: 6 }, (_, i) => { const s0 = shore(i), out = s0 ? 1.12 : 1, m = meet.get(ck(cs[i]))!; return { x: w.x + (cs[i].x - w.x) * out, z: w.z + (cs[i].z - w.z) * out, y: m.y / m.n, r: m.c.r / m.n, g: m.c.g / m.n, b: m.c.b / m.n, f: s0 ? foamy : 0 }; });
           for (let i = 0; i < 6; i++) { const a = rim[i], b = rim[(i + 1) % 6], side = ns[(6 - i) % 6], land = !wetSet.has(side) && tiles.has(side) ? foamy : 0; pos.push(a.x, a.y, a.z); colr.push(a.r, a.g, a.b, a.f); pos.push((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); colr.push((a.r + b.r) / 2, (a.g + b.g) / 2, (a.b + b.b) / 2, land); }
           for (let i = 0; i < 12; i++) idx.push(n, n + 1 + ((i + 1) % 12), n + 1 + i);

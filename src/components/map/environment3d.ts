@@ -157,11 +157,21 @@ export interface Backdrop { group: THREE.Group; set: (l: Light, season?: Season,
  * Ground beyond the map (a large plain under the map, slightly below its lowest level), scattered trees just past
  * the edge, and two rings of silhouettes on the horizon, tinted by the sky (aerial perspective).
  */
+/** APEX 3.3 – the colour of the open land of a biome (the map's rim runs into it). */
+export const landColour = (biome: Biome, season: Season | undefined, snow = 0) => seasonTint(C(BIOME[biome].ground), season, snow);
 export function buildBackdrop(biome: Biome, mapRadiusWorld: number, groundY: number, seed = 1): Backdrop {
   const b = BIOME[biome];
   const group = new THREE.Group();
-  const groundMat = new THREE.MeshStandardMaterial({ color: b.ground, roughness: 1 });
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(mapRadiusWorld + 420, 64), groundMat);
+  const groundMat = new THREE.MeshStandardMaterial({ color: b.ground, roughness: 1, vertexColors: true });
+  // APEX 3.3 – not a flat plate: rings that begin level at the map and roll further out, in light and dark patches
+  const gg = new THREE.RingGeometry(mapRadiusWorld, mapRadiusWorld + 420, 72, 34), gp = gg.attributes.position, gu = gg.attributes.uv, gc = new Float32Array(gp.count * 3);
+  for (let i = 0; i < gp.count; i++) {
+    let x = gp.getX(i), z = gp.getY(i); const r0 = Math.hypot(x, z), t = (r0 - mapRadiusWorld) / 420, r = mapRadiusWorld + t * t * 420; x *= r / r0; z *= r / r0;
+    const out = Math.max(0, Math.min(1, (r - mapRadiusWorld - 8) / 60)), n = Math.sin(x * 0.045 + seed) * Math.cos(z * 0.052 - seed) + 0.5 * Math.sin(x * 0.11 - z * 0.09 + seed * 2);
+    gp.setXYZ(i, x, z, out * (n * 2.2 * (0.4 + b.rough) + 0.3)); gu.setXY(i, x / 2, z / 2); const v = 1 + 0.13 * Math.sin(x * 0.13 + z * 0.07) * Math.cos(z * 0.17 - x * 0.05) + n * 0.06 * out; gc.set([v, v, v * 0.98], i * 3);
+  }
+  gg.setAttribute('color', new THREE.BufferAttribute(gc, 3)); gg.computeVertexNormals();
+  const ground = new THREE.Mesh(gg, groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.y = groundY; ground.receiveShadow = true;
   group.add(ground);
   const farMat = new THREE.MeshBasicMaterial({ color: b.far, vertexColors: true, fog: false, side: THREE.DoubleSide });
