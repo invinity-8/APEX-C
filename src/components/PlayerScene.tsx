@@ -35,7 +35,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   useEffect(() => { let live = true; setSanctuaryImage(null); if (chosenAsset && scene?.kind === 'sanctuary') api.mapImage(chosenAsset).then(r => { if (live) setSanctuaryImage(r.url); }).catch(() => undefined); return () => { live = false; }; }, [chosenAsset, scene?.kind]);
   // APEX 2.10: a door opens when the character arrives in another scene
   const lastScene = useRef<string | null>(null);
-  useEffect(() => { const id = scene?.scene?.id ?? null; if (id && lastScene.current && id !== lastScene.current) play('door'); lastScene.current = id; }, [scene?.scene?.id]);
+  useEffect(() => { const id = scene?.scene?.id ?? null; if (id && lastScene.current && id !== lastScene.current) { play('door'); setReady(null); setMoveMode(false); } lastScene.current = id; }, [scene?.scene?.id]);
   const [moveMode, setMoveMode] = useState(false), [pending, setPending] = useState(false);
   const setMessage = (text: string) => { if (text) noteInfo('', text); };
   // APEX 3.0: the figure walks at once; the server's answer confirms the spot (or puts it back)

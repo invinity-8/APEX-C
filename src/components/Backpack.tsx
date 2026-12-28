@@ -108,7 +108,7 @@ export function Backpack({ game, token, run, isGm = false, chest, children }: {
         draggable={!!item} onDragStart={(e) => { if (item) e.dataTransfer.setData(DND, item.id); setHover(null); }}
         onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => setPick(item && pick !== item.id ? item.id : null)}
         onMouseEnter={(e) => { if (!item) return; const r = e.currentTarget.getBoundingClientRect(); setHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => setHover(null)}>
-        {item ? <ItemIcon item={item} size={one ? 30 : 42} bare /> : <span className="opacity-30"><SlotIcon slot={slot} /></span>}
+        {item ? <ItemIcon item={item} size={one ? 30 : 42} bare /> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
       </button>
     );
   };

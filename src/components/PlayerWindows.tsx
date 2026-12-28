@@ -2,7 +2,7 @@
  * APEX 3.4 – windows over the game for players: the backpack (key C), the chest of camp and hideout, and the Obelisk at
  * the edge of the map, so the figure behind it stays in sight. X switches the weapon set, Escape closes.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Command } from '../game/commands';
 import type { TokenView } from '../game/visibility';
@@ -17,8 +17,9 @@ const typing = (t: EventTarget | null) => { const e = t as HTMLElement | null; r
 
 export function PlayerWindows({ game, me, run, open, setOpen, obelisk, toMap }: { game: GameApi; me: TokenView; run: (c: Command) => Promise<DispatchResult>; open: PlayerWindow; setOpen: (w: PlayerWindow) => void; obelisk: ObeliskHook; toMap: () => void }) {
   const [note, setNote] = useState('');
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
+  // one listener for good: re-adding it on every render loses keys that another listener re-renders on (Escape)
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  onKey.current = (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
       const k = e.key.toLowerCase();
       if (k === 'escape' && open) { setOpen(null); return; }
@@ -26,10 +27,8 @@ export function PlayerWindows({ game, me, run, open, setOpen, obelisk, toMap }: 
       if (document.querySelector('[aria-modal="true"]:not([data-player-window])')) return;
       if (k === 'c') setOpen(open === 'bag' ? null : 'bag');
       if (k === 'x') void run({ type: 'setWeaponSet', tokenId: me.id, set: equipmentOf({ equipment: me.details?.equipment }).activeSet === 1 ? 2 : 1 });
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  });
+  };
+  useEffect(() => { const key = (e: KeyboardEvent) => onKey.current(e); window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
   useEffect(() => setNote(''), [open]);
   if (!open) return null;
   const move = async (input: Record<string, unknown>) => { try { const r = await api.downtimeAction({ tokenId: me.id, ...input }); setNote(r.message ?? ''); game.online?.refresh(); } catch (e) { setNote(e instanceof Error ? e.message : String(e)); } };

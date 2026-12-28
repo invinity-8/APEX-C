@@ -4,6 +4,7 @@
  *    One request (GET op=party) on mount and whenever a sheet changes (existing sheet ping) – no polling.
  *  - CharacterSummary: compact sheet summary of the selected (or chosen) character.
  */
+import { hpBonusOf } from '../game/gearSheet';
 import { effectiveStats } from '../game/effectiveStats';
 import { useEffect, useState } from 'react';
 import type { CharacterSheet } from '../game/sheet';
@@ -103,7 +104,7 @@ export function CharacterSummary({ game, token }: { game: GameApi; token: TokenV
         <>
           <div className="grid grid-cols-4 gap-1 text-center">
             {[
-              ['HP', sheet.hitPoints ? `${sheet.hitPoints.current}/${sheet.hitPoints.max}` : '—'],
+              ['HP', sheet.hitPoints ? `${sheet.hitPoints.current}/${sheet.hitPoints.max + (token.details ? hpBonusOf(sheet, { inventory: token.details.inventory ?? [], equipment: token.details.equipment }, game.view.itemRules) : 0)}` : '—'],
               ['AC', eff?.ac.value != null ? String(eff.ac.value) : stat('Armor Class') ?? '—'],
               ['Init', eff ? (eff.initiative.value >= 0 ? `+${eff.initiative.value}` : String(eff.initiative.value)) : stat('Initiative') ?? '—'],
               ['Speed', eff ? `${eff.speed.value} ft` : (stat('Speed (walking)') ?? stat('Speed') ?? '—').replace(/\s*ft\.?/i, ' ft')],

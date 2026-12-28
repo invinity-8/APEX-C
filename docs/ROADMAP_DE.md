@@ -1,8 +1,11 @@
-# Roadmap ab APEX 3.3
+# Roadmap ab APEX 3.4
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.3 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.4 (vor allem anderen)
+
+- 3.4 am Spieltisch einstellen: Stärke der Wächter (`src/game/obeliskBosses.ts`), Gegnerstärke „Hardy“ (GM-Auswahl unter Enemies & allies), Chance auf Uniques (`UNIQUE_CHANCE`), Rüstwerte (`src/game/items/armour.ts`).
+- Zauber ohne feste Wirkung (Illusionen, Wahrsagen, Wünsche …) zeigen nur ihre Wirkung an; die Auslegung bleibt beim GM.
 - **Bildrate der neuen 3D-Grafik auf euren Geräten prüfen**, besonders Laptops ohne Grafikkarte und Handys. Ohne eigene Wahl senkt die Karte die Qualität selbst, wenn es ruckelt.
 - Musik anhören und sagen, welche Stücke bleiben.
 - Preview-Deployment mit GM und zwei Spielern auf echten Geräten: ein Kampf über drei Runden.

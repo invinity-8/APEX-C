@@ -417,7 +417,8 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
   const bonuses = itemBonuses(worn, rules);
   const { mods, scores } = effectiveAbilities(sheet, bonuses);
   const anyPiece = pieces.some((p) => p.defence);
-  const acRelevant = anyPiece || allEquipped.some((i) => i.equip!.kind === 'armor' || i.equip!.acBonus) || !!eq.unarmoredAbility || !!eq.acOther || mageArmorActive;
+  // nothing worn and no value on the sheet: the bare 10 + Dexterity
+  const acRelevant = (importedAc === null && mods.dex !== null && mods.dex !== undefined) || anyPiece || allEquipped.some((i) => i.equip!.kind === 'armor' || i.equip!.acBonus) || !!eq.unarmoredAbility || !!eq.acOther || mageArmorActive;
 
   // ---- Armor Class
   let ac: DerivedStats['ac'];

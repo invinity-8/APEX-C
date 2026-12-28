@@ -4,7 +4,7 @@ Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnit
 
 ## Encounter-Test des GM zu APEX 3.1 (Dezember 2026)
 
-| # | Beobachtung | Priorität | Stand in 3.3 |
+| # | Beobachtung | Priorität | Stand (zuletzt 3.4) |
 |---|---|---|---|
 | 18 | Die Musik ist grässlich | 1 | Ersetzt: acht Stücke auf Laute, Harfe und Flöte, dazu eigene Musikdateien. Geschmack bitte beurteilen |
 | 19 | Vieles muss man doppelt klicken, etwa bei Ready mit Fire Bolt | 1 | Umgesetzt: Klicks während der Serverantwort gingen verloren, der neueste wird jetzt nachgeholt |
@@ -75,3 +75,17 @@ Tests mit professionellen Testern, zusammengefasst vom GM. Die Tester sind hier 
 | Klettern, Springen, Sturzrisiko, Baumgrößen | erledigt |
 | Umgebung der Karte | erledigt |
 | Abgleich mit Wikidot | nur Kreaturen (SRD), Rest offen |
+
+## Rückmeldung zu 3.3 (Stand in 3.4)
+
+| Beobachtung | Stand |
+| --- | --- |
+| Mind Sliver wirkt nicht | erledigt; das Ruckeln des Servers ließ sich nicht nachstellen |
+| Alle Zauber funktionsfähig | Schaden, Rettungswürfe, Heilung, Buffs, Teleport umgesetzt; rein erzählerische Zauber bleiben beim GM |
+| Krokodil und Gnoll | erledigt |
+| Obelisk (Wächter, sicherer Punkt, Schlüssel, Rückblick, Rangliste, Extraktion, GM-Ansicht, Undo) | erledigt, Stärke der Wächter am Tisch prüfen |
+| Schaden beim Zeigen, Spear Master, Use Object, Shove, Jump | erledigt |
+| Item-Boni gelten überall, AC aus allen Teilen, Energy Shield | erledigt |
+| Inventar als Gitter, Truhe, C und X, Beute feiern | erledigt |
+| Journal schreibt selbst | erledigt, ohne KI-Dienst (feste Satzbausteine) |
+| Initiative endet von selbst, Cube weg, mehr Uniques, stärkere Gegner | erledigt |

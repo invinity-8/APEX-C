@@ -97,9 +97,9 @@ const FIGHT: Record<Voice, Record<string, string[]>> = {
 const LONG: Record<Voice, string[]> = { heroic: ['It lasted longer than any of us had breath for.'], wry: ['It went on so long that I began to feel hungry.'], grim: ['It would not end.'] };
 const FRIENDS: Record<Voice, string[]> = { heroic: ['{who} held the line beside me.', 'I would not have wanted anyone but {who} at my side.'], wry: ['{who} helped. A little.', '{who} will tell it differently. {who} is wrong.'], grim: ['{who} still breathes. Good.', 'I watched {who} more than the enemy.'] };
 const FIND: Record<Voice, Record<string, string[]>> = {
-  heroic: { unique: ['And then I held {item}. I had thought it was only a story.', '{item}. The name alone has weight. It came to me.'], rare: ['Among the spoils lay {item}, and it fits my hand.'], quest: ['We found {item}. I do not think it wanted to be found.'] },
-  wry: { unique: ['I now own {item}. I am trying very hard to be normal about it.', '{item}! Songs exist about this thing. None of them mention me. Yet.'], rare: ['{item} was just lying there. Practically begging.'], quest: ['{item}: clearly important, clearly trouble.'] },
-  grim: { unique: ['{item}. Someone died with this in their hands. Someone always does.', 'I carry {item} now. It is heavier than it looks.'], rare: ['I took {item}. Its owner has no more use for it.'], quest: ['{item}. I wish we had left it where it was.'] },
+  heroic: { unique: ['And then I held {item}. I had thought it was only a story.', '{item}. The name alone has weight. It came to me.'], rare: ['Among the spoils lay {item}, as if it had waited.', '{item}: well made, and mine now.', 'I carry {item} from today on. May it serve me well.'], quest: ['We found {item}. I do not think it wanted to be found.'] },
+  wry: { unique: ['I now own {item}. I am trying very hard to be normal about it.', '{item}! Songs exist about this thing. None of them mention me. Yet.'], rare: ['{item} was just lying there. Practically begging.', 'Finders keepers: {item}.', 'My collection grows by {item}. My back complains.'], quest: ['{item}: clearly important, clearly trouble.'] },
+  grim: { unique: ['{item}. Someone died with this in their hands. Someone always does.', 'I carry {item} now. It is heavier than it looks.'], rare: ['I took {item}. The last owner has no more use for it.', '{item}. Good work, bad memories.', 'I keep {item}. One needs every edge.'], quest: ['{item}. I wish we had left it where it was.'] },
 };
 const TRIAL: Record<Voice, Record<string, string[]>> = {
   heroic: { victory: ['I stepped into the Obelisk alone and came back from tier {n}.', 'Tier {n} of the Obelisk is mine.'], boss: ['{boss} guarded the way. The way is open.', 'I will not forget {boss}. The Obelisk will not forget me.'], defeat: ['The Obelisk threw me back at tier {n}{killer}. I will climb again.'], withdrawn: ['I found the way out at tier {n}. Knowing when to leave is also courage.'] },
@@ -116,7 +116,7 @@ const TITLE: Record<Fact['kind'], string[]> = { fight: ['Blood and {x}', 'The da
 
 /** One fact as prose. */
 export function sentence(f: Fact, voice: Voice): string {
-  const fill = (t: string) => t.replace(/\{foes\}/g, crowd(f.what ?? [])).replace(/\{item\}|\{place\}|\{boss\}/g, f.what?.[0] ?? '').replace(/\{n\}/g, String(f.n ?? '')).replace('{killer}', f.text ? `, by the hand of ${f.text}` : '').replace(/^./, (c) => c.toUpperCase());
+  const fill = (t: string) => t.replace(/\{foes\}/g, crowd(f.what ?? [])).replace(/\{item\}/g, LAST(f.what ?? [])).replace(/\{place\}|\{boss\}/g, f.what?.[0] ?? '').replace(/\{n\}/g, String(f.n ?? '')).replace('{killer}', f.text ? `, by the hand of ${f.text}` : '').replace(/^./, (c) => c.toUpperCase());
   switch (f.kind) {
     case 'note': return (f.text ?? '').trim();
     case 'fight': return [fill(pick(FIGHT[voice][f.how ?? 'won'] ?? FIGHT[voice].won, f.id)), (f.n ?? 0) >= 6 ? pick(LONG[voice], f.id) : '', f.with?.length ? pick(FRIENDS[voice], f.id, 'w').replace(/\{who\}/g, LAST(f.with)) : ''].filter(Boolean).join(' ');
@@ -138,7 +138,9 @@ export function tellStory(facts: Fact[], voice: Voice = 'heroic'): Chapter[] {
     const x = lead.kind === 'fight' ? crowd((lead.what ?? []).slice(0, 1)) : lead.what?.[0] ?? '';
     const paragraphs: Chapter['paragraphs'] = [];
     // things told by the journal flow together; the player's own words stand alone
-    for (const f of list) { const text = sentence(f, voice); if (!text) continue; const prev = paragraphs.at(-1); if (f.kind !== 'note' && prev && !prev.own && prev.text.length < 260) prev.text += ` ${text}`; else paragraphs.push({ id: f.id, text, own: f.kind === 'note' }); }
+    // several finds in a row are one sentence
+    const told = list.reduce<Fact[]>((l, f) => { const p = l.at(-1); if (p?.kind === 'find' && f.kind === 'find' && p.how === f.how) l[l.length - 1] = { ...p, what: [...(p.what ?? []), ...(f.what ?? [])] }; else l.push(f); return l; }, []);
+    for (const f of told) { const text = sentence(f, voice); if (!text) continue; const prev = paragraphs.at(-1); if (f.kind !== 'note' && prev && !prev.own && prev.text.length < 260) prev.text += ` ${text}`; else paragraphs.push({ id: f.id, text, own: f.kind === 'note' }); }
     return { day, title: pick(TITLE[lead.kind], lead.id, 't').replace('{x}', x), paragraphs };
   });
 }

@@ -974,7 +974,8 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .explore-bar p { margin: 0; flex: 1 1 14rem; color: #b9b3a6; font-size: .74rem; line-height: 1.35; }
 
 /* APEX 3.4 – backpack grid, sockets, chest */
-.bag-window { --bag-cell: clamp(26px, 3.1vw, 44px); }
+
+.bag-window { --bag-cell: clamp(26px, 3.6vw, 52px); }
 .bag-sides { display: grid; gap: 1rem; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); align-items: start; }
 @media (max-width: 900px) { .bag-window { --bag-cell: clamp(24px, 7.2vw, 44px); } .bag-sides { grid-template-columns: minmax(0, 1fr); } }
 .bag-doll-side { display: grid; gap: .6rem; }
@@ -1048,3 +1049,5 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .chronicle textarea { flex: 1; min-width: 0; border-radius: 6px; border: 1px solid rgba(90, 60, 30, .4); background: rgba(255, 250, 235, .55); color: #35281a; padding: .5rem .7rem; font: inherit; }
 .chronicle footer [role="radio"] { padding: .1rem .6rem; border-radius: 99px; color: #6b4a28; }
 .chronicle footer [aria-checked="true"] { background: rgba(122, 59, 30, .16); color: #5b2a14; font-weight: 700; }
+.bag-empty { opacity: .3; }
+.bag-empty svg { width: 24px; height: 24px; }

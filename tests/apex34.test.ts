@@ -159,4 +159,12 @@ describe('API: spells, potions, shoves, jumps, guardians', () => {
     for (const e of enemiesOf(st(), id)) { e.hp = 0; e.defeated = true; }
     expect((await ob({ action: 'tick' })).body).toMatchObject({ outcome: 'victory', boss: 'Skarn', floor: 5, unlocked: 5 });
   });
+  it('alone in the Obelisk an action is taken back at once, without a GM', async () => {
+    await saveSheet(wizard()); const ob = (body: Record<string, unknown>, who = 'hannah') => request(who, 'obelisk', body);
+    await ob({ action: 'anytime', on: true }, 'gm'); const go = await ob({ action: 'start', tokenId: sinna, tier: 1 }), id = (go.body as { run: { sceneId: string } }).run.sceneId;
+    const e = st().sceneEncounters![id]!; e.turnIndex = e.participants.findIndex((p) => p.id === `pc-${sinna}`); e.turnSerial = (e.turnSerial ?? 0) + 1; e.blockDone = [];
+    const d = await turn(id, { action: 'standard', actor: { kind: 'pc', tokenId: sinna }, act: 'dodge' }, 'hannah'); expect(d.status, JSON.stringify(d.body)).toBe(200);
+    const undo = ((await request('hannah', 'state')).body as PlayerPayload).scene!.undo![0]; expect(undo).toBeTruthy();
+    const back = await turn(id, { action: 'undo', id: undo.id }, 'hannah'); expect(back.status, JSON.stringify(back.body)).toBe(200); expect((back.body as { message: string }).message).toMatch(/Taken back/);
+  });
 });
