@@ -43,6 +43,9 @@ export class Stage {
   private drawn = new Map<string, SceneFigure>();
   /** Old looks of creatures that still wait for their blow. */
   private held = new Map<string, SceneFigure>();
+  /** Names of characters that are no figures here (the viewer's own). */
+  names: Record<string, string> = {};
+  private life: NonNullable<SceneSnapshot['vitals']> = {};
   private caption: StageView['caption'] = null;
   private captionUntil = 0;
 
@@ -82,9 +85,15 @@ export class Stage {
       if (beat.move) this.walks[beat.actor] = { id: beat.move.id, path: beat.move.path!, dur };
       this.released = [...this.released, ...beat.fx].slice(-60);
       this.playing = { beat, until: now + dur + beat.pause * speed };
-      const text = captionOf(beat, (a) => (figures.find((f) => actorOfFigure(f) === a) ?? this.drawn.get(a) ?? this.held.get(a))?.name);
+      const text = captionOf(beat, (a) => (figures.find((f) => actorOfFigure(f) === a) ?? this.drawn.get(a) ?? this.held.get(a))?.name ?? this.names[a]);
       if (text) { this.caption = { id: beat.fx[0].id, ...text }; this.captionUntil = this.playing.until + 1400; }
     }
+  }
+
+  /** Hit points of the characters: the old ones until the blow is played. */
+  vitals(now: NonNullable<SceneSnapshot['vitals']>): NonNullable<SceneSnapshot['vitals']> {
+    const waits = Object.keys(now).filter((id) => this.life[id] && this.queue.some((b) => b.fx.some((f) => f.to === `pc-${id}` && f.kind !== 'act')));
+    return (this.life = waits.length ? { ...now, ...Object.fromEntries(waits.map((id) => [id, this.life[id]])) } : now);
   }
 
   view(figures: SceneFigure[], fx: SceneFx[]): StageView {
@@ -129,11 +138,12 @@ function captionOf(b: Beat, name: (actor: string) => string | undefined): { text
 }
 
 /** The staged picture of a battle scene. Reduced motion and hidden tabs get the plain result. */
-export function useStage(snap: SceneSnapshot): StageView {
+export function useStage(snap: SceneSnapshot, names: Record<string, string> = {}): StageView & { vitals?: SceneSnapshot['vitals'] } {
   const stage = useRef<Stage | null>(null);
   stage.current ??= new Stage();
   const [, again] = useReducer((n: number) => n + 1, 0);
   const s = stage.current;
+  s.names = names;
   const instant = typeof document !== 'undefined' && (document.hidden || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const now = performance.now();
   const off = snap.scene?.category !== 'battle';
@@ -144,5 +154,5 @@ export function useStage(snap: SceneSnapshot): StageView {
     const t = window.setTimeout(again, Math.max(16, wait));
     return () => window.clearTimeout(t);
   });
-  return off ? { figures: snap.figures ?? [], fx: snap.fx ?? [], walks: {}, caption: null, busy: false } : s.view(snap.figures ?? [], snap.fx ?? []);
+  return off ? { figures: snap.figures ?? [], fx: snap.fx ?? [], walks: {}, caption: null, busy: false } : { ...s.view(snap.figures ?? [], snap.fx ?? []), ...(snap.vitals ? { vitals: s.vitals(snap.vitals) } : {}) };
 }

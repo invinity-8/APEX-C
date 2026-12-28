@@ -236,14 +236,14 @@ export function PlayerCombat(p: Props) {
   const barNode = (
     <div className="battle-hotbar space-y-1.5 text-xs" data-testid="combat-bar">
       {reactions.filter((r) => r.kind === 'shield').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Shield" className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-400/70 bg-sky-500/15 px-2 py-1.5 text-sky-100" data-testid="shield-prompt">
+        <div key={r.id} role="alertdialog" aria-label="Shield" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-sky-400/70 px-2 py-1.5 text-sky-100" data-testid="shield-prompt">
           <span className="flex-1">🛡 <b>{r.target.name}</b> hits <b>{r.reactor.name}</b>. Cast <b>Shield</b> (reaction, +5 AC until your next turn – it may turn this hit into a miss)?</span>
           <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>Cast Shield</button>
           <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Take the hit</button>
         </div>
       ))}
       {reactions.filter((r) => r.kind === 'ready').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Readied action" className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 bg-gold-500/15 px-2 py-1.5 text-gold-100" data-testid="ready-prompt">
+        <div key={r.id} role="alertdialog" aria-label="Readied action" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-gold-100" data-testid="ready-prompt">
           {r.to ? <span className="flex-1">⏳ Waiting for the GM to confirm your readied move …</span> : <>
             <span className="flex-1">⏳ <b>{r.target.name}</b> sets off your readied action{r.trigger ? ` (${r.trigger})` : ''}. Use your reaction: <b>{r.what}</b>?</span>
             {readied?.kind === 'move'
@@ -262,7 +262,7 @@ export function PlayerCombat(p: Props) {
         </div>
       )}
       {reactions.filter((r) => r.kind === 'opportunity').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Opportunity attack" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/70 bg-amber-500/15 px-2 py-1.5 text-amber-100" data-testid="reaction-prompt">
+        <div key={r.id} role="alertdialog" aria-label="Opportunity attack" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-amber-400/70 px-2 py-1.5 text-amber-100" data-testid="reaction-prompt">
           <span className="flex-1">⚡ <b>{r.target.name}</b> leaves the reach of <b>{r.reactor.name}</b>. Use your reaction for an opportunity attack?</span>
           {melee.length > 1 && <select aria-label="Opportunity attack with" className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={reactWith} onChange={(e) => setReactWith(Number(e.target.value))}>{melee.map(({ a, i }) => <option key={i} value={i}>{a.name}</option>)}</select>}
           <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !melee.length} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true, attackIndex: melee.length > 1 ? reactWith : melee[0]?.i ?? 0 })}>Attack</button>
