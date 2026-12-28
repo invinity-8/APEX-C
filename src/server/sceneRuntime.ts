@@ -266,8 +266,9 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
 /** Hit points (and temporary HP) of characters from their sheets – Wild Shape shows the beast's hit points. */
 async function vitalsOf(ctx: SceneViewContext, tokenIds: string[], sceneId?: string): Promise<Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number }>> {
   const out: Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number }> = {};
-  for (const id of tokenIds) {
-    const sheet = await ctx.loadSheet(id).catch(() => null);
+  const sheets = await Promise.all(tokenIds.map((id) => ctx.loadSheet(id).catch(() => null)));
+  for (const [i, id] of tokenIds.entries()) {
+    const sheet = sheets[i];
     // APEX 2.9: the armour class as attacks see it (sheet, equipment and every effect) – shown when hovering the figure
     const token = ctx.state?.tokens[id];
     const ac = sheet && token && ctx.state && sceneId ? effectiveAc(ctx.state, sceneId, `pc-${id}`, targetAc(sheet, token, itemRulesOf(ctx.state)), pcAbilityMod(sheet, /^dex/i)) : undefined;

@@ -3,6 +3,7 @@
  * sends automatically (same origin); JavaScript never sees it. Every request carries the
  * X-APEX-CSRF header that the server requires for state-changing requests.
  */
+import { beginAction, endAction, sceneActionLabel } from '../state/actionFeed';
 import type { CharacterSheet } from '../game/sheet';
 import type { AdminOverview, CampaignPayload, PublicProfile, SessionInfo, SheetPayload, UnchangedPayload, PartyVital } from '../server/protocol';
 
@@ -75,6 +76,47 @@ async function request<T>(
   return json as T;
 }
 
+/**
+ * APEX 3.0 – the online game registers here. Scene actions then ask for the new view together with their answer, hand it
+ * over at once, and report their progress to the action feed: one request per action instead of two to four.
+ */
+export interface ViewSync {
+  follow(): { as?: string; hexes?: string };
+  /** An own action is on its way: live pings wait until its answer (which already carries the new view) is here. */
+  begin(): void;
+  end(payload: CampaignPayload | null): void;
+}
+let viewSync: ViewSync | null = null;
+export const setViewSync = (s: ViewSync | null) => { viewSync = s; };
+
+/** GM: the scene shown on the live table and what to do with its new snapshot. */
+export interface FocusSync { focus: string; view?: string; onFocus: (snapshot: import('../server/sceneRuntime').SceneSnapshot, version: number) => void }
+let focusSync: (() => FocusSync | null) | null = null;
+export const setFocusSync = (f: (() => FocusSync | null) | null) => { focusSync = f; };
+
+export interface SceneReply { ok: boolean; message?: string; error?: string; paused?: boolean; /** The new view was part of the answer – no refresh needed. */ synced?: boolean }
+async function sceneCall(op: 'scene-turn' | 'scene-motion', input: Record<string, unknown>): Promise<SceneReply> {
+  const label = sceneActionLabel(input);
+  const note = label ? beginAction(label) : null;
+  const sync = viewSync;
+  const focus = focusSync?.() ?? null;
+  sync?.begin();
+  let payload: CampaignPayload | null = null;
+  try {
+    const r = await request<SceneReply & { payload?: CampaignPayload; focus?: import('../server/sceneRuntime').SceneSnapshot }>('POST', op, {}, sync ? { ...input, follow: { ...sync.follow(), ...(focus ? { focus: focus.focus, view: focus.view } : {}) } } : input);
+    payload = r.payload ?? null;
+    if (r.focus && payload && focus) focus.onFocus(r.focus, payload.version);
+    if (note) endAction(note, true, r.message);
+    const { payload: _p, focus: _f, ...rest } = r;
+    return { ...rest, synced: !!payload && (!focus || !!r.focus) };
+  } catch (e) {
+    if (note) endAction(note, false, e instanceof Error ? e.message : String(e));
+    throw e;
+  } finally {
+    sync?.end(payload);
+  }
+}
+
 export const api = {
   journalImage: (id: string) => request<{ url:string; mime:string; expiresIn:number }>('GET','journal-images',{ id }),
   journalImageUpload: (entryId:string,image:string,thumbnail:string) => request<{ id:string }>('POST','journal-images',{}, { entryId,image,thumbnail }),
@@ -91,8 +133,8 @@ export const api = {
   sceneTravelState: (sceneId: string) => request<import('../server/sceneTravel').TravelSnapshot>('GET', 'scene-travel', { sceneId }),
   sceneTravelAction: (input: Record<string, unknown>) => request<{ ok: boolean; error?: string }>('POST', 'scene-travel', {}, input),
   /** Scene time and initiative: endTurn (players: own turn), startInitiative / endInitiative / clock (GM). */
-  sceneTurn: (input: Record<string, unknown>) => request<{ ok: boolean; message?: string; error?: string }>('POST', 'scene-turn', {}, input),
-  sceneMove: (input: Record<string, unknown>) => request<{ ok: boolean; error?: string; message?: string }>('POST', 'scene-motion', {}, input),
+  sceneTurn: (input: Record<string, unknown>) => sceneCall('scene-turn', input),
+  sceneMove: (input: Record<string, unknown>) => sceneCall('scene-motion', input),
   playerScenePreview: (player: string) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { player }),
   sceneFocus: (sceneId: string, view?: string) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { focus: sceneId, ...(view && view !== 'all' ? { view } : {}) }),
   mapImage: (id: string, thumbnail = false) => request<{ url: string; expiresIn: number }>('GET', 'scene-assets', { id, thumbnail: thumbnail ? '1' : undefined }),

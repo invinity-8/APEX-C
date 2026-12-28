@@ -1,4 +1,7 @@
 import { play } from '../audio/sound';
+import { snappedPoint } from '../campaign/sceneMovement';
+import type { SceneMap } from '../campaign/maps';
+import { noteInfo } from '../state/actionFeed';
 import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
@@ -29,7 +32,12 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   // APEX 2.10: a door opens when the character arrives in another scene
   const lastScene = useRef<string | null>(null);
   useEffect(() => { const id = scene?.scene?.id ?? null; if (id && lastScene.current && id !== lastScene.current) play('door'); lastScene.current = id; }, [scene?.scene?.id]);
-  const [moveMode, setMoveMode] = useState(false), [pending, setPending] = useState(false), [message, setMessage] = useState('');
+  const [moveMode, setMoveMode] = useState(false), [pending, setPending] = useState(false);
+  const setMessage = (text: string) => { if (text) noteInfo('', text); };
+  // APEX 3.0: the figure walks at once; the server's answer confirms the spot (or puts it back)
+  const [walk, setWalk] = useState<{ x: number; y: number; from: number } | null>(null);
+  const shownAt = scene?.motion?.tokens.find((t) => t.tokenId === me?.id)?.version ?? 0;
+  useEffect(() => { if (walk && shownAt !== walk.from) setWalk(null); }, [walk, shownAt]);
   const [attackIndex, setAttackIndex] = useState<number | null>(null);
   const [attacks, setAttacks] = useState<SheetAttack[]>([]);
   // Attacks: equipped weapons (derived from the inventory, same rule as the server) and the sheet's attacks.
@@ -49,9 +57,10 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   /** Sends a move; resolves true when the character arrived (not paused by an opportunity attack). */
   async function send(input: Record<string, unknown>): Promise<boolean> {
     if (pendingRef.current) return false;
-    pendingRef.current = true; setPending(true); setMessage('');
-    try { const r = await api.sceneMove(input) as { message?: string; paused?: boolean }; setUncertain(null); setMessage(r.message ?? 'Movement saved.'); setMoveMode(false); game.online?.refresh(); return !r.paused; }
-    catch (e) { setMessage(String(e)); if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) setUncertain(input); else { setUncertain(null); game.online?.refresh(); } return false; }
+    pendingRef.current = true; setPending(true);
+    if (typeof input.x === 'number' && typeof input.y === 'number') setWalk({ x: input.x, y: input.y, from: Number(input.tokenVersion) || 0 });
+    try { const r = await api.sceneMove(input); setUncertain(null); setMoveMode(false); if (!r.synced) game.online?.refresh(); if (r.paused) setWalk(null); return !r.paused; }
+    catch (e) { setWalk(null); if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) setUncertain(input); else { setUncertain(null); game.online?.refresh(); } return false; }
     finally { pendingRef.current = false; setPending(false); }
   }
   function move(x: number, y: number, viaRightClick = false, alt?: number): Promise<boolean> {
@@ -74,6 +83,9 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   </section>;
   if (!scene.scene) return null;
   const { category } = scene.scene;
+  // the map shows the walking figure at its destination while the server confirms the move
+  const spot = walk && me ? snappedPoint(scene.scene.map as SceneMap, walk) : null;
+  const shown = spot && scene.motion ? { ...scene, motion: { ...scene.motion, tokens: scene.motion.tokens.map((t) => (t.tokenId === me!.id ? { ...t, ...spot } : t)) } } : scene;
   const liveEncounter = game.view.sceneEncounter?.status === 'active' ? game.view.sceneEncounter : null;
   const liveTurn = liveEncounter && liveEncounter.turnIndex >= 0 ? liveEncounter.participants[liveEncounter.turnIndex] : null;
   const mv = scene.movement;
@@ -86,16 +98,16 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
   const canMove = !!mv?.canMove && (free || remaining > 0);
   async function endTurn() {
     if (!liveEncounter || !scene?.scene || pendingRef.current) return;
-    pendingRef.current = true; setPending(true); setMessage('');
-    try { const r = await api.sceneTurn({ action: 'endTurn', sceneId: scene.scene.id, encounterId: liveEncounter.id, turnSerial: liveEncounter.turnSerial ?? 0 }); setMoveMode(false); setMessage(r.message ?? 'Turn ended.'); game.online?.refresh(); }
-    catch (e) { setMessage(String(e)); game.online?.refresh(); }
+    pendingRef.current = true; setPending(true);
+    try { const r = await api.sceneTurn({ action: 'endTurn', sceneId: scene.scene.id, encounterId: liveEncounter.id, turnSerial: liveEncounter.turnSerial ?? 0 }); setMoveMode(false); if (!r.synced) game.online?.refresh(); }
+    catch { game.online?.refresh(); }
     finally { pendingRef.current = false; setPending(false); }
   }
   async function sceneAction(input: Record<string, unknown>): Promise<boolean> {
     if (!scene?.scene || pendingRef.current) return false;
-    pendingRef.current = true; setPending(true); setMessage('');
-    try { const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); setMessage(r.message ?? 'Done.'); game.online?.refresh(); return true; }
-    catch (e) { setMessage(String(e)); game.online?.refresh(); return false; }
+    pendingRef.current = true; setPending(true);
+    try { const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); if (!r.synced) game.online?.refresh(); return true; }
+    catch { game.online?.refresh(); return false; }
     finally { pendingRef.current = false; setPending(false); }
   }
   function figureClick(id: string) {
@@ -125,7 +137,7 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     return <div className="player-scene">
       <BattleLayout label={scene.scene.name}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<SceneSurface compact snapshot={scene} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={(moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
+        map={<SceneSurface compact snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={!walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
         dock={(bar) => <>
           <div className="journal-toolbar">
             <button className="btn btn-gold" disabled={pending || !!uncertain || !canMove} aria-pressed={moveMode} onClick={() => setMoveMode(!moveMode)}>{moveMode ? 'Cancel movement' : 'Move your character'}</button>
@@ -136,7 +148,6 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
           <PlayerCombat snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
           {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : 'your speed this turn'}.</p>}
-          {message && <p role="status">{message}</p>}
           {uncertain && <button className="btn btn-ghost" disabled={pending} onClick={() => void send(uncertain)}>Verify or retry previous movement</button>}
           {!!scene.combatLog?.length && <details className="combat-log" open><summary>Combat log</summary><ol>{scene.combatLog.slice().reverse().map(l => <li key={l.id}>{l.text}</li>)}</ol></details>}
           {!!game.view.sceneAnnouncements.length && <section className="space-y-2" aria-label="Scene announcements">
@@ -157,12 +168,11 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
     {!!scene.combatLog?.length && <details className="combat-log" open><summary>Combat log</summary><ol>{scene.combatLog.slice().reverse().map(l => <li key={l.id}>{l.text}</li>)}</ol></details>}
     {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : mv?.mode === 'turn' ? 'your speed this turn' : 'how far you can travel today'}.</p>}
-    {message && <p role="status">{message}</p>}
     {uncertain && <button className="btn btn-ghost" disabled={pending} onClick={() => void send(uncertain)}>Verify or retry previous movement</button>}
     {!!game.view.sceneAnnouncements.length && <section className="mx-auto my-2 w-full max-w-4xl space-y-2" aria-label="Scene announcements">
       {game.view.sceneAnnouncements.map(item => <article key={item.id} className="rounded-lg border border-gold-700/60 bg-ink-950/90 p-3"><p className="eyebrow">Scene event</p><h2 className="font-display text-lg text-gold-200">{item.title}</h2><p className="whitespace-pre-wrap text-sm text-marble-200">{item.text}</p></article>)}
     </section>}
-    <SceneSurface snapshot={scene} tokenId={me?.id} name={me?.name} color={me?.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={(moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+    <SceneSurface snapshot={shown} tokenId={me?.id} name={me?.name} color={me?.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={!walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
     {category === 'world' && scene.travel && <WorldTravel sceneId={scene.scene.id} sceneRevision={scene.scene.revision} assignmentRevision={scene.assignmentRevision} map={scene.scene.map} travel={scene.travel} onChanged={() => game.online?.refresh()} />}
     <p>The Game Master controls scene transitions{category === 'region' ? ', day and night' : category === 'battle' ? ' and initiative' : ''}.</p>
   </div>;

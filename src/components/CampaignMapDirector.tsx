@@ -35,7 +35,8 @@ import type { SceneSnapshot } from '../server/sceneRuntime';
 import type { TravelSnapshot } from '../server/sceneTravel';
 import type { Command } from '../game/commands';
 import type { WidgetDef } from '../workspace/Workspace';
-import { api, ApiError } from '../online/api';
+import { api, ApiError, setFocusSync, type SceneReply } from '../online/api';
+import { share } from '../state/share';
 import {
   ARENA_ID,
   assignmentDestination,
@@ -145,8 +146,6 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   const [pcReady, setPcReady] = useState<ReadyAction>(null);
   const [pcTargets, setPcTargets] = useState<SpellTarget[]>([]);
   const [pcMenu, setPcMenu] = useState<string | null>(null);
-  const viewRef = useRef(view);
-  viewRef.current = view;
   const selectedPc = selected?.kind === 'pc' ? selected.id : null;
   useEffect(() => {
     let live = true;
@@ -214,9 +213,20 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   }, [online?.campaignId, online?.version, loadPlayers]);
 
   const shown = state.selected;
+  // APEX 3.0 – own actions bring the focused scene along: show it at once and do not ask for the same version again
+  const focusAt = useRef('');
+  useEffect(() => {
+    if (!campaignId || shown === ARENA_ID) return;
+    setFocusSync(() => ({
+      focus: shown, view,
+      onFocus: (s, version) => { focusAt.current = `${shown}|${view}|${version}`; snapshotRequest.current += 1; setSnapshot((prev) => share(prev, s)); },
+    }));
+    return () => setFocusSync(null);
+  }, [campaignId, shown, view]);
   // Published map of the shown scene (selected preview or current scene). Stale answers are ignored.
   useEffect(() => {
     if (!online) return;
+    if (focusAt.current === `${shown}|${view}|${online.version}`) return;
     const request = ++snapshotRequest.current;
     setMapError('');
     if (shown === ARENA_ID) {
@@ -226,7 +236,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     api
       .sceneFocus(shown, view)
       .then((s) => {
-        if (snapshotRequest.current === request) setSnapshot(s);
+        if (snapshotRequest.current === request) setSnapshot((prev) => share(prev, s));
       })
       .catch((e) => {
         if (snapshotRequest.current !== request) return;
@@ -325,7 +335,8 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     try {
       await task();
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
+      game.online?.refresh(); // the refused action may have been based on an old view
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -409,9 +420,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
         x,
         y,
       });
-      setSnapshot(await api.sceneFocus(scene.id, viewRef.current));
-      setNotice(r.message ?? (how === 'place' ? 'Token position saved to this scene.' : 'Moved.'));
-      game.online?.refresh();
+      if (!r.synced) game.online?.refresh();
     });
   }
 
@@ -423,9 +432,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     await guarded(async () => {
       const r = await api.sceneTurn({ sceneId: scene.id, ...input });
       out = { ok: true, message: r.message };
-      setNotice(r.message ?? 'Done.');
-      game.online?.refresh();
-      setSnapshot(await api.sceneFocus(scene.id, viewRef.current));
+      if (!r.synced) game.online?.refresh();
     });
     return out;
   }
@@ -437,11 +444,9 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     await guarded(async () => {
       const position = snapshot?.motion?.tokens.find((t) => t.tokenId === tokenId);
       const assignment = shownPlayers.find((p) => p.tokenIds.includes(tokenId));
-      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(typeof alt === 'number' && (snapshot?.pcMovement?.[tokenId]?.fly || alt === 0) ? { alt } : {}) })) as { message?: string; paused?: boolean };
+      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(typeof alt === 'number' && (snapshot?.pcMovement?.[tokenId]?.fly || alt === 0) ? { alt } : {}) })) as SceneReply;
       arrived = !r.paused;
-      setSnapshot(await api.sceneFocus(scene.id, viewRef.current));
-      setNotice(r.message ?? 'Moved.');
-      game.online?.refresh();
+      if (!r.synced) game.online?.refresh();
     });
     return arrived;
   }
@@ -452,9 +457,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     if (!scene) return;
     void guarded(async () => {
       const r = await api.sceneTurn({ sceneId: scene.id, ...input });
-      setNotice(r.message ?? 'Done.');
-      game.online?.refresh();
-      setSnapshot(await api.sceneFocus(scene.id, viewRef.current));
+      if (!r.synced) game.online?.refresh();
     });
   }
 
@@ -503,12 +506,11 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
       if (busyRef.current) { setAiTick((n) => n + 1); return; }
       let wait = false;
       await guarded(async () => {
-        const r = (await api.sceneTurn({ sceneId: aiSceneId, action: 'aiStep' })) as { message?: string; ai?: { wait?: boolean; idle?: boolean; morale?: string } };
+        const r = (await api.sceneTurn({ sceneId: aiSceneId, action: 'aiStep' })) as SceneReply & { ai?: { wait?: boolean; idle?: boolean; morale?: string } };
         wait = !!r.ai?.wait || !!r.ai?.idle;
         // APEX 2.9: the hidden morale rolls are shown to the GM only
         if (r.message || r.ai?.morale) setNotice(`🤖 ${[r.ai?.morale ? `🎲 ${r.ai.morale}` : '', r.message ?? ''].filter(Boolean).join(' · ')}`);
-        game.online?.refresh();
-        setSnapshot(await api.sceneFocus(aiSceneId, viewRef.current));
+        if (!r.synced) game.online?.refresh();
       });
       // nothing to do yet (a player still decides a reaction): look again in a moment
       if (live) window.setTimeout(() => live && setAiTick((n) => n + 1), wait ? 2000 : 150);
@@ -1017,8 +1019,8 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
               interaction={battle.interaction}
             />}
               dock={(bar) => <>
-                <SpawnMarkers sceneId={shownScene.id} markers={shownScene.map.nodes.filter((n) => n.kind === 'enemies')} busy={busy} onSpawned={(m) => { setNotice(m); game.online?.refresh(); void api.sceneFocus(shownScene.id, viewRef.current).then(setSnapshot); }} />
-                <EncounterPanel sceneId={shownScene.id} partySizeDefault={Object.keys(snapshot.pcMovement ?? {}).length} library={[]} busy={busy} onPlaced={(m) => { setNotice(m); game.online?.refresh(); void api.sceneFocus(shownScene.id, viewRef.current).then(setSnapshot); }} />
+                <SpawnMarkers sceneId={shownScene.id} markers={shownScene.map.nodes.filter((n) => n.kind === 'enemies')} busy={busy} onSpawned={(m) => { setNotice(m); }} />
+                <EncounterPanel sceneId={shownScene.id} partySizeDefault={Object.keys(snapshot.pcMovement ?? {}).length} library={[]} busy={busy} onPlaced={(m) => { setNotice(m); }} />
                 {selected?.kind === 'npc' && (() => { const npc = gmEnemies.find((e) => e.id === selected.id); return npc ? <NpcBar target={bar} snapshot={snapshot} encounter={gmEncounter} npc={npc} busy={busy} act={sceneTurn} aiOn={aiOn} library={enemyLibrary} attack={npcAttack} setAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} onTarget={(id) => battle.interaction.onTokenContext?.(id)} /> : null; })()}
                 {shownScene.category === 'battle' && shownScene.map.hex && (
               <BattleCommand snapshot={snapshot} encounter={gmEncounter} enemies={gmEnemies} view={view} setView={setView} selected={selected} setSelected={(r) => (setSelected(r), setAreaMode(null), setNpcAttack(0))} mode={battleMode} setMode={setBattleMode} busy={busy} act={sceneTurn} aiOn={aiOn} loadAttacks={loadAttacks} pcAttack={pcAttack} setPcAttack={setPcAttack} npcAttack={npcAttack} setNpcAttack={setNpcAttack} areaMode={areaMode} setAreaMode={setAreaMode} adv={gmAdv} setAdv={setGmAdv} />

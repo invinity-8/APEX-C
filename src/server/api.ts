@@ -71,6 +71,7 @@ import { EXPECTED_MIGRATIONS, REQUIRED_SCHEMA_VERSION } from './schema.js';
 import { sceneRequest } from './scenes.js';
 import { journalRequest } from './journals.js';
 import { runtimeRequest, sceneContext, sceneSnapshot } from './sceneRuntime.js';
+import { withRequestCache, type CachedRepo } from './requestCache.js';
 import { sceneTurnRequest } from './sceneTurns.js';
 import { assetRequest } from './sceneAssets.js';
 import { motionRequest } from './sceneMotion.js';
@@ -176,8 +177,47 @@ function hexesSignature(hexes: unknown): string {
   return sig;
 }
 
+/** What the client wants back together with a scene action, so it does not have to ask again. */
+interface Follow { as?: string; hexes?: string; focus?: string; view?: string }
+const followOf = (v: unknown): Follow | null => {
+  if (!isObj(v)) return null;
+  const s = (x: unknown) => (typeof x === 'string' && x.length <= 120 ? x : undefined);
+  return { as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view) };
+};
+
+/** The GM's Arena hexes (the bulk of the state) are only sent when they changed (APEX 2.1). */
+function trimHexes(payload: CampaignPayload, known: string | undefined): unknown {
+  const p = payload as unknown as { state?: { hexes?: unknown } } & Record<string, unknown>;
+  if (!p.state?.hexes) return p;
+  const sig = hexesSignature(p.state.hexes);
+  return known === sig ? { ...p, state: { ...p.state, hexes: undefined }, hexesSig: sig, hexesOmitted: true } : { ...p, hexesSig: sig };
+}
+
+/**
+ * APEX 3.0 – a confirmed scene action answers with the new view of the campaign (GM: also the focused scene).
+ * Before, every action cost a second (GM: a third and fourth) request before anything moved on the screen.
+ */
+async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, run: (body: unknown) => Promise<ApiResponse>): Promise<ApiResponse> {
+  const { follow: wanted, ...body } = isObj(req.body) ? req.body : ({} as Record<string, unknown>);
+  const follow = followOf(wanted);
+  if (req.method === 'POST') cached.warmScene(user.campaignId, user.id, typeof body.sceneId === 'string' && /^[0-9a-f-]{36}$/i.test(body.sceneId) ? body.sceneId : undefined);
+  const res = await run(isObj(req.body) ? body : req.body);
+  if (!follow || res.status !== 200 || !isObj(res.body)) return res;
+  try {
+    const repo = cached.repo;
+    const [payload, focus] = await Promise.all([
+      campaignPayload(user, repo, follow.as),
+      user.role === 'gm' && follow.focus ? runtimeRequest(user, 'GET', { focus: follow.focus, view: follow.view }, null, repo) : null,
+    ]);
+    return { ...res, body: { ...res.body, payload: trimHexes(payload, follow.hexes), ...(focus?.status === 200 ? { focus: focus.body } : {}) } };
+  } catch {
+    return res; // the action itself is saved – the client asks for the new view the usual way
+  }
+}
+
 export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResponse> {
-  const repo = withLegacyReader(rawRepo);
+  const cached = withRequestCache(withLegacyReader(rawRepo));
+  const repo = cached.repo;
   try {
     if (req.method === 'GET' && req.op === 'version') return ok(readBuildInfo(process.env, APP_VERSION, null)); // no DB access
     if (req.method === 'GET' && req.op === 'health') return ok(await health(repo));
@@ -197,8 +237,8 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'journal') return await journalRequest(user, req.method, req.query, req.body, repo.journalStore, repo);
     if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);
-    if (req.op === 'scene-motion') return await motionRequest(user, req.method, req.body, repo, req.query);
-    if (req.op === 'scene-turn') return await sceneTurnRequest(user, req.method, req.body, repo);
+    if (req.op === 'scene-motion') return req.method === 'POST' ? await sceneAction(user, req, cached, (b) => motionRequest(user, 'POST', b, repo, req.query)) : await motionRequest(user, req.method, req.body, repo, req.query);
+    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, (b) => sceneTurnRequest(user, req.method, b, repo));
     if (req.op === 'scene-travel') return await travelRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'sanctuary') return await sanctuaryRequest(user, req.method, req.body, repo);
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
@@ -226,13 +266,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
           if (v === since) return ok({ unchanged: true, version: v });
         }
         // APEX 2.1: the GM's Arena hexes (the bulk of the state, ~280 KB) are only sent when they changed
-        const payload = (await campaignPayload(user, repo, req.query.as)) as unknown as { state?: { hexes?: unknown } } & Record<string, unknown>;
-        if (payload.state?.hexes) {
-          const sig = hexesSignature(payload.state.hexes);
-          if (req.query.hexes === sig) return ok({ ...payload, state: { ...payload.state, hexes: undefined }, hexesSig: sig, hexesOmitted: true });
-          return ok({ ...payload, hexesSig: sig });
-        }
-        return ok(payload);
+        return ok(trimHexes(await campaignPayload(user, repo, req.query.as), req.query.hexes));
       }
       case 'GET command-status':
         return ok(await commandStatus(user, req.query.requestId, repo));
