@@ -8,7 +8,7 @@ import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import type { SceneInteraction } from './SceneSurface';
-import { dashOptions, pcInteraction } from './pcInteraction';
+import { altFor, dashOptions, pcInteraction } from './pcInteraction';
 import { activeActors, blockOf, pcActor, withShillelagh, withSrdSpells } from '../game/sceneActions';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import { useEffect, useRef, useState } from 'react';
@@ -93,7 +93,7 @@ export function PlayerScene({ game, open }: { game: GameApi; open: (screen: 'cha
     if (!scene?.scene || !me || (!moveMode && !viaRightClick) || uncertain) return Promise.resolve(false);
     if (pendingRef.current) return viaRightClick ? later(`move:${x},${y}`, () => self.current!.move(x, y, true, alt)) : Promise.resolve(false);
     const token = scene.motion?.tokens.find(t => t.tokenId === me.id);
-    return send({ action: 'move', requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: token?.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.scene.category === 'battle' ? scene.motion?.round ?? 0 : scene.motion?.hour ?? 0, x, y, ...(typeof alt === 'number' && scene.scene.category === 'battle' && (scene.movement?.fly || alt === 0) ? { alt } : {}) });
+    return send({ action: 'move', requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: token?.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.scene.category === 'battle' ? scene.motion?.round ?? 0 : scene.motion?.hour ?? 0, x, y, ...(scene.scene.category === 'battle' ? altFor(scene.scene.map, x, y, alt, !!scene.movement?.fly) : {}) });
   }
   if (!scene || scene.kind === 'arena') return null;
   if (scene.kind === 'sanctuary') return <section className={`sanctuary sanctuary-${preset ? background : settings?.atmosphere ?? 'hall'}`} aria-label="Character Sanctuary">

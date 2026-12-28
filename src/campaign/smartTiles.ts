@@ -127,4 +127,4 @@ export function facing(id: string, look: Look, k: HexKey, roll: number): number 
 }
 export const isWall = (id: string) => WALLS.has(id);
 /** Living ground: what creeps over the edge of a path and up a wall. */
-export const isGreen = (id: string) => /grass|undergrowth|flowers|^tree$|pine|bush|orchard|birch|hedge|boulder|fence|stonewall|moss/.test(id);
+export const isGreen = (id: string) => /grass|undergrowth|flowers|^tree$|youngtree|giantoak|pine|bush|orchard|birch|hedge|boulder|fence|stonewall|moss/.test(id);

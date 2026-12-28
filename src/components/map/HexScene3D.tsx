@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
 import * as THREE from 'three';
 import type { MapNode, SceneMap } from '../../campaign/maps';
-import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, type TileDef } from '../../campaign/hexScene';
+import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, type TileDef } from '../../campaign/hexScene';
 import { MAX_ALTITUDE_FT, flightCost } from '../../game/altitude';
 import { neighbors, ORIGIN, distance, hexKey, hexesInRange, parseKey, type HexKey } from '../../game/hex';
 import { HEX_SIZE, center, corner } from './geometry';
@@ -41,6 +41,7 @@ import { WALL_TALL } from './walls33';
 import { INDOOR, findBuildings } from '../../campaign/rooms';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { mergeByMaterial } from './merge3d';
+import { CHECK_ICON, climbFt, modeFor, riskOf, vaultable } from '../../campaign/climbing';
 import { buildMist } from './mist3d';
 import { buildHouse, buildRoof, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
@@ -1044,6 +1045,7 @@ export default function HexScene3D(p: Props) {
 
   // --- overlays. APEX 3.0: the reach area (big, changes once per move) and what follows the pointer are separate, and
   // every area is ONE mesh – before, each hex was its own object and all were built again on every hover.
+  const isVault = (k: HexKey) => vaultable(tiles.get(k));
   const overlayKit = () => {
     const t = three.current;
     if (!t) return null;
@@ -1176,7 +1178,10 @@ export default function HexScene3D(p: Props) {
       if (area) discs(area, 0xff7828, 0.5, 0.05);
       if (p.pathFrom && !area) {
         const flying = p.flyAlt !== null && p.flyAlt !== undefined && (p.flyAlt > 0 || (p.aimAlt ?? 0) > 0);
-        const r = hexMovementCost(p.map, p.pathFrom, scenePoint(hover), flying ? { ...p.pathMode, fly: true } : p.pathMode);
+        // APEX 3.3 – for walkers the aim height means: up the tree, the wall, the roof
+        const own0 = hexKey(hexAt(p.map, p.pathFrom)), ownAlt = (p.tokens ?? []).find((x) => hexKey(hexAt(p.map, x)) === own0 && x.alt)?.alt ?? 0;
+        const up = flying ? { mode: { ...p.pathMode, fly: true }, extraFt: 0 } : modeFor(p.pathMode ?? {}, hover, tiles.get(hover)?.id, p.aimAlt ?? 0, { key: own0, alt: ownAlt }), riseFt = flying ? 0 : 'into' in up.mode && up.mode.into ? Math.min(p.aimAlt ?? 0, climbFt(tiles.get(hover)?.id)) : 0;
+        const r = hexMovementCost(p.map, p.pathFrom, scenePoint(hover), up.mode);
         if (r.ok && r.steps.length) {
           // flying: the path rises / sinks from the current altitude to the aim height; climbing costs feet too
           const unit = p.map.unitsPerCell || 5;
@@ -1188,7 +1193,7 @@ export default function HexScene3D(p: Props) {
           const all = [p.pathFrom, ...r.steps];
           const pts = all.map((q, i) => {
             const k = hexKey(hexAt(p.map, q)); const w = toWorld(center(parseKey(k)));
-            if (!flying) return new THREE.Vector3(w.x, top(k) + 0.15, w.z);
+            if (!flying) return new THREE.Vector3(w.x, top(k) + 0.15 + (i > 0 && isVault(k) ? 1.5 : 0), w.z);
             const z = z0 + ((z1 - z0) * i) / Math.max(1, all.length - 1);
             return new THREE.Vector3(w.x, Math.max(top(k), BASE + (z / 5) * LEVEL) + 0.15, w.z);
           });
@@ -1202,6 +1207,17 @@ export default function HexScene3D(p: Props) {
             const curve = seg.length > 2 ? new THREE.CatmullRomCurve3(seg, false, 'centripetal', 0.2) : new THREE.LineCurve3(seg[0], seg[1]);
             group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(4, seg.length * 6), 0.07, 6, false), new THREE.MeshBasicMaterial({ color: col })));
             from = to;
+          }
+          if (!flying) {
+            // the climb up at the end, and every Athletics check where it happens
+            const end = pts[pts.length - 1], total = costs[costs.length - 1] + up.extraFt;
+            if (riseFt) group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(end, end.clone().setY(end.y + (riseFt / 5) * LEVEL)), 4, 0.07, 6, false), new THREE.MeshBasicMaterial({ color: [0xf6f1e2, 0xffa040, 0xff5a4a][band(total)] })));
+            const checks = pathChecks(p.map, r.path, hexAt(p.map, p.pathFrom), up.mode);
+            if (typeof checks !== 'string') for (const c of checks.slice(0, 6)) {
+              const at = pts[Math.min(pts.length - 1, c.at + 1)], risk = riskOf(c);
+              const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(`${CHECK_ICON[c.kind]} DC ${c.dc}${risk ? ` · ${risk}` : ''}`, risk ? '#ff9a7a' : '#ffe3a0', false), transparent: true, depthTest: false }));
+              sp.scale.set(2.8, 0.7, 1); sp.position.set(at.x, at.y + 0.9 + (c === checks.at(-1) ? (riseFt / 10) * LEVEL : 0), at.z); sp.renderOrder = 9; group.add(sp);
+            }
           }
         }
       }

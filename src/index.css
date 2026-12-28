@@ -837,7 +837,7 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .scene-clock-badge { position: absolute; left: .5rem; top: 2.9rem; z-index: 14; transform: scale(.62); transform-origin: top left; background: rgba(12,10,8,.78); border: 1px solid #6b4a24; border-radius: .6rem; pointer-events: none; }
 
 /* APEX 2.5 – what a right-click does, at the pointer; the Dash choice menu */
-.intent-cursor { position: absolute; left: 0; top: 0; z-index: 30; pointer-events: none; display: flex; align-items: center; gap: .35rem; padding: .18rem .5rem .18rem .3rem; border-radius: 999px; border: 1px solid rgba(232,212,166,.55); background: rgba(16,13,10,.86); color: #f3e7c8; font: 600 .72rem/1.2 Inter, sans-serif; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.intent-cursor { position: absolute; left: 0; top: 0; z-index: 30; pointer-events: none; display: flex; align-items: center; gap: .35rem; padding: .18rem .5rem .18rem .3rem; border-radius: 999px; border: 1px solid rgba(232,212,166,.55); background: rgba(16,13,10,.86); color: #f3e7c8; font: 600 .72rem/1.25 Inter, sans-serif; width: max-content; max-width: 380px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
 .intent-cursor .intent-icon { font-size: 1rem; }
 .intent-attack { border-color: rgba(255,120,100,.8); }
 .intent-spell { border-color: rgba(190,150,255,.85); color: #eadcff; }

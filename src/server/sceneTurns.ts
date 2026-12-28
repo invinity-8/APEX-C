@@ -35,7 +35,9 @@ import { abilityMods } from '../game/equipment.js';
 import type { CharacterSheet } from '../game/sheet.js';
 import { addEnemy, enemyCarriesLight, setEnemyLight, setEnemySex, torchesOf, enemiesOf, npcAttacks, npcReach, logCombat, parseBonus, parseDamage, parseRangeFt, resolveAttack, setCarriedLight, updateEnemy, grantEnemyTempHp } from '../game/sceneCombat.js';
 import { activeEncounter } from '../game/sceneTurns.js';
-import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup } from '../campaign/hexScene.js';
+import type { PathCheck } from '../campaign/climbing.js';
+import { climbFt } from '../campaign/climbing.js';
+import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene.js';
 import { continuePcMove, placePc } from './sceneMotion.js';
 import { afterMove, afterStrike, alertOf, alertRequest, listen, tense } from './alertness.js';
 import { NEAR_LABEL, TEMPERS, nearness, type Heard } from '../game/alertness.js';
@@ -135,13 +137,13 @@ export async function hazardHarm(user: AuthUser, repo: Repo, sceneId: string, wh
  * APEX 2.6 – rolls the Athletics checks a path needs (climbing a cliff, jumping a hazard), in order. Returns where the
  * move ends when one fails (`stop`: index into [start, ...steps]; `fell`: the hazard tile it landed in) and the log.
  */
-export function rollPathChecks(checks: Array<{ at: number; kind: 'climb' | 'jump'; dc: number; ft: number; tile?: string }>, bonus: number, name: string, limit = Infinity): { stop: number | null; fell?: string; lines: string[] } {
+export function rollPathChecks(checks: PathCheck[], bonus: number, name: string, limit = Infinity): { stop: number | null; fell?: string; /** APEX 3.3 – slipped while climbing: feet of the fall */ slip?: number; lines: string[] } {
   const lines: string[] = [];
   for (const c of checks) {
     if (c.at >= limit) break;
-    const d = die(20), total = d + bonus, ok = total >= c.dc;
-    lines.push(`${name} ${c.kind === 'climb' ? `climbs ${c.ft} ft` : `jumps ${c.ft} ft`}: Athletics d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total} vs DC ${c.dc} – ${ok ? 'success' : 'fails'}.`);
-    if (!ok) return c.kind === 'climb' ? { stop: c.at, lines } : { stop: c.at + 1, fell: c.tile, lines };
+    const d = die(20), total = d + bonus, ok = total >= c.dc, slip = c.kind === 'climb' && total <= c.dc - 5;
+    lines.push(`${name} ${c.kind === 'climb' ? `climbs ${c.ft} ft` : c.kind === 'jump' ? `jumps ${c.ft} ft` : `vaults over the ${(c.label ?? 'obstacle').toLowerCase()}`}: Athletics d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total} vs DC ${c.dc} – ${ok ? 'success' : slip ? 'slips and falls' : 'fails'}.`);
+    if (!ok) return c.kind === 'jump' ? { stop: c.at + 1, fell: c.tile, lines } : { stop: c.at, ...(slip ? { slip: c.ft } : {}), lines };
   }
   return { stop: null, lines };
 }
@@ -719,9 +721,15 @@ export async function battleFigures(ctx: Ctx, sceneId: string, map: SceneMap): P
  * Altitude for a move (APEX 1.9): the requested altitude above the destination's ground (or the current one), the
  * movement mode (flying while in the air or taking off, climbing with a climb speed) and the vertical feet it costs.
  */
-export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: { x: number; y: number }, current: number, wanted: number | undefined, speeds: { fly: number; climb: number }): { from: number; to: number; verticalFt: number; mode: { fly?: boolean; climb?: boolean; athletics?: boolean }; verb: string } | string {
-  const target = Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round((typeof wanted === 'number' && Number.isFinite(wanted) ? wanted : speeds.fly ? current : 0) / 5) * 5));
-  if (target > 0 && !speeds.fly) return 'cannot fly (no flying speed).';
+export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: { x: number; y: number }, current: number, wanted: number | undefined, speeds: { fly: number; climb: number }): { from: number; to: number; verticalFt: number; mode: MoveMode; verb: string } | string {
+  const asked = Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round((typeof wanted === 'number' && Number.isFinite(wanted) ? wanted : speeds.fly ? current : 0) / 5) * 5));
+  // APEX 3.3 – without wings up a tree, a wall or a roof, at most to its top; every foot costs one more (none with a climbing speed)
+  if (!speeds.fly && (asked > 0 || current > 0)) {
+    const goal = hexKeyAt(map, to), top = climbFt(tileLookup(map)(goal)?.id), target = Math.min(asked, top), here = goal === hexKeyAt(map, from), feet = here ? Math.abs(target - current) : target + current;
+    if (asked > 0 && !top) return 'cannot fly (no flying speed), and there is nothing to climb there.';
+    return { from: current, to: target, verticalFt: feet * (speeds.climb ? 1 : 2), mode: { athletics: true, ...(target ? { into: goal, ...(here && target <= current ? {} : { rise: target }) } : {}), ...(speeds.climb ? { climb: true } : {}) }, verb: target ? 'climbs up' : 'climbs down' };
+  }
+  const target = asked;
   const flying = speeds.fly > 0 && (current > 0 || target > 0);
   const ground = groundFt(map);
   const verticalFt = flying ? Math.abs(ground(to) + target - (ground(from) + current)) : 0;
@@ -1393,7 +1401,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   const total = air.mode.fly ? flightCost(path.cost, air.verticalFt) : path.cost + air.verticalFt;
   if (e && (b.moved ?? 0) + total > allowance + 1e-9) return { status: 422, body: { error: `${npc.name} has only ${Math.max(0, allowance - (b.moved ?? 0))} ft of movement left this turn${air.verticalFt ? ` (this move: ${total} ft – ${path.cost} ft across, ${air.verticalFt} ft up/down)` : ''}.` } };
   const ground = groundFt(map);
-  const points = [{ x: npc.x, y: npc.y, z: ground(npc) + air.from }, ...path.steps.map((p) => ({ ...p, z: ground(p) + air.to }))];
+  const points = [{ x: npc.x, y: npc.y, z: ground(npc) + air.from }, ...path.steps.map((p, i) => ({ ...p, z: ground(p) + (air.mode.fly || i === path.steps.length - 1 ? air.to : 0) }))];
   let stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'npc', id: npc.id }, points, declined);
   // APEX 2.6 – climbing a cliff or jumping a hazard on the way: Athletics checks (Strength)
   const checks = pathChecks(map, path.path, hexAt(map, npc), air.mode);
@@ -1402,7 +1410,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   if (athletics.stop !== null) stop = null;
   const dest = athletics.stop !== null ? points[athletics.stop] : stop ? points[stop.stop] : path.to;
   const cost = athletics.stop !== null ? (athletics.stop === 0 ? 0 : path.steps[athletics.stop - 1].cost) : stop && !stop.last ? (stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost) : total;
-  const endAlt = stop && stop.stop === 0 ? air.from : air.to;
+  const endAlt = stop && stop.stop === 0 ? air.from : (stop && !stop.last && !air.mode.fly) || athletics.stop !== null ? 0 : air.to;
   // APEX 2.0: jumping down cliffs on the way (walking only)
   const walkedTo = athletics.stop !== null ? athletics.stop : stop ? stop.stop : path.path.length;
   const drops = air.mode.fly || air.mode.climb ? [] : pathDrops(map, path.path.slice(0, walkedTo), hexAt(map, npc));
@@ -1424,6 +1432,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
     return { ok: true, state: st, message: stop ? `${pauseText(npc.name, stop)}${climbText}` : `${npc.name} ${air.verb} ${cost} ft${endAlt ? ` (${endAlt} ft above the ground)` : ''}.${climbText}` };
   });
   if (moved.status === 200 && athletics.fell) { const t = await hazardHarm(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.fell); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
+  if (moved.status === 200 && athletics.slip) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.slip, 'slips while climbing'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   if (moved.status === 200) for (const ft of drops) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, ft, 'jumps down a cliff'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   // APEX 3.3 – outside initiative the characters may hear it, and it may notice them
   if (moved.status === 200 && !e && npc.side !== 'ally') { const t = await afterMove(user, repo, scene, map, { kind: 'npc', id: npc.id }, [hexAt(map, dest)]); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }

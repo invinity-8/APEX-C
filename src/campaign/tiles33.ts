@@ -150,9 +150,13 @@ export const TILES33: Def32[] = [
   ['cannon', 'Cannon', null, false, D, CAMP, 'barrels', '#4a4a4e'],
   ['ammo', 'Arrows and bolts', 2, false, D, CAMP, 'barrels', '#c8b48a'],
   ['wardrums', 'War drums', null, false, D, CAMP, 'barrels', '#a8402a'],
+  ['youngtree', 'Young tree', 2, false, '#5f8a3e', 'Nature', 'trees', '#6f9a3e', undefined, 'Knee-deep in leaves: slows you down, hides nobody.'],
+  ['youngpine', 'Young pine', 2, false, '#4f7a3e', 'Nature', 'conifers', '#4f8a4a', undefined, 'A small fir: slows you down.'],
+  ['giantoak', 'Giant oak', null, true, '#5f8a3e', 'Nature', 'trees', '#5d8a34', undefined, 'Up to 35 ft to climb (Shift + mouse wheel).'],
+  ['giantpine', 'Giant pine', null, true, '#4f7a3e', 'Nature', 'conifers', '#3f7044', undefined, 'Up to 35 ft to climb (Shift + mouse wheel).'],
 ];
 /** Things that stand on a floor and take the ground of what is around them (all but walls, floors). */
-export const STANDS33 = TILES33.filter((t) => t[5] !== WALLS && t[5] !== FLOOR).map((t) => t[0]).concat('furrug', 'roundrug', 'wovenrug', 'bars', 'celldoor', 'foldscreen', 'railing');
+export const STANDS33 = TILES33.filter((t) => t[5] !== WALLS && t[5] !== FLOOR && t[5] !== 'Nature').map((t) => t[0]).concat('furrug', 'roundrug', 'wovenrug', 'bars', 'celldoor', 'foldscreen', 'railing');
 /** Things with their back to the wall. */
 export const BACKED33 = ['sideboard', 'dresser', 'nightstand', 'doublebed', 'noblebed', 'bunkbed', 'cot', 'clock', 'paintings', 'trunks', 'lowshelf', 'readingnook', 'drapes', 'standmirror', 'bottleshelf', 'bigkeg', 'worktop', 'stove', 'kitchenshelf', 'workbench', 'toolwall', 'armorstand', 'swordwall', 'clothbolts', 'organ', 'reliquary', 'saint', 'holybanner', 'walltorch', 'manacles', 'remains', 'ironmaiden', 'witchshelf', 'potionshelf', 'scrollrack', 'herbs', 'brooms', 'magicmirror', 'pulpit', 'sofa', 'armchair', 'goods', 'cratestack', 'barrelstack', 'weaponcrates'];
 /** Openings: they stand in the line of a wall and take its look. */

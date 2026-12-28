@@ -14,7 +14,7 @@ import { activeActors, budgetOf, isActiveActor } from '../game/sceneActions';
 import { InitiativeBar } from './PlayerScene';
 import type { SceneInteraction } from './SceneSurface';
 import { areaHexes } from '../campaign/hexArea';
-import { approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
+import { altFor, approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import { NpcBar } from './NpcBar';
@@ -26,7 +26,8 @@ import { createPortal } from 'react-dom';
 import { speedWith } from '../game/combatEffects';
 import { withShillelagh, withSrdSpells } from '../game/sceneActions';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
-import { hexAt, hexCentre, hexMovementCost, pathChecks } from '../campaign/hexScene';
+import { hexAt, hexCentre, hexMovementCost, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
+import { CHECK_ICON, climbFt, modeFor, wayText } from '../campaign/climbing';
 import { distance, hexKey, parseKey } from '../game/hex';
 import { combatAttacks } from '../game/effectiveStats';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -448,7 +449,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     await guarded(async () => {
       const position = snapshot?.motion?.tokens.find((t) => t.tokenId === tokenId);
       const assignment = shownPlayers.find((p) => p.tokenIds.includes(tokenId));
-      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(typeof alt === 'number' && (snapshot?.pcMovement?.[tokenId]?.fly || alt === 0) ? { alt } : {}) })) as SceneReply;
+      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(snapshot?.scene?.map ? altFor(snapshot.scene.map, x, y, alt, !!snapshot.pcMovement?.[tokenId]?.fly) : {}) })) as SceneReply;
       arrived = !r.paused;
       if (!r.synced) game.online?.refresh();
     });
@@ -880,7 +881,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     if (!selected) return;
     setBattleMode(null);
     const npc = selected.kind === 'npc' ? gmEnemies.find((e) => e.id === selected.id) : undefined;
-    if (selected.kind === 'npc') sceneTurn({ action: 'enemyMove', id: selected.id, x, y, ...(typeof alt === 'number' && (npc?.flyFt || alt === 0) ? { alt } : {}) });
+    if (selected.kind === 'npc') sceneTurn({ action: 'enemyMove', id: selected.id, x, y, ...(snapshot?.scene?.map ? altFor(snapshot.scene.map, x, y, alt, !!npc?.flyFt) : {}) });
     else moveCharacter(selected.id, x, y, 'move');
   }
 
@@ -920,11 +921,11 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     const figAtHex = (k: string) => (snapshot.figures ?? []).find((f) => f !== fig && f.condition !== 'down' && hexKey(hexAt(map, f)) === k);
     const npcMove = (x: number, y: number, alt?: number) => battleMove(x, y, alt);
     const npcDashThen = (_bonus: boolean, x: number, y: number) => { void sceneTurnP({ action: 'standard', actor: { kind: 'npc', id: npc!.id }, act: 'dash' }).then((r) => { if (r.ok) battleMove(x, y); }); };
-    const npcMode = { ...((fig.alt ?? 0) > 0 && npc?.flyFt ? { fly: true } : { athletics: true }), ...(npc?.climbFt ? { climb: true } : {}) };
+    const npcMode: MoveMode = { ...((fig.alt ?? 0) > 0 && npc?.flyFt ? { fly: true } : { athletics: true }), ...(npc?.climbFt ? { climb: true } : {}) };
     const interaction: SceneInteraction = {
       moveMode: npcMode,
       pathDash: npcDash ? npcDash.speedFt : 0,
-      intentAt: (k) => {
+      intentAt: (k, aimFt = 0) => {
         if (!active || !npc) return null;
         const tf = figAtHex(k);
         if (area) return { icon: '✨', label: `${area.name} here`, tone: 'spell' };
@@ -937,12 +938,14 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
           if (attack.kind !== 'melee') return dist <= (attack.longRangeFt ?? attack.rangeFt ?? attack.reachFt) ? { icon: attack.kind === 'spell' ? '✨' : '🏹', label: `${attack.name} → ${tf.name}`, tone: attack.kind === 'spell' ? 'spell' : 'attack', ...edge } : { icon: '⛔', label: `${tf.name} is out of range (${dist} ft)`, tone: 'bad' };
           return dist <= attack.reachFt ? { icon: '🗡️', label: `${attack.name} → ${tf.name}`, tone: 'attack', ...edge } : { icon: '👣🗡️', label: `Walk up and ${attack.name} → ${tf.name}`, tone: 'attack' };
         }
-        const r = hexMovementCost(map, fig, hexCentre(map, parseKey(k)), npcMode);
+        const tile = tileLookup(map)(k), top = climbFt(tile?.id), way = modeFor(npcMode, k, tile?.id, aimFt, { key: hexKey(hexAt(map, fig)), alt: fig.alt ?? 0 });
+        const r0 = hexMovementCost(map, fig, hexCentre(map, parseKey(k)), way.mode), r = r0.ok ? { ...r0, cost: r0.cost + way.extraFt } : r0;
+        if (!r.ok && top && !npcMode.fly && !aimFt) return { icon: '🧗', label: `${tile!.label}: Shift + mouse wheel to climb it (up to ${top} ft)`, tone: 'menu' };
         if (!r.ok) return { icon: '⛔', label: 'No way there', tone: 'bad' };
-        const checks = pathChecks(map, r.path, hexAt(map, fig), npcMode);
+        const checks = pathChecks(map, r.path, hexAt(map, fig), way.mode);
         if (typeof checks === 'string') return { icon: '⛔', label: checks, tone: 'bad' };
-        if (checks.length && (left === null || r.cost <= left + 1e-9)) return { icon: checks.some((c) => c.kind === 'jump') ? '🤸' : '🧗', label: `Move ${r.cost} ft – Athletics ${checks.map((c) => `${c.kind} ${c.ft} ft DC ${c.dc}`).join(', ')}`, tone: 'move' };
-        if (left === null || r.cost <= left + 1e-9) return { icon: '👣', label: `Move ${r.cost} ft`, tone: 'move' };
+        const told = wayText(checks, npcMode.fly || npcMode.climb ? [] : pathDrops(map, r.path, hexAt(map, fig)), npc.abilities ? Math.floor((npc.abilities.str - 10) / 2) : 0);
+        if (left === null || r.cost <= left + 1e-9) return { icon: checks.length ? CHECK_ICON[checks.at(-1)!.kind] : '👣', label: `Move ${r.cost} ft${told ? ` – ${told}` : ''}`, tone: 'move' };
         if (npcDash && r.cost <= left + npcDash.speedFt + 1e-9) return { icon: '💨', label: `${r.cost} ft – needs a Dash (right-click to choose)`, tone: 'dash' };
         return { icon: '👣', label: `${r.cost} ft – too far: as far as possible`, tone: 'bad' };
       },

@@ -118,7 +118,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
     if (path.ok) {
       const g = heightLookup(map);
       const z = (p: { x: number; y: number }, alt: number) => g(hexKeyAt(map, p)) * 5 + alt;
-      const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p) => ({ ...p, z: z(p, endAltWanted) }))];
+      const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p, i) => ({ ...p, z: z(p, air?.mode.fly || i === path.steps.length - 1 ? endAltWanted : 0) }))];
       stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'pc', tokenId: token.id }, points, declined);
       if (stop) { dest = points[stop.stop]; cost = stop.last ? checked.cost : stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
       if (air && !air.mode.fly) {
@@ -137,7 +137,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const input = { action: v.action, sceneId: scene.id, sceneRevision: v.sceneRevision, tokenId: token.id, tokenVersion: v.tokenVersion, assignmentRevision: v.assignmentRevision, epoch: v.epoch, x: dest.x, y: dest.y, requestId: v.requestId };
   const result = stop && cost === 0 ? { ok: true } : await repo.sceneMotion.localWrite(user, input, cost, mv.allowance, mv.epoch, observed, seen);
   // the new altitude (taking off, climbing, landing) – a stop for an opportunity attack keeps the old one at the start
-  const endAlt = stop && cost === 0 ? air?.from ?? 0 : endAltWanted;
+  const endAlt = stop && cost === 0 ? air?.from ?? 0 : (stop && !stop.last && !air?.mode.fly) || athletics.stop !== null ? 0 : endAltWanted;
   if (result.ok && battleHex && endAlt !== altitudeOf(state!.state, scene.id, actor)) await mutateState(user, repo, (s) => { const st = structuredClone(s); setAltitude(st, scene.id, actor, endAlt, speeds.fly ? (speeds as { flySource?: 'speed' | 'spell' }).flySource : undefined); return st; });
   if (result.ok && stop) {
     const pause = stop;
@@ -157,7 +157,8 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
     const walked = v.action === 'move' ? hexMovementCost(map, start, to, air?.mode) : null;
     alarm = await afterMove(user, repo, scene, map, { kind: 'pc', id: token.id }, walked?.ok ? (athletics.stop !== null ? walked.path.slice(0, Math.max(1, athletics.stop)) : walked.path) : [hexAt(map, dest)]);
   }
-  const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}` : '';
+  const slipped = result.ok && athletics.slip ? ' ' + await fallDamage(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, athletics.slip, 'slips while climbing') : '';
+  const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}${slipped}` : '';
   const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText || alarm ? `Movement saved.${checksText}${jumped}${alarm ? ` ${alarm}` : ''}` : undefined;
   return { status: result.ok ? 200 : 409, body: { ...result, ...(message ? { message, ...(stop ? { paused: true } : {}) } : {}), ...(result.ok ? { position: dest, spent: mv.spent + cost, allowance: mv.allowance, hourlyMilesAtBaseSpeed: scene.category === 'region' ? regionMilesPerHour(token.speedFt ?? 30) : undefined } : {}) } };
 }

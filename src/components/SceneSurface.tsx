@@ -46,7 +46,7 @@ export interface SceneInteraction {
   /** APEX 2.5 – feet a Dash would add this turn (the path turns orange there, red beyond). */
   pathDash?: number | null;
   /** APEX 2.5 – what a right-click on this hex would do (shown at the mouse pointer). */
-  intentAt?: (hex: string) => MapIntent | null;
+  intentAt?: (hex: string, aimFt?: number) => MapIntent | null;
   /** APEX 2.5 – a right-click that needs a choice (too far: as far as possible, Dash …); a second right-click takes the first. */
   /** APEX 3.2 – the short menu of a creature (which attack?); null = act at once. */
   tokenMenu?: (id: string) => MapMenuItem[] | null;
@@ -60,6 +60,8 @@ function memoLast<A extends unknown[], R>(key: (...a: A) => string, fn: (...a: A
   let last: { k: string; r: R } | null = null;
   return (...a: A) => { const k = key(...a); if (last && last.k === k) return last.r; const r = fn(...a); last = { k, r }; return r; };
 }
+/** The pointer's label: right of it, or as far left as it needs to stay inside the map. */
+const placeHint = (m: { x: number; y: number }, width: number, own: number) => `translate(${Math.max(6, Math.min(m.x + 18, width - Math.min(own, 380) - 8))}px, ${m.y + 16}px)`;
 const mapSig = (m: { hex?: { terrain: string; heights?: string; fine?: string } }) => `${m.hex?.terrain.length}:${m.hex?.terrain}:${m.hex?.heights ?? ''}:${m.hex?.fine ?? ''}`;
 const memoReach = memoLast((m: Parameters<typeof hexReach>[0], o: { x: number; y: number }, b: number, mode?: { fly?: boolean; climb?: boolean }) => `${mapSig(m as never)}|${o.x},${o.y}|${b}|${mode?.fly ? 1 : 0}${mode?.climb ? 1 : 0}`, hexReach);
 const memoWatch = memoLast((m: Parameters<typeof stealthWatch>[0], f: Parameters<typeof stealthWatch>[1], l: Parameters<typeof stealthWatch>[2]) => `${mapSig(m as never)}|${l}|${JSON.stringify(f.map((x) => [x.id, x.x, x.y, x.alt, x.condition, x.perception, (x.effects ?? []).filter((e) => e.key === 'hidden').map((e) => e.value ?? e.name)]))}`, stealthWatch);
@@ -102,7 +104,7 @@ export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#
     const move = (e: globalThis.PointerEvent) => {
       const r = el.getBoundingClientRect();
       mouse.current = { x: e.clientX - r.left, y: e.clientY - r.top };
-      if (cursorRef.current) cursorRef.current.style.transform = `translate(${mouse.current.x + 18}px, ${mouse.current.y + 16}px)`;
+      if (cursorRef.current) cursorRef.current.style.transform = placeHint(mouse.current, r.width, cursorRef.current.offsetWidth);
     };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
     el.addEventListener('pointermove', move);
@@ -191,7 +193,7 @@ export function SceneSurface({ snapshot: real, tokenId, name = 'You', color = '#
     const lightLabel = !clock ? '' : category === 'battle' ? ` · ${clock.lighting} light` : ` · day ${clock.day}, ${clock.phase}`;
     return <section className="player-scene hex-scene" aria-label="Assigned campaign scene">{!compact && <><h2>{title}</h2><p>{category} · {map.unitsPerCell} {map.unit === 'feet' ? 'ft' : 'mi'} per hex{lightLabel} · mouse wheel zooms, drag pans</p></>}
       <div className="hex-scene-frame" ref={frameRef}>
-        {(() => { const it = !menu && hoverHex && interaction.intentAt ? interaction.intentAt(hoverHex) : null; return it ? <div ref={cursorRef} className={`intent-cursor intent-${it.tone ?? 'move'}`} style={{ transform: `translate(${mouse.current.x + 18}px, ${mouse.current.y + 16}px)` }} data-testid="intent-cursor"><span className="intent-icon">{it.icon}</span>{it.edge && <b className={`edge-mark is-${it.edge}`} data-testid="intent-edge">{it.edge === 'adv' ? '+' : '−'}</b>}<span>{it.label}{it.note && <small className="intent-note">{it.note}</small>}</span></div> : null; })()}
+        {(() => { const it = !menu && hoverHex && interaction.intentAt ? interaction.intentAt(hoverHex, aimAlt) : null; return it ? <div ref={cursorRef} className={`intent-cursor intent-${it.tone ?? 'move'}`} style={{ transform: placeHint(mouse.current, frameRef.current?.clientWidth ?? 9999, it.label.length * 6.6 + 40) }} data-testid="intent-cursor"><span className="intent-icon">{it.icon}</span>{it.edge && <b className={`edge-mark is-${it.edge}`} data-testid="intent-edge">{it.edge === 'adv' ? '+' : '−'}</b>}<span>{it.label}{it.note && <small className="intent-note">{it.note}</small>}</span></div> : null; })()}
         {menu && <div className="map-menu" style={{ left: menu.x + 8, top: menu.y + 8 }} role="menu" data-testid="move-menu" onContextMenu={(e) => { e.preventDefault(); const f = menu.items[0]; setMenu(null); f?.run(); }}>
           {menu.items.map((it, i) => <button key={i} type="button" role="menuitem" className={i === 0 ? 'is-default' : ''} onClick={() => { setMenu(null); it.run(); }}><span>{it.icon}</span>{it.edge && <b className={`edge-mark is-${it.edge}`}>{it.edge === 'adv' ? '+' : '−'}</b>}<span className="map-menu-text">{it.label}{it.note && <small>{it.note}</small>}</span>{i === 0 && <small>right-click again</small>}{it.star && <span role="button" tabIndex={0} className={`map-menu-star${it.star.on ? ' is-on' : ''}`} title={it.star.on ? 'Your standard attack (click to forget it)' : 'Make this your standard attack: a right-click on an enemy uses it at once'} onClick={(e) => { e.stopPropagation(); it.star!.toggle(); setMenu(null); }} data-testid="set-standard">{it.star.on ? '★' : '☆'}</span>}</button>)}
           <button type="button" role="menuitem" className="map-menu-cancel" onClick={() => setMenu(null)}>✕ Cancel (Esc)</button>
