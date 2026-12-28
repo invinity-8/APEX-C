@@ -27,7 +27,7 @@ import { ActionFeed } from './components/ActionFeed';
 import { phaseName } from './game/text';
 import { PlayersPanel } from './components/PlayersPanel';
 import { LootRollDock } from './components/LootRolls';
-import { MerchantShop } from './components/Merchant';
+import { Backpack } from './components/Backpack';
 import { FeedbackInbox } from './components/Feedback';
 import { WorldPanel } from './components/WorldPanel';
 import { useGameDirector } from './components/CampaignMapDirector';
@@ -524,14 +524,14 @@ export default function App({ game }: { game: GameApi }) {
           ) : screen === 'arsenal' && isGm && state ? (
             <ArsenalPanel state={state} run={run} />
           ) : screen === 'merchant' && !isGm && view.merchant && myToken ? (
-            <MerchantShop merchant={view.merchant} me={myToken} run={run} busy={game.busy} />
+            <div className="mx-auto max-w-5xl p-3"><section className="panel p-3"><Backpack game={game} token={myToken} run={run} merchant={view.merchant} open="shop" /></section></div>
           ) : screen === 'merchant' ? (
             <p className="p-6 text-sm text-marble-500">The merchant has closed shop.</p>
           ) : !sheetToken ? (
             <p className="p-6 text-sm text-marble-500">No character available.</p>
           ) : screen === 'character' || screen === 'spells' || screen === 'inventory' ? (
             // APEX 2.9: the inventory is a tab of the character (older links to “inventory” open it there)
-            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : screen === 'inventory' ? 'inventory' : 'overview'} />
+            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : screen === 'inventory' ? 'inventory' : 'hero'} atHome={!!obelisk.status?.downtime} />
           ) : null}
           </Suspense>
         </div>

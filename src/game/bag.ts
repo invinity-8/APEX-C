@@ -1,11 +1,11 @@
 /**
- * APEX 3.4 – the backpack as a grid (12 × 6, like the chest of an action RPG): weapons, armour and other big things are
+ * APEX 3.4 – the backpack as a grid (10 wide, like the chest of an action RPG): weapons, armour and other big things are
  * upright and take two fields, jewels, potions and papers one. Pure: sizes, packing, and which socket a click means.
  */
 import type { Item, Token } from './types';
 import { EQUIP_SLOTS, activeSlots, equipmentOf, slotAccepts, slotOfItem, type EquipSlot } from './equipment';
 
-export const BAG_COLS = 12, BAG_ROWS = 6;
+export const BAG_COLS = 10, BAG_ROWS = 6;
 export interface Cell { x: number; y: number }
 export interface Placed { item: Item; x: number; y: number; h: 1 | 2 }
 
@@ -14,7 +14,7 @@ export const heightOf = (i: Pick<Item, 'equip' | 'kind'>): 1 | 2 => (i.equip && 
 
 /**
  * Places every item: first where it was put (`at`), then the rest in order, column by column from the left like a
- * well-kept bag. More than 72 fields: the bag grows downwards – nothing is ever hidden.
+ * well-kept bag. More than 60 fields: the bag grows downwards – nothing is ever hidden.
  */
 export function packBag(items: Item[], at: Record<string, Cell> = {}, cols = BAG_COLS, rows = BAG_ROWS): { placed: Placed[]; rows: number } {
   const taken = new Set<string>(), k = (x: number, y: number) => `${x},${y}`, placed: Placed[] = [];

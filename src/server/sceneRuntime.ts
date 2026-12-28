@@ -67,6 +67,8 @@ export interface SceneSnapshot {
   items?: GroundItemView[];
   /** APEX 3.0 – actions that can be taken back: the viewer's newest one; for the GM all recent ones. */
   undo?: UndoView[];
+  /** APEX 3.5 – somebody asked to let the land go on. */
+  extend?: { name: string };
   /** APEX 1.6: hit points of the party's characters on this scene (life bars on the map). */
   vitals?: Record<string, { hp: number; maxHp: number; temp: number; form?: string; /** APEX 2.9 – armour class with every effect (Mage Armor, Shield of Faith …) */ ac?: number; /** APEX 3.4 – Energy Shield left / at most */ es?: number; esMax?: number }>;
 }
@@ -257,7 +259,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
           } catch { pcMovement = {}; }
           const who = (id: string) => profiles.find((p) => p.userId === id)?.displayName;
           const al = alertOf(stored.state, focus.id), alert = { off: !!al.off, level: al.level ?? {}, temper: Object.fromEntries(enemiesOf(stored.state, focus.id).filter((e) => !e.defeated && e.side !== 'ally').map((e) => [e.id, e.calm ? 'peaceful' as const : temperFor(stored.state, e)])), heard: (al.heard ?? []).map((h) => ({ by: h.by, from: h.from })) };
-          return { figures, alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
+          return { figures, alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
         })() : {}),
       } };
     }

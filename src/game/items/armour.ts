@@ -5,10 +5,10 @@
  *  - ENERGY SHIELD (arcane cloth): no Armor Class, but a buffer of extra hit points that is lost first and comes back
  *    after every fight.
  * Armour and evasion compete: Armor Class is the HIGHER of
- *      10 + Σ armour      and      10 + Dexterity + Σ evasion
+ *      10 + Σ armour      and      10 + Dexterity + ½ Σ evasion (rounded up)
  * so a mixed outfit wastes pieces and a consistent one pays off. Shields, rings and other bonuses come on top of
- * either. A full set of the same tier lands on the same Armor Class for both ways (17 · 18 · 20) at the Dexterity a
- * hero of that tier has (+3 · +4 · +5).
+ * either. APEX 3.5: everybody wears all four pieces, so single pieces give less – two points of evasion are worth one
+ * Armor Class, and a full set lands on 16 · 17 · 18 for armour, on 15 · 16 · 18 for evasion with Dexterity +3 · +4 · +5.
  *
  * Older items keep working: their defence follows from the base item, else from the SRD armour class.
  */
@@ -22,7 +22,7 @@ export interface Defence { kind: DefenceKind; value: number }
 
 /** Value of a piece per tier (drops from item level 1 · 8 · 16). */
 export const PIECE_VALUES: Record<DefenceKind, Record<PieceSlot, [number, number, number]>> = {
-  armour: { body: [4, 5, 6], head: [1, 1, 2], hands: [1, 1, 1], feet: [1, 1, 1] },
+  armour: { body: [3, 4, 5], head: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
   evasion: { body: [1, 1, 2], head: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
   es: { body: [4, 9, 16], head: [2, 4, 7], hands: [1, 3, 5], feet: [1, 3, 5] },
 };
@@ -35,7 +35,7 @@ export function pieceDefence(slot: PieceSlot, type: ArmorType | 'arcane', dropLe
 }
 /** A complete SRD suit as a body piece: helmet, gloves and boots add their part now. */
 export const suitDefence = (type: ArmorType | undefined, armorBase: number): Defence => (type === 'heavy'
-  ? { kind: 'armour', value: Math.max(2, armorBase - 12) } : { kind: type === 'medium' ? 'armour' : 'evasion', value: Math.max(1, armorBase - 10) });
+  ? { kind: 'armour', value: Math.max(2, armorBase - 13) } : type === 'medium' ? { kind: 'armour', value: Math.max(1, armorBase - 11) } : { kind: 'evasion', value: Math.max(1, armorBase - 10) });
 
 type EquipLike = { armorType?: ArmorType; armorBase?: number; armour?: number; evasion?: number; es?: number };
 /** The defence of a worn piece; `base` = the equipment of its base item (older copies follow it). */
@@ -55,6 +55,6 @@ export interface PieceResult { armour: number; evasion: number; es: number; /** 
 export function combinePieces(pieces: PieceInput[], dex: number): PieceResult {
   const sum = (k: DefenceKind) => pieces.reduce((n, p) => n + (p.defence?.kind === k ? p.defence.value : 0), 0);
   const armour = sum('armour'), evasion = sum('evasion'), es = sum('es');
-  const byArmour = armour ? 10 + armour : 0, byEvasion = 10 + dex + evasion, kind = byArmour > byEvasion ? 'armour' : 'evasion';
+  const byArmour = armour ? 10 + armour : 0, byEvasion = 10 + dex + Math.ceil(evasion / 2), kind = byArmour > byEvasion ? 'armour' : 'evasion';
   return { armour, evasion, es, byArmour, byEvasion, kind, ac: Math.max(byArmour, byEvasion) };
 }

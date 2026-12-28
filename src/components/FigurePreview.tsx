@@ -9,7 +9,7 @@ import { buildCreature } from './map/creatures3d';
 import { loadRig, rigData, type Mover } from './map/figureRig';
 import { beastsReady, loadBeasts } from './map/beastRig';
 
-export default function FigurePreview({ look, creature, ring = '#d8b25a', size = 280 }: { look?: FigureLook; creature?: { kind: string; tint?: string; variant?: 'male' | 'female' | 'young' }; ring?: string; size?: number }) {
+export default function FigurePreview({ look, creature, ring = '#d8b25a', size = 280, big = false }: { /** fills its frame, without a frame of its own */ big?: boolean; look?: FigureLook; creature?: { kind: string; tint?: string; variant?: 'male' | 'female' | 'young' }; ring?: string; size?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
   const wingsRef = useRef<THREE.Object3D[]>([]);
   const moverRef = useRef<Mover | null>(null), lastRef = useRef(0);
@@ -44,7 +44,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
       const s = t.current; if (!s || document.hidden) return;
       if (s.spin && s.drag === null) s.yaw += 0.006;
       s.holder.rotation.y = s.yaw;
-      { const z = (s.zoom - 1) / 3.5, aim = Math.min(1, Math.max(0, 0.46 + z * 0.42 + s.focus)) * s.h; s.camera.position.set(0, aim + s.h * 0.27 / s.zoom, (s.h * 2.9) / s.zoom); s.camera.lookAt(0, aim, 0); }
+      { const z = (s.zoom - 1) / 3.5, aim = Math.min(1, Math.max(0, 0.46 + z * 0.42 + s.focus)) * s.h; s.camera.position.set(0, aim + s.h * 0.27 / s.zoom, (s.h * (big ? 2.12 : 2.9)) / s.zoom); s.camera.lookAt(0, aim, 0); }
       const sec = performance.now() / 1000;
       moverRef.current?.update(Math.min(0.05, sec - lastRef.current)); lastRef.current = sec;
       for (const w of wingsRef.current) w.rotation.z = Math.sin(sec * 6) * ((w.userData.amp as number) ?? 0.5) * ((w.userData.side as number) ?? 1);
@@ -52,7 +52,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
     };
     raf = requestAnimationFrame(frame);
     return () => { el.removeEventListener('wheel', wheel); cancelAnimationFrame(raf); renderer.dispose(); el.removeChild(renderer.domElement); t.current = null; };
-  }, [size]);
+  }, [size, big]);
 
   useEffect(() => {
     const s = t.current;
@@ -81,7 +81,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
     <div className="relative" style={{ width: size, height: size * 1.15 }}>
     <div
       ref={wrap}
-      className="cursor-grab touch-none select-none rounded-xl border border-ink-700 bg-[radial-gradient(circle_at_50%_40%,#2b2620,#0f0d0b)]"
+      className={`cursor-grab touch-none select-none ${big ? '' : 'rounded-xl border border-ink-700 bg-[radial-gradient(circle_at_50%_40%,#2b2620,#0f0d0b)]'}`}
       style={{ width: size, height: size * 1.15 }}
       aria-label="3D preview of the figure – drag to turn it, mouse wheel to zoom"
       role="img"

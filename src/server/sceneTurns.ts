@@ -11,6 +11,7 @@
  * All changes are compare-and-swap writes of the game state; scene movement re-checks the turn
  * inside the database transaction.
  */
+import { extendRequest } from './sceneExtend.js';
 import { remember, witness } from '../game/chronicle.js';
 import { coverBetween, NO_COVER, type Cover } from '../campaign/cover.js';
 import { ammoLeft, ammoOf, recoverAmmo, shoot } from '../game/ammunition.js';
@@ -546,6 +547,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'hide') return hideRequest(user, repo, scene, v);
   if (v.action === 'useItem') return useItemRequest(user, repo, scene, v);
   if (v.action === 'jump') return jumpRequest(user, repo, scene, v);
+  if (v.action === 'extendAsk' || v.action === 'extendDecide') return extendRequest(user, repo, scene as never, v);
   if (v.action === 'undo' || v.action === 'undoMove' || v.action === 'undoDecide') return undoRequest(user, repo, scene, v);
   if (v.action === 'pickup') return pickupRequest(user, repo, scene, v);
   if (v.action === 'dropItem' || v.action === 'giveItem') return handOverRequest(user, repo, scene, v);

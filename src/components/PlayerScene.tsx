@@ -175,6 +175,9 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     onHexContext: (k, p) => { const w = standsAt(k); if (w) openWindow!(w); else base.onHexContext?.(k, p); } };
   const clickThing = homeMap?.hex ? (x: number, y: number) => { const w = standsAt(hexKey(hexAt(homeMap, { x, y }))); if (w) openWindow!(w); } : undefined;
 
+  // APEX 3.5 – walking off the edge: the GM is asked to let the land go on
+  if (category === 'battle' && me && !/^Obelisk · /.test(scene.scene.name)) interaction.outside = (point) => [{ icon: '🗺', label: 'Walk on: ask the GM to extend the map', run: () => void sceneAction({ action: 'extendAsk', point }) }];
+
   // APEX 3.2 – “Again”: the same thing once more, or the same weapon / spell in hand when its target is gone
   const again = !me || !last || category !== 'battle' ? null : againOf(last, { figures: scene.figures ?? [], attacks: attacksNow, sheet: mySheet, act: (input) => void sceneAction(input), hand: setReady });
   const mineUndo = scene.undo?.[0];

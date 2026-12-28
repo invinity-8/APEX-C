@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { parseKey, type HexKey } from '../../game/hex';
 import { HEX_SIZE, center } from './geometry';
+import { buildCliffs, type CliffStyle, type Face } from './cliffs3d';
 
 export interface TerrainCell {
   /** World y of the hex's surface at its centre. */
@@ -25,6 +26,9 @@ export interface TerrainCell {
   kind?: string;
   /** APEX 3.2 – living ground creeps over the edge of a lower rank (grass over a path). 0 = never. */
   rank?: number;
+  /** APEX 3.5 – what the drops at this hex are made of (cliffs3d.ts), and whether its turf hangs over the rim. */
+  cliff?: CliffStyle;
+  turf?: boolean;
 }
 
 const cornerOffset = (i: number) => { const a = (Math.PI / 180) * (60 * i - 30); return { x: Math.cos(a), z: Math.sin(a) }; };
@@ -45,9 +49,9 @@ export interface Terrain {
 
 /**
  * Builds the surfaces. `connectStep`: the largest height difference (world units) still blended (one level).
- * `materials(family)` gives the material per family; `wallMaterial` the cliff sides.
+ * `materials(family)` gives the material per family; `cliffMaterial(part)` the cliff faces and their turf.
  */
-export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: number, materials: (family: string) => THREE.Material, wallMaterial: THREE.Material, floorY = 0): Terrain {
+export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: number, materials: (family: string) => THREE.Material, cliffMaterial: (part: string) => THREE.Material, floorY = 0, fine = true): Terrain {
   // which hexes share each corner position
   const share = new Map<string, HexKey[]>();
   const cornerKeys = new Map<HexKey, string[]>();
@@ -147,17 +151,18 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
   }
 
   // ---- walls: where a hex is not connected to the lower neighbour across an edge (or the edge of the land)
-  const wp: number[] = [], wuv: number[] = [], widx: number[] = [];
+  const faces: Face[] = [], turnAt = new Map<string, { x: number; z: number }>();
   const edgeOwner = new Map<string, HexKey[]>();
   for (const [k] of cells) { const ck = cornerKeys.get(k)!; for (let i = 0; i < 6; i++) { const e = [ck[i], ck[(i + 1) % 6]].sort().join('|'); const l = edgeOwner.get(e); if (l) l.push(k); else edgeOwner.set(e, [k]); } }
-  const quad = (ax: number, az: number, ay1: number, ay0: number, bx: number, bz: number, by1: number, by0: number) => {
+  const quad = (c: TerrainCell, ca: string, cb: string, ax: number, az: number, ay1: number, ay0: number, bx: number, bz: number, by1: number, by0: number) => {
     if (ay1 - ay0 < 0.01 && by1 - by0 < 0.01) return;
-    const i = wp.length / 3;
-    wp.push(ax, ay1, az, bx, by1, bz, bx, by0, bz, ax, ay0, az);
-    const len = Math.hypot(bx - ax, bz - az);
-    wuv.push(0, ay1 * 0.6, len, by1 * 0.6, len, by0 * 0.6, 0, ay0 * 0.6);
-    widx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    // outward: to the right of a → b
+    const len = Math.hypot(bx - ax, bz - az) || 1, n = { x: (bz - az) / len, z: -(bx - ax) / len };
+    for (const e of [ca, cb]) { const t = turnAt.get(e) ?? { x: 0, z: 0 }; t.x += n.x; t.z += n.z; turnAt.set(e, t); }
+    faces.push({ a: { x: ax, z: az }, b: { x: bx, z: bz }, aTop: ay1, bTop: by1, aLow: ay0, bLow: by0, style: c.cliff ?? 'rock', cap: c.color, soft: !!c.turf, na: { x: n.x, z: n.z }, nb: { x: n.x, z: n.z } });
+    ends.push([ca, cb]);
   };
+  const ends: Array<[string, string]> = [];
   for (const [k, c] of cells) {
     const ck = cornerKeys.get(k)!, hs = cornerH.get(k)!;
     for (let i = 0; i < 6; i++) {
@@ -165,26 +170,23 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
       const e = [ck[i], ck[j]].sort().join('|');
       const other = edgeOwner.get(e)!.find((o) => o !== k);
       const oa = at(k, i), ob = at(k, j), ax = oa.x, az = oa.z, bx = ob.x, bz = ob.z;
-      if (!other) { quad(ax, az, hs[i], floorY, bx, bz, hs[j], floorY); continue; }
+      if (!other) { quad(c, ck[i], ck[j], ax, az, hs[i], floorY, bx, bz, hs[j], floorY); continue; }
       const oc = cells.get(other)!;
       if (connected(c, oc)) continue;
       // only the higher side builds the wall, down to the lower side's corners at the same places
       if (oc.top > c.top) continue;
       const ohs = cornerH.get(other)!, ock = cornerKeys.get(other)!;
       const lo = (pk: string) => ohs[ock.indexOf(pk)];
-      quad(ax, az, hs[i], Math.min(hs[i], lo(ck[i])), bx, bz, hs[j], Math.min(hs[j], lo(ck[j])));
+      quad(c, ck[i], ck[j], ax, az, hs[i], Math.min(hs[i], lo(ck[i])), bx, bz, hs[j], Math.min(hs[j], lo(ck[j])));
     }
   }
-  if (wp.length) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(wuv, 2));
-    g.setIndex(widx);
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, wallMaterial);
-    m.castShadow = true; m.receiveShadow = true;
-    meshes.set('walls', m);
-  }
+  // around a corner the faces share one direction, so they meet without a gap
+  faces.forEach((f, i) => { const turn = (key: string, own: { x: number; z: number }) => { const t = turnAt.get(key)!, l = Math.hypot(t.x, t.z); return l > 0.3 ? { x: t.x / l, z: t.z / l } : own; }; f.na = turn(ends[i][0], f.na); f.nb = turn(ends[i][1], f.nb); });
+  const starts = new Map<string, { x: number; z: number }>(), stops = new Map<string, { x: number; z: number }>();
+  faces.forEach((f, i) => { const len = Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z) || 1, n = { x: (f.b.z - f.a.z) / len, z: -(f.b.x - f.a.x) / len }; starts.set(ends[i][0], n); stops.set(ends[i][1], n); });
+  const push = (key: string) => { const n1 = stops.get(key), n2 = starts.get(key); if (!n1 || !n2) return 0; const turn = n1.x * n2.z - n1.z * n2.x; return turn > 0.2 ? -0.17 : turn < -0.2 ? 0.3 : 0; };
+  faces.forEach((f, i) => { f.pa = push(ends[i][0]); f.pb = push(ends[i][1]); });
+  for (const [part, g] of buildCliffs(faces, fine)) { const m = new THREE.Mesh(g, cliffMaterial(part)); m.castShadow = true; m.receiveShadow = true; meshes.set(`cliff:${part}`, m); }
 
   // ---- APEX 3.2: fringes – grass creeps over the edge of a path, earth over flagstones: a strip that fades out
   const fr = new Map<string, { pos: number[]; col: number[]; idx: number[] }>();

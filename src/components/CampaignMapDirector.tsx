@@ -1028,9 +1028,14 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               onFigureClick={figureClick}
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}
-              interaction={battle.interaction}
+              interaction={{ ...battle.interaction, ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
             />}
               dock={(bar) => <>
+                {snapshot.extend && <div role="alertdialog" aria-label="Extend the map" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-xs text-gold-100" data-testid="extend-ask">
+                  <span className="flex-1">🗺 <b>{snapshot.extend.name}</b> wants to walk off the map. Let the land go on?</span>
+                  <button type="button" className="btn btn-gold px-2 py-0.5" disabled={busy} onClick={() => sceneTurn({ action: 'extendDecide', accept: true })} data-testid="extend-yes">Extend the map</button>
+                  <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => sceneTurn({ action: 'extendDecide', accept: false })}>No</button>
+                </div>}
                 <UndoPanel records={snapshot.undo ?? []} busy={busy} decide={(id, accept) => sceneTurn({ action: 'undoDecide', id, accept })} />
                 <SpawnMarkers sceneId={shownScene.id} markers={shownScene.map.nodes.filter((n) => n.kind === 'enemies')} busy={busy} onSpawned={(m) => { setNotice(m); }} />
                 <EncounterPanel sceneId={shownScene.id} partySizeDefault={Object.keys(snapshot.pcMovement ?? {}).length} library={[]} busy={busy} onPlaced={(m) => { setNotice(m); }} />
