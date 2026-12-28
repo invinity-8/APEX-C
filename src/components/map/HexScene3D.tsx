@@ -47,6 +47,8 @@ import { buildHouse, buildRoof, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
 import { dirAngle, facing, isWall, isWallish, linksOf, standsOn } from '../../campaign/smartTiles';
+import { cliffStyle } from './cliffs3d';
+import { BOARD_LIFT, buildFrame, disposeFrame } from './frame3d';
 import { biomeHasSky, biomeOf, buildBackdrop, landColour, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
@@ -79,6 +81,8 @@ interface Props {
   /** APEX 3.3 – editor: the left button paints from hex to hex, the right one moves the map. */
   paintDrag?: boolean;
   onHexContext?: (key: HexKey, point: { x: number; y: number }) => void;
+  /** APEX 3.5 – a click on the land beyond the map's edge. */
+  onOutside?: (point: { x: number; y: number }) => void;
   onTokenContext?: (tokenId: string) => void;
   pathFrom?: { x: number; y: number } | null;
   pathBudget?: number | null;
@@ -338,7 +342,7 @@ export default function HexScene3D(p: Props) {
     const e = envRef.current;
     if (e.backdrop) { t.scene.remove(e.backdrop.group); e.backdrop.dispose(); }
     const R = p.map.hex.radius;
-    e.backdrop = buildBackdrop(biome, (R + 5) * 1.5, BASE - 0.04, (R * 7 + tiles.size) % 97 + 1);
+    e.backdrop = buildBackdrop(biome, (R + 5) * 1.5, BASE - BOARD_LIFT - 0.04, (R * 7 + tiles.size) % 97 + 1);
     // the plain starts inside the skirt of hexes around the map (see the terrain effect), so there is no gap
     const plain = e.backdrop.group.children[0] as THREE.Mesh;
     // APEX 3.2 – the land goes on: the same painted ground, and real trees on it
@@ -352,13 +356,15 @@ export default function HexScene3D(p: Props) {
       };
       const full = kinds[biome] ?? [], list = qcfg.shadow ? full : full.filter(([m]) => /CommonTree_5|Pine_5|Rock/.test(m)), pl = new Planter(), n = !list.length ? 0 : Math.round((biome === 'forest' ? 130 : biome === 'desert' ? 24 : 60) * (qcfg.shadow ? qcfg.bloom ? 1 : 0.6 : 0.3)), r0 = (R + 6) * 1.55; let s = R * 991 + tiles.size;
       const rnd = () => { s = (s * 16807 + 7) % 2147483647; return s / 2147483647; };
-      for (let i = 0; i < n; i++) { const a = rnd() * 6.283, r = r0 + rnd() ** 1.7 * 70, [name, k, c] = list[Math.floor(rnd() * list.length)], leaf = new THREE.Color(c).offsetHSL((rnd() - 0.5) * 0.05, 0, (rnd() - 0.5) * 0.08); if (recolor) recolor.color(leaf); pl.add(name, Math.cos(a) * r, BASE - 0.1, Math.sin(a) * r, rnd() * 6.283, k * (0.8 + rnd() * 0.5), leaf); }
+      for (let i = 0; i < n; i++) { const a = rnd() * 6.283, r = r0 + rnd() ** 1.7 * 70, [name, k, c] = list[Math.floor(rnd() * list.length)], leaf = new THREE.Color(c).offsetHSL((rnd() - 0.5) * 0.05, 0, (rnd() - 0.5) * 0.08); if (recolor) recolor.color(leaf); pl.add(name, Math.cos(a) * r, BASE - BOARD_LIFT - 0.1, Math.sin(a) * r, rnd() * 6.283, k * (0.8 + rnd() * 0.5), leaf); }
       for (const m of pl.build({ time: anim.current.time, rock: rockLook(biome), leaves: qcfg.shadow ? 0.5 : 0.3, sway: false, shadow: false, simple: true, own: (x) => x })) e.backdrop.group.add(m);
     }
+    // APEX 3.5 – the board stands in a carved wooden frame; the land around it lies lower
+    const frame = buildFrame(R, BASE); t.scene.add(frame);
     t.scene.add(e.backdrop.group);
     if (e.light) e.backdrop.set(e.light, season, snow);
     dirty.current = true;
-    return () => { if (e.backdrop) { t.scene.remove(e.backdrop.group); e.backdrop.dispose(); e.backdrop = undefined; } };
+    return () => { t.scene.remove(frame); disposeFrame(frame); if (e.backdrop) { t.scene.remove(e.backdrop.group); e.backdrop.dispose(); e.backdrop = undefined; } };
   }, [biome, p.map.hex?.radius, plants, recolor, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- APEX 2.5: clouds, rain and snow
@@ -433,9 +439,6 @@ export default function HexScene3D(p: Props) {
     geo.translate(0, 1, 0); // top face at y = 1, bottom at 0
     // APEX 2.0: one instanced mesh per surface family (grass, earth, flagstones, planks, cobbles, marble, carpet …);
     // tops textured and tinted by the tile colour, sides as layered rock
-    const side = new THREE.MeshStandardMaterial({ color: 0x9c9080, roughness: 1, flatShading: true, map: rockTexture() });
-    // cliff sides keep their rock colour (no tile tint from the instance colour)
-    side.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', ''); };
     const families = new Map<string, HexKey[]>();
     for (const k of keys) { const f = surfaceOf(tiles.get(k)!.id); families.set(f, [...(families.get(f) ?? []), k]); }
     const m4 = new THREE.Matrix4(), col = new THREE.Color();
@@ -544,20 +547,40 @@ export default function HexScene3D(p: Props) {
       for (const k of skirt) {
         const h = parseKey(k), ring = distance(h, ORIGIN) - R;
         const edge = hexesInRange(h, ring).map(hexKey).find((n) => tiles.has(n) && fogOf.get(n) !== '.');
-        const c = new THREE.Color(edge ? tiles.get(edge)!.fill : '#6a7a48');
-        if (edge && /wall|water|deep|river|lava|pit|chasm/.test(tiles.get(edge)!.id)) c.set(0x6a7048);
+        const c = edge ? new THREE.Color(tiles.get(edge)!.fill) : landColour(biome, undefined, 0);
+        if (edge && /wall|water|deep|shallow|river|lava|pit|chasm/.test(tiles.get(edge)!.id)) c.copy(landColour(biome, undefined, 0));
         if (recolor) recolor.color(c);
         // (a factor, not a difference: dark greens must not turn black) – and towards the horizon it takes the land's colour
         c.multiplyScalar(1 + ((((h.q * 5 + h.r * 11) % 5) + 5) % 5 - 2) * 0.03).lerp(landColour(biome, season, snow), Math.min(1, (ring / 7) ** 1.3));
-        const sea = !!edge && /deep|shallow|river|lilies|swampwater/.test(tiles.get(edge)!.id); if (sea) c.set(0x3c5a55);
-        cells.set(k, { top: sea ? BASE - 0.5 : ring >= 6 ? BASE - 0.1 : BASE + (est.get(k) ?? 0) * LEVEL, family: 'skirt', color: c, wavy: true, kind: 'fog' });
-        if (edge) beyond.push({ k, ring, edge: tiles.get(edge)! });
+        const sea = !!edge && /deep|river|swampwater/.test(tiles.get(edge)!.id); if (sea) c.set(0x3c5a55);
+        // the first ring closes the board up to the frame (cut level, so hills show their inside there); beyond it the land lies lower
+        const rolling = Math.sin(h.q * 1.3 + h.r * 0.7) * 0.16 + Math.sin(h.r * 1.9 - h.q * 0.4) * 0.12;
+        cells.set(k, { top: ring === 1 ? BASE + (sea ? -0.3 : 0.02) : BASE - BOARD_LIFT + (sea ? -0.4 : ring >= 6 ? -0.1 : rolling * (1 - ring / 7)), apart: false, family: 'skirt', color: c, wavy: true, kind: 'fog' });
+        if (edge && ring > 2) beyond.push({ k, ring, edge: tiles.get(edge)! });
       }
       envRef.current.recolorFill = (l) => { const u = unknownColour(l); fogMat.color.copy(u).lerp(new THREE.Color(0x39423c), 0.7).multiplyScalar(0.55); mist?.colour(u.clone().multiplyScalar(0.3).lerp(new THREE.Color(0x232a38), 0.45), u.clone().lerp(new THREE.Color(l.fog), 0.35).multiplyScalar(0.8)); };
       if (envRef.current.light) envRef.current.recolorFill(envRef.current.light);
     }
-    const wallMat = side.clone(); wallMat.side = THREE.DoubleSide; wallMat.onBeforeCompile = side.onBeforeCompile; mine(wallMat);
-    const terrain = buildTerrain(cells, LEVEL * 1.01, surfaceMat, wallMat, BASE - 0.6);
+    // APEX 3.5 – every drop gets a face that fits what lies around it
+    for (const [k, c] of cells) {
+      const t2 = known.has(k) ? footing.get(k) ?? tiles.get(k)! : undefined, rim = neighbors(parseKey(k)).map(hexKey).reduce((d, n) => Math.max(d, c.top - (cells.get(n)?.top ?? c.top)), 0);
+      if (rim < 0.3) continue;
+      c.cliff = c.apart && t2 && /^wall$/.test(tiles.get(k)!.id) ? 'masonry' : cliffStyle(k, (n) => (known.has(n) ? footing.get(n) ?? tiles.get(n) : undefined), biome, rim / LEVEL);
+      c.turf = !c.apart && (c.family === 'grass' || c.family === 'skirt' && biome !== 'cave' || /snow|sand|dune/.test(t2?.id ?? '')) && c.cliff !== 'timber';
+    }
+    // one face of rock stays one face: a hex follows the rims next to it
+    for (let pass = 0; pass < 2; pass++) {
+      const next = new Map<HexKey, NonNullable<TerrainCell['cliff']>>();
+      for (const [k, c] of cells) { if (!c.cliff || c.cliff === 'masonry' || c.cliff === 'timber') continue; const n = new Map([[c.cliff, 1.4]]); for (const o of neighbors(parseKey(k)).map(hexKey)) { const s2 = cells.get(o)?.cliff; if (s2 && s2 !== 'masonry' && s2 !== 'timber') n.set(s2, (n.get(s2) ?? 0) + (s2 === 'earth' ? 0.8 : 1)); } next.set(k, [...n].sort((a, b) => b[1] - a[1])[0][0]); }
+      for (const [k, v] of next) cells.get(k)!.cliff = v;
+    }
+    const cliffMats = new Map<string, THREE.Material>();
+    const cliffMat = (part: string) => {
+      let m = cliffMats.get(part);
+      if (!m) { const c = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: part === 'ice' ? 0.35 : 0.95, metalness: 0, side: THREE.DoubleSide }); if (recolor && part !== 'turf' && part !== 'masonry') c.color.set(0xffffff); m = mine(c); cliffMats.set(part, m); }
+      return m;
+    };
+    const terrain = buildTerrain(cells, LEVEL * 1.01, surfaceMat, cliffMat, BASE - 2.4, !!qcfg.shadow);
     terrainRef.current = terrain;
     for (const m of terrain.meshes.values()) t.dynamic.add(m);
     // APEX 3.3 – floors run on to the wall: the inner part of every wall hex takes the floor of the room next to it
@@ -621,7 +644,7 @@ export default function HexScene3D(p: Props) {
       t.dynamic.add(obj); roofList.current.push({ obj, inside: new Set(b.inside) });
     }
     {
-      const far = quality === 'low' ? 2 : quality === 'medium' ? 4 : 6, homes: HexKey[] = [], home = new Map<HexKey, string>(), meadow = () => ({ id: 'grass', cost: 1 });
+      const far = quality === 'low' ? 3 : quality === 'medium' ? 4 : 6, homes: HexKey[] = [], home = new Map<HexKey, string>(), meadow = () => ({ id: 'grass', cost: 1 });
       for (const { k, ring, edge } of beyond) {
         if (ring > far) continue;
         const h = parseKey(k), w = toWorld(center(h)), rnd = (i: number) => { const v = Math.sin(h.q * 91.7 + h.r * 33.1 + i * 12.9898) * 43758.5453; return v - Math.floor(v); }, y = cells.get(k)!.top;
@@ -1331,6 +1354,7 @@ export default function HexScene3D(p: Props) {
       if (cy < floor) cy = floor;
       t.camera.position.set(cx, cy, cz);
       t.camera.lookAt(c.tx, camY.current + 1, c.tz);
+      sightRef.current?.lookAt(c.tx, camY.current, c.tz, Math.min(3.6, c.dist * 0.24));
       if (Math.abs(ty - camY.current) > 0.01) dirty.current = true;
       lampStep(t.scene, LAMPS[qualityRef.current], [...t.tokens.children.flatMap((c) => (c.userData.lit ? [c.userData.lit as THREE.Object3D] : [])), ...a.lights], sec);
       if (t.composer) t.composer.render(); else t.renderer.render(t.scene, t.camera);
@@ -1432,6 +1456,15 @@ export default function HexScene3D(p: Props) {
     return { hex: hexKey(hexAt(p.map, px)) };
   };
 
+  /** Beyond the edge: where the pointer meets the lower land around the board. */
+  const outside = (e: { clientX: number; clientY: number }) => {
+    const t = three.current; if (!t || !p.onOutside || !p.map.hex) return false;
+    const r = t.renderer.domElement.getBoundingClientRect(); ray.current.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), t.camera);
+    const at = ray.current.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(BASE - BOARD_LIFT)), new THREE.Vector3()); if (!at) return false;
+    const h = fromPixel(at.x * HEX_SIZE, at.z * HEX_SIZE, HEX_SIZE), far = distance(h, ORIGIN) - p.map.hex.radius; if (far < 1 || far > 60) return false;
+    p.onOutside(scenePoint(hexKey(h))); return true;
+  };
+
   // --- controls
   const drag = useRef<{ button: number; x: number; y: number; moved: boolean } | null>(null);
   // APEX 2.6 – touch: one finger pans, two fingers pinch to zoom, twist to orbit and move up/down to tilt
@@ -1507,6 +1540,7 @@ export default function HexScene3D(p: Props) {
     const hit = pick(e);
     if (hit.token && p.onTokenClick) return p.onTokenClick(hit.token);
     if (hit.hex && p.onHexClick) p.onHexClick(hit.hex, scenePoint(hit.hex));
+    else if (!hit.hex && p.onHexClick) outside(e);
   };
   const onDouble = (e: React.MouseEvent) => {
     // APEX 2.5 – double-click any figure (also enemies, also off-turn): centre the camera on it
@@ -1520,6 +1554,7 @@ export default function HexScene3D(p: Props) {
     const hit = pick(e);
     if (hit.token && p.onTokenContext) return p.onTokenContext(hit.token);
     if (hit.hex && p.onHexContext) p.onHexContext(hit.hex, scenePoint(hit.hex));
+    else if (!hit.hex) outside(e);
   };
   useEffect(() => {
     const el = wrap.current!;
@@ -1740,30 +1775,6 @@ function idleStep(tokens: THREE.Group, sec: number) {
       ia.head.rotation.x = Math.sin(t * 0.55) * 0.04;
     }
   }
-}
-
-let rockTex: THREE.Texture | null = null;
-/** Layered rock for cliff sides. */
-function rockTexture(): THREE.Texture {
-  if (rockTex) return rockTex;
-  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
-  const g = cv.getContext('2d')!;
-  g.fillStyle = '#d8d0c4'; g.fillRect(0, 0, 256, 256);
-  let s = 11;
-  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  // APEX 3.2 – broken rock: facets that catch light above and lie in shadow below, cracks between them
-  for (let i = 0; i < 90; i++) {
-    const x = rnd() * 256, y = rnd() * 256, r = 14 + rnd() * 30, n = 5 + Math.floor(rnd() * 3), up = rnd(), turn = rnd() * 6;
-    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
-      const cx = x + ox, cy = y + oy; if (cx < -50 || cx > 306 || cy < -50 || cy > 306) continue;
-      g.beginPath(); for (let k = 0; k < n; k++) { const a = turn + (k / n) * 6.283, q = r * (0.75 + ((k * 7919 + i * 31) % 10) / 28); g.lineTo(cx + Math.cos(a) * q * 1.25, cy + Math.sin(a) * q * 0.8); } g.closePath();
-      const gr = g.createLinearGradient(cx, cy - r * 0.8, cx, cy + r * 0.8), v = 205 + up * 45; gr.addColorStop(0, `rgb(${v},${v - 5},${v - 12})`); gr.addColorStop(1, `rgb(${v - 62},${v - 68},${v - 74})`); g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(62,54,46,.45)'; g.lineWidth = 1.6; g.stroke();
-    }
-  }
-  rockTex = new THREE.CanvasTexture(cv);
-  rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping;
-  rockTex.colorSpace = THREE.SRGBColorSpace;
-  return rockTex;
 }
 
 /**

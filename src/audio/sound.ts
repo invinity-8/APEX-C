@@ -7,25 +7,23 @@
  *  - Effects: sword swing, hit, critical hit, miss, bow shot, bite, growl, spells by element (fire roar, frost
  *    tinkle, lightning crackle, thunder boom, radiant bells, necrotic drone, acid bubbles, psychic warble, arcane
  *    shimmer), healing chime, buff shimmer, a soft click for the interface.
- *  - Music (APEX 3.2): old folk tunes and a few quiet pieces on lute, harp and flute (tunes.ts, instruments.ts), or the
- *    person's own music files (kept in this browser). "Auto" changes with the situation: battle, map, menus.
+ *  - Music (APEX 3.5): only the person's own files, kept in this browser. Every file can be meant for battle, exploring
+ *    or the menus; "Auto" picks among those that fit and goes on to the next. Without files there is no music.
  *  - Settings per browser: effects and music on/off and volume, the track. Browsers only allow sound after a click,
  *    so nothing plays before the first interaction.
  */
 
-import { makeBand, playRound, type Band } from './instruments';
-import { PLAYLIST, TUNES, tuneById, type Tune } from './tunes';
 
-/** 'auto', a tune of tunes.ts, 'wind' (ambience only) or 'own:<name>' – a music file added on this device. */
+/** 'auto' or 'own:<name>' – a music file added on this device. */
 export type Track = string;
 export type Mood = 'battle' | 'explore' | 'menu';
-export const TRACKS: Array<{ id: Track; label: string }> = [{ id: 'auto', label: '✨ Auto (follows the game)' }, ...TUNES.map((t) => ({ id: t.id, label: `♪ ${t.label}` })), { id: 'wind', label: '🌬 Only wind' }];
-export interface SoundSettings { sfx: boolean; music: boolean; sfxVolume: number; musicVolume: number; track: Track }
+export const TRACKS: Array<{ id: Track; label: string }> = [{ id: 'auto', label: '✨ Auto (follows the game)' }];
+export interface SoundSettings { sfx: boolean; music: boolean; sfxVolume: number; musicVolume: number; track: Track; /** what an own file is meant for (missing: everything) */ moods?: Record<string, Mood> }
 const KEY = 'apex.sound';
 const DEFAULTS: SoundSettings = { sfx: true, music: false, sfxVolume: 0.7, musicVolume: 0.35, track: 'auto' };
 
 let settings: SoundSettings = (() => { try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SoundSettings>) }; } catch { return { ...DEFAULTS }; } })();
-if (['tavern', 'battle', 'explore', 'dungeon', 'menu'].includes(settings.track)) settings = { ...settings, track: 'auto' }; // tracks of older versions
+if (settings.track !== 'auto' && !settings.track.startsWith('own:')) settings = { ...settings, track: 'auto' }; // the built-in tunes are gone
 const listeners = new Set<(s: SoundSettings) => void>();
 export const soundSettings = () => settings;
 export function setSoundSettings(change: Partial<SoundSettings>) {
@@ -182,20 +180,14 @@ export function playFx(f: { kind: string; element: string; ranged?: boolean; lab
 // ---------------------------------------------------------------- music (APEX 3.2: tunes.ts + instruments.ts)
 let mood: Mood = 'menu';
 let playing: string | null = null;
-let timer: number | null = null;
-let band: Band | null = null;
-/** The running piece: everything it plays goes through its own gain, so changing the piece fades instead of cutting. */
-let piece: { gain: GainNode; tune: Tune | null; round: number; start: number; done: number; next: number } | null = null;
 let listAt = 0;
 export function setMusicMood(m: Mood) { if (m !== mood) { mood = m; listAt = 0; syncMusic(); } }
 const wanted = (): string | null => (!settings.music ? null : settings.track !== 'auto' ? settings.track : `auto:${mood}`);
 let ownAudio: { el: HTMLAudioElement; name: string } | null = null;
-
-function stopPiece(fade = 1.2) {
-  if (timer !== null) { clearInterval(timer); timer = null; }
-  if (piece && ctx) { const g = piece.gain; g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, fade / 4); setTimeout(() => g.disconnect(), fade * 1500); }
-  piece = null; band = null;
-  if (ownAudio) { ownAudio.el.pause(); URL.revokeObjectURL(ownAudio.el.src); ownAudio = null; }
+/** Fades out and stops. */
+function stopPiece() {
+  const o = ownAudio; ownAudio = null; if (!o) return;
+  const from = o.el.volume, t0 = Date.now(), t = window.setInterval(() => { const k = 1 - (Date.now() - t0) / 900; if (k <= 0) { clearInterval(t); o.el.pause(); URL.revokeObjectURL(o.el.src); } else o.el.volume = from * k; }, 60);
 }
 function syncMusic() {
   const w = wanted();
@@ -204,27 +196,11 @@ function syncMusic() {
   stopPiece();
   playing = w;
   if (!w || !c || !musicBus) return;
-  if (w.startsWith('own:')) { void playOwn(w.slice(4)); return; }
-  const gain = c.createGain(); gain.gain.value = 1; gain.connect(musicBus);
-  band = makeBand(c, gain);
-  const id = w.startsWith('auto:') ? PLAYLIST[mood][listAt % PLAYLIST[mood].length] : w;
-  piece = { gain, tune: tuneById(id) ?? null, round: 0, start: c.currentTime + 0.6, done: 0, next: 0 };
-  timer = window.setInterval(schedule, 250);
+  if (w.startsWith('own:')) void playOwn(w.slice(4), w, true); else void nextAuto(w);
 }
-/** Writes the next beats ahead of time (a sleeping tab may wake this only once a second). */
-function schedule() {
-  const c = ctx; if (!c || !band || !piece || c.state !== 'running') return;
-  if (!piece.tune) { if (c.currentTime > piece.next) { piece.next = c.currentTime + 6 + Math.random() * 5; noise(piece.gain, c.currentTime, { a: 3, d: 5, peak: 0.05 }, 'bandpass', 420 + Math.random() * 300, 280, 0.6); } return; }
-  const { tune } = piece, beat = 60 / tune.bpm, beats = tune.chords.length * tune.bar;
-  if (piece.start < c.currentTime - 2) { piece.start = c.currentTime + 0.3 - piece.done * beat; } // the computer slept: go on from here
-  const until = Math.min(beats, Math.ceil((c.currentTime + 1.6 - piece.start) / beat));
-  if (until > piece.done) { playRound(band, tune, piece.round, piece.start, { from: piece.done, to: until }); piece.done = until; }
-  if (piece.done >= beats && c.currentTime > piece.start + (beats + tune.rest * tune.bar) * beat - 1.2) {
-    piece.start += (beats + tune.rest * tune.bar) * beat; piece.done = 0; piece.round++;
-    // Auto goes on to the next tune after two rounds
-    if (playing?.startsWith('auto:') && piece.round % 2 === 0) { const list = PLAYLIST[mood]; piece.tune = tuneById(list[++listAt % list.length]) ?? piece.tune; }
-  }
-}
+/** Files that fit the moment: meant for it, else those meant for everything. */
+export function fitting(files: string[], moods: Record<string, Mood> | undefined, now: Mood): string[] { const own = files.filter((f) => moods?.[f] === now); return own.length ? own : files.filter((f) => !moods?.[f]); }
+async function nextAuto(key: string) { const list = fitting(await ownMusic(), settings.moods, mood); if (list.length && playing === key) void playOwn(list[listAt++ % list.length], key, list.length < 2); }
 
 // ---- own music files: kept in this browser only (IndexedDB), never sent anywhere
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('apex-music', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -232,12 +208,14 @@ const ask = async <T,>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRe
 export const ownMusic = async (): Promise<string[]> => { try { return ((await ask('readonly', (s) => s.getAllKeys())) as string[]).map(String); } catch { return []; } };
 export const addOwnMusic = (file: File) => ask('readwrite', (s) => s.put(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60)));
 export const removeOwnMusic = (name: string) => ask('readwrite', (s) => s.delete(name));
-async function playOwn(name: string) {
+async function playOwn(name: string, key: string, loop: boolean) {
   try {
     const file = (await ask('readonly', (s) => s.get(name))) as Blob | undefined;
-    if (!file || playing !== `own:${name}` || !ctx || !musicBus) return;
-    const el = new Audio(URL.createObjectURL(file)); el.loop = true;
+    if (!file || playing !== key || !ctx || !musicBus) return;
+    const el = new Audio(URL.createObjectURL(file)); el.loop = loop; el.onended = () => { if (playing === key) { ownAudio = null; URL.revokeObjectURL(el.src); void nextAuto(key); } };
     ctx.createMediaElementSource(el).connect(musicBus);
     ownAudio = { el, name }; await el.play();
   } catch { /* the browser cannot play this file */ }
 }
+/** Something about the own files changed: choose again. */
+export function refreshMusic() { stopPiece(); playing = null; syncMusic(); }

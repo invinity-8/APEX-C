@@ -4,7 +4,7 @@ Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnit
 
 ## Encounter-Test des GM zu APEX 3.1 (Dezember 2026)
 
-| # | Beobachtung | Priorität | Stand (zuletzt 3.4) |
+| # | Beobachtung | Priorität | Stand (zuletzt 3.5) |
 |---|---|---|---|
 | 18 | Die Musik ist grässlich | 1 | Ersetzt: acht Stücke auf Laute, Harfe und Flöte, dazu eigene Musikdateien. Geschmack bitte beurteilen |
 | 19 | Vieles muss man doppelt klicken, etwa bei Ready mit Fire Bolt | 1 | Umgesetzt: Klicks während der Serverantwort gingen verloren, der neueste wird jetzt nachgeholt |
@@ -89,3 +89,17 @@ Tests mit professionellen Testern, zusammengefasst vom GM. Die Tester sind hier 
 | Inventar als Gitter, Truhe, C und X, Beute feiern | erledigt |
 | Journal schreibt selbst | erledigt, ohne KI-Dienst (feste Satzbausteine) |
 | Initiative endet von selbst, Cube weg, mehr Uniques, stärkere Gegner | erledigt |
+
+## Rückmeldung zu 3.4 (Stand in 3.5)
+
+| Wunsch | Stand |
+| --- | --- |
+| Kamera blendet Gelände im Weg aus | erledigt |
+| Alte Musik löschen | erledigt; keine mitgelieferte Musik, nur eigene Dateien |
+| Höhenstufen mit Oberfläche statt glatter Wand | erledigt, Material folgt den Nachbarfeldern |
+| Holzrahmen, Umgebung abgesenkt | erledigt (2D und 3D) |
+| Karte wächst, wenn jemand hinausläuft und der GM zustimmt | erledigt; wächst rundum, nicht nur auf einer Seite |
+| Inventar: eine Seite, 10 Spalten, große Figur, Truhe, Händler, Salvage, Itembilder | erledigt |
+| Weniger Charakter-Tabs | erledigt: fünf statt neun |
+| AC nicht zu hoch | erledigt: volles Set 16 / 17 / 18, am Tisch prüfen |
+| Mehr Terrain, Objekte, Figuren | 12 Landschaften, 30 Kartenteile, 14 Figuren |

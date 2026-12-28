@@ -23,8 +23,6 @@ import { VitalsPanel } from './ResourceOrbs';
 import { IdentityEditor } from './IdentityEditor';
 import { CharacterHistory } from './CharacterHistory';
 import { Backpack } from './Backpack';
-import { InventoryPanel } from './InventoryPanel';
-import { EquipmentPanel } from './EquipmentPanel';
 import { ClassAbilities } from './ClassAbilities';
 import { CosmeticsPicker, CosmeticTitle, DecoratedPortrait, cosmeticCardStyle } from './Cosmetics';
 import { Bar } from './ui';
@@ -33,18 +31,13 @@ const SheetImport = lazy(() => import('./SheetImport').then((m) => ({ default: m
 const SpellImport = lazy(() => import('./SpellImport').then((m) => ({ default: m.SpellImport })));
 
 // APEX 0.7 consolidation: equipment and inventory live together on the Inventory page
-type Tab = 'overview' | 'attributes' | 'abilities' | 'spells' | 'inventory' | 'resources' | 'appearance' | 'notes' | 'history';
+type Tab = 'hero' | 'spells' | 'inventory' | 'appearance' | 'notes';
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'attributes', label: 'Attributes & Skills' },
-  { id: 'abilities', label: 'Abilities & Features' },
-  { id: 'spells', label: 'Spells' },
-  // APEX 2.9: the inventory (with the worn equipment and the 3D figure) is part of the character
+  { id: 'hero', label: 'Character' },
   { id: 'inventory', label: 'Inventory' },
-  { id: 'resources', label: 'Resources' },
+  { id: 'spells', label: 'Spells' },
   { id: 'appearance', label: 'Appearance' },
-  { id: 'notes', label: 'Notes' },
-  { id: 'history', label: 'History' },
+  { id: 'notes', label: 'Notes & history' },
 ];
 const TAB_KEY = 'apex.character.tab';
 
@@ -56,19 +49,21 @@ interface Props {
   notify: (msg: string, kind?: 'error' | 'info') => void;
   /** Open a specific tab (e.g. the top-level "Inventory" navigation). */
   initialTab?: Tab;
+  /** The character is at camp or at home: the chest can be opened. */
+  atHome?: boolean;
 }
 
 const input = 'w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50 focus:border-gold-400 focus:outline-none';
 
-export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: Props) {
+export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atHome = false }: Props) {
   const { sheets } = game;
   const [tab, setTabState] = useState<Tab>(() => {
     if (initialTab) return initialTab;
     try {
       const t = localStorage.getItem(TAB_KEY) as Tab | null;
-      return t && TABS.some((x) => x.id === t) ? t : 'overview';
+      return t && TABS.some((x) => x.id === t) ? t : 'hero';
     } catch {
-      return 'overview';
+      return 'hero';
     }
   });
   const setTab = (t: Tab) => {
@@ -186,7 +181,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
   const set = (patch: Partial<CharacterSheet>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const changedElsewhere = editing && data && data.version !== baseVersion;
   const build = sheet.details.find((d) => /race, class|class & level|^class$/i.test(d.label))?.value;
-  const canEditSheet = tab !== 'appearance' && tab !== 'history' && tab !== 'inventory';
+  const canEditSheet = tab !== 'appearance' && tab !== 'inventory';
   const wearsArmor = details ? isWearingArmor(details) : false;
   const mageArmorEffect = wearsArmor ? null : activeMageArmor(sheet, details?.armorWornAt);
   useEffect(() => {
@@ -278,7 +273,12 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
         </div>
       )}
 
-      {tab === 'overview' && (
+
+
+
+      {/* APEX 3.5 – one page for who the character is and what they can do; nothing twice */}
+      {tab === 'hero' && (
+        <div className="space-y-3" data-testid="character-hero">
         <div className="grid gap-3 lg:grid-cols-3">
           <div className="lg:col-span-3">
             <IdentityEditor token={token} data={data} run={run} notify={notify} save={(s, v) => save(s, v, 'edit', true)} />
@@ -312,12 +312,6 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
               </div>
             )}
             {effective && <ResistanceRow resistances={effective.resistances} />}
-            {sheet.spells.length > 0 && (
-              <p className="text-xs text-marble-300">
-                Spells: {sheet.spells.filter((s) => s.level === 0).length} cantrips · <b className="text-gold-200">{sheet.spells.filter((s) => s.level > 0 && s.prepared).length} prepared</b> ·{' '}
-                {sheet.spells.filter((s) => s.level > 0).length} known
-              </p>
-            )}
             {sheetEmpty(sheet) && (
               <p className="text-sm text-marble-300">
                 No character data yet. Use <b>Import Character Sheet</b> for an Aurora/D&amp;D PDF, or <b>Edit</b> to fill in the sheet by hand.
@@ -326,11 +320,62 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
           </section>
           <ApexResources game={game} token={token} isGm={isGm} run={run} />
         </div>
-      )}
-
-      {tab === 'attributes' && (
+        <div className="grid gap-3 lg:grid-cols-1">
+          {(editing || sheet.resources.length > 0 || !sheet.hitPoints) && <section className="panel space-y-3 p-3">
+            <div className="flex items-center justify-between">
+              <h3 className="panel-title">{editing ? 'Hit points & resources' : 'Resources'}</h3>
+              {editing && !sheet.hitPoints && (
+                <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => set({ hitPoints: { current: 10, max: 10, temp: 0 } })}>
+                  + Hit points
+                </button>
+              )}
+            </div>
+            {sheet.hitPoints && editing &&
+              (
+                <div className="grid grid-cols-3 gap-2 text-xs text-marble-300">
+                  {(['current', 'max', 'temp'] as const).map((k) => (
+                    <label key={k}>
+                      {k === 'current' ? 'Current HP' : k === 'max' ? 'Max HP' : 'Temporary HP'}
+                      <input type="number" className={input} value={sheet.hitPoints![k]} onChange={(e) => set({ hitPoints: { ...sheet.hitPoints!, [k]: Math.round(Number(e.target.value) || 0) } })} />
+                    </label>
+                  ))}
+                  <button className="col-span-3 justify-self-start text-[11px] text-blood-400 hover:underline" onClick={() => set({ hitPoints: null })}>
+                    Remove hit points (system without HP)
+                  </button>
+                </div>
+              )}
+            {editing ? (
+              <ResourceEditor resources={sheet.resources} onChange={(resources) => set({ resources })} />
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {sheet.resources.map((r) => (
+                  <Resource
+                    key={r.id}
+                    label={r.name}
+                    current={r.current}
+                    max={r.max ?? undefined}
+                    color="#7cc98a"
+                    onDelta={(d) => void adjust('resource', d, r.id)}
+                    onRemove={() =>
+                      void quickSave((s) => {
+                        s.resources = s.resources.filter((x) => x.id !== r.id);
+                        // a resource orb pointing at the removed resource falls back to the automatic choice
+                        if (s.orbs) {
+                          const keep = (o: typeof s.orbs.primary) => (o?.type === 'resource' && o.resourceId === r.id ? null : o);
+                          s.orbs = { primary: keep(s.orbs.primary), secondary: keep(s.orbs.secondary) };
+                        }
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            {!editing && !sheet.hitPoints && !sheet.resources.length && <Empty>No hit points or custom resources yet. Use “Edit” to add them.</Empty>}
+          </section>}
+          {editing && <EntrySection title="Combat values" editing={editing} empty="Armor Class, initiative, speed …" rows={sheet.combat} onChange={(combat) => set({ combat })} wide />}
+        </div>
         <div className="grid gap-3 lg:grid-cols-2">
-          <section className="panel p-3 lg:col-span-2">
+          {editing && <section className="panel p-3 lg:col-span-2">
             <h3 className="panel-title mb-2">Attributes</h3>
             {editing ? (
               <ListEditor
@@ -355,13 +400,10 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
             ) : (
               <Empty>No attributes recorded.</Empty>
             )}
-          </section>
+          </section>}
           <SkillSection title="Saving throws" rows={sheet.saves} editing={editing} onChange={(saves) => set({ saves })} prefix="sv" />
           <SkillSection title="Skills" rows={sheet.skills} editing={editing} onChange={(skills) => set({ skills })} prefix="s" />
         </div>
-      )}
-
-      {tab === 'abilities' && (
         <div className="grid gap-3 lg:grid-cols-2">
           <section className="panel p-3 lg:col-span-2">
             <h3 className="panel-title mb-2">Attacks</h3>
@@ -435,6 +477,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
             )}
           </section>
         </div>
+        </div>
       )}
 
       {tab === 'spells' && (
@@ -465,68 +508,6 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
         </div>
       )}
 
-      {tab === 'resources' && (
-        <div className="grid gap-3 lg:grid-cols-3">
-          <ApexResources game={game} token={token} isGm={isGm} run={run} />
-          <section className="panel space-y-3 p-3 lg:col-span-2">
-            <div className="flex items-center justify-between">
-              <h3 className="panel-title">Hit points &amp; resources</h3>
-              {editing && !sheet.hitPoints && (
-                <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => set({ hitPoints: { current: 10, max: 10, temp: 0 } })}>
-                  + Hit points
-                </button>
-              )}
-            </div>
-            {sheet.hitPoints &&
-              (editing ? (
-                <div className="grid grid-cols-3 gap-2 text-xs text-marble-300">
-                  {(['current', 'max', 'temp'] as const).map((k) => (
-                    <label key={k}>
-                      {k === 'current' ? 'Current HP' : k === 'max' ? 'Max HP' : 'Temporary HP'}
-                      <input type="number" className={input} value={sheet.hitPoints![k]} onChange={(e) => set({ hitPoints: { ...sheet.hitPoints!, [k]: Math.round(Number(e.target.value) || 0) } })} />
-                    </label>
-                  ))}
-                  <button className="col-span-3 justify-self-start text-[11px] text-blood-400 hover:underline" onClick={() => set({ hitPoints: null })}>
-                    Remove hit points (system without HP)
-                  </button>
-                </div>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Resource label="Hit points" current={sheet.hitPoints.current} max={sheet.hitPoints.max} color="#e05252" big onDelta={(d) => void adjust('hp', d)} />
-                  <Resource label="Temporary HP" current={sheet.hitPoints.temp} color="#6fb1e0" onDelta={(d) => void adjust('hpTemp', d)} />
-                </div>
-              ))}
-            {editing ? (
-              <ResourceEditor resources={sheet.resources} onChange={(resources) => set({ resources })} />
-            ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {sheet.resources.map((r) => (
-                  <Resource
-                    key={r.id}
-                    label={r.name}
-                    current={r.current}
-                    max={r.max ?? undefined}
-                    color="#7cc98a"
-                    onDelta={(d) => void adjust('resource', d, r.id)}
-                    onRemove={() =>
-                      void quickSave((s) => {
-                        s.resources = s.resources.filter((x) => x.id !== r.id);
-                        // a resource orb pointing at the removed resource falls back to the automatic choice
-                        if (s.orbs) {
-                          const keep = (o: typeof s.orbs.primary) => (o?.type === 'resource' && o.resourceId === r.id ? null : o);
-                          s.orbs = { primary: keep(s.orbs.primary), secondary: keep(s.orbs.secondary) };
-                        }
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            )}
-            {!editing && !sheet.hitPoints && !sheet.resources.length && <Empty>No hit points or custom resources yet. Use “Edit” to add them.</Empty>}
-          </section>
-          <EntrySection title="Combat values" editing={editing} empty="Armor Class, initiative, speed …" rows={sheet.combat} onChange={(combat) => set({ combat })} wide />
-        </div>
-      )}
 
 
       {tab === 'appearance' && (
@@ -544,14 +525,9 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
       )}
 
       {tab === 'inventory' && (
-        <div className="space-y-3" data-testid="character-inventory">
-          <section className="panel p-3"><Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} /></section>
-          <details className="panel p-3" data-testid="inventory-values"><summary className="cursor-pointer text-sm font-semibold text-gold-200">Armour class, bonuses and figure in detail</summary><div className="mx-auto mt-3 max-w-2xl"><EquipmentPanel game={game} token={token} run={run} isGm={isGm} /></div></details>
-          <details className="panel p-3" data-testid="inventory-list" open={!!token.details?.itemRequests?.length}><summary className="cursor-pointer text-sm font-semibold text-gold-200">{isGm ? 'List, bags, notes and new items' : 'List, bags, notes and asking for items'}</summary><div className="mt-3"><InventoryPanel key={token.id} token={token} run={run} busy={game.busy} rules={game.view.itemRules} isGm={isGm} game={game} /></div></details>
-        </div>
+        <section className="panel p-3" data-testid="character-inventory"><Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} atHome={atHome} merchant={isGm ? null : game.view.merchant ?? null} /></section>
       )}
 
-      {tab === 'history' && <CharacterHistory game={game} token={token} isGm={isGm} sheet={data} run={run} notify={notify} onSheet={(p) => setData(p)} />}
 
       {tab === 'notes' && (
         <div className="grid gap-3 lg:grid-cols-2">
@@ -576,6 +552,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab }: P
           )}
         </div>
       )}
+      {tab === 'notes' && !editing && <CharacterHistory game={game} token={token} isGm={isGm} sheet={data} run={run} notify={notify} onSheet={(p) => setData(p)} />}
 
       {importingSpells && data && (
         <Suspense fallback={null}>
@@ -679,6 +656,7 @@ function ApexResources({ game, token, isGm, run }: { game: GameApi; token: Token
 }
 
 function SkillSection({ title, rows, editing, onChange, prefix }: { title: string; rows: SheetSkill[]; editing: boolean; onChange: (r: SheetSkill[]) => void; prefix: string }) {
+  if (!editing && !rows.length) return null;
   return (
     <section className="panel p-3">
       <h3 className="panel-title mb-2">{title}</h3>

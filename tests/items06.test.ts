@@ -215,7 +215,7 @@ describe('equipment integration', () => {
     const plate = { ...make('srd-plate-armor', 'pl', [{ modId: 'ac', tier: 1, value: 1 }]) };
     const d = deriveStats(sheet, withItems([helm, plate], { chest: 'pl' }));
     expect(d.ac.source).toBe('derived');
-    expect(d.ac.value).toBe(16 + 1);
+    expect(d.ac.value).toBe(15 + 1);
     const ringAc = { ...ring1, mods: [{ modId: 'ac', tier: 1, value: 1 }] }; // forced for the test only
     const d2 = deriveStats(sheet, withItems([ringAc], { ring1: 'r1' }));
     expect(d2.ac.source).toBe('imported');

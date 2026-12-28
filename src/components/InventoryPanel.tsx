@@ -10,9 +10,9 @@
  */
 import { DEFENCE_LABEL, defenceOf } from '../game/items/armour';
 import { HandOver } from './HandOver';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Command } from '../game/commands';
-import { SLOT_LABEL, equipmentOf, fmt, slotOfItem, suggestSlot, wornItems, type Equipment } from '../game/equipment';
+import { SLOT_LABEL, fmt, slotOfItem, suggestSlot, type Equipment } from '../game/equipment';
 import { compareItem, type CompareLine, type Comparison, type Verdict } from '../game/itemCompare';
 import { ItemIcon } from './items/ItemIcon';
 import { balanceOf, CURRENCIES } from '../game/items/currency';
@@ -20,303 +20,23 @@ import { canActivate, canAscend, canAugment, canIdentify, canReroll, canSalvage,
 import { addableMods } from '../game/items/generate';
 import { AFFIX_RULES } from '../game/items/rules';
 import { uniqueDef } from '../game/items/uniques';
-import { DEFAULT_ITEM_RULES, RARITY_LABEL, type ItemRules } from '../game/items/rules';
-import { CarryGauge, CurrencyBar, ItemInspect } from './items/ItemUi';
-import { BAG_CAPACITY_KG, bagContentsKg, carryLoad, itemWeightKg, strengthScore } from '../game/items/weight';
+import { RARITY_LABEL, type ItemRules } from '../game/items/rules';
+import { ItemInspect } from './items/ItemUi';
+import { itemWeightKg } from '../game/items/weight';
 import { activeSlots, itemBonuses } from '../game/equipment';
 import type { GameApi } from '../state/gameApi';
-import { DEFAULT_CONTAINERS, INVENTORY_LIMITS, canMerge, containerOfItem, isStackable } from '../game/inventory';
+import { INVENTORY_LIMITS, canMerge, containerOfItem, isStackable } from '../game/inventory';
 import { newEntryId } from '../game/sheet';
 import type { Item } from '../game/types';
 import type { CharacterSheet } from '../game/sheet';
 import type { TokenView } from '../game/visibility';
 import type { DispatchResult } from '../state/gameApi';
 import { baseItem } from '../game/items/bases';
-import { itemSortKeys, ItemBadges, ItemModLines, itemCategory, type ItemCategory } from './itemPresentation';
+import { ItemBadges, ItemModLines } from './itemPresentation';
 
-interface Props {
-  token: TokenView;
-  run: (cmd: Command) => Promise<DispatchResult>;
-  busy: boolean;
-  /** Effective balance rules (fragment ratio, caps). */
-  rules?: ItemRules;
-  /** The GM looks at a character's inventory: extra actions (revoke, restrict). */
-  isGm?: boolean;
-  /** APEX 0.7: used to read the Strength score for the carry-weight gauge (one sheet request). */
-  game?: GameApi;
-}
 
 const input = 'rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50 focus:border-gold-400 focus:outline-none';
 const DND = 'application/x-apex-inventory-item';
-const UNDO_MS = 5000;
-type Sort = 'manual' | 'name' | 'type' | 'quantity' | 'rarity' | 'level';
-type Filter = 'all' | ItemCategory;
-const FILTERS: Array<[Filter, string]> = [
-  ['all', 'All'],
-  ['weapon', 'Weapons'],
-  ['armor', 'Armour & shields'],
-  ['accessory', 'Accessories'],
-  ['consumable', 'Consumables & currency'],
-  ['other', 'Other'],
-];
-
-export function InventoryPanel({ token, run, busy, rules = DEFAULT_ITEM_RULES, isGm = false, game }: Props) {
-  const sheet = useInventorySheet(game, token.id);
-  const strength = sheet ? strengthScore(sheet) : null;
-  const details = token.details;
-  const containers = details?.containers?.length ? details.containers : DEFAULT_CONTAINERS.map((c) => ({ ...c }));
-  const items = useMemo(() => details?.inventory ?? [], [details?.inventory]);
-  const eq = equipmentOf({ equipment: details?.equipment });
-  const worn = wornItems({ inventory: items, equipment: details?.equipment });
-  const wornIds = new Set(worn.map((w) => w.item.id));
-  const [name, setName] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [newNotes, setNewNotes] = useState('');
-  const [newWeightKg, setNewWeightKg] = useState('');
-  const [qty, setQty] = useState(1);
-  const [target, setTarget] = useState(containers[0]?.id ?? 'backpack');
-  const [newContainer, setNewContainer] = useState('');
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<Sort>('manual');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [dragId, setDragId] = useState<string | null>(null);
-  // delete with undo: the item disappears at once, the command is sent only after the undo window
-  const [pending, setPending] = useState<Record<string, { item: Item; timer: number }>>({});
-  const pendingRef = useRef(pending);
-  pendingRef.current = pending;
-  useEffect(
-    () => () => {
-      // leaving the screen confirms pending deletions (the user already chose to delete)
-      for (const p of Object.values(pendingRef.current)) {
-        clearTimeout(p.timer);
-        void run({ type: 'invRemoveItem', tokenId: token.id, itemId: p.item.id, rev: p.item.rev ?? 0 });
-      }
-    },
-    [run, token.id],
-  );
-
-  if (!details) return <p className="p-4 text-sm text-marble-500">This inventory is not visible.</p>;
-
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    const weight = newWeightKg.trim() === '' ? undefined : Number(newWeightKg);
-    if (weight !== undefined && (!Number.isFinite(weight) || weight < 0 || weight > 2000)) return;
-    const r = isGm
-      ? await run({ type: 'invAddItem', tokenId: token.id, itemId: newEntryId('itm'), name: name.trim(), quantity: qty, description: newDescription, notes: newNotes, ...(weight !== undefined ? { weightKg: weight } : {}), container: target })
-      : await run({ type: 'invRequestItem', tokenId: token.id, requestId: newEntryId('req'), name: name.trim(), quantity: qty, description: newDescription, notes: newNotes, ...(weight !== undefined ? { weightKg: weight } : {}), container: target });
-    if (r.ok) {
-      setName('');
-      setNewDescription('');
-      setNewNotes('');
-      setNewWeightKg('');
-      setQty(1);
-    }
-  };
-  const addContainer = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!newContainer.trim()) return;
-    if ((await run({ type: 'invAddContainer', tokenId: token.id, containerId: newEntryId('c'), name: newContainer.trim() })).ok) setNewContainer('');
-  };
-  const remove = (item: Item) => {
-    const timer = window.setTimeout(() => {
-      setPending((p) => {
-        const { [item.id]: _gone, ...rest } = p;
-        return rest;
-      });
-      void run({ type: 'invRemoveItem', tokenId: token.id, itemId: item.id, rev: item.rev ?? 0 });
-    }, UNDO_MS);
-    setPending((p) => ({ ...p, [item.id]: { item, timer } }));
-  };
-  const undo = (id: string) =>
-    setPending((p) => {
-      if (p[id]) clearTimeout(p[id].timer);
-      const { [id]: _back, ...rest } = p;
-      return rest;
-    });
-  const move = (item: Item, container: string, beforeItemId?: string | null) =>
-    void run({ type: 'invMoveItem', tokenId: token.id, itemId: item.id, rev: item.rev ?? 0, container, ...(beforeItemId ? { beforeItemId } : {}) });
-
-  const needle = q.trim().toLowerCase();
-  const visible = items.filter((i) => !pending[i.id]);
-  const matches = (i: Item) => {
-    if (needle && !`${i.name} ${i.description} ${i.notes ?? ''}`.toLowerCase().includes(needle)) return false;
-    if (filter !== 'all') return itemCategory(i) === filter;
-    return true;
-  };
-  const sorted = (list: Item[]) => (sort === 'manual' ? list : [...list].sort((a, b) => itemSortKeys[sort](a, b)));
-  const viewFiltered = needle || filter !== 'all' || sort !== 'manual';
-
-  return (
-    <div className="space-y-3" aria-label={`Inventory of ${token.name}`}>
-      <section className="panel space-y-2 p-3">
-        <h2 className="font-display text-2xl font-black text-gold-200">Inventory – {token.name}</h2>
-        <form onSubmit={add} className="flex flex-wrap items-end gap-2" aria-label={isGm ? 'Create narrative inventory item' : 'Request a narrative inventory item'}>
-          <label className="min-w-[14rem] flex-1 text-xs text-marble-300">
-            {isGm ? 'New item' : 'Request an item'}
-            <input className={`${input} mt-1 w-full`} placeholder="e.g. Old iron key, wrapped in red cloth" value={name} maxLength={INVENTORY_LIMITS.name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label className="min-w-[14rem] flex-1 text-xs text-marble-300">
-            Description
-            <input className={`${input} mt-1 w-full`} value={newDescription} maxLength={INVENTORY_LIMITS.description} onChange={(e) => setNewDescription(e.target.value)} />
-          </label>
-          <label className="min-w-[10rem] flex-1 text-xs text-marble-300">
-            Notes
-            <input className={`${input} mt-1 w-full`} value={newNotes} maxLength={INVENTORY_LIMITS.notes} onChange={(e) => setNewNotes(e.target.value)} />
-          </label>
-          <label className="text-xs text-marble-300">
-            Qty
-            <input className={`${input} mt-1 w-16`} type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Math.round(Number(e.target.value) || 1)))} />
-          </label>
-          <label className="text-xs text-marble-300">
-            Weight kg
-            <input className={`${input} mt-1 w-24`} type="number" min={0} max={2000} step={0.001} value={newWeightKg} onChange={(e) => setNewWeightKg(e.target.value)} />
-          </label>
-          <label className="text-xs text-marble-300">
-            Put into
-            <select className={`${input} mt-1 block`} value={target} onChange={(e) => setTarget(e.target.value)}>
-              {containers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className="btn btn-gold" disabled={busy || !name.trim()}>
-            {isGm ? '+ Add' : 'Send for approval'}
-          </button>
-        </form>
-        {!isGm && <p className="text-[11px] text-marble-500">Narrative items stay out of your inventory until the GM approves them. Equipment and magical effects can only be assigned by the GM.</p>}
-        {!!details.itemRequests?.length && <section className="border-t border-ink-700 pt-2" aria-label="Your item requests"><h3 className="text-xs font-semibold text-marble-200">Item requests</h3><ul className="mt-1 flex flex-wrap gap-2 text-[11px]">{details.itemRequests.map(r => <li key={r.id} className="rounded border border-ink-600 px-2 py-1"><b>{r.name}</b> · {r.status}</li>)}</ul></section>}
-        <div className="flex flex-wrap items-end gap-2 border-t border-ink-700 pt-2 text-xs" role="search">
-          <label className="min-w-[10rem] flex-1 text-marble-300">
-            Search
-            <input className={`${input} mt-1 w-full`} placeholder="Find an item…" aria-label="Search inventory" value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
-          <label className="text-marble-300">
-            Sort
-            <select className={`${input} mt-1 block`} aria-label="Sort inventory" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              <option value="manual">Manual order</option>
-              <option value="name">Name</option>
-              <option value="type">Type</option>
-              <option value="rarity">Rarity</option>
-              <option value="level">Item level</option>
-              <option value="quantity">Quantity</option>
-            </select>
-          </label>
-          <label className="text-marble-300">
-            Show
-            <select className={`${input} mt-1 block`} aria-label="Filter inventory" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
-              {FILTERS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {viewFiltered && <p className="text-[11px] text-marble-500">Filtered or sorted view – drag & drop and ↑/↓ reorder the stored order only in “Manual order” without search or filter.</p>}
-      </section>
-
-      <div className="flex flex-wrap items-stretch gap-3">
-        <CarryGauge load={carryLoad({ inventory: items, currency: token.details?.currency }, strength, carryBonusLb(items, eq, rules), rules.encumbranceVariant)} />
-        <div className="min-w-0 flex-1">
-      <CurrencyBar
-        currency={details.currency}
-        currencyRev={details.currencyRev ?? 0}
-        rules={rules}
-        onCombine={async (sets, currencyRev) => (await run({ type: 'combineFragments', tokenId: token.id, sets, currencyRev })).ok}
-        onTransmute={async (sets, currencyRev) => (await run({ type: 'transmuteFragments', tokenId: token.id, sets, currencyRev })).ok}
-        lastTransmute={details.lastTransmute}
-      />
-        </div>
-      </div>
-      {details.timeTwist && (
-        <p role="status" className="panel border-arcane-400/60 p-2 text-xs text-arcane-300" data-testid="time-twist">
-          ⏳ Twist of Time pending ({details.timeTwist.itemName}, day {details.timeTwist.day}): your next turn will be two consecutive turns. APEX has no turn tracker yet – the GM resolves it at the table.
-        </p>
-      )}
-
-      {Object.values(pending).map(({ item }) => (
-        <div key={item.id} role="status" className="flex items-center gap-3 rounded-lg border border-blood-600/60 bg-blood-800/40 px-3 py-2 text-xs text-marble-100" data-undo={item.id}>
-          <span className="flex-1">
-            “{item.name}” will be removed{slotOfItem(eq, item.id) ? ' (it is equipped and will be unequipped)' : ''}.
-          </span>
-          <button className="btn btn-ghost px-2 py-0.5" onClick={() => undo(item.id)}>
-            ↶ Undo
-          </button>
-        </div>
-      ))}
-
-      <WornCard
-        game={game}
-        token={token}
-        container={{ id: '__worn', name: 'Worn' }}
-        items={worn.filter((w) => !pending[w.item.id]).map((w) => w.item)}
-        allInside={worn.map((w) => w.item)}
-        allItems={visible}
-        containers={containers}
-        run={run}
-        canDelete={false}
-        reorderable={false}
-        eqSlot={(id) => slotOfItem(eq, id)}
-        dragId={dragId}
-        setDragId={setDragId}
-        onMove={move}
-        onRemove={remove}
-        eq={eq}
-        rules={rules}
-        isGm={isGm}
-        sheet={sheet}
-        inactive={new Set(worn.filter((w) => !w.active).map((w) => w.item.id))}
-      />
-
-      {/* APEX 2.12 – containers side by side only when each gets room (the panel sits next to the equipment) */}
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]">
-        {containers.map((c) => {
-          // worn items are shown on the paper doll (Worn) only – never in a container at the same time
-          const inside = visible.filter((i) => !wornIds.has(i.id) && containerOfItem(i, containers) === c.id);
-          return (
-            <ContainerCard
-              key={c.id}
-              game={game}
-              token={token}
-              container={c}
-              items={sorted(inside.filter(matches))}
-              allInside={inside}
-              allItems={visible}
-              containers={containers}
-              run={run}
-              canDelete={containers.length > 1}
-              reorderable={!viewFiltered}
-              eqSlot={(id) => slotOfItem(eq, id)}
-              dragId={dragId}
-              setDragId={setDragId}
-              onMove={move}
-              onRemove={remove}
-              eq={eq}
-              rules={rules}
-              isGm={isGm}
-              sheet={sheet}
-            />
-          );
-        })}
-      </div>
-
-      <section className="panel p-3">
-        <form onSubmit={addContainer} className="flex flex-wrap items-end gap-2">
-          <label className="min-w-[12rem] flex-1 text-xs text-marble-300">
-            New container
-            <input className={`${input} mt-1 w-full`} placeholder="e.g. Saddlebag" maxLength={INVENTORY_LIMITS.containerName} value={newContainer} onChange={(e) => setNewContainer(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-ghost" disabled={busy || !newContainer.trim()}>
-            + Create container
-          </button>
-        </form>
-      </section>
-    </div>
-  );
-}
 
 export interface CardProps {
   game?: GameApi;
@@ -338,142 +58,6 @@ export interface CardProps {
   rules: ItemRules;
   isGm: boolean;
   sheet: CharacterSheet | null;
-}
-
-function ContainerCard(props: CardProps) {
-  const { token, container, items, run } = props;
-  const [renaming, setRenaming] = useState(false);
-  const [title, setTitle] = useState(container.name);
-  const [over, setOver] = useState(false);
-  const rename = async (e: FormEvent) => {
-    e.preventDefault();
-    if ((await run({ type: 'invRenameContainer', tokenId: token.id, containerId: container.id, name: title })).ok) setRenaming(false);
-  };
-  const dragged = props.allItems.find((i) => i.id === props.dragId);
-  return (
-    <section
-      className={`panel p-3 transition-colors ${over ? 'border-gold-400/80' : ''}`}
-      aria-label={container.name}
-      data-container={container.id}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(DND)) return;
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
-      onDrop={(e) => {
-        setOver(false);
-        if (!dragged) return;
-        e.preventDefault();
-        props.onMove(dragged, container.id, null);
-        props.setDragId(null);
-      }}
-    >
-      <div className="mb-2 flex items-center gap-2">
-        {renaming ? (
-          <form onSubmit={rename} className="flex flex-1 gap-1">
-            <input className={`${input} flex-1`} aria-label="Container name" value={title} maxLength={INVENTORY_LIMITS.containerName} onChange={(e) => setTitle(e.target.value)} autoFocus />
-            <button className="btn btn-gold px-2 py-0.5" type="submit">
-              Save
-            </button>
-            <button className="btn btn-ghost px-2 py-0.5" type="button" onClick={() => setRenaming(false)}>
-              Cancel
-            </button>
-          </form>
-        ) : (
-          <>
-            <h3 className="panel-title flex-1">
-              {container.name} <span className="text-marble-500">({props.allInside.length})</span>
-              {(container as { holding?: string }).holding && (
-                <span className="ml-2 font-sans text-[10px] normal-case tracking-normal text-arcane-300" data-testid="bag-capacity">
-                  ✦ Bag of Holding · {bagContentsKg({ inventory: props.allItems }, (container as { holding?: string }).holding!).toFixed(1)} / {BAG_CAPACITY_KG.toFixed(1)} kg · contents do not count towards carry weight
-                </span>
-              )}
-            </h3>
-            <button
-              className="text-[11px] text-marble-500 hover:text-gold-200"
-              onClick={() => {
-                setTitle(container.name);
-                setRenaming(true);
-              }}
-            >
-              Rename
-            </button>
-            {props.canDelete && (
-              <button
-                className="text-[11px] text-marble-500 hover:text-blood-400 disabled:opacity-40"
-                disabled={props.allInside.length > 0}
-                title={props.allInside.length ? 'Only empty containers can be deleted' : 'Delete this container'}
-                onClick={() => void run({ type: 'invRemoveContainer', tokenId: token.id, containerId: container.id })}
-              >
-                Delete
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {items.length ? (
-        <ul className="space-y-1.5">
-          {items.map((i, idx) => (
-            <ItemRow key={i.id} {...props} item={i} prev={items[idx - 1]} next={items[idx + 1]} />
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-md border border-dashed border-ink-600 px-2 py-3 text-center text-xs text-marble-500">{props.allInside.length ? 'No item matches the search or filter.' : 'Empty – drop an item here.'}</p>
-      )}
-    </section>
-  );
-}
-
-/**
- * Worn: exactly the items on the paper doll (equipment slots). Not a container – dropping an item here equips it
- * into a fitting slot, dragging a worn item into a container takes it off. Right-click equips/unequips.
- */
-function WornCard(props: CardProps & { inactive: Set<string> }) {
-  const { token, run, eq } = props;
-  const [over, setOver] = useState(false);
-  const [error, setError] = useState('');
-  const dragged = props.allItems.find((i) => i.id === props.dragId);
-  return (
-    <section
-      className={`panel p-3 transition-colors ${over ? 'border-gold-400/80' : 'border-gold-700/50'}`}
-      aria-label="Worn (paper doll)"
-      data-testid="worn-items"
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(DND)) return;
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
-      onDrop={async (e) => {
-        setOver(false);
-        props.setDragId(null);
-        if (!dragged || props.eqSlot(dragged.id)) return;
-        e.preventDefault();
-        const slot = dragged.equip && dragged.identified !== false ? suggestSlot(eq, dragged) : null;
-        if (!slot) return setError(dragged.identified === false ? `Identify ${dragged.name} before wearing it.` : `${dragged.name} cannot be worn.`);
-        setError('');
-        await run({ type: 'equipItem', tokenId: token.id, itemId: dragged.id, slot });
-      }}
-    >
-      <div className="mb-2 flex flex-wrap items-baseline gap-2">
-        <h3 className="panel-title flex-1">
-          Worn <span className="text-marble-500">({props.items.length})</span>
-        </h3>
-        <span className="text-[11px] text-marble-500">Exactly what is on the paper doll · drop an item here to wear it · right-click an item to equip / take off</span>
-      </div>
-      {error && <p role="alert" className="mb-1 text-[11px] text-amber-200">{error}</p>}
-      {props.items.length ? (
-        <ul className="grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]">
-          {props.items.map((i) => (
-            <ItemRow key={i.id} {...props} item={i} inactiveSet={props.inactive.has(i.id)} />
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-md border border-dashed border-ink-600 px-2 py-3 text-center text-xs text-marble-500">Nothing worn – right-click equipment or drop it here.</p>
-      )}
-    </section>
-  );
 }
 
 const VERDICT: Record<Verdict, { label: string; className: string; title: string }> = {
@@ -908,20 +492,6 @@ function Confirm({ title, confirm, tone, children, onConfirm, onCancel }: { titl
 }
 
 /** Character sheet is loaded once for the weight gauge and local equip comparison, refreshed on sheet pings. */
-function useInventorySheet(game: GameApi | undefined, tokenId: string): CharacterSheet | null {
-  const [sheet, setSheet] = useState<CharacterSheet | null>(null);
-  const sheets = game?.sheets;
-  const revision = sheets?.revision;
-  useEffect(() => {
-    if (!sheets) { setSheet(null); return; }
-    let live = true;
-    void sheets.load(tokenId).then((r) => live && setSheet(r.ok ? r.sheet.sheet : null));
-    return () => {
-      live = false;
-    };
-  }, [sheets, tokenId, revision]);
-  return sheet;
-}
 
 function EquipmentComparison({ comparison }: { comparison: Comparison }) {
   const { preview, lines, verdict } = comparison;
@@ -955,7 +525,7 @@ function ArmourLine({ item }: { item: Item }) {
 }
 
 /** Carrying-capacity bonus (lb) from equipped, identified modifiers in active slots. */
-function carryBonusLb(items: Item[], eq: Equipment, rules: ItemRules): number {
+export function carryBonusLb(items: Item[], eq: Equipment, rules: ItemRules): number {
   const byId = new Map(items.map((i) => [i.id, i]));
   const worn = activeSlots(eq)
     .map((slot) => ({ slot, item: eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined }))

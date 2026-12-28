@@ -4,26 +4,14 @@
  * the slot's click menu (keyboard/touch alternative). Two weapon sets, a Resting / Unarmored preset, and a
  * derived-stat panel that explains every step. All changes are server-validated commands.
  */
-import { DEFENCE_LABEL, defenceOf } from '../game/items/armour';
 import { ResistanceRow } from './items/StatsUi';
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { gearLook } from '../game/gearLook';
-import { DEFAULT_LOOK } from '../game/figure';
-const FigurePreview = lazy(() => import('./FigurePreview'));
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
-import {
-  DEFAULT_RESTING_KEEP,
-  EQUIP_SLOTS,
-  ITEM_KINDS,
-  SLOT_LABEL,
+import { ITEM_KINDS,
   WEAPON_PROPERTIES,
-  activeSlots,
   deriveStats,
   equipmentOf,
-  wornItems,
   fmt,
-  slotAccepts,
-  slotOfItem,
   suggestEquip,
   type Ability,
   type BonusLine,
@@ -35,12 +23,10 @@ import { ELEMENTS } from '../game/items/modifiers';
 import { formatReduction, resistanceLabel } from '../game/items/resistance';
 import type { CharacterSheet } from '../game/sheet';
 import type { BodyType, Item } from '../game/types';
-import type { TokenView } from '../game/visibility';
 import type { DispatchResult, GameApi } from '../state/gameApi';
 
 type Run = (cmd: Command) => Promise<DispatchResult>;
 const input = 'w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50 focus:border-gold-400 focus:outline-none';
-const DND = 'application/x-apex-item';
 
 export function useSheet(game: GameApi, tokenId: string | null): CharacterSheet | null {
   const [sheet, setSheet] = useState<CharacterSheet | null>(null);
@@ -57,268 +43,7 @@ export function useSheet(game: GameApi, tokenId: string | null): CharacterSheet 
   return sheet;
 }
 
-function itemSummary(e: ItemEquip | undefined): string {
-  if (!e) return 'properties not defined';
-  if (e.armour !== undefined || e.evasion !== undefined || e.es !== undefined) { const slot = ({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as const)[e.kind as 'armor'] ?? 'body', d = defenceOf(slot, e); if (d) return `${DEFENCE_LABEL[d.kind]} +${d.value}`; }
-  if (e.kind === 'armor') return `${e.armorType ?? ''} armour · AC ${e.armorBase ?? '?'}`;
-  if (e.kind === 'shield') return `shield · AC ${fmt(e.acBonus ?? 0)}`;
-  if (e.kind === 'weapon') return `${e.damage ?? '?'} ${e.damageType ?? ''}${e.properties?.length ? ` · ${e.properties.join(', ')}` : ''}`;
-  return `${e.kind}${e.acBonus ? ` · AC ${fmt(e.acBonus)}` : ''}${e.attackBonus ? ` · attack ${fmt(e.attackBonus)}` : ''}`;
-}
 
-export function EquipmentPanel({ game, token, run, isGm }: { game: GameApi; token: TokenView; run: Run; isGm: boolean }) {
-  const sheet = useSheet(game, token.id);
-  const inv = useMemo(() => token.details?.inventory ?? [], [token.details?.inventory]);
-  const eq = equipmentOf({ equipment: token.details?.equipment });
-  const items = useMemo(() => new Map(inv.map((i) => [i.id, i])), [inv]);
-  const [editing, setEditing] = useState<Item | null>(null);
-  const [chooser, setChooser] = useState<EquipSlot | null>(null);
-  // APEX 2.9: 3D figure or paper doll (remembered per browser)
-  const [dollView, setDollView] = useState<'3d' | 'doll'>(() => { try { return localStorage.getItem('apex.doll.view') === 'doll' ? 'doll' : '3d'; } catch { return '3d'; } });
-  const chooseView = (v: '3d' | 'doll') => { setDollView(v); try { localStorage.setItem('apex.doll.view', v); } catch { /* private mode */ } };
-  const shownLook = useMemo(() => {
-    // the Appearance tab's look is the baseline; with "equipped gear" the armour and weapons come from the slots
-    const appearance = token.details?.appearanceFigure ?? token.figure;
-    return token.details?.figureGear ? gearLook(appearance, wornItems({ inventory: inv, equipment: token.details?.equipment })) : { ...DEFAULT_LOOK, ...(appearance ?? {}) };
-  }, [token, inv]);
-  const [over, setOver] = useState<EquipSlot | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const mageArmorExpiry = sheet?.spellEffects.find((effect) => effect.kind === 'mageArmor')?.expiresAt;
-  useEffect(() => {
-    if (!mageArmorExpiry) return;
-    const delay = Date.parse(mageArmorExpiry) - Date.now();
-    if (delay <= 0) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), delay + 1);
-    return () => window.clearTimeout(timer);
-  }, [mageArmorExpiry]);
-  const derived = sheet ? deriveStats(sheet, { inventory: inv, equipment: token.details?.equipment, armorWornAt: token.details?.armorWornAt }, game.view.itemRules, now) : null;
-  const active = new Set(activeSlots(eq));
-  if (!token.details) return <p className="text-xs text-marble-500">This equipment is not visible.</p>;
-
-  const equip = (itemId: string, slot: EquipSlot) => void run({ type: 'equipItem', tokenId: token.id, itemId, slot });
-  const carried = inv.filter((i) => !slotOfItem(eq, i.id));
-  const wornKind = (sl: EquipSlot) => (active.has(sl) && eq.slots[sl] ? items.get(eq.slots[sl]!)?.equip?.kind : undefined);
-  const set = eq.activeSet;
-  const worn: Worn = {
-    head: !!wornKind('head'),
-    cloak: !!wornKind('cloak'),
-    chest: !!wornKind('chest'),
-    gloves: !!wornKind('gloves'),
-    boots: !!wornKind('boots'),
-    amulet: !!wornKind('amulet'),
-    rings: !!(wornKind('ring1') || wornKind('ring2')),
-    main: !!wornKind(set === 1 ? 'main1' : 'main2'),
-    shield: wornKind(set === 1 ? 'off1' : 'off2') === 'shield',
-    offWeapon: !!wornKind(set === 1 ? 'off1' : 'off2') && wornKind(set === 1 ? 'off1' : 'off2') !== 'shield',
-  };
-
-  // A render FUNCTION, not a nested component: a nested component would re-mount on every hover re-render
-  // and lose the drag-and-drop target.
-  const renderSlot = (slot: EquipSlot, compact = false) => {
-    const item = eq.slots[slot] ? items.get(eq.slots[slot]!) : undefined;
-    const counts = active.has(slot);
-    return (
-      <div className="relative" key={slot}>
-        <button
-          type="button"
-          data-slot={slot}
-          aria-label={`${SLOT_LABEL[slot]}${slot.endsWith('2') && slot.startsWith('ring') ? ' 2' : ''}: ${item ? item.name : 'empty'}${!counts && item ? ' (not active)' : ''}`}
-          className={`apex-slot ${item ? 'apex-slot-filled' : ''} ${!counts ? 'apex-slot-inactive' : ''} ${over === slot ? 'apex-slot-over' : ''} ${compact ? 'apex-slot-compact' : ''}`}
-          onClick={() => setChooser(chooser === slot ? null : slot)}
-          onDragOver={(e) => {
-            const id = e.dataTransfer.types.includes(DND) ? 'x' : null;
-            if (id) {
-              e.preventDefault();
-              setOver(slot);
-            }
-          }}
-          onDragLeave={() => setOver((o) => (o === slot ? null : o))}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(null);
-            const id = e.dataTransfer.getData(DND);
-            if (id) equip(id, slot);
-          }}
-          draggable={!!item}
-          onDragStart={(e) => item && e.dataTransfer.setData(DND, item.id)}
-          title={item ? `${item.name.replace(/[[\]]/g, '')} – ${itemSummary(item.equip)}${item.description ? `\n${item.description}` : ''}${!counts ? '\n(not active: other weapon set or resting)' : ''}` : `${SLOT_LABEL[slot]}: drop or choose an item`}
-        >
-          <span className="apex-slot-label">
-            <SlotIcon slot={slot} /> {SLOT_LABEL[slot]}
-          </span>
-          <span className="apex-slot-item">{item ? item.name.replace(/[[\]]/g, '') : '—'}</span>
-          {item?.equip && <span className="apex-slot-meta">{itemSummary(item.equip)}</span>}
-        </button>
-        {chooser === slot && (
-          <div role="menu" className="ws-menu left-0 right-auto w-64" onMouseLeave={() => setChooser(null)}>
-            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-marble-500">{SLOT_LABEL[slot]}</div>
-            {inv
-              .filter((i) => slotAccepts(slot, i.equip) && eq.slots[slot] !== i.id)
-              .map((i) => (
-                <button key={i.id} role="menuitem" className="ws-menu-item" onClick={() => (equip(i.id, slot), setChooser(null))}>
-                  {i.name.replace(/[[\]]/g, '')} <span className="text-marble-500">· {itemSummary(i.equip)}</span>
-                </button>
-              ))}
-            {item && (
-              <button role="menuitem" className="ws-menu-item" onClick={() => (void run({ type: 'unequipSlot', tokenId: token.id, slot }), setChooser(null))}>
-                ⤺ Unequip {item.name.replace(/[[\]]/g, '')}
-              </button>
-            )}
-            {item && (
-              <button role="menuitem" className="ws-menu-item" onClick={() => (setEditing(item), setChooser(null))}>
-                ✎ Item properties…
-              </button>
-            )}
-            {!inv.some((i) => slotAccepts(slot, i.equip)) && <div className="px-2 py-1 text-[11px] text-marble-500">No carried item fits. Define an item’s properties first.</div>}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  return (
-    <div className="space-y-3 text-xs" aria-label={`Equipment of ${token.name}`}>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {([1, 2] as const).map((n) => (
-          <button key={n} className={`btn ${eq.activeSet === n && !eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.activeSet === n} onClick={() => void run({ type: 'setWeaponSet', tokenId: token.id, set: n })}>
-            ⚔ Weapon Set {n === 1 ? 'I' : 'II'}
-          </button>
-        ))}
-        <button
-          className={`btn ${eq.resting ? 'btn-active' : 'btn-ghost'}`}
-          aria-pressed={eq.resting}
-          title="Armour and selected equipment count as taken off. Does not heal or grant rest benefits."
-          onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}
-        >
-          ☾ Resting / Unarmored
-        </button>
-        <span className="flex-1" />
-        <label className="flex items-center gap-1 text-marble-400" title="Cosmetic only – no effect on attributes, slots or rules">
-          Silhouette
-          <select
-            className="rounded-md border border-ink-600 bg-ink-900 px-1.5 py-0.5 text-[11px] text-marble-100"
-            aria-label="Body type"
-            value={token.details?.bodyType ?? 'masculine'}
-            onChange={(e) => void run({ type: 'setAppearance', tokenId: token.id, bodyType: e.target.value as BodyType })}
-          >
-            <option value="masculine">Masculine-presenting</option>
-            <option value="feminine">Feminine-presenting</option>
-          </select>
-        </label>
-      </div>
-
-      {sheet?.wildShape && (
-        <p role="status" className="rounded-md border border-emerald-500/50 bg-emerald-900/20 p-2 text-emerald-200" data-testid="wild-shape-equipment">
-          🐾 Wild Shape ({sheet.wildShape.formName}): your equipment has merged into the beast form and has no effect until you revert. Nothing leaves the inventory.
-        </p>
-      )}
-      <div className="apex-doll">
-        <div className="apex-doll-col">
-          {renderSlot('head')}
-          {renderSlot('amulet')}
-          {renderSlot('cloak')}
-          {renderSlot('chest')}
-        </div>
-        <div className="apex-doll-figure flex-col gap-1">
-          {/* APEX 2.9: the 3D figure (in the equipped gear or the Appearance look) or the paper doll */}
-          <span className="flex gap-0.5 rounded-md border border-ink-700 p-px text-[10px]" role="radiogroup" aria-label="Figure view">
-            {([['3d', '🧍 3D'], ['doll', '🧵 Paper doll']] as const).map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={dollView === v} className={`rounded px-1.5 ${dollView === v ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => chooseView(v)} data-testid={`doll-view-${v}`}>{l}</button>)}
-          </span>
-          {dollView === '3d' ? (
-            <>
-              <Suspense fallback={<div className="grid h-[260px] w-[200px] place-items-center text-marble-500">Loading 3D…</div>}>
-                <div className="max-w-full overflow-hidden"><FigurePreview look={shownLook} ring={token.color} size={150} /></div>
-              </Suspense>
-              <span className="flex gap-0.5 rounded-md border border-ink-700 p-px text-[10px]" role="radiogroup" aria-label="The figure shows" title="What your figure wears – here and on the battle map">
-                <button type="button" role="radio" aria-checked={!!token.details?.figureGear} className={`rounded px-1.5 ${token.details?.figureGear ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: true })} data-testid="figure-gear-on">⚔ Equipped gear</button>
-                <button type="button" role="radio" aria-checked={!token.details?.figureGear} className={`rounded px-1.5 ${!token.details?.figureGear ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: false })} data-testid="figure-gear-off">✨ Appearance</button>
-              </span>
-            </>
-          ) : <HeroFigure worn={worn} body={token.details?.bodyType} />}
-        </div>
-        <div className="apex-doll-col">
-          {renderSlot('gloves')}
-          {renderSlot('ring1')}
-          {renderSlot('ring2')}
-          {renderSlot('belt')}
-          {renderSlot('boots')}
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        {([1, 2] as const).map((n) => (
-          <div key={n} className={`rounded-lg border p-1.5 ${eq.activeSet === n ? 'border-gold-500/60 bg-gold-400/5' : 'border-ink-600 opacity-70'}`}>
-            <div className="mb-1 text-[10px] uppercase tracking-wider text-marble-500">
-              Set {n === 1 ? 'I' : 'II'} {eq.activeSet === n ? '· active' : ''}
-            </div>
-            <div className="grid grid-cols-2 gap-1">
-              {renderSlot(n === 1 ? 'main1' : 'main2', true)}
-              {renderSlot(n === 1 ? 'off1' : 'off2', true)}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {eq.resting && <RestingKeep keep={eq.restingKeep} onChange={(keep) => void run({ type: 'setResting', tokenId: token.id, resting: true, keep })} />}
-
-      <DerivedPanel derived={derived} eq={eq} items={items} run={run} tokenId={token.id} onConfig={isGm ? (c) => void run({ type: 'setEquipConfig', tokenId: token.id, ...c }) : undefined} />
-
-      <section>
-        <div className="label mb-1">Carried items – drag onto a slot, or use a slot’s menu</div>
-        <ul className="space-y-1">
-          {carried.map((i) => {
-            const s = !i.equip ? suggestEquip(i.name) : null;
-            return (
-              <li
-                key={i.id}
-                draggable={!!i.equip}
-                onDragStart={(e) => e.dataTransfer.setData(DND, i.id)}
-                className={`flex items-center gap-2 rounded-md border border-ink-600 bg-ink-800/50 px-2 py-1 ${i.equip ? 'cursor-grab' : ''}`}
-                data-carried={i.id}
-              >
-                <span className="min-w-0 flex-1 truncate text-marble-100">
-                  {i.quantity !== 1 && <b className="mr-1 text-gold-200">{i.quantity}×</b>}
-                  {i.name}
-                  <span className="ml-1 text-marble-500">· {itemSummary(i.equip)}</span>
-                </span>
-                {s && isGm && (
-                  <button className="text-[11px] text-gold-300 hover:underline" onClick={() => void run({ type: 'setItemEquip', tokenId: token.id, itemId: i.id, rev: i.rev ?? 0, equip: s.equip })}>
-                    Use SRD “{s.preset}”
-                  </button>
-                )}
-                {isGm && <button className="text-[11px] text-marble-500 hover:text-gold-200" onClick={() => setEditing(i)}>
-                  {i.equip ? 'Edit' : 'Define…'}
-                </button>}
-              </li>
-            );
-          })}
-          {!carried.length && <li className="text-marble-500">Everything is equipped.</li>}
-        </ul>
-      </section>
-      {editing && <ItemEquipEditor item={editing} isGm={isGm} onClose={() => setEditing(null)} onSave={async (equip, gmLocked) => (await run({ type: 'setItemEquip', tokenId: token.id, itemId: editing.id, rev: editing.rev ?? 0, equip, ...(isGm ? { gmLocked } : {}) })).ok && setEditing(null)} />}
-    </div>
-  );
-}
-
-function RestingKeep({ keep, onChange }: { keep: EquipSlot[]; onChange: (k: EquipSlot[]) => void }) {
-  const opts = EQUIP_SLOTS.filter((s) => !s.startsWith('main') && !s.startsWith('off'));
-  return (
-    <fieldset className="rounded-lg border border-ink-600 p-2">
-      <legend className="px-1 text-[10px] uppercase tracking-wider text-marble-500">Kept on while resting</legend>
-      <div className="flex flex-wrap gap-2">
-        {opts.map((s) => (
-          <label key={s} className="flex items-center gap-1 text-marble-300">
-            <input type="checkbox" checked={keep.includes(s)} onChange={() => onChange(keep.includes(s) ? keep.filter((k) => k !== s) : [...keep, s])} />
-            {SLOT_LABEL[s]}
-            {s === 'ring2' ? ' 2' : ''}
-          </label>
-        ))}
-        <button className="text-[11px] text-marble-500 hover:text-gold-200" onClick={() => onChange([...DEFAULT_RESTING_KEEP])}>
-          default
-        </button>
-      </div>
-    </fieldset>
-  );
-}
 
 /** Character-wide bonuses from equipped item modifiers (active set only), each with its sources and cap. */
 function BonusSummary({ b }: { b: ItemBonuses }) {
@@ -464,7 +189,7 @@ function Steps({ steps, total }: { steps: Array<{ label: string; value: number; 
   );
 }
 
-function ItemEquipEditor({ item, isGm, onClose, onSave }: { item: Item; isGm: boolean; onClose: () => void; onSave: (e: ItemEquip | null, gmLocked: boolean) => void }) {
+export function ItemEquipEditor({ item, isGm, onClose, onSave }: { item: Item; isGm: boolean; onClose: () => void; onSave: (e: ItemEquip | null, gmLocked: boolean) => void }) {
   const sug = suggestEquip(item.name);
   const [e, setE] = useState<ItemEquip>(item.equip ?? sug?.equip ?? { kind: 'weapon' });
   const [locked, setLocked] = useState(!!item.equip?.gmLocked);
@@ -579,7 +304,7 @@ export type Worn = Partial<Record<'head' | 'cloak' | 'chest' | 'gloves' | 'boots
  * Equipment figure (APEX 0.6): a neutral, well-proportioned silhouette (≈ 7.5 heads tall) with layered
  * equipment overlays that appear only for what is actually worn in the active set / preset. Original artwork.
  */
-function HeroFigure({ worn, body = 'masculine' }: { worn: Worn; body?: BodyType }) {
+export function HeroFigure({ worn, body = 'masculine' }: { worn: Worn; body?: BodyType }) {
   const gold = '#c09b58';
   return (
     <svg viewBox="0 0 160 320" className="h-full w-full" role="img" aria-label={`Figure wearing: ${Object.entries(worn).filter(([, v]) => v).map(([k]) => k).join(', ') || 'nothing'}`}>

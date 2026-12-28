@@ -1,24 +1,33 @@
 /**
- * APEX 3.4 – inventory like an action RPG: the figure with its sockets on the left, the backpack as a 12 × 6 grid on the
- * right (weapons and armour upright over two fields, jewels and potions one). Right-click equips, takes off or drinks;
- * with the chest open it moves things across. A click shows everything that can be done with the item.
+ * APEX 3.4/3.5 – the one inventory page: the worn things on the paper doll, the character large beside it, the backpack
+ * below as a grid ten fields wide. Right-click puts on, takes off or drinks; a click shows everything else that can be
+ * done. The same page opens the chest (at camp and at home), the merchant's stall with prices, and the salvage table.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
 import type { Item } from '../game/types';
 import type { TokenView } from '../game/visibility';
 import type { DispatchResult, GameApi } from '../state/gameApi';
 import { BAG_COLS, bestSlot, heightOf, packBag, type Cell } from '../game/bag';
-import { SLOT_LABEL, activeSlots, deriveStats, equipmentOf, slotAccepts, slotOfItem, type EquipSlot } from '../game/equipment';
+import { SLOT_LABEL, activeSlots, deriveStats, equipmentOf, slotAccepts, slotOfItem, wornItems, type EquipSlot } from '../game/equipment';
 import { DEFAULT_ITEM_RULES } from '../game/items/rules';
+import { balanceOf, currencyLabel, type CurrencyId } from '../game/items/currency';
+import { canSalvage, salvageReward } from '../game/items/loot';
+import { sellOffer, type Merchant } from '../game/items/merchant';
+import { carryLoad, strengthScore } from '../game/items/weight';
 import { useOf } from '../game/potions';
+import { DEFAULT_LOOK } from '../game/figure';
+import { gearLook } from '../game/gearLook';
+import { newEntryId } from '../game/sheet';
 import { api } from '../online/api';
-import { DEFAULT_CONTAINERS } from '../game/inventory';
+import { DEFAULT_CONTAINERS, INVENTORY_LIMITS } from '../game/inventory';
 import { ItemIcon } from './items/ItemIcon';
-import { CurrencyBar, ItemInspect } from './items/ItemUi';
+import { CurrencyBar, CurrencyIcon, ItemInspect } from './items/ItemUi';
 import { itemSortKeys, RARITY_STYLE } from './itemPresentation';
-import { ItemRow } from './InventoryPanel';
-import { SlotIcon, useSheet } from './EquipmentPanel';
+import { ItemRow, carryBonusLb } from './InventoryPanel';
+import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet, type Worn } from './EquipmentPanel';
+
+const FigurePreview = lazy(() => import('./FigurePreview'));
 
 type Run = (cmd: Command) => Promise<DispatchResult>;
 const DND = 'application/x-apex-item';
@@ -29,9 +38,9 @@ const load = (id: string): Record<string, Cell> => { try { return JSON.parse(loc
 interface Hover { item: Item; x: number; y: number }
 
 /** One grid of items (pack or chest). */
-function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropItem, dim, label, testId }: {
+function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropItem, dim, label, testId, price, tone }: {
   items: Item[]; at: Record<string, Cell>; onPlace?: (id: string, c: Cell) => void; onContext: (i: Item, other: boolean) => void; onPick: (i: Item) => void; picked: string | null;
-  onHover: (h: Hover | null) => void; onDropItem?: (id: string, c: Cell) => void; dim?: (i: Item) => boolean; label: string; testId: string;
+  onHover: (h: Hover | null) => void; onDropItem?: (id: string, c: Cell) => void; dim?: (i: Item) => boolean; /** price tag (null: not for sale) */ price?: (i: Item) => { amount: number; currency: CurrencyId } | null; /** salvage: what may go */ tone?: (i: Item) => 'go' | 'stay' | null; label: string; testId: string;
 }) {
   const { placed, rows } = useMemo(() => packBag(items, at), [items, at]);
   const cellOf = (e: React.DragEvent<HTMLDivElement>): Cell => { const r = e.currentTarget.getBoundingClientRect(); return { x: Math.max(0, Math.min(BAG_COLS - 1, Math.floor(((e.clientX - r.left) / r.width) * BAG_COLS))), y: Math.max(0, Math.min(rows - 1, Math.floor(((e.clientY - r.top) / r.height) * rows))) }; };
@@ -41,13 +50,14 @@ function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropIt
       onDrop={(e) => { const id = e.dataTransfer.getData(DND); if (!id) return; e.preventDefault(); const c = cellOf(e); if (items.some((i) => i.id === id)) onPlace?.(id, c); else onDropItem?.(id, c); }}>
       {placed.map(({ item, x, y, h }) => (
         <button key={item.id} type="button" role="gridcell" data-bag-item={item.id} data-rarity={item.rarity ?? 'normal'} aria-label={item.name} aria-pressed={picked === item.id}
-          className={`bag-item ${picked === item.id ? 'bag-item-on' : ''} ${dim?.(item) ? 'opacity-25' : ''}`} style={{ gridColumn: x + 1, gridRow: `${y + 1} / span ${h}`, '--rarity': RARITY_STYLE[item.rarity ?? 'normal'].color } as React.CSSProperties}
+          data-tone={tone?.(item) ?? undefined} className={`bag-item ${picked === item.id ? 'bag-item-on' : ''} ${dim?.(item) ? 'opacity-25' : ''}`} style={{ gridColumn: x + 1, gridRow: `${y + 1} / span ${h}`, '--rarity': RARITY_STYLE[item.rarity ?? 'normal'].color } as React.CSSProperties}
           draggable onDragStart={(e) => { e.dataTransfer.setData(DND, item.id); onHover(null); }}
           onContextMenu={(e) => { e.preventDefault(); onHover(null); onContext(item, e.shiftKey); }} onClick={() => onPick(item)}
           onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); onHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => onHover(null)}>
-          <ItemIcon item={item} size={h === 2 ? 40 : 30} bare />
+          <ItemIcon item={item} bare size={44} />
           {item.quantity > 1 && <span className="bag-count">{item.quantity}</span>}
           {item.identified === false && <span className="bag-mark">?</span>}
+          {(() => { const c = price?.(item); return price && <span className={`bag-price ${c ? '' : 'opacity-50'}`}>{c ? <><CurrencyIcon id={c.currency} size={11} />{c.amount}</> : '—'}</span>; })()}
         </button>
       ))}
     </div>
@@ -58,11 +68,17 @@ const DOLL: Array<{ slot: EquipSlot; area: string }> = [
   { slot: 'head', area: 'head' }, { slot: 'amulet', area: 'amulet' }, { slot: 'cloak', area: 'cloak' }, { slot: 'chest', area: 'chest' }, { slot: 'gloves', area: 'gloves' },
   { slot: 'belt', area: 'belt' }, { slot: 'boots', area: 'boots' }, { slot: 'ring1', area: 'ring1' }, { slot: 'ring2', area: 'ring2' },
 ];
+type Side = 'chest' | 'shop' | 'salvage' | null;
+type Ask = { text: string; yes: string; go: () => void } | null;
 
-export function Backpack({ game, token, run, isGm = false, chest, children }: {
+export function Backpack({ game, token, run, isGm = false, atHome = false, merchant = null, open: openSide = null, children }: {
   game: GameApi; token: TokenView; run: Run; isGm?: boolean;
-  /** The open chest: moves an item there or back. */
-  chest?: { move: (item: Item, to: 'pack' | 'chest') => void; storeAll: () => void } | null;
+  /** The character is at camp or at home: the chest stands there. */
+  atHome?: boolean;
+  /** An open merchant: his stall can be shown. */
+  merchant?: Merchant | null;
+  /** What is opened first. */
+  open?: Side;
   children?: ReactNode;
 }) {
   const sheet = useSheet(game, token.id), rules = game.view.itemRules ?? DEFAULT_ITEM_RULES;
@@ -70,27 +86,60 @@ export function Backpack({ game, token, run, isGm = false, chest, children }: {
   const eq = equipmentOf({ equipment: d?.equipment }), byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const wornIds = new Set(Object.values(eq.slots).filter(Boolean) as string[]);
   const [at, setAt] = useState(() => load(token.id));
-  const [pick, setPick] = useState<string | null>(null);
-  const [hover, setHover] = useState<Hover | null>(null);
-  const [q, setQ] = useState('');
-  const [over, setOver] = useState<EquipSlot | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [sure, setSure] = useState<Item | null>(null);
-  const [said, setSaid] = useState('');
+  const [pick, setPick] = useState<string | null>(null), [hover, setHover] = useState<Hover | null>(null), [q, setQ] = useState('');
+  const [over, setOver] = useState<EquipSlot | null>(null), [dragId, setDragId] = useState<string | null>(null);
+  const [said, setSaid] = useState(''), [ask, setAsk] = useState<Ask>(null), [numbers, setNumbers] = useState(false), [wish, setWish] = useState(false), [props, setProps] = useState<Item | null>(null);
+  const [side0, setSide] = useState<Side>(openSide);
+  const side: Side = (side0 === 'chest' && !atHome) || (side0 === 'shop' && !merchant) ? null : side0;
+  useEffect(() => { setAsk(null); setSaid(''); setPick(null); }, [side]);
+  const look = useMemo(() => { const own = d?.appearanceFigure ?? token.figure; return d?.figureGear ? gearLook(own, wornItems({ inventory: items, equipment: d?.equipment })) : { ...DEFAULT_LOOK, ...(own ?? {}) }; }, [d?.appearanceFigure, d?.figureGear, d?.equipment, token.figure, items]);
   if (!d) return <p className="p-4 text-sm text-marble-500">This inventory is not visible.</p>;
+  const purse = { currency: d.currency }, me = { equipment: d.equipment }, actor = isGm ? ({ role: 'gm' } as const) : ({ role: 'player', tokenId: token.id } as const);
   const keep = (next: Record<string, Cell>) => { setAt(next); try { localStorage.setItem(KEY(token.id), JSON.stringify(next)); } catch { /* private mode */ } };
   const bag = items.filter((i) => !wornIds.has(i.id)), picked = pick ? byId.get(pick) : undefined;
   const derived = sheet ? deriveStats(sheet, { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules) : null;
   const containers = d.containers?.length ? d.containers : DEFAULT_CONTAINERS.map((c) => ({ ...c }));
+  const weight = carryLoad({ inventory: items, currency: d.currency }, sheet ? strengthScore(sheet) : null, carryBonusLb(items, eq, rules), rules.encumbranceVariant);
   const needle = q.trim().toLowerCase(), dim = (i: Item) => !!needle && !`${i.name} ${i.description}`.toLowerCase().includes(needle);
+  const tell = async (r: Promise<DispatchResult>) => { const x = await r; setSaid(x.ok ? (x as { message?: string }).message ?? '' : x.error ?? 'That did not work.'); return x.ok; };
   const equip = (id: string, slot: EquipSlot) => void run({ type: 'equipItem', tokenId: token.id, itemId: id, slot });
+  const chest = async (input: Record<string, unknown>) => { try { const r = await api.downtimeAction({ tokenId: token.id, ...input }); setSaid(r.message ?? ''); game.online?.refresh(); } catch (e) { setSaid(e instanceof Error ? e.message : String(e)); } };
+  const store = (i: Item) => void chest({ action: 'stashPut', itemId: i.id }), fetchIt = (i: Item) => void chest({ action: 'stashTake', itemId: i.id });
   const sceneId = game.scene?.scene?.id;
   const use = async (item: Item) => {
     if (!sceneId) { setSaid('Things are used where your character stands – in a scene.'); return; }
     try { const r = await api.sceneTurn({ action: 'useItem', sceneId, tokenId: token.id, itemId: item.id }); setSaid(r.message ?? ''); game.online?.refresh(); } catch (e) { setSaid(e instanceof Error ? e.message : String(e)); }
   };
-  const rightClick = (item: Item, other: boolean) => {
-    if (chest) { chest.move(item, 'chest'); return; }
+  // ---- the merchant
+  const offer = (i: Item) => { const o = merchant ? sellOffer(merchant, { inventory: items, equipment: d.equipment }, i) : null; return o && 'gold' in o ? { amount: o.gold, currency: 'gold' as const } : null; };
+  const sell = (i: Item) => {
+    const o = merchant ? sellOffer(merchant, { inventory: items, equipment: d.equipment }, i) : null; if (!merchant || !o) return;
+    if ('refused' in o) { setSaid(o.refused); return; }
+    if (o.gold > merchant.gold) { setSaid(`${merchant.name} cannot pay ${o.gold} gold.`); return; }
+    const go = () => { setAsk(null); void tell(run({ type: 'merchantSell', tokenId: token.id, itemId: i.id, quantity: i.quantity, rev: i.rev ?? 0, merchantRev: merchant.rev })); };
+    if (i.rarity === 'rare' || i.quantity > 1) setAsk({ text: `Sell ${i.quantity > 1 ? `${i.quantity} × ` : ''}${i.name} for ${o.gold} gold?`, yes: 'Sell', go }); else go();
+  };
+  const buy = (i: Item) => {
+    const s = merchant?.stock.find((x) => x.item.id === i.id); if (!merchant || !s) return;
+    if (balanceOf(purse, s.currency) < s.price) { setSaid(`${i.name} costs ${currencyLabel(s.currency, s.price)}.`); return; }
+    setAsk({ text: `Buy ${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0 })); } });
+  };
+  // ---- salvage: click what may go; uniques ask first
+  const maySalvage = (i: Item) => canSalvage(me, i, actor).ok;
+  const salvage = (i: Item) => {
+    const c = canSalvage(me, i, actor); if (!c.ok) { setSaid(c.reason); return; }
+    const go = (confirm: boolean) => { setAsk(null); void tell(run({ type: 'itemSalvage', tokenId: token.id, itemId: i.id, rev: i.rev ?? 0, ...(confirm ? { confirm: true } : {}) })); };
+    if (i.rarity === 'unique') setAsk({ text: `${i.name} is unique. Break it up for ${salvageReward(i)} Arcane Fragments? It is gone for good.`, yes: 'Salvage it', go: () => go(true) }); else go(false);
+  };
+  const salvageAll = (rarity: 'normal' | 'magic' | 'rare', word: string) => {
+    const list = bag.filter((i) => i.rarity === rarity && i.identified !== false && !i.uniqueId && !i.quest && maySalvage(i)); if (!list.length) { setSaid(`No ${word} equipment to salvage.`); return; }
+    const go = () => { setAsk(null); void tell(run({ type: 'itemSalvageAll', tokenId: token.id, rarity })); };
+    if (rarity === 'normal') go(); else setAsk({ text: `Salvage all ${list.length} ${word} items: ${list.map((i) => i.name).slice(0, 6).join(', ')}${list.length > 6 ? ' …' : ''}?`, yes: 'Salvage all', go });
+  };
+  const context = (item: Item, other: boolean) => {
+    if (side === 'chest') { store(item); return; }
+    if (side === 'shop') { sell(item); return; }
+    if (side === 'salvage') { salvage(item); return; }
     const slot = item.identified === false ? null : bestSlot({ equipment: d.equipment }, item, other);
     if (slot) { equip(item.id, slot); return; }
     if (useOf(item)?.kind === 'heal') { void use(item); return; }
@@ -98,8 +147,8 @@ export function Backpack({ game, token, run, isGm = false, chest, children }: {
   };
   const tidy = () => keep(Object.fromEntries(packBag([...bag].sort((a, b) => heightOf(b) - heightOf(a) || itemSortKeys.type(a, b) || itemSortKeys.rarity(a, b)), {}).placed.map((p) => [p.item.id, { x: p.x, y: p.y }])));
   const active = new Set(activeSlots(eq));
-  const socket = (slot: EquipSlot, area: string, small = false) => {
-    const item = eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined, one = small || ['ring1', 'ring2', 'amulet', 'belt'].includes(slot);
+  const socket = (slot: EquipSlot, area: string) => {
+    const item = eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined, one = ['ring1', 'ring2', 'amulet', 'belt'].includes(slot);
     return (
       <button key={slot} type="button" data-socket={slot} className={`bag-socket ${one ? 'bag-socket-1' : ''} ${item ? 'bag-socket-full' : ''} ${over === slot ? 'bag-socket-over' : ''} ${item && !active.has(slot) ? 'opacity-60' : ''}`}
         style={{ gridArea: area, '--rarity': RARITY_STYLE[item?.rarity ?? 'normal'].color } as React.CSSProperties} aria-label={`${SLOT_LABEL[slot]}: ${item?.name ?? 'empty'}`} title={item ? undefined : SLOT_LABEL[slot]}
@@ -108,72 +157,104 @@ export function Backpack({ game, token, run, isGm = false, chest, children }: {
         draggable={!!item} onDragStart={(e) => { if (item) e.dataTransfer.setData(DND, item.id); setHover(null); }}
         onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => setPick(item && pick !== item.id ? item.id : null)}
         onMouseEnter={(e) => { if (!item) return; const r = e.currentTarget.getBoundingClientRect(); setHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => setHover(null)}>
-        {item ? <ItemIcon item={item} size={one ? 30 : 42} bare /> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
+        {item ? <ItemIcon item={item} size={44} bare /> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
       </button>
     );
   };
+  const has = (s: EquipSlot) => active.has(s) && !!eq.slots[s], set = eq.activeSet, off = byId.get(eq.slots[set === 1 ? 'off1' : 'off2'] ?? '')?.equip?.kind;
+  const worn: Worn = { head: has('head'), cloak: has('cloak'), chest: has('chest'), gloves: has('gloves'), boots: has('boots'), amulet: has('amulet'), rings: has('ring1') || has('ring2'), main: has(set === 1 ? 'main1' : 'main2'), shield: off === 'shield', offWeapon: !!off && off !== 'shield' };
   const armour = derived?.armour, es = derived?.energyShield.value ?? 0;
+  const tab = (id: Exclude<Side, null>, label: string, title: string) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id} title={title} onClick={() => setSide(side === id ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
     <div className="bag-window" data-testid="backpack">
-      <div className="bag-sides">
+      <div className="bag-top">
         <section className="bag-doll-side" aria-label={`Equipment of ${token.name}`}>
           <div className="bag-doll">
+            <div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={worn} body={d.bodyType} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
-            <div className="bag-ac" style={{ gridArea: 'ac' }} title={derived?.ac.steps.map((s) => s.label).join('\n')} data-testid="bag-ac">
-              <span className="font-display text-4xl font-black text-gold-100">{derived?.ac.value ?? '–'}</span>
-              <span className="text-[10px] uppercase tracking-widest text-marble-400">Armour class</span>
-              {es > 0 && <span className="mt-1 text-xs text-sky-300" title="Energy Shield: takes damage before your hit points; full again after every fight">◐ {es} shield</span>}
-            </div>
           </div>
           <div className="bag-sets">
             {([1, 2] as const).map((n) => (
               <div key={n} className={`bag-set ${eq.activeSet === n ? 'bag-set-on' : ''}`}>
-                <button type="button" className="text-[10px] uppercase tracking-wider text-marble-300 hover:text-gold-200" aria-pressed={eq.activeSet === n} onClick={() => void run({ type: 'setWeaponSet', tokenId: token.id, set: n })}>Set {n === 1 ? 'I' : 'II'}{eq.activeSet === n ? ' · in hand' : ''}</button>
+                <button type="button" className="text-[10px] uppercase tracking-wider text-marble-300 hover:text-gold-200" aria-pressed={eq.activeSet === n} title="X switches the weapon set. The same weapon may lie in both." onClick={() => void run({ type: 'setWeaponSet', tokenId: token.id, set: n })}>Set {n === 1 ? 'I' : 'II'}{eq.activeSet === n ? ' · in hand' : ''}</button>
                 <div className="flex justify-center gap-1.5">{socket(n === 1 ? 'main1' : 'main2', 'auto')}{socket(n === 1 ? 'off1' : 'off2', 'auto')}</div>
               </div>
             ))}
           </div>
-          <p className="text-center text-[11px] text-marble-500"><kbd>X</kbd> switches sets · the same weapon may lie in both</p>
-          {armour && (
-            <dl className="bag-ways" aria-label="How your armour class is made" data-testid="bag-ways">
-              <div data-on={armour.kind === 'armour'}><dt>Armour</dt><dd>10 + {armour.armour} = <b>{armour.byArmour}</b></dd></div>
-              <div data-on={armour.kind === 'evasion'}><dt>Dexterity</dt><dd><b>{armour.byEvasion}</b></dd></div>
-              <div data-on={es > 0}><dt>Energy Shield</dt><dd><b>{es}</b></dd></div>
-            </dl>
-          )}
         </section>
-        <section className="min-w-0 space-y-2" aria-label="Backpack">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-xl font-black text-gold-200">{chest ? 'Backpack' : token.name}</h2>
-            <input className="min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-marble-50" placeholder="Find …" aria-label="Find an item" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={tidy}>Tidy up</button>
-            {chest && <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={chest.storeAll}>Store all</button>}
+        <section className="bag-hero" aria-label={token.name}>
+          <div className="bag-hero-figure"><Suspense fallback={<div className="grid h-[480px] place-items-center text-marble-500">…</div>}><FigurePreview look={look} ring={token.color} size={396} big /></Suspense></div>
+          <div className="bag-stats">
+            <h2 className="font-display text-2xl font-black leading-tight text-gold-200">{token.name}</h2>
+            <button type="button" className="bag-ac" title="How this number is made" onClick={() => setNumbers(true)} data-testid="bag-ac"><b className="font-display">{derived?.ac.value ?? '–'}</b><span>Armour class</span></button>
+            {es > 0 && <p className="text-sm text-sky-300" title="Energy Shield: takes damage before your hit points; full again after every fight">◐ {es} Energy Shield</p>}
+            {armour && <dl className="bag-ways" data-testid="bag-ways">
+              <div data-on={armour.kind === 'armour'}><dt>Armour</dt><dd>{armour.byArmour || '–'}</dd></div>
+              <div data-on={armour.kind === 'evasion'}><dt>Dexterity</dt><dd>{armour.byEvasion}</dd></div>
+            </dl>}
+            <div className="bag-load" data-state={weight.state} title={`${weight.loadKg.toFixed(1)} kg carried${weight.capacityKg ? ` of ${weight.capacityKg.toFixed(0)} kg` : ''}`}><span style={{ width: `${Math.min(100, weight.pct ?? 0)}%` }} /><em>{weight.loadKg.toFixed(0)}{weight.capacityKg ? ` / ${weight.capacityKg.toFixed(0)}` : ''} kg</em></div>
+            <button type="button" className="btn btn-ghost w-full px-2 py-1 text-xs" onClick={() => setNumbers(true)} data-testid="bag-numbers">All bonuses</button>
+            <button type="button" className={`btn w-full px-2 py-1 text-xs ${eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.resting} title="Armour counts as taken off. Does not heal." onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}>☾ {eq.resting ? 'Armour is off' : 'Take armour off'}</button>
+            <button type="button" className="btn btn-ghost w-full px-2 py-1 text-xs" title="What your figure wears here and on the map" onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: !d.figureGear })}>{d.figureGear ? 'Shows: worn gear' : 'Shows: own clothes'}</button>
           </div>
-          <div className="bag-scroll"><Grid items={bag} at={at} testId="bag" label="Backpack" picked={pick} dim={dim} onHover={setHover} onPick={(i) => setPick(pick === i.id ? null : i.id)} onContext={rightClick}
-            onPlace={(id, c) => keep({ ...at, [id]: c })}
-            onDropItem={(id, c) => { const slot = slotOfItem(eq, id); keep({ ...at, [id]: c }); if (slot) void run({ type: 'unequipSlot', tokenId: token.id, slot }); else { const s = stash.find((x) => x.id === id); if (s) chest?.move(s, 'pack'); } }} /></div>
-          {chest && <>
-            <h2 className="font-display text-xl font-black text-gold-200">Chest</h2>
-            <div className="bag-scroll"><Grid items={stash} at={{}} testId="stash" label="Chest" picked={null} dim={dim} onHover={setHover} onPick={(i) => chest.move(i, 'pack')} onContext={(i) => chest.move(i, 'pack')} onDropItem={(id) => { const i = byId.get(id); if (i) chest.move(i, 'chest'); }} /></div>
-          </>}
-          <CurrencyBar currency={d.currency} currencyRev={d.currencyRev ?? 0} rules={rules} lastTransmute={d.lastTransmute}
-            onCombine={async (sets, currencyRev) => (await run({ type: 'combineFragments', tokenId: token.id, sets, currencyRev })).ok}
-            onTransmute={async (sets, currencyRev) => (await run({ type: 'transmuteFragments', tokenId: token.id, sets, currencyRev })).ok} />
-          <p className="text-[11px] text-marble-500">{chest ? 'Right-click moves an item between backpack and chest.' : 'Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Drag to arrange.'}</p>
         </section>
       </div>
+      {d.timeTwist && <p role="status" className="text-xs text-arcane-300" data-testid="time-twist">⏳ Twist of Time ({d.timeTwist.itemName}): your next turn will be two turns.</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-marble-50" placeholder="Find …" aria-label="Find an item" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className="btn btn-ghost px-2.5 py-1 text-xs" onClick={tidy}>Tidy up</button>
+        {atHome && !isGm && tab('chest', '🧰 Chest', 'Your chest at camp and at home')}
+        {merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
+        {tab('salvage', '⚒ Salvage', 'Break equipment up into Arcane Fragments')}
+        <button type="button" className={`btn px-2.5 py-1 text-xs ${wish ? 'btn-active' : 'btn-ghost'}`} aria-pressed={wish} onClick={() => setWish(!wish)} data-testid="bag-wish">{isGm ? '＋ New thing' : '＋ Ask for a thing'}</button>
+      </div>
+      {side === 'salvage' && <div className="bag-note" data-testid="salvage-bar"><span className="flex-1">Click what shall be broken up. Worn, locked and bound things are safe.</span>{([['normal', 'common'], ['magic', 'magic'], ['rare', 'rare']] as const).map(([r, w]) => <button key={r} type="button" className="btn btn-ghost px-2 py-0.5 text-xs" style={{ color: RARITY_STYLE[r].color }} onClick={() => salvageAll(r, w)} data-testid={`salvage-${r}`}>All {w}</button>)}</div>}
+      {wish && <WishForm isGm={isGm} onDone={() => setWish(false)} send={(x) => tell(isGm ? run({ type: 'invAddItem', tokenId: token.id, itemId: newEntryId('itm'), ...x }) : run({ type: 'invRequestItem', tokenId: token.id, requestId: newEntryId('req'), ...x }))} />}
+      {!!d.itemRequests?.length && <ul className="flex flex-wrap gap-2 text-[11px] text-marble-300" aria-label="Your item requests">{d.itemRequests.map((r) => <li key={r.id} className="rounded border border-ink-600 px-2 py-0.5"><b>{r.name}</b> · {r.status}</li>)}</ul>}
+      {ask && <div className="bag-note bag-ask" role="alertdialog" aria-label={ask.text}><span className="flex-1">{ask.text}</span><button type="button" autoFocus className="btn btn-gold px-3 py-0.5" onClick={ask.go} data-testid="bag-yes">{ask.yes}</button><button type="button" className="btn btn-ghost px-3 py-0.5" onClick={() => setAsk(null)}>No</button></div>}
       {said && <p role="status" className="text-sm text-gold-200">{said}</p>}
-      {picked && !chest && (
+      <div className={`bag-grids ${side === 'chest' || side === 'shop' ? 'bag-grids-2' : ''}`}>
+        <section aria-label="Backpack"><h3 className="bag-title">Backpack{side === 'shop' && merchant ? <small> right-click to sell · can pay {merchant.gold} gold</small> : side === 'chest' ? <small> right-click to store <button type="button" className="underline" onClick={() => void chest({ action: 'stashUnworn' })}>store all</button></small> : null}</h3>
+          <div className="bag-scroll"><Grid items={bag} at={at} testId="bag" label="Backpack" picked={pick} dim={dim} onHover={setHover} price={side === 'shop' ? offer : undefined} tone={side === 'salvage' ? (i) => (maySalvage(i) ? 'go' : 'stay') : undefined}
+            onPick={(i) => (side === 'salvage' ? salvage(i) : setPick(pick === i.id ? null : i.id))} onContext={context} onPlace={(id, c) => keep({ ...at, [id]: c })}
+            onDropItem={(id, c) => { const slot = slotOfItem(eq, id); keep({ ...at, [id]: c }); if (slot) void run({ type: 'unequipSlot', tokenId: token.id, slot }); else { const s = stash.find((x) => x.id === id), m = merchant?.stock.find((x) => x.item.id === id); if (s) fetchIt(s); else if (m) buy(m.item); } }} /></div></section>
+        {side === 'chest' && <section aria-label="Chest"><h3 className="bag-title">Chest <small>right-click to take</small></h3><div className="bag-scroll"><Grid items={stash} at={{}} testId="stash" label="Chest" picked={null} dim={dim} onHover={setHover} onPick={fetchIt} onContext={fetchIt} onDropItem={(id) => { const i = byId.get(id); if (i) store(i); }} /></div></section>}
+        {side === 'shop' && merchant && <section aria-label={merchant.name}><h3 className="bag-title">{merchant.name} <small>click to buy</small></h3><div className="bag-scroll"><Grid items={merchant.stock.map((s) => s.item)} at={{}} testId="shop" label={merchant.name} picked={null} dim={dim} onHover={setHover} price={(i) => { const s = merchant.stock.find((x) => x.item.id === i.id); return s ? { amount: s.price, currency: s.currency } : null; }} onPick={buy} onContext={buy} onDropItem={(id) => { const i = byId.get(id); if (i) sell(i); }} /></div>{!merchant.stock.length && <p className="text-xs text-marble-500">Nothing for sale right now.</p>}</section>}
+      </div>
+      <CurrencyBar currency={d.currency} currencyRev={d.currencyRev ?? 0} rules={rules} lastTransmute={d.lastTransmute}
+        onCombine={async (sets, currencyRev) => (await run({ type: 'combineFragments', tokenId: token.id, sets, currencyRev })).ok}
+        onTransmute={async (sets, currencyRev) => (await run({ type: 'transmuteFragments', tokenId: token.id, sets, currencyRev })).ok} />
+      {!side && <p className="text-[11px] text-marble-500">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Drag to arrange.</p>}
+      {picked && !side && (
         <section className="bag-detail" aria-label={`Selected: ${picked.name}`} data-testid="bag-detail">
-          {useOf(picked) && !isGm && <button type="button" className="btn btn-gold mb-2 px-3 py-1" onClick={() => (useOf(picked)!.kind === 'other' ? setSure(picked) : void use(picked))} data-testid="bag-use">Use · {useOf(picked)!.label}</button>}
-          {sure?.id === picked.id && <p className="mb-2 text-xs text-gold-200">Use up {picked.name}? <button type="button" className="btn btn-gold px-2 py-0.5" onClick={() => (setSure(null), void use(picked))}>Yes</button> <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setSure(null)}>No</button></p>}
+          <div className="mb-2 flex flex-wrap gap-2">
+            {useOf(picked) && !isGm && <button type="button" className="btn btn-gold px-3 py-1" onClick={() => (useOf(picked)!.kind === 'other' ? setAsk({ text: `Use up ${picked.name}?`, yes: 'Use it', go: () => { setAsk(null); void use(picked); } }) : void use(picked))} data-testid="bag-use">Use · {useOf(picked)!.label}</button>}
+            {isGm && <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setProps(picked)}>✎ Properties …</button>}
+          </div>
           <ul><ItemRow key={picked.id} game={game} token={token} container={containers[0]} items={[picked]} allInside={items} allItems={items} containers={containers} run={run} canDelete={false} reorderable={false} eqSlot={(id) => slotOfItem(eq, id)}
-            dragId={dragId} setDragId={setDragId} onMove={(i, container) => void run({ type: 'invMoveItem', tokenId: token.id, itemId: i.id, rev: i.rev ?? 0, container })} onRemove={(i) => { setPick(null); void run({ type: 'invRemoveItem', tokenId: token.id, itemId: i.id, rev: i.rev ?? 0 }); }}
+            dragId={dragId} setDragId={setDragId} onMove={(i, container) => void run({ type: 'invMoveItem', tokenId: token.id, itemId: i.id, rev: i.rev ?? 0, container })} onRemove={(i) => setAsk({ text: `Throw ${i.name} away?`, yes: 'Throw away', go: () => { setAsk(null); setPick(null); void run({ type: 'invRemoveItem', tokenId: token.id, itemId: i.id, rev: i.rev ?? 0 }); } })}
             eq={eq} rules={rules} isGm={isGm} sheet={sheet} item={picked} /></ul>
         </section>
       )}
+      {props && <ItemEquipEditor item={props} isGm={isGm} onClose={() => setProps(null)} onSave={async (equipment, gmLocked) => (await run({ type: 'setItemEquip', tokenId: token.id, itemId: props.id, rev: props.rev ?? 0, equip: equipment, ...(isGm ? { gmLocked } : {}) })).ok && setProps(null)} />}
+      {numbers && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="All bonuses" onClick={() => setNumbers(false)}><div className="panel max-w-2xl p-3 text-xs" onClick={(e) => e.stopPropagation()}><div className="mb-2 flex justify-between"><b className="font-display text-lg text-gold-200">Where the numbers come from</b><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setNumbers(false)}>✕</button></div>
+        <DerivedPanel derived={derived} eq={eq} items={byId} run={run} tokenId={token.id} onConfig={isGm ? (c) => void run({ type: 'setEquipConfig', tokenId: token.id, ...c }) : undefined} /></div></div>}
       {children}
       {hover && <div className="bag-tip" style={{ left: Math.min(hover.x + 10, window.innerWidth - 340), top: Math.max(8, Math.min(hover.y, window.innerHeight - 380)) }} aria-hidden="true"><ItemInspect item={hover.item} inventory={items} equipment={d.equipment} rules={rules} gmView={isGm} /></div>}
     </div>
   );
+}
+
+/** A thing of the story: the GM makes it at once, a player asks for it. */
+function WishForm({ isGm, send, onDone }: { isGm: boolean; send: (x: { name: string; quantity: number; description: string; container: string; weightKg?: number }) => Promise<boolean>; onDone: () => void }) {
+  const [name, setName] = useState(''), [text, setText] = useState(''), [qty, setQty] = useState(1), [kg, setKg] = useState('');
+  const field = 'rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-marble-50';
+  const go = async (e: FormEvent) => { e.preventDefault(); const w = kg.trim() === '' ? undefined : Number(kg); if (!name.trim() || (w !== undefined && !(w >= 0 && w <= 2000))) return; if (await send({ name: name.trim(), quantity: qty, description: text, container: 'backpack', ...(w !== undefined ? { weightKg: w } : {}) })) onDone(); };
+  return <form className="bag-note" onSubmit={go} data-testid="wish-form">
+    <input className={`${field} min-w-[9rem] flex-1`} aria-label="Name" placeholder="e.g. Old iron key" value={name} maxLength={INVENTORY_LIMITS.name} onChange={(e) => setName(e.target.value)} />
+    <input className={`${field} min-w-[9rem] flex-[2]`} aria-label="Description" placeholder="What it is" value={text} maxLength={INVENTORY_LIMITS.description} onChange={(e) => setText(e.target.value)} />
+    <input className={`${field} w-16`} aria-label="Quantity" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Math.round(Number(e.target.value) || 1)))} />
+    <input className={`${field} w-16`} aria-label="Weight in kg" placeholder="kg" type="number" min={0} step={0.1} value={kg} onChange={(e) => setKg(e.target.value)} />
+    <button className="btn btn-gold px-3 py-0.5" disabled={!name.trim()}>{isGm ? 'Add' : 'Ask the GM'}</button>
+  </form>;
 }

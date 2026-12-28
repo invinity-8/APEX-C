@@ -16,7 +16,9 @@ const REMEMBERED = 0.42;
 export class SightFog {
   private canvases = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = c.height = PX; return c; });
   private textures = this.canvases.map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.flipY = false; return t; });
-  private uniforms = { uSightA: { value: this.textures[0] }, uSightB: { value: this.textures[1] }, uSightMix: { value: 1 }, uSightHalf: { value: 1 } };
+  private uniforms = { uSightA: { value: this.textures[0] }, uSightB: { value: this.textures[1] }, uSightMix: { value: 1 }, uSightHalf: { value: 1 }, uEyeAim: { value: new THREE.Vector4(0, 0, 0, -1) } };
+  /** APEX 3.5 – what the camera looks at (`reach` < 0: off). Everything that stands between it and this point dissolves. */
+  lookAt(x: number, y: number, z: number, reach: number) { this.uniforms.uEyeAim.value.set(x, y, z, reach); }
   private clones = new Map<THREE.Material, THREE.Material>();
   private born = -Infinity;
   private painted = false;
@@ -64,12 +66,23 @@ export class SightFog {
           sightW = instanceMatrix * sightW;
         #endif
         vSightW = (modelMatrix * sightW).xyz;`);
-      sh.fragmentShader = 'varying vec3 vSightW;\nuniform sampler2D uSightA, uSightB;\nuniform float uSightMix, uSightHalf;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      sh.fragmentShader = 'varying vec3 vSightW;\nuniform sampler2D uSightA, uSightB;\nuniform float uSightMix, uSightHalf;\nuniform vec4 uEyeAim;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (uEyeAim.w > 0.0) {
+          // the cone from the camera to the place it looks at, and a bubble around the camera itself
+          vec3 eyeTo = uEyeAim.xyz - cameraPosition, eyeP = vSightW - cameraPosition;
+          float eyeL = length(eyeTo), eyeT = dot(eyeP, eyeTo) / (eyeL * eyeL), eyeR = length(eyeP - eyeTo * eyeT);
+          float eyeWide = min(uEyeAim.w, 0.9 + (1.0 - eyeT) * eyeL * 0.2);
+          float hide = (1.0 - smoothstep(eyeWide * 0.62, eyeWide, eyeR)) * step(0.02, eyeT) * (1.0 - smoothstep(0.78, 0.92, eyeT)) * smoothstep(1.0, 1.9, vSightW.y - uEyeAim.y);
+          hide = max(hide, 1.0 - smoothstep(1.2, 3.0, length(eyeP)));
+          // fine grain instead of transparency: no sorting, no flicker
+          float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (hide > 0.02 && grain < hide * 0.97) discard;
+        }`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
         vec2 sightUv = vSightW.xz / (uSightHalf * 2.0) + 0.5;
         float sight = all(greaterThan(sightUv, vec2(0.0))) && all(lessThan(sightUv, vec2(1.0))) ? mix(texture2D(uSightA, sightUv).r, texture2D(uSightB, sightUv).r, uSightMix) : 1.0;
         gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;`);
     };
-    m.customProgramCacheKey = () => `${key}|sight`;
+    m.customProgramCacheKey = () => `${key}|sight2`;
     m.needsUpdate = true;
     return m;
   }

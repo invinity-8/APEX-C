@@ -464,6 +464,8 @@ export interface GameState {
   /** APEX 3.4 – what Energy Shields have lost, and which once-per-fight powers of uniques are used up. */
   /** APEX 3.4 – how strong newly placed enemies are (missing: hardy). */
   foeStrength?: import('./sceneCombat.js').FoeStrength;
+  /** APEX 3.5 – somebody wants to walk off the map (waiting for the GM). */
+  sceneExtend?: Record<string, { by: string; name: string; at: string }>;
   sceneShield?: Record<string, Record<string, import('./gearSheet.js').ShieldLoss>>;
   sceneUsed?: Record<string, Record<string, string>>;
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;

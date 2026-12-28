@@ -12,6 +12,7 @@
  *  - a compact label (name, life bar, effect icons) floats above each figure.
  */
 import { TILES32 } from '../../campaign/tiles32';
+import { TILES35 } from '../../campaign/tiles35';
 import { TILES33 } from '../../campaign/tiles33';
 import type { Mover } from './figureRig';
 import type { RigFigure } from './rigHero';
@@ -361,6 +362,8 @@ const FILL32: Record<string, string> = { '#8a5f36': 'planks', '#8d8a83': 'flag',
 const SURF32 = new Map(TILES32.map((t) => [t[0], FILL32[t[4]] ?? 'grass']));
 const FLOOR33: Record<string, string> = { darkwood: 'planks', parquet: 'parquet', checkered: 'checker', mosaic: 'mosaic', terracotta: 'terracotta', brickfloor: 'brick', strawfloor: 'straw' };
 for (const t of TILES33) SURF32.set(t[0], FLOOR33[t[0]] ?? FILL32[t[4]] ?? (/cloth|7a|8a4|4a5a/.test(t[4]) ? 'planks' : 'grass'));
+const FLOOR35: Record<string, string> = { ash: 'earth', basalt: 'cobbles', redsand: 'smooth', salt: 'smooth', mossground: 'grass', mycelium: 'earth', crystalfloor: 'marble', rakedsand: 'smooth', obsidianspire: 'cobbles', ventrock: 'earth', burnttree: 'earth', icespire: 'smooth', frozenfall: 'smooth', hoodoo: 'smooth', rockarch: 'smooth', giantshroom: 'earth', glowcaps: 'earth', crystalcluster: 'marble', coral: 'smooth', giantshell: 'smooth', tidepool: 'smooth', ribcage: 'smooth', dragonskull: 'smooth', hotspring: 'cave', redgate: 'smooth', stonelantern: 'smooth' };
+for (const t of TILES35) SURF32.set(t[0], FLOOR35[t[0]] ?? 'grass');
 export const surfaceOf = (id: string): string => SURF32.get(id) ?? (['cavefloor', 'rubble', 'rocks'].includes(id) ? 'cave' : ['stone', 'citywall', 'tower', 'hearth', 'forge', 'sarcophagus', 'bones', 'cage', 'throne'].includes(id) ? 'flag' : ['wood', 'bridge', 'pier', 'counter', 'bookshelf', 'chest', 'weaponrack', 'barn', 'cottage'].includes(id) ? 'planks' : ['cobbles', 'townhouse', 'timberhouse', 'shop', 'gate', 'stall', 'fountain', 'lamppost', 'bench', 'planter', 'grate', 'banner', 'well'].includes(id) ? 'cobbles' : id === 'marble' ? 'marble' : id === 'carpet' ? 'carpet' : ['sand', 'snow', 'ice'].includes(id) ? 'smooth' : ['dirt', 'mud', 'rubble', 'veggies', 'cart', 'woodpile', 'haystack', 'wheat', 'windmill', 'signpost', 'trough'].includes(id) ? 'earth' : 'grass');
 export function surfaceTexture(kind: string): THREE.Texture {
   const hit = texCache.get(kind);

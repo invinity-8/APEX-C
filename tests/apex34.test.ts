@@ -53,8 +53,8 @@ describe('rules of 3.4', () => {
   it('the bag: armour takes two fields, a ring one; nothing overlaps and nothing gets lost', () => {
     const items = [...Array.from({ length: 40 }, (_, i) => thing(`a${i}`, { equip: { kind: 'armor' } })), ...Array.from({ length: 9 }, (_, i) => thing(`r${i}`, { equip: { kind: 'ring' } }))];
     expect(heightOf(items[0])).toBe(2); expect(heightOf(items.at(-1)!)).toBe(1);
-    const b = packBag(items, { r3: { x: 11, y: 5 }, a2: { x: 0, y: 0 } }); expect(b.placed).toHaveLength(49); expect(b.rows).toBeGreaterThan(6);
-    const cells = b.placed.flatMap((p) => Array.from({ length: p.h }, (_, i) => `${p.x},${p.y + i}`)); expect(new Set(cells).size).toBe(cells.length); expect(b.placed.find((p) => p.item.id === 'r3')).toMatchObject({ x: 11, y: 5 });
+    const b = packBag(items, { r3: { x: 9, y: 5 }, a2: { x: 0, y: 0 } }); expect(b.placed).toHaveLength(49); expect(b.rows).toBeGreaterThan(6);
+    const cells = b.placed.flatMap((p) => Array.from({ length: p.h }, (_, i) => `${p.x},${p.y + i}`)); expect(new Set(cells).size).toBe(cells.length); expect(b.placed.find((p) => p.item.id === 'r3')).toMatchObject({ x: 9, y: 5 });
     const eq = { slots: { ring1: 'r0' }, activeSet: 2 as const, resting: false, restingKeep: [] }; expect(bestSlot({ equipment: eq }, items[41])).toBe('ring2'); expect(bestSlot({ equipment: eq }, thing('w', { equip: { kind: 'weapon' } }))).toBe('main2'); expect(bestSlot({}, thing('rock'))).toBeNull();
   });
   it('potions and damage ranges', () => {

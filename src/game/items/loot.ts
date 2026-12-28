@@ -39,7 +39,10 @@ export type LootCommand =
   | { type: 'gmSetItemLock'; tokenId: string; itemId: string; locked: boolean }
   | { type: 'itemIdentify'; tokenId: string; itemId: string; rev: number }
   | { type: 'itemReroll'; tokenId: string; itemId: string; rev: number; seed?: number }
-  | { type: 'itemSalvage'; tokenId: string; itemId: string; rev: number }
+  /** `confirm`: needed for uniques. */
+  | { type: 'itemSalvage'; tokenId: string; itemId: string; rev: number; confirm?: boolean }
+  /** APEX 3.5 – everything of a rarity in the pack that is not worn, locked or bound (never uniques). */
+  | { type: 'itemSalvageAll'; tokenId: string; rarity: 'normal' | 'magic' | 'rare' }
   | { type: 'combineFragments'; tokenId: string; sets: number; currencyRev: number }
   // APEX 0.7
   | { type: 'itemAugment'; tokenId: string; itemId: string; rev: number; seed?: number }
@@ -61,7 +64,7 @@ export type DraftOp =
   | { kind: 'add'; entry: LootDraftEntry };
 
 export const LOOT_GM_COMMANDS = new Set<LootCommand['type']>(['arsenalGenerate', 'arsenalGive', 'arsenalDiscard', 'gmGrantCurrency', 'gmRevokeItem', 'gmSetItemLock', 'arsenalGenerateUnique', 'gmTimeTwist', 'gmRechargeItem', 'lootDraftCreate', 'lootDraftEdit', 'lootDraftApprove', 'lootDraftDiscard']);
-export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemIdentify', 'itemReroll', 'itemSalvage', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
+export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
 export const LOOT_COMMANDS = new Set<string>([...LOOT_GM_COMMANDS, ...LOOT_PLAYER_COMMANDS]);
 /** Commands that need a server-provided random seed. */
 export const SEEDED_COMMANDS = new Set<string>(['arsenalGenerate', 'lootDraftCreate', 'lootDraftApprove', 'itemReroll', 'itemAugment', 'itemAscend', 'transmuteFragments']);
@@ -79,11 +82,13 @@ const fail = (state: GameState, error: string): Result => ({ ok: false, state, e
 /** Fragments for salvaging an item – predictable, shown before confirming. */
 export function salvageReward(item: Pick<Item, 'rarity' | 'itemLevel'>): number {
   const ilvl = clampItemLevel(item.itemLevel ?? 1);
+  if (item.rarity === 'unique') return 25;
   if (item.rarity === 'rare') return 4 + Math.min(2, Math.floor(ilvl / 10)); // 4–6
   if (item.rarity === 'magic') return 2 + (ilvl >= 15 ? 1 : 0); // 2–3
   return 1;
 }
 
+const RARITY_WORD = { normal: 'common', magic: 'magic', rare: 'rare' } as const;
 export type Check = { ok: true } | { ok: false; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const yes: Check = { ok: true };
@@ -143,7 +148,6 @@ export function canActivate(t: Pick<Token, 'equipment' | 'timeTwist'>, item: Ite
 
 export function canSalvage(t: Pick<Token, 'equipment'>, item: Item, actor: Actor): Check {
   if (!item.rarity || !item.baseId) return no('Only generated equipment can be salvaged.');
-  if (item.rarity === 'unique') return no('Unique items cannot be salvaged.');
   if (item.locked && actor.role !== 'gm') return no('The Game Master has restricted this item.');
   if (item.bound) return no('Bound items cannot be salvaged.');
   if (slotOfItem(equipmentOf(t), item.id)) return no('Unequip before salvaging.');
@@ -441,6 +445,17 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       audit(state, { by: 'GM', action: 'lock', tokenId: cmd.tokenId, itemId: item.id, itemName: item.name, detail: cmd.locked ? 'Restricted (no salvage/delete)' : 'Restriction lifted' });
       return { ok: true, state };
     }
+    case 'itemSalvageAll': {
+      const t0 = prev.tokens[cmd.tokenId], eq = equipmentOf(t0 ?? {}), worn = new Set(Object.values(eq.slots));
+      // things of value to somebody stay: worn, locked, bound, not identified yet
+      const go = (t0?.inventory ?? []).filter((i) => i.rarity === cmd.rarity && !worn.has(i.id) && i.identified !== false && !i.uniqueId && !i.quest && canSalvage(t0!, i, actor).ok);
+      if (!go.length) return fail(prev, `Nothing to salvage: no unworn ${RARITY_WORD[cmd.rarity]} equipment.`);
+      const state = prepare(prev, cmd.tokenId), t = state.tokens[cmd.tokenId], gone = new Set(go.map((i) => i.id)), reward = go.reduce((n, i) => n + salvageReward(i) * Math.max(1, i.quantity), 0);
+      t.inventory = t.inventory.filter((i) => !gone.has(i.id));
+      setBalance(t, 'fragment', Math.min(MAX_CURRENCY, balanceOf(t, 'fragment') + reward));
+      audit(state, { by: actor.role === 'gm' ? 'GM' : t.name, action: 'salvage', tokenId: t.id, itemId: go[0].id, itemName: `${go.length} items`, detail: `${go.map((i) => i.name).join(', ').slice(0, 300)} → ${currencyLabel('fragment', reward)}` });
+      return { ok: true, state, message: `Salvaged ${go.length} item${go.length === 1 ? '' : 's'}: +${currencyLabel('fragment', reward)}.` };
+    }
     case 'itemIdentify':
     case 'itemReroll':
     case 'itemSalvage': {
@@ -482,6 +497,7 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       }
       const c = canSalvage(t, item, actor);
       if (!c.ok) return fail(prev, c.reason);
+      if (item.rarity === 'unique' && !cmd.confirm) return fail(prev, `${item.name} is unique – confirm that you want to salvage it.`);
       const reward = salvageReward(item);
       const next = Math.min(MAX_CURRENCY, balanceOf(t, 'fragment') + reward);
       t.inventory = t.inventory.filter((i) => i.id !== item.id);

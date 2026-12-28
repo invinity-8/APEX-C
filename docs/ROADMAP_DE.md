@@ -1,8 +1,8 @@
-# Roadmap ab APEX 3.4
+# Roadmap ab APEX 3.5
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.4 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.5 (vor allem anderen)
 
 - 3.4 am Spieltisch einstellen: Stärke der Wächter (`src/game/obeliskBosses.ts`), Gegnerstärke „Hardy“ (GM-Auswahl unter Enemies & allies), Chance auf Uniques (`UNIQUE_CHANCE`), Rüstwerte (`src/game/items/armour.ts`).
 - Zauber ohne feste Wirkung (Illusionen, Wahrsagen, Wünsche …) zeigen nur ihre Wirkung an; die Auslegung bleibt beim GM.

@@ -8,20 +8,21 @@ import type { HexKey } from '../../game/hex';
 import type { TileDef } from '../../campaign/hexScene';
 import { weatherMix, type Season, type Weather, type WeatherMix } from '../../game/worldTime';
 
-export type Biome = 'plains' | 'forest' | 'swamp' | 'desert' | 'snow' | 'cave' | 'town' | 'coast' | 'highland';
+export type Biome = 'plains' | 'forest' | 'swamp' | 'desert' | 'snow' | 'cave' | 'town' | 'coast' | 'highland' | 'volcanic' | 'redrock' | 'jungle' | 'fungal';
 
 /** What kind of land surrounds the map, from its tiles. */
 export function biomeOf(tiles: Map<HexKey, TileDef>): Biome {
   const n = Math.max(1, tiles.size);
+  { const c = { volcanic: 0, redrock: 0, jungle: 0, fungal: 0 }; for (const t of tiles.values()) { if (/^(ash|basalt|lava|obsidianspire|ventrock|burnttree)$/.test(t.id)) c.volcanic++; if (/^(redsand|hoodoo|rockarch)$/.test(t.id)) c.redrock++; if (/^(mossground|jungletree|bigflower|bamboo)$/.test(t.id)) c.jungle++; if (/^(mycelium|giantshroom|glowcaps)$/.test(t.id)) c.fungal++; } const [b, v] = (Object.entries(c) as Array<[Biome, number]>).sort((x, y) => y[1] - x[1])[0]; if (v / n > 0.2) return b; }
   let tree = 0, water = 0, swamp = 0, sand = 0, snow = 0, cave = 0, floor = 0, rock = 0;
   for (const t of tiles.values()) {
     const id = t.id;
     if (/tree|forest|pine|birch|undergrowth|bush|hedge|fungi/.test(id)) tree++;
     if (/water|river|deep|shallow|lake/.test(id)) water++;
     if (/swamp|mud|bog|reed/.test(id)) swamp++;
-    if (/sand|dune|desert/.test(id)) sand++;
+    if (/sand|dune|desert|^salt$/.test(id)) sand++;
     if (/snow|ice/.test(id)) snow++;
-    if (/cave|cavewall|stalag/.test(id)) cave++;
+    if (/cave|cavewall|stalag|crystalfloor/.test(id)) cave++;
     if (/floor|cobble|plank|marble|carpet|flag|wall|house|roof/.test(id)) floor++;
     if (/rock|boulder|cliff|crag/.test(id)) rock++;
   }
@@ -127,6 +128,10 @@ const BIOME: Record<Biome, { ground: number; far: number; near: number; farH: nu
   cave: { ground: 0x2a2622, far: 0x1a1816, near: 0x2a2622, farH: 40, nearH: 18, rough: 1.0, trees: 0, tree: 0x000000, sky: false },
   town: { ground: 0x6a7044, far: 0x6a7a88, near: 0x5a5a48, farH: 20, nearH: 6, rough: 0.5, trees: 50, tree: 0x3a5a2a, sky: true },
   coast: { ground: 0x7a8a58, far: 0x7090a8, near: 0x4a7a98, farH: 12, nearH: 2, rough: 0.3, trees: 30, tree: 0x3a5a2a, sky: true },
+  volcanic: { ground: 0x4e4846, far: 0x5a4a4c, near: 0x3a3436, farH: 58, nearH: 16, rough: 1.2, trees: 30, tree: 0x2a2422, sky: true },
+  redrock: { ground: 0xa9603c, far: 0x9a5a44, near: 0xa85c38, farH: 40, nearH: 18, rough: 1.0, trees: 0, tree: 0x8a5a30, sky: true },
+  jungle: { ground: 0x46702f, far: 0x4f7a6a, near: 0x2f5f2c, farH: 30, nearH: 14, rough: 0.8, trees: 220, tree: 0x2a5f28, sky: true },
+  fungal: { ground: 0x5a4c66, far: 0x5a5a7a, near: 0x4a3f58, farH: 24, nearH: 10, rough: 0.7, trees: 40, tree: 0x6a3f4a, sky: true },
   highland: { ground: 0x6a7048, far: 0x6a7480, near: 0x5a6048, farH: 60, nearH: 14, rough: 1.1, trees: 40, tree: 0x2f4a2a, sky: true },
 };
 export const biomeHasSky = (b: Biome) => BIOME[b].sky;

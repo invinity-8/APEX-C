@@ -93,6 +93,8 @@ interface Props {
   selectedHex?: HexKey | null;
   /** APEX 1.2 – right-click on a hex / a figure (confirm a move, cast at a point, open the attack menu). */
   onHexContext?: (key: HexKey, point: { x: number; y: number }) => void;
+  /** APEX 3.5 – a right-click beyond the edge of the map. */
+  onOutside?: (point: { x: number; y: number }) => void;
   onTokenContext?: (tokenId: string) => void;
   /** Path preview while hovering: from this figure, gold within the budget (feet), red beyond. */
   pathFrom?: { x: number; y: number } | null;
@@ -123,7 +125,7 @@ interface Props {
 const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
-export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
+export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
   const { tokens, moving } = useAnimatedTokens(targetTokens, map, fx);
   const reducedMotion = usePrefersReducedMotion();
   // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
@@ -313,7 +315,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
   /** Right-click (or a long press on touch screens): act on the figure on that hex, else on the hex. */
   const contextAt = (e: { clientX: number; clientY: number }) => {
     const k = pointKey(e);
-    if (!k) return;
+    if (!k) { const far = onOutside ? vp.keyAt(e.clientX, e.clientY, () => true) : null, d = far ? distance(parseKey(far), { q: 0, r: 0 }) - (map.hex?.radius ?? 0) : 0; if (far && d > 0 && d <= 60) { const c = center(parseKey(far)); onOutside!({ x: c.x + ox, y: c.y + oy }); } return; }
     const onIt = stacks.find(([sk]) => sk === k)?.[1];
     if (onIt?.length && onTokenContext) return onTokenContext((onIt.find((t) => t.enemy) ?? onIt[0]).tokenId);
     const c = center(parseKey(k));
@@ -401,6 +403,15 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
         </defs>
         {tf && (
           <g transform={`translate(${tf.x},${tf.y}) scale(${tf.k})`}>
+            {battle && map.hex && (() => {
+              // APEX 3.5 – the wooden frame around the board
+              const r = ((1.5 * map.hex!.radius + 1.9) / Math.cos(Math.PI / 6)) * HEX_SIZE, pts = Array.from({ length: 6 }, (_, i) => [Math.cos((i * Math.PI) / 3) * r, Math.sin((i * Math.PI) / 3) * r]), d = pts.map((q) => q.join(',')).join(' ');
+              return <g pointerEvents="none" fill="none" strokeLinejoin="miter" data-testid="map-frame">
+                {([['#2a170a', 1.72], ['#7b5230', 1.56], ['#94683d', 1.1], ['#5b3a1f', 0.74], ['#8c6038', 0.62]] as const).map(([c, w]) => <polygon key={c} points={d} stroke={c} strokeWidth={HEX_SIZE * w} />)}
+                <polygon points={d} stroke="#c39a5e" strokeWidth={HEX_SIZE * 0.16} strokeDasharray={`${HEX_SIZE * 0.5} ${HEX_SIZE * 0.28}`} />
+                {pts.map(([x, y]) => <g key={x + ':' + y}><circle cx={x} cy={y} r={HEX_SIZE * 0.72} fill="#9a7436" stroke="#4a3214" strokeWidth={2} /><circle cx={x} cy={y} r={HEX_SIZE * 0.32} fill="#d8b46a" /></g>)}
+              </g>;
+            })()}
             {reachShape && (
               <g pointerEvents="none">
                 <path d={reachShape.fill} fill="rgba(243,220,154,0.16)" />

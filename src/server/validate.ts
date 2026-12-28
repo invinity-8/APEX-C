@@ -187,7 +187,8 @@ export function parseCommand(raw: unknown): ParseResult {
     case 'itemReroll':
     case 'itemSalvage':
       if (!isId(c.tokenId) || !isId(c.itemId) || !isInt(c.rev, 1e9)) return bad(c.type);
-      return { ok: true, command: { type: c.type, tokenId: c.tokenId, itemId: c.itemId, rev: c.rev } };
+      return { ok: true, command: { type: c.type, tokenId: c.tokenId, itemId: c.itemId, rev: c.rev, ...(c.type === 'itemSalvage' && c.confirm === true ? { confirm: true } : {}) } as Command };
+    case 'itemSalvageAll': return isId(c.tokenId) && oneOf(c.rarity, ['normal', 'magic', 'rare'] as const) ? { ok: true, command: { type: 'itemSalvageAll', tokenId: c.tokenId, rarity: c.rarity } } : bad('itemSalvageAll');
     case 'itemAugment':
     case 'itemAscend':
     case 'itemActivate':

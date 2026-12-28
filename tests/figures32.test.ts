@@ -21,7 +21,7 @@ describe('moving figures', () => {
   it('every preset builds: skinned, finite, a sensible height, feet on the ground – and moves', () => {
     for (const p of FIGURE_PRESETS) {
       const f = buildLowPoly(lookFromPreset(p, 3), 5);
-      if (p.id === 'skeleton') { expect(f.mover).toBeUndefined(); continue; }
+      if (p.look.body === 'skeleton') { expect(f.mover).toBeUndefined(); continue; }
       expect(f.mover, p.id).toBeTruthy();
       expect(f.height, p.id).toBeGreaterThan(0.9); expect(f.height, p.id).toBeLessThan(3.6);
       let meshes = 0; const box = new THREE.Box3(), v = new THREE.Vector3();
@@ -54,7 +54,7 @@ describe('land and houses', () => {
   it('the border of a path is straight where the hexes are in a row', () => {
     const cells = new Map<HexKey, TerrainCell>();
     for (const h of hexesInRange({ q: 0, r: 0 }, 4)) cells.set(hexKey(h), { top: 1, family: h.r > 0 ? 'earth' : 'grass', color: new THREE.Color(1, 1, 1), kind: h.r > 0 ? 'a' : 'b', rank: h.r > 0 ? 2 : 3 });
-    const t = buildTerrain(cells, 2, () => new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial());
+    const t = buildTerrain(cells, 2, () => new THREE.MeshBasicMaterial(), () => new THREE.MeshBasicMaterial());
     const z = ['0,1', '1,1', '-1,1'].flatMap((k) => t.corners(k as HexKey)).filter((c) => c.z < 1).map((c) => c.z);
     expect(Math.max(...z) - Math.min(...z)).toBeLessThan(1e-6);
     expect([...t.meshes.keys()]).toContain('grass:fringe');

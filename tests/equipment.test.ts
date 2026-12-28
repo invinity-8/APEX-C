@@ -70,17 +70,17 @@ describe('equipment rules (server-authoritative)', () => {
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' });
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'sh', slot: 'off1' });
     const ac = deriveStats(sheet, s.tokens.sinna).ac;
-    expect(ac).toMatchObject({ value: 16, source: 'derived', imported: 16 });
-    expect(ac.steps.map((x) => x.label)).toEqual(['Base 10', 'Armour: Breastplate +4', 'Dexterity does not count with armour', 'Shield (shield)']);
+    expect(ac).toMatchObject({ value: 15, source: 'derived', imported: 16 });
+    expect(ac.steps.map((x) => x.label)).toEqual(['Base 10', 'Armour: Breastplate +3', 'Dexterity does not count with armour', 'Shield (shield)']);
   });
 
   it('armour ignores Dexterity (APEX 3.4); plate is worth more than a breastplate', () => {
     let s = setup();
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' });
     const dex18 = { ...sheet, attributes: sheet.attributes.map((a) => (a.name === 'Dexterity' ? { ...a, value: '18' } : a)) };
-    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(14); // 10 + 4, as much as Dexterity 18 alone
+    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(14); // Dexterity 18 alone beats 10 + 3
     s = run(s, { type: 'setItemEquip', tokenId: 'sinna', itemId: 'bp', rev: 1, equip: ARMOR_PRESETS['Plate armor'] }, GM);
-    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(16); // plate alone, without helmet, gloves and boots
+    expect(deriveStats(dex18, s.tokens.sinna).ac.value).toBe(15); // plate alone, without helmet, gloves and boots
   });
 
   it('weapon sets: only the active set counts; switching never duplicates an item', () => {
@@ -149,7 +149,7 @@ describe('equipment rules (server-authoritative)', () => {
     expect(deriveStats(sheet, s.tokens.sinna).ac).toMatchObject({ value: 10 });
     expect({ mp: s.tokens.sinna.movePoints, inv: s.tokens.sinna.inventory.length }).toEqual(before); // no rest benefits granted
     s = run(s, { type: 'setResting', tokenId: 'sinna', resting: false });
-    expect(deriveStats(sheet, s.tokens.sinna).ac.value).toBe(16);
+    expect(deriveStats(sheet, s.tokens.sinna).ac.value).toBe(15);
     expect(s.tokens.sinna.equipment!.slots).toMatchObject({ chest: 'bp', off1: 'sh' });
   });
 

@@ -63,7 +63,7 @@ export interface ItemRules {
 export const DEFAULT_ITEM_RULES: ItemRules = {
   resistanceCap: 100,
   toHitCap: 2,
-  acCap: 2,
+  acCap: 1,
   saveCap: 2,
   skillCap: 2,
   initiativeCap: 2,
