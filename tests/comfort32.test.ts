@@ -82,3 +82,15 @@ it('downtime counts only for those who are really there', () => {
   const dt = { active: true, campSceneId: 'camp', hideouts: { u: { sceneId: 'hut' } } } as never;
   expect([downtimePlace(dt, 'u', 'hut'), downtimePlace(dt, 'v', 'hut'), downtimePlace(dt, 'u', 'camp'), downtimePlace(dt, 'u', 'battle'), downtimePlace(dt, 'u', null)]).toEqual(['home', 'away', 'camp', 'away', 'away']);
 });
+
+it('every tune fits its bars, stays singable and has five-note chords', async () => {
+  const { TUNES, PLAYLIST, tuneBars, tuneById } = await import('../src/audio/tunes');
+  for (const t of TUNES) {
+    expect([t.id, tuneBars(t)]).toEqual([t.id, t.chords.length]);
+    const notes = t.melody.flatMap((n) => (n[0] === null ? [] : [n[0]]));
+    expect(Math.min(...notes)).toBeGreaterThanOrEqual(57); expect(Math.max(...notes)).toBeLessThanOrEqual(84);
+    for (let i = 1; i < notes.length; i++) expect(Math.abs(notes[i] - notes[i - 1]), `${t.id} ${i}`).toBeLessThanOrEqual(15);
+    for (const c of t.chords.flat()) expect(c).toHaveLength(5);
+  }
+  for (const id of Object.values(PLAYLIST).flat()) expect(tuneById(id)).toBeTruthy();
+});

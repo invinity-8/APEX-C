@@ -7,22 +7,25 @@
  *  - Effects: sword swing, hit, critical hit, miss, bow shot, bite, growl, spells by element (fire roar, frost
  *    tinkle, lightning crackle, thunder boom, radiant bells, necrotic drone, acid bubbles, psychic warble, arcane
  *    shimmer), healing chime, buff shimmer, a soft click for the interface.
- *  - Music: generative pieces that never repeat exactly – Tavern (lute and drum), Battle (war drums and a driving
- *    ostinato), Exploration (pads and a flute), Dungeon (drone and drips) – and a quiet Menu ambience (wind and far
- *    chimes). "Auto" picks Battle while initiative runs, Exploration on the map, the ambience in the menus.
+ *  - Music (APEX 3.2): old folk tunes and a few quiet pieces on lute, harp and flute (tunes.ts, instruments.ts), or the
+ *    person's own music files (kept in this browser). "Auto" changes with the situation: battle, map, menus.
  *  - Settings per browser: effects and music on/off and volume, the track. Browsers only allow sound after a click,
  *    so nothing plays before the first interaction.
  */
 
-export const TRACKS = ['auto', 'tavern', 'battle', 'explore', 'dungeon', 'menu'] as const;
-export type Track = (typeof TRACKS)[number];
+import { makeBand, playRound, type Band } from './instruments';
+import { PLAYLIST, TUNES, tuneById, type Tune } from './tunes';
+
+/** 'auto', a tune of tunes.ts, 'wind' (ambience only) or 'own:<name>' – a music file added on this device. */
+export type Track = string;
 export type Mood = 'battle' | 'explore' | 'menu';
-export const TRACK_LABEL: Record<Track, string> = { auto: '✨ Auto (follows the game)', tavern: '🍺 Tavern', battle: '⚔ Battle', explore: '🌲 Exploration', dungeon: '🕯 Dungeon', menu: '🌬 Menu ambience' };
+export const TRACKS: Array<{ id: Track; label: string }> = [{ id: 'auto', label: '✨ Auto (follows the game)' }, ...TUNES.map((t) => ({ id: t.id, label: `♪ ${t.label}` })), { id: 'wind', label: '🌬 Only wind' }];
 export interface SoundSettings { sfx: boolean; music: boolean; sfxVolume: number; musicVolume: number; track: Track }
 const KEY = 'apex.sound';
 const DEFAULTS: SoundSettings = { sfx: true, music: false, sfxVolume: 0.7, musicVolume: 0.35, track: 'auto' };
 
 let settings: SoundSettings = (() => { try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SoundSettings>) }; } catch { return { ...DEFAULTS }; } })();
+if (['tavern', 'battle', 'explore', 'dungeon', 'menu'].includes(settings.track)) settings = { ...settings, track: 'auto' }; // tracks of older versions
 const listeners = new Set<(s: SoundSettings) => void>();
 export const soundSettings = () => settings;
 export function setSoundSettings(change: Partial<SoundSettings>) {
@@ -176,65 +179,65 @@ export function playFx(f: { kind: string; element: string; ranged?: boolean; lab
   play(f.kind === 'miss' ? 'miss' : f.kind === 'resist' ? 'swing' : 'hit');
 }
 
-// ---------------------------------------------------------------- music
+// ---------------------------------------------------------------- music (APEX 3.2: tunes.ts + instruments.ts)
 let mood: Mood = 'menu';
-let playing: Exclude<Track, 'auto'> | null = null;
+let playing: string | null = null;
 let timer: number | null = null;
-let nextBeat = 0, beat = 0;
-const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
-export function setMusicMood(m: Mood) { if (m !== mood) { mood = m; syncMusic(); } }
-const wanted = (): Exclude<Track, 'auto'> | null => (!settings.music ? null : settings.track !== 'auto' ? settings.track : mood === 'battle' ? 'battle' : mood === 'explore' ? 'explore' : 'menu');
+let band: Band | null = null;
+/** The running piece: everything it plays goes through its own gain, so changing the piece fades instead of cutting. */
+let piece: { gain: GainNode; tune: Tune | null; round: number; start: number; done: number; next: number } | null = null;
+let listAt = 0;
+export function setMusicMood(m: Mood) { if (m !== mood) { mood = m; listAt = 0; syncMusic(); } }
+const wanted = (): string | null => (!settings.music ? null : settings.track !== 'auto' ? settings.track : `auto:${mood}`);
+let ownAudio: { el: HTMLAudioElement; name: string } | null = null;
+
+function stopPiece(fade = 1.2) {
+  if (timer !== null) { clearInterval(timer); timer = null; }
+  if (piece && ctx) { const g = piece.gain; g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, fade / 4); setTimeout(() => g.disconnect(), fade * 1500); }
+  piece = null; band = null;
+  if (ownAudio) { ownAudio.el.pause(); URL.revokeObjectURL(ownAudio.el.src); ownAudio = null; }
+}
 function syncMusic() {
   const w = wanted();
   if (w === playing) return;
-  playing = w;
-  if (timer !== null) { clearInterval(timer); timer = null; }
   const c = audio();
+  stopPiece();
+  playing = w;
   if (!w || !c || !musicBus) return;
-  nextBeat = c.currentTime + 0.1; beat = 0;
-  timer = window.setInterval(schedule, 60);
+  if (w.startsWith('own:')) { void playOwn(w.slice(4)); return; }
+  const gain = c.createGain(); gain.gain.value = 1; gain.connect(musicBus);
+  band = makeBand(c, gain);
+  const id = w.startsWith('auto:') ? PLAYLIST[mood][listAt % PLAYLIST[mood].length] : w;
+  piece = { gain, tune: tuneById(id) ?? null, round: 0, start: c.currentTime + 0.6, done: 0, next: 0 };
+  timer = window.setInterval(schedule, 250);
 }
-const PIECES: Record<Exclude<Track, 'auto'>, { bpm: number; step: (t: number, b: number, o: AudioNode, len: number) => void }> = {
-  // D dorian folk: plucked arpeggios over a drone, a frame drum on 1 and 3
-  tavern: { bpm: 116, step: (t, b, o, len) => {
-    const chords = [[62, 65, 69], [60, 64, 67], [62, 65, 69], [57, 60, 64]];
-    const ch = chords[Math.floor(b / 8) % 4];
-    const n = ch[[0, 1, 2, 1, 0, 2, 1, 2][b % 8]] + (b % 16 > 11 ? 12 : 0);
-    tone(o, t, midi(n), { d: len * 1.6, peak: 0.16 }, 'triangle');
-    if (b % 8 === 0) tone(o, t, midi(ch[0] - 24), { a: 0.02, d: len * 7, peak: 0.1 }, 'triangle');
-    if (b % 4 === 0) tone(o, t, 95, { d: 0.18, peak: 0.35 }, 'sine', 50);
-    if (b % 4 === 2) noise(o, t, { d: 0.06, peak: 0.12 }, 'bandpass', 2500);
-    if (b % 16 === 14 && Math.random() < 0.6) tone(o, t, midi(ch[2] + 12), { a: 0.03, d: len * 3, peak: 0.08 }, 'sine');
-  } },
-  // D minor: taiko on the beat, a driving low ostinato, brass stabs now and then
-  battle: { bpm: 140, step: (t, b, o, len) => {
-    if (b % 4 === 0 || b % 8 === 7) tone(o, t, 80, { d: 0.35, peak: 0.6 }, 'sine', 40);
-    if (b % 2 === 1) noise(o, t, { d: 0.05, peak: 0.1 }, 'highpass', 4000);
-    const bass = [38, 38, 41, 38, 36, 36, 34, 36][Math.floor(b / 4) % 8];
-    tone(o, t, midi(bass + (b % 2 ? 12 : 0)), { d: len * 0.9, peak: 0.14 }, 'sawtooth', undefined, -6);
-    if (b % 32 === 0 || (b % 32 === 24 && Math.random() < 0.7)) [50, 53, 57].forEach((n) => { tone(o, t, midi(n), { a: 0.04, d: len * 5, peak: 0.07 }, 'sawtooth', undefined, 7); tone(o, t, midi(n), { a: 0.04, d: len * 5, peak: 0.07 }, 'sawtooth', undefined, -7); });
-  } },
-  // slow pads, a pentatonic flute
-  explore: { bpm: 72, step: (t, b, o, len) => {
-    const pads = [[50, 57, 62, 66], [48, 55, 60, 64], [45, 52, 57, 60], [47, 54, 59, 62]];
-    if (b % 8 === 0) pads[Math.floor(b / 8) % 4].forEach((n) => tone(o, t, midi(n), { a: len * 2, d: len * 8, peak: 0.05 }, 'sine'));
-    if (Math.random() < 0.45) { const scale = [74, 76, 78, 81, 83, 86]; tone(o, t, midi(scale[Math.floor(Math.random() * scale.length)]), { a: 0.06, d: len * 1.8, peak: 0.07 }, 'sine'); }
-  } },
-  // a low drone, drips and a far bell
-  dungeon: { bpm: 60, step: (t, b, o, len) => {
-    if (b % 16 === 0) [36, 36.2, 43].forEach((n) => tone(o, t, midi(n), { a: len * 4, d: len * 14, peak: 0.07 }, 'sawtooth'));
-    if (Math.random() < 0.18) tone(o, t, 1200 + Math.random() * 900, { d: 0.12, peak: 0.08 }, 'sine', 600);
-    if (b % 32 === 20) tone(o, t, midi(69), { a: 0.01, d: 3, peak: 0.06 }, 'triangle');
-  } },
-  // menu ambience: wind and a far chime
-  menu: { bpm: 50, step: (t, b, o, len) => {
-    if (b % 8 === 0) noise(o, t, { a: len * 3, d: len * 6, peak: 0.08 }, 'bandpass', 500 + Math.random() * 400, 300, 0.6);
-    if (Math.random() < 0.12) [76, 83].forEach((n, i) => tone(o, t + i * 0.12, midi(n), { a: 0.01, d: 2.5, peak: 0.035 }, 'sine'));
-  } },
-};
+/** Writes the next beats ahead of time (a sleeping tab may wake this only once a second). */
 function schedule() {
-  const c = ctx; if (!c || !musicBus || !playing || c.state !== 'running') return;
-  const piece = PIECES[playing];
-  const len = 60 / piece.bpm / 2;
-  while (nextBeat < c.currentTime + 0.25) { piece.step(nextBeat, beat, musicBus, len); nextBeat += len; beat++; }
+  const c = ctx; if (!c || !band || !piece || c.state !== 'running') return;
+  if (!piece.tune) { if (c.currentTime > piece.next) { piece.next = c.currentTime + 6 + Math.random() * 5; noise(piece.gain, c.currentTime, { a: 3, d: 5, peak: 0.05 }, 'bandpass', 420 + Math.random() * 300, 280, 0.6); } return; }
+  const { tune } = piece, beat = 60 / tune.bpm, beats = tune.chords.length * tune.bar;
+  if (piece.start < c.currentTime - 2) { piece.start = c.currentTime + 0.3 - piece.done * beat; } // the computer slept: go on from here
+  const until = Math.min(beats, Math.ceil((c.currentTime + 1.6 - piece.start) / beat));
+  if (until > piece.done) { playRound(band, tune, piece.round, piece.start, { from: piece.done, to: until }); piece.done = until; }
+  if (piece.done >= beats && c.currentTime > piece.start + (beats + tune.rest * tune.bar) * beat - 1.2) {
+    piece.start += (beats + tune.rest * tune.bar) * beat; piece.done = 0; piece.round++;
+    // Auto goes on to the next tune after two rounds
+    if (playing?.startsWith('auto:') && piece.round % 2 === 0) { const list = PLAYLIST[mood]; piece.tune = tuneById(list[++listAt % list.length]) ?? piece.tune; }
+  }
+}
+
+// ---- own music files: kept in this browser only (IndexedDB), never sent anywhere
+const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('apex-music', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const ask = async <T,>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => { const d = await db(); return new Promise<T>((ok, no) => { const r = f(d.transaction('files', mode).objectStore('files')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
+export const ownMusic = async (): Promise<string[]> => { try { return ((await ask('readonly', (s) => s.getAllKeys())) as string[]).map(String); } catch { return []; } };
+export const addOwnMusic = (file: File) => ask('readwrite', (s) => s.put(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60)));
+export const removeOwnMusic = (name: string) => ask('readwrite', (s) => s.delete(name));
+async function playOwn(name: string) {
+  try {
+    const file = (await ask('readonly', (s) => s.get(name))) as Blob | undefined;
+    if (!file || playing !== `own:${name}` || !ctx || !musicBus) return;
+    const el = new Audio(URL.createObjectURL(file)); el.loop = true;
+    ctx.createMediaElementSource(el).connect(musicBus);
+    ownAudio = { el, name }; await el.play();
+  } catch { /* the browser cannot play this file */ }
 }
