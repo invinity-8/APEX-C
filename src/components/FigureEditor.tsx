@@ -8,6 +8,7 @@ import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import {
   BODY_TYPES_3D, SHAPE_KEYS, SHAPE_LABELS, CLOTH_COLOURS, COLOUR_LABELS, DEFAULT_LOOK, EYE_COLOURS, FIGURE_PARTS, FIGURE_PRESETS, HAIR_COLOURS, lookFromPreset, METAL_COLOURS, PART_LABELS, partLabel, randomLook, SKIN_TONES,
   type FigureColourKey, type FigureLook, type FigurePartKey, type FigurePreset,
+  FACES, faceOf,
 } from '../game/figure';
 
 const FigurePreview = lazy(() => import('./FigurePreview'));
@@ -85,6 +86,12 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
             {tab === 'body' && (
               // APEX 2.12 – fine proportions on top of the build
               <div className="space-y-1 rounded-md border border-ink-700 bg-ink-900/60 p-2" data-testid="figure-shape">
+              <div className="flex items-center gap-1.5 rounded-md border border-ink-700 bg-ink-900/60 p-2 text-xs" data-testid="figure-face" title="The fine differences between two people: width of the head, eyes, nose, jaw, mouth">
+                <span className="label flex-1">Face {faceOf(look)} of {FACES}</span>
+                <button type="button" className="btn btn-ghost px-2 py-0.5" aria-label="Previous face" onClick={() => setLook((l) => ({ ...l, faceNo: ((faceOf(l) + FACES - 2) % FACES) + 1 }))}>◀</button>
+                <button type="button" className="btn btn-ghost px-2 py-0.5" aria-label="Next face" onClick={() => setLook((l) => ({ ...l, faceNo: (faceOf(l) % FACES) + 1 }))}>▶</button>
+                <button type="button" className="btn btn-ghost px-2 py-0.5" aria-label="Random face" onClick={() => setLook((l) => ({ ...l, faceNo: 1 + Math.floor(Math.random() * FACES) }))}>🎲</button>
+              </div>
                 <div className="flex items-center justify-between"><span className="label">Proportions</span>{look.shape && <button type="button" className="text-[10px] text-marble-400 hover:text-gold-200" onClick={() => setLook((l) => { const { shape: _s, ...rest } = l; return rest as FigureLook; })}>Reset</button>}</div>
                 {SHAPE_KEYS.map((k) => (
                   <label key={k} className="grid grid-cols-[6.5rem_1fr_2.2rem] items-center gap-2">

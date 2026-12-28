@@ -7,6 +7,9 @@ import * as THREE from 'three';
 import { hexKey, neighbors, parseKey, type HexKey } from '../../game/hex';
 import { beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
 import { masonry } from './propMats';
+import { propsReady } from './kitProps';
+import { barsRun, cellDoor, opening, railingRun, wallKind, woodRun } from './walls33';
+import { OPENINGS } from '../../campaign/tiles33';
 import { LEVEL, std } from './world3d';
 
 const APOTHEM = Math.sqrt(3) / 2;
@@ -23,18 +26,26 @@ function stoneBlock(len: number, h: number, depth: number, u0 = 0): THREE.Buffer
   }
   return g;
 }
+/** Where three walls stand in a triangle, one of their three connections is left out: the least straight one. */
+export function lean(look: Look, k: HexKey): number[] {
+  const at = (h: HexKey) => linksOf(look, h).links, mine = at(k), ns = neighbors(parseKey(k)).map(hexKey);
+  const score = (a: HexKey, d: number, b: HexKey) => (at(a).includes((d + 3) % 6) ? 1 : 0) + (at(b).includes(d) ? 1 : 0), name = (a: HexKey, b: HexKey) => (a < b ? a + b : b + a);
+  return mine.filter((d) => [1, 5].every((o) => { const e = (d + o) % 6; if (!mine.includes(e)) return true; const A = ns[d], B = ns[e], third = o === 1 ? (d + 2) % 6 : (d + 4) % 6; if (!at(A).includes(third)) return true; const s = score(k, d, A), l: Array<[number, string]> = [[score(k, e, B), name(k, B)], [score(A, third, B), name(A, B)]]; return !(l.every(([x, n]) => s < x || (s === x && name(k, A) < n))); }));
+}
 const WALL_T = 0.78;
 /**
  * APEX 3.1 – a stone wall that runs straight from hex to hex instead of filling the whole hex like a block. Only where
  * the wall is one hex thick; solid masses (three walls that touch each other) stay blocks. null = draw the block.
  */
 export function isThinWall(id: string, look: Look, k: HexKey): boolean {
+  if (id === 'timberwall' || id === 'logwall' || OPENINGS.includes(id)) return true;
   if (id !== 'wall') return false;
+  // a mass of wall (three neighbours in a row) stays a block; crossings and corners are walls that meet
   const { links } = linksOf(look, k);
-  return !links.some((d) => links.includes((d + 1) % 6));
+  return !links.some((d) => links.includes((d + 1) % 6) && links.includes((d + 2) % 6));
 }
 function wallRun(look: Look, k: HexKey, rnd: Rnd): THREE.Object3D {
-  const { links } = linksOf(look, k);
+  const links = lean(look, k);
   const g = new THREE.Group(), rock = masonry(), cope = std(0xb3a993, { roughness: 1 }), dark = std(0x8d8372, { roughness: 1 });
   for (const d of links) {
     const arm = new THREE.Group(); arm.rotation.y = -dirAngle(d); g.add(arm);
@@ -79,6 +90,11 @@ function arch(): THREE.BufferGeometry {
 
 /** The joined version of a tile's prop, already turned the right way; null = the tile stands alone (use the plain prop). */
 export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
+  if (id === 'timberwall' || id === 'logwall') return woodRun(id, lean(look, k), rnd);
+  if (id === 'bars') return barsRun(look, k);
+  if (id === 'railing') return railingRun(look, k);
+  if (id === 'celldoor') { const g = cellDoor(); g.rotation.y = -(linksOf(look, k).angle ?? 0); return g; }
+  if (OPENINGS.includes(id) && propsReady()) { const g = opening(id, wallKind(look, k), rnd); g.rotation.y = -(linksOf(look, k).angle ?? 0); return g; }
   if (isThinWall(id, look, k)) return wallRun(look, k, rnd);
   // a canal has one kerb along its banks, not one round every hex
   if (id === 'canalwater') {
@@ -127,7 +143,7 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
 
 /** Small things that make edges look grown instead of cut: ivy, flowers, stones (medium quality and up). */
 export function edgeDetails(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
-  if (isThinWall(id, look, k)) return null; // drawn with the wall itself
+  if (isThinWall(id, look, k) && id !== 'door') return null; // drawn with the wall itself
   if (id === 'wall') {
     const g = new THREE.Group();
     // a low coping towards open ground, ivy where it stands in the green

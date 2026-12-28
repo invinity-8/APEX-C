@@ -85,10 +85,8 @@ export function SceneMapEditor({ scene, onSaved }: { scene: SceneDefinition; onS
   const hexCategory = scene.category === 'battle' || scene.category === 'region';
   const saveBar = <div className="journal-toolbar"><button className="btn btn-ghost" disabled={!dirty || busy} onClick={() => void save()}>Save draft</button><button className="btn btn-gold" disabled={busy} onClick={() => void save(true)}>Publish definition</button></div>;
   if (map.hex) return <section className="scene-editor scene-editor-full" aria-label="Map editor">
-    <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setMessage} history={history} />
-    {message && <p role="status">{message}</p>}
-    <p className="text-xs text-marble-400">{dirty ? 'Unsaved changes.' : 'Saved definition.'} Players only see the published version.</p>
-    {saveBar}
+    <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setMessage} history={history} actions={<><span className="editor-state" title="Players only see the published version.">{dirty ? '● Unsaved changes' : '✓ Saved'}</span>{saveBar}</>} />
+    {message && <p role="status" className="editor-message">{message}</p>}
   </section>;
   return <section className="scene-editor scene-editor-full" aria-label="Map editor">
     {hexCategory && <div role="note" className="scene-legacy-banner">

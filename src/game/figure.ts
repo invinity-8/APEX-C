@@ -50,7 +50,12 @@ export type ShapeKey = (typeof SHAPE_KEYS)[number];
 export type FigureShape = Partial<Record<ShapeKey, number>>;
 export const SHAPE_LABELS: Record<ShapeKey, string> = { height: 'Height', legs: 'Leg length', shoulders: 'Shoulders', head: 'Head size', mass: 'Bulk' };
 
-export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape };
+export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape; /** APEX 3.3 – which face (1–60): the fine differences between two people. */ faceNo?: number; /** APEX 3.3 – an animal's head on the shoulders (werewolves, gnolls …). */ beast?: BeastHead };
+export const BEAST_HEADS = ['wolf', 'hyena', 'rat', 'boar', 'tiger', 'bear', 'bull', 'goat', 'lizard', 'stag'] as const;
+export type BeastHead = (typeof BEAST_HEADS)[number];
+export const FACES = 60;
+/** The face of a figure: the chosen one, else one that follows from its colours and head. */
+export const faceOf = (l: FigureLook) => l.faceNo ?? (hashText(`${l.skin}${l.hairColor}${l.eyeColor}${l.body}${l.sex}${l.head}`) % FACES) + 1;
 
 /** Colour palettes offered in the editor (any #rrggbb is valid). */
 export const SKIN_TONES = ['#f6d7b8', '#eebf94', '#d9a06e', '#b97b4c', '#8d5a36', '#5e3b23', '#3e2716', '#9fb37a', '#6f8f4e', '#4f6b3a', '#b9585a', '#8e3b44', '#7d8fa3', '#c9c1b0', '#a0b8a8', '#d8c48a'];
@@ -94,6 +99,8 @@ export function parseLook(v: unknown): FigureLook | null {
     }
     if (Object.keys(sh).length) out.shape = sh;
   }
+  if (o.faceNo !== undefined) { if (!Number.isInteger(o.faceNo) || (o.faceNo as number) < 1 || (o.faceNo as number) > FACES) return null; out.faceNo = o.faceNo; }
+  if (o.beast !== undefined) { if (!(BEAST_HEADS as readonly unknown[]).includes(o.beast)) return null; out.beast = o.beast; }
   return out as FigureLook;
 }
 
@@ -148,6 +155,13 @@ export const FIGURE_PRESETS: FigurePreset[] = [
   { id: 'noble', label: 'Noble', group: 'npc', female: { hair: 'halfup', torso: 'dress', legs: 'skirt', extra: 'necklace', face: 'beautymark' }, match: /noble|lord|lady|duke|baron/i, look: { torso: 'coat', hat: 'circlet', main: 'sword', off: 'none', cloak: 'mantle', primary: '#7a1f1f', secondary: '#d8b25a', extra: 'monocle', beard: 'moustache' } },
   { id: 'smith', label: 'Blacksmith', group: 'npc', female: { hair: 'ponytail', build: 'muscular' }, match: /smith|forge/i, look: { build: 'broad', torso: 'apron', main: 'hammer', off: 'none', primary: '#3a2a1a', secondary: '#6b4a2b', hair: 'buzz', beard: 'full', shoulders: 'none' } },
   // monsters (humanoid ones the kit can show)
+  // APEX 3.3 – half beast: the head of an animal, fur, torn clothes
+  { id: 'werewolf', label: 'Werewolf', group: 'monster', match: /werewol|werwolf|lycanthrop/i, look: { build: 'muscular', beast: 'wolf', skin: '#5d5247', torso: 'bare', legs: 'rags', boots: 'bare', main: 'none', hair: 'none', primary: '#4a3a2a' }, colours: { skin: ['#5d5247', '#3a3430', '#7a6a55', '#8a8478'] } },
+  { id: 'wererat', label: 'Wererat', group: 'monster', match: /wererat|werratte/i, look: { build: 'slim', beast: 'rat', skin: '#5b5049', torso: 'rags', legs: 'rags', boots: 'bare', main: 'dagger', hair: 'none', primary: '#4a4038' } },
+  { id: 'wereboar', label: 'Wereboar', group: 'monster', match: /wereboar|wereber|wereeber/i, look: { build: 'broad', beast: 'boar', skin: '#4b392c', torso: 'furs', legs: 'rags', boots: 'bare', main: 'club', hair: 'none', primary: '#5a4a3a' } },
+  { id: 'weretiger', label: 'Weretiger', group: 'monster', match: /weretiger|wertiger|tabaxi/i, look: { build: 'muscular', beast: 'tiger', skin: '#c9762c', torso: 'bare', legs: 'rags', boots: 'bare', main: 'none', hair: 'none', primary: '#5a3a2a' } },
+  { id: 'werebear', label: 'Werebear', group: 'monster', match: /werebear|werbär/i, look: { build: 'broad', beast: 'bear', skin: '#5c3d26', torso: 'furs', legs: 'rags', boots: 'bare', main: 'greataxe', hair: 'none', primary: '#5a4a3a' } },
+  { id: 'gnoll', label: 'Gnoll', group: 'monster', match: /gnoll/i, look: { build: 'slim', beast: 'hyena', skin: '#a88f64', torso: 'leather', shoulders: 'fur', legs: 'rags', boots: 'bare', main: 'spear', hair: 'none', primary: '#6a4a2a' }, vary: { main: ['spear', 'bow', 'axe'] } },
   { id: 'orc', label: 'Orc warrior', group: 'monster', match: /orc/i, look: { body: 'orc', build: 'broad', skin: '#6f8f4e', torso: 'furs', shoulders: 'spiked', main: 'greataxe', off: 'none', mouth: 'tusks', hair: 'mohawk', hairColor: '#1d1612', primary: '#3a2a1a', secondary: '#7a1f1f', extra: 'warpaint', ears: 'pointed', eyes: 'angry' }, vary: { main: ['greataxe', 'axe', 'spear', 'club', 'warhammer'], off: ['none', 'roundshield', 'none'], hair: ['mohawk', 'topknot', 'none', 'wild'], torso: ['furs', 'leather', 'bare', 'studded'] }, colours: { skin: ['#6f8f4e', '#4f6b3a', '#7d8f6a', '#5a7a4a', '#8a9a6a'] } },
   { id: 'goblin', label: 'Goblin', group: 'monster', match: /goblin|kobold|hobgoblin/i, look: { body: 'goblin', skin: '#9fb37a', ears: 'big', torso: 'rags', legs: 'shorts', boots: 'bare', main: 'scimitar', off: 'buckler', mouth: 'fangs', hair: 'none', primary: '#6b4a2b', secondary: '#5c7a2a', eyes: 'wide', eyeColor: '#d8b25a' }, vary: { main: ['scimitar', 'dagger', 'spear', 'bow', 'club'], off: ['buckler', 'none', 'none', 'torch'], hat: ['none', 'skullcap', 'helmet', 'none'] }, colours: { skin: ['#9fb37a', '#6f8f4e', '#a0b8a8', '#b9a06a'] } },
   { id: 'skeleton', label: 'Skeleton', group: 'monster', female: { hair: 'long', hairColor: '#8a8a8a' }, match: /skeleton/i, look: { body: 'skeleton', skin: '#e8e2cc', torso: 'bare', legs: 'rags', boots: 'bare', hair: 'none', main: 'sword', off: 'roundshield', eyes: 'glowing', eyeColor: '#7fd6ff', mouth: 'fangs', nose: 'none', ears: 'none', brows: 'none' }, vary: { main: ['sword', 'spear', 'axe', 'bow', 'mace'], off: ['roundshield', 'none', 'buckler'], hat: ['none', 'helmet', 'none'] } },
@@ -227,7 +241,7 @@ export const BODY_TYPES_3D: Array<{ id: string; label: string; sex: FigureLook['
 export function autoLook(nameAndType: string, seed: string, colour?: string, sex?: FigureSex): FigureLook | null {
   const preset = FIGURE_PRESETS.find((p) => p.match?.test(nameAndType));
   if (!preset) return null;
-  const look = lookFromPreset(preset, hashText(seed), sex);
+  const look: FigureLook = { ...lookFromPreset(preset, hashText(seed), sex), faceNo: (hashText(`${seed}|face`) % FACES) + 1 };
   return colour && HEX.test(colour) && preset.group === 'npc' && !preset.colours?.primary ? { ...look, secondary: colour.toLowerCase() } : look;
 }
 

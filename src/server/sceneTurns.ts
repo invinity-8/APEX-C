@@ -35,18 +35,22 @@ import { abilityMods } from '../game/equipment.js';
 import type { CharacterSheet } from '../game/sheet.js';
 import { addEnemy, enemyCarriesLight, setEnemyLight, setEnemySex, torchesOf, enemiesOf, npcAttacks, npcReach, logCombat, parseBonus, parseDamage, parseRangeFt, resolveAttack, setCarriedLight, updateEnemy, grantEnemyTempHp } from '../game/sceneCombat.js';
 import { activeEncounter } from '../game/sceneTurns.js';
-import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup } from '../campaign/hexScene.js';
+import type { PathCheck } from '../campaign/climbing.js';
+import { climbFt } from '../campaign/climbing.js';
+import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene.js';
 import { continuePcMove, placePc } from './sceneMotion.js';
+import { afterMove, afterStrike, alertOf, alertRequest, listen, tense } from './alertness.js';
+import { NEAR_LABEL, TEMPERS, nearness, type Heard } from '../game/alertness.js';
 import { consumeReady, prepareReady, readyOffer, readyOnAttack, readyOnMove, releaseReady } from './readyAction.js';
 import type { ReadiedAction } from '../game/ready.js';
 import { lineOfSight, sightRules } from '../campaign/hexVision.js';
-import { distance, hexKey } from '../game/hex.js';
+import { distance, hexKey, type Axial } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
 import { battleFeatures, inspirationDie, rageDamage, spendUse } from '../game/classFeatures.js';
 import { findBeast } from '../game/beastCatalog.js';
 import { elementOf, pushFx, type SceneFx } from '../game/sceneFx.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
-import { allGroups, groupTemplates, spotsAround } from '../game/groups.js';
+import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiStep } from '../game/enemyAi.js';
 import { sceneTone } from '../game/individual.js';
 import { offerFor } from '../game/reactionPrefs.js';
@@ -133,13 +137,13 @@ export async function hazardHarm(user: AuthUser, repo: Repo, sceneId: string, wh
  * APEX 2.6 – rolls the Athletics checks a path needs (climbing a cliff, jumping a hazard), in order. Returns where the
  * move ends when one fails (`stop`: index into [start, ...steps]; `fell`: the hazard tile it landed in) and the log.
  */
-export function rollPathChecks(checks: Array<{ at: number; kind: 'climb' | 'jump'; dc: number; ft: number; tile?: string }>, bonus: number, name: string, limit = Infinity): { stop: number | null; fell?: string; lines: string[] } {
+export function rollPathChecks(checks: PathCheck[], bonus: number, name: string, limit = Infinity): { stop: number | null; fell?: string; /** APEX 3.3 – slipped while climbing: feet of the fall */ slip?: number; lines: string[] } {
   const lines: string[] = [];
   for (const c of checks) {
     if (c.at >= limit) break;
-    const d = die(20), total = d + bonus, ok = total >= c.dc;
-    lines.push(`${name} ${c.kind === 'climb' ? `climbs ${c.ft} ft` : `jumps ${c.ft} ft`}: Athletics d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total} vs DC ${c.dc} – ${ok ? 'success' : 'fails'}.`);
-    if (!ok) return c.kind === 'climb' ? { stop: c.at, lines } : { stop: c.at + 1, fell: c.tile, lines };
+    const d = die(20), total = d + bonus, ok = total >= c.dc, slip = c.kind === 'climb' && total <= c.dc - 5;
+    lines.push(`${name} ${c.kind === 'climb' ? `climbs ${c.ft} ft` : c.kind === 'jump' ? `jumps ${c.ft} ft` : `vaults over the ${(c.label ?? 'obstacle').toLowerCase()}`}: Athletics d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total} vs DC ${c.dc} – ${ok ? 'success' : slip ? 'slips and falls' : 'fails'}.`);
+    if (!ok) return c.kind === 'jump' ? { stop: c.at + 1, fell: c.tile, lines } : { stop: c.at, ...(slip ? { slip: c.ft } : {}), lines };
   }
   return { stop: null, lines };
 }
@@ -161,15 +165,17 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   const seed = Number.isSafeInteger(v.seed) ? (v.seed as number) : 1;
   const blocks = bestiary(ctx.state);
   // APEX 2.1 – spawn the enemy group of one spawn marker (or of all markers) on the free hexes around it
-  if (v.op === 'spawnGroup' || v.op === 'spawnAll') {
-    const markers = map.nodes.filter((n) => n.kind === 'enemies' && n.group && (v.op === 'spawnAll' || n.id === v.nodeId));
+  // APEX 3.3 – 'placeGroup': a group from the Enemy Library straight onto the live map
+  const direct = v.op === 'placeGroup' && typeof v.groupId === 'string' && typeof v.x === 'number' && typeof v.y === 'number' ? [{ group: v.groupId, x: v.x, y: v.y, label: allGroups(ctx.state.enemyGroups).find((g) => g.id === v.groupId)?.name ?? 'Group', count: 1 }] : null;
+  if (v.op === 'spawnGroup' || v.op === 'spawnAll' || direct) {
+    const markers = direct ?? map.nodes.filter((n) => n.kind === 'enemies' && n.group && (v.op === 'spawnAll' || n.id === v.nodeId));
     if (!markers.length) return { status: 404, body: { error: 'No enemy spawn marker on the published map.' } };
     const groups = allGroups(ctx.state.enemyGroups);
     const pcs = await ctx.pcs!(scene.id, map);
     const occupied = new Set([...pcs.map((p) => hexKeyAt(map, p)), ...enemiesOf(ctx.state, scene.id).filter((e) => !e.defeated).map((e) => hexKeyAt(map, e))]);
     const plan: Array<{ templateId: string; at: { x: number; y: number } }> = [];
     for (const m of markers) {
-      const gr = groups.find((x) => x.id === m.group);
+      const gr = groups.find((x) => x.id === m.group) ?? singleGroup(m.group!, blocks, m.count ?? 1);
       if (!gr) continue;
       const ids = groupTemplates(gr).filter((id) => !!statBlock(ctx.state!, id));
       const spots = spotsAround(map, m, ids.length, occupied);
@@ -181,7 +187,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const names: string[] = [];
       for (const item of plan) {
         const newId = `en-${crypto.randomUUID().slice(0, 8)}`;
-        const r = addEnemy(st, scene.id, newId, item.templateId, item.at, undefined, d20(), 'enemy', sceneTone(map.palette));
+        const r = addEnemy(st, scene.id, newId, item.templateId, item.at, undefined, d20(), direct && v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette));
         if (!r.ok) return r;
         st = r.state;
         names.push(enemiesOf(st, scene.id).find((x) => x.id === newId)!.name);
@@ -384,11 +390,63 @@ export async function placeArrivals(user: AuthUser, repo: Repo, sceneId: string)
   return crowded ? 'The arrival area is full – some characters share the spawn hex. Place them by hand.' : undefined;
 }
 
+/** Everybody on the battle map rolls: characters, enemies and allies. `surprised` ones lose their first turn (APEX 3.3). */
+export async function beginInitiative(user: AuthUser, repo: Repo, scene: Scene, how: { text?: string; surprised?: string[]; opened?: string } = {}): Promise<SceneResult> {
+  const sceneId = scene.id;
+  if (scene.category !== 'battle') return { status: 400, body: { error: 'Initiative runs on battle maps.' } };
+  const entries = await rollFor(user, repo, sceneId);
+  if (!entries.length) return { status: 409, body: { error: 'No characters are assigned to this battle map.' } };
+  const encounterId = crypto.randomUUID();
+  const enemyRolls = new Map<string, number>();
+  return mutate(user, repo, (s) => {
+    const fresh = s.sceneEncounters?.[sceneId]?.status !== 'active';
+    if (!fresh && how.text) return { ok: true, state: s }; // somebody else started it a moment ago
+    const r = joinInitiative(s, sceneId, encounterId, entries);
+    if (!r.ok) return r;
+    // Living enemies on the map roll as well.
+    const st = r.state === s ? structuredClone(s) : r.state;
+    // APEX 2.9: a new fight starts with fresh nerves; APEX 3.3: and nobody listens for steps any more
+    if (fresh) { for (const enemy of enemiesOf(st, sceneId)) { delete enemy.morale; delete enemy.calm; } if (st.sceneAlert?.[sceneId]) st.sceneAlert = { ...st.sceneAlert, [sceneId]: st.sceneAlert[sceneId].off ? { off: true } : {} }; }
+    const e = st.sceneEncounters?.[sceneId];
+    if (e?.status === 'active') {
+      for (const enemy of enemiesOf(st, sceneId).filter((x) => !x.defeated && !e.participants.some((p) => p.id === `npc-${x.id}`))) {
+        if (!enemyRolls.has(enemy.id)) enemyRolls.set(enemy.id, d20());
+        const activeId = e.participants[e.turnIndex]?.id;
+        e.participants = orderParticipants([...e.participants, { id: `npc-${enemy.id}`, name: enemy.name, initiative: enemyRolls.get(enemy.id)! + enemy.init, bonus: enemy.init, visible: true }]);
+        e.turnIndex = Math.max(0, e.participants.findIndex((p) => p.id === activeId));
+      }
+      if (fresh) {
+        // a fight that starts now starts with the highest roll, not with the first character
+        e.turnIndex = 0;
+        if (how.opened) e.opened = how.opened;
+        const names: string[] = [];
+        for (const id of how.surprised ?? []) { const p = e.participants.find((x) => x.id === id); if (!p) continue; names.push(p.name); addEffect(st, sceneId, id, { id: `fx-${crypto.randomUUID().slice(0, 8)}`, name: 'Surprised', key: 'surprised', mods: { incapacitated: true, speedZero: true }, note: 'Cannot move, act or react until its first turn is over.' }); }
+        if (how.text) logCombat(st, sceneId, `⚔ ${how.text}${names.length ? ` Surprised: ${names.join(', ')}.` : ''}`);
+      }
+    }
+    return { ok: true, state: st, message: how.text ?? r.message ?? 'Initiative rolled.' };
+  });
+}
+/** APEX 3.3 – a fight breaks out by itself. Returns the text for the one who caused it. */
+export async function startFight(user: AuthUser, repo: Repo, scene: Scene, how: { text: string; surprised?: string[]; opened?: string }): Promise<string> {
+  const r = await beginInitiative(user, repo, scene, how);
+  return r.status === 200 && (r.body as { message?: string }).message ? `⚔ ${how.text}` : '';
+}
+
 /** Called after a successful transfer to a battle map. Returns a short status line. */
 export async function initiativeForArrivals(user: AuthUser, repo: Repo, sceneId: string, userIds: string[]): Promise<string | undefined> {
+  if (!userIds.length) return undefined;
+  const now = (await repo.loadState(user.campaignId))?.state;
+  if (now && !activeEncounter(now, sceneId)) {
+    // APEX 3.3: nobody fights yet – free movement until an enemy notices the party (or the GM starts initiative)
+    const scene = await repo.sceneRuntime!.scene(user.campaignId, sceneId), map = scene && parseMap(scene.published_metadata);
+    if (!scene || !map?.hex || !tense(now, sceneId)) return undefined;
+    const ctx = await sceneContext(repo, user.campaignId, now), here = await ctx.pcs!(sceneId, map);
+    for (const p of here) { const text = await afterMove(user, repo, scene, map, { kind: 'pc', id: p.tokenId }, [hexAt(map, p)]); if (text) return text; }
+    return undefined;
+  }
   const entries = await rollFor(user, repo, sceneId, userIds);
   if (!entries.length) return undefined;
-  if (!userIds.length) return undefined;
   const encounterId = crypto.randomUUID();
   const r = await mutate(user, repo, (s) => joinInitiative(s, sceneId, encounterId, entries));
   return r.status === 200 ? ((r.body as { message?: string }).message ?? undefined) : undefined;
@@ -596,32 +654,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
       return { ok: true, state: st, message: text };
     });
   }
-  if (v.action === 'startInitiative') {
-    if (scene.category !== 'battle') return { status: 400, body: { error: 'Initiative runs on battle maps.' } };
-    const entries = await rollFor(user, repo, sceneId);
-    if (!entries.length) return { status: 409, body: { error: 'No characters are assigned to this battle map.' } };
-    const encounterId = crypto.randomUUID();
-    const enemyRolls = new Map<string, number>();
-    return mutate(user, repo, (s) => {
-      const fresh = s.sceneEncounters?.[sceneId]?.status !== 'active';
-      const r = joinInitiative(s, sceneId, encounterId, entries);
-      if (!r.ok) return r;
-      // Living enemies on the map roll as well.
-      const st = r.state === s ? structuredClone(s) : r.state;
-      // APEX 2.9: a new fight starts with fresh nerves
-      if (fresh) for (const enemy of enemiesOf(st, sceneId)) delete enemy.morale;
-      const e = st.sceneEncounters?.[sceneId];
-      if (e?.status === 'active') {
-        for (const enemy of enemiesOf(st, sceneId).filter((x) => !x.defeated && !e.participants.some((p) => p.id === `npc-${x.id}`))) {
-          if (!enemyRolls.has(enemy.id)) enemyRolls.set(enemy.id, d20());
-          const activeId = e.participants[e.turnIndex]?.id;
-          e.participants = orderParticipants([...e.participants, { id: `npc-${enemy.id}`, name: enemy.name, initiative: enemyRolls.get(enemy.id)! + enemy.init, bonus: enemy.init, visible: true }]);
-          e.turnIndex = Math.max(0, e.participants.findIndex((p) => p.id === activeId));
-        }
-      }
-      return { ok: true, state: st, message: r.message ?? 'Initiative rolled.' };
-    });
-  }
+  if (v.action === 'startInitiative') return beginInitiative(user, repo, scene);
+  if (v.action === 'alert') return alertRequest(user, repo, sceneId, v, TEMPERS);
   if (v.action === 'endInitiative') return mutate(user, repo, (s) => endInitiative(s, sceneId));
   if (v.action === 'clock') {
     if (!Number.isSafeInteger(v.expectedVersion)) return { status: 400, body: { error: 'Invalid version.' } };
@@ -687,9 +721,15 @@ export async function battleFigures(ctx: Ctx, sceneId: string, map: SceneMap): P
  * Altitude for a move (APEX 1.9): the requested altitude above the destination's ground (or the current one), the
  * movement mode (flying while in the air or taking off, climbing with a climb speed) and the vertical feet it costs.
  */
-export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: { x: number; y: number }, current: number, wanted: number | undefined, speeds: { fly: number; climb: number }): { from: number; to: number; verticalFt: number; mode: { fly?: boolean; climb?: boolean; athletics?: boolean }; verb: string } | string {
-  const target = Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round((typeof wanted === 'number' && Number.isFinite(wanted) ? wanted : speeds.fly ? current : 0) / 5) * 5));
-  if (target > 0 && !speeds.fly) return 'cannot fly (no flying speed).';
+export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: { x: number; y: number }, current: number, wanted: number | undefined, speeds: { fly: number; climb: number }): { from: number; to: number; verticalFt: number; mode: MoveMode; verb: string } | string {
+  const asked = Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round((typeof wanted === 'number' && Number.isFinite(wanted) ? wanted : speeds.fly ? current : 0) / 5) * 5));
+  // APEX 3.3 – without wings up a tree, a wall or a roof, at most to its top; every foot costs one more (none with a climbing speed)
+  if (!speeds.fly && (asked > 0 || current > 0)) {
+    const goal = hexKeyAt(map, to), top = climbFt(tileLookup(map)(goal)?.id), target = Math.min(asked, top), here = goal === hexKeyAt(map, from), feet = here ? Math.abs(target - current) : target + current;
+    if (asked > 0 && !top) return 'cannot fly (no flying speed), and there is nothing to climb there.';
+    return { from: current, to: target, verticalFt: feet * (speeds.climb ? 1 : 2), mode: { athletics: true, ...(target ? { into: goal, ...(here && target <= current ? {} : { rise: target }) } : {}), ...(speeds.climb ? { climb: true } : {}) }, verb: target ? 'climbs up' : 'climbs down' };
+  }
+  const target = asked;
   const flying = speeds.fly > 0 && (current > 0 || target > 0);
   const ground = groundFt(map);
   const verticalFt = flying ? Math.abs(ground(to) + target - (ground(from) + current)) : 0;
@@ -947,7 +987,8 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     const row = await repo.loadSheet(user.campaignId, attacker.tokenId);
     await repo.saveSheet(user.campaignId, attacker.tokenId, spendSlot(sheet, extras.smiteSlot), row?.version ?? 0, user.id);
   }
-  return mutate(user, repo, (s) => {
+  const calm = !asReaction && !activeEncounter(ctx.state, scene.id), wasHidden = !!hiddenOf(ctx.state, scene.id, actorOf(attacker));
+  const done = await mutate(user, repo, (s) => {
     const st = r.apply(s);
     const err = useEconomy(st.sceneEncounters?.[scene.id]?.status === 'active' ? st.sceneEncounters[scene.id] : null, actorOf(attacker), econ, { gm: user.role === 'gm', attacksAllowed: allowed, haste: econ === 'attack' && hasted(st, scene.id, actorOf(attacker)) });
     if (err) return { ok: false, error: err };
@@ -982,9 +1023,17 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     if (st.sceneEncounters?.[scene.id]) st.sceneEncounters[scene.id].version++;
     return { ok: true, state: st, message: r.text + thrown };
   });
+  return calm ? opening(user, repo, scene, map, attacker, wasHidden, done) : done;
 }
 
 export type Scene = NonNullable<Awaited<ReturnType<NonNullable<Repo['sceneRuntime']>['scene']>>>;
+
+/** APEX 3.3 – a blow outside initiative starts the fight. */
+async function opening(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, who: Side, wasHidden: boolean, done: SceneResult): Promise<SceneResult> {
+  if (done.status !== 200 || scene.category !== 'battle') return done;
+  const text = await afterStrike(user, repo, scene, map, who.kind === 'pc' ? { kind: 'pc', id: who.tokenId } : { kind: 'npc', id: who.id }, wasHidden);
+  return text ? { ...done, body: { ...(done.body as object), message: `${(done.body as { message?: string }).message ?? ''} ${text}`.trim() } } : done;
+}
 
 /** Old request shape: a character attacks an enemy. */
 async function attackRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
@@ -1022,7 +1071,7 @@ async function standardRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   if (!STANDARD_ACTIONS.some((a) => a.id === v.act)) return { status: 400, body: { error: 'Unknown action.' } };
   if (v.act === 'hide') return hideRequest(user, repo, scene, { actor: v.actor, viaBonus });
   // Search: an active Perception check finds hidden opponents in sight
-  let search: { lines: string[]; found: string[] } | null = null;
+  let search: Awaited<ReturnType<typeof searchFor>> | null = null;
   if (v.act === 'search') {
     const map = parseMap(scene.published_metadata);
     const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
@@ -1031,7 +1080,11 @@ async function standardRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   return mutate(user, repo, (s) => {
     let r = takeStandardAction(s, scene.id, actorOf(actor), nameOf(s, scene.id, actor), v.act as StandardAction, viaBonus, user.role === 'gm', hasted(s, scene.id, actorOf(actor)));
     if (!r.ok && search && !activeEncounter(s, scene.id)) r = { ok: true, state: structuredClone(s) }; // searching is free outside initiative
-    if (r.ok && search) { for (const a of search.found) reveal(r.state, scene.id, a); r.message = search.lines.join(' '); }
+    if (r.ok && search) {
+      for (const a of search.found) reveal(r.state, scene.id, a);
+      r.message = search.lines.join(' ');
+      if (actor.kind === 'pc' && !activeEncounter(r.state, scene.id)) { const a = alertOf(r.state, scene.id); r.state.sceneAlert = { ...(r.state.sceneAlert ?? {}), [scene.id]: { ...a, heard: [...(a.heard ?? []).filter((h) => h.by !== actor.tokenId || !search.heard.some((x) => x.from === h.from)), ...search.heard].slice(-60) } }; }
+    }
     if (r.ok && r.message) logCombat(r.state, scene.id, r.message);
     if (r.ok) pushFx(r.state, scene.id, [{ kind: 'act', from: actorOf(actor), to: actorOf(actor), label: STANDARD_ACTIONS.find((a) => a.id === v.act)?.label ?? String(v.act), element: 'arcane' }]);
     return r;
@@ -1246,7 +1299,11 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     } else if (there[0]) lines.push(`Target: ${there[0].name}.`);
   }
   const text = lines.join(' ');
-  return mutate(user, repo, (s) => {
+  // APEX 3.3 – a spell that harms or binds an enemy outside initiative is the first blow
+  const calm = !held && !activeEncounter(ctx.state, scene.id), wasHidden = !!hiddenOf(ctx.state, scene.id, casterActor);
+  const strain = (st: GameState) => new Map(enemiesOf(st, scene.id).filter((x) => x.side !== 'ally').map((x) => [x.id, x.hp + (x.tempHp ?? 0) - 1000 * effectsOf(st, scene.id, npcActor(x.id)).length]));
+  let struck = targets.some((t) => t.kind === 'npc' && ctx.state && enemiesOf(ctx.state, scene.id).some((x) => x.id === t.id && x.side !== 'ally')) && plan.mode !== undefined;
+  const done = await mutate(user, repo, (s) => {
     let st = structuredClone(s);
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, casterActor, kind, { gm: user.role === 'gm' });
@@ -1262,8 +1319,10 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') { spend(enc, casterActor, { last: 'spell' }); enc.version++; }
     logCombat(st, scene.id, lines.join(' '));
+    if (calm) { const was = strain(s); for (const [id, n] of strain(st)) if (n < (was.get(id) ?? n)) struck = true; }
     return { ok: true, state: st, message: text };
   });
+  return calm && struck ? opening(user, repo, scene, map, caster, wasHidden, done) : done;
 }
 
 function rollDice(d: { count: number; sides: number; mod: number }) {
@@ -1342,7 +1401,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   const total = air.mode.fly ? flightCost(path.cost, air.verticalFt) : path.cost + air.verticalFt;
   if (e && (b.moved ?? 0) + total > allowance + 1e-9) return { status: 422, body: { error: `${npc.name} has only ${Math.max(0, allowance - (b.moved ?? 0))} ft of movement left this turn${air.verticalFt ? ` (this move: ${total} ft – ${path.cost} ft across, ${air.verticalFt} ft up/down)` : ''}.` } };
   const ground = groundFt(map);
-  const points = [{ x: npc.x, y: npc.y, z: ground(npc) + air.from }, ...path.steps.map((p) => ({ ...p, z: ground(p) + air.to }))];
+  const points = [{ x: npc.x, y: npc.y, z: ground(npc) + air.from }, ...path.steps.map((p, i) => ({ ...p, z: ground(p) + (air.mode.fly || i === path.steps.length - 1 ? air.to : 0) }))];
   let stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'npc', id: npc.id }, points, declined);
   // APEX 2.6 – climbing a cliff or jumping a hazard on the way: Athletics checks (Strength)
   const checks = pathChecks(map, path.path, hexAt(map, npc), air.mode);
@@ -1351,7 +1410,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   if (athletics.stop !== null) stop = null;
   const dest = athletics.stop !== null ? points[athletics.stop] : stop ? points[stop.stop] : path.to;
   const cost = athletics.stop !== null ? (athletics.stop === 0 ? 0 : path.steps[athletics.stop - 1].cost) : stop && !stop.last ? (stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost) : total;
-  const endAlt = stop && stop.stop === 0 ? air.from : air.to;
+  const endAlt = stop && stop.stop === 0 ? air.from : (stop && !stop.last && !air.mode.fly) || athletics.stop !== null ? 0 : air.to;
   // APEX 2.0: jumping down cliffs on the way (walking only)
   const walkedTo = athletics.stop !== null ? athletics.stop : stop ? stop.stop : path.path.length;
   const drops = air.mode.fly || air.mode.climb ? [] : pathDrops(map, path.path.slice(0, walkedTo), hexAt(map, npc));
@@ -1373,7 +1432,10 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
     return { ok: true, state: st, message: stop ? `${pauseText(npc.name, stop)}${climbText}` : `${npc.name} ${air.verb} ${cost} ft${endAlt ? ` (${endAlt} ft above the ground)` : ''}.${climbText}` };
   });
   if (moved.status === 200 && athletics.fell) { const t = await hazardHarm(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.fell); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
+  if (moved.status === 200 && athletics.slip) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.slip, 'slips while climbing'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   if (moved.status === 200) for (const ft of drops) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, ft, 'jumps down a cliff'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
+  // APEX 3.3 – outside initiative the characters may hear it, and it may notice them
+  if (moved.status === 200 && !e && npc.side !== 'ally') { const t = await afterMove(user, repo, scene, map, { kind: 'npc', id: npc.id }, [hexAt(map, dest)]); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   return moved;
 }
 
@@ -1927,18 +1989,22 @@ async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
 }
 
 /** Search: an active Wisdom (Perception) check against every hidden opponent in sight; found ones are revealed. */
-export async function searchFor(ctx: Ctx, map: SceneMap, searcher: Side): Promise<{ lines: string[]; found: string[] }> {
+export async function searchFor(ctx: Ctx, map: SceneMap, searcher: Side): Promise<{ lines: string[]; found: string[]; heard: Heard[] }> {
   const state = ctx.state!, sceneId = ctx.sceneId!;
   const figures = await battleFigures(ctx, sceneId, map);
   const me = positionOf(figures, searcher);
-  if (!me) return { lines: [], found: [] };
+  if (!me) return { lines: [], found: [], heard: [] };
   let bonus = 0;
   if (searcher.kind === 'pc') bonus = pcPerception(await sheetOf(ctx, searcher.tokenId));
   else { const e = enemiesOf(state, sceneId).find((x) => x.id === searcher.id); if (e) bonus = npcPerception(state, e); }
   const d = die(20), total = d + bonus;
   const hidden = figures.filter((f) => f.side !== me.side && !f.down && hiddenOf(state, sceneId, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)));
   const found = hidden.filter((f) => (hiddenOf(state, sceneId, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))!.value ?? 0) <= total && inReach(map, me, f, 600).ok);
-  return { lines: [`${me.name} searches: Perception d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total}${found.length ? ` – finds ${found.map((f) => f.name).join(', ')}` : ' – finds nothing'}.`], found: found.map((f) => (f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))) };
+  // APEX 3.3 – what it cannot see it may still hear (outside initiative): only a direction, never who or where exactly
+  const rules = sightRules(map), sees = (a: Axial, b: Axial) => lineOfSight(a, b, rules.blocks, rules.height), unseen = figures.filter((f) => f.kind === 'npc' && f.side !== me.side && !f.down && !found.includes(f) && (!sees(hexAt(map, me), hexAt(map, f)) || hidden.includes(f)));
+  const heard = searcher.kind === 'pc' && !activeEncounter(state, sceneId) ? listen(state, sceneId, map, searcher.tokenId, hexAt(map, me), total, enemiesOf(state, sceneId).filter((e) => unseen.some((f) => f.id === e.id)), sees, true) : [];
+  const ears = heard.length ? ` – hears something (${heard.sort((a, b) => a.ft - b.ft).slice(0, 2).map((h) => `${h.sound}, ${NEAR_LABEL[nearness(h.ft)]}`).join('; ')})` : '';
+  return { lines: [`${me.name} searches: Perception d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total}${found.length ? ` – finds ${found.map((f) => f.name).join(', ')}` : heard.length ? '' : ' – finds nothing'}${ears}.`], found: found.map((f) => (f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))), heard };
 }
 
 // ---------------------------------------------------------------- enemy AI (APEX 2.7)

@@ -7,6 +7,7 @@ import type { FigureLook } from '../game/figure';
 import { buildLowPoly } from './map/lowpoly';
 import { buildCreature } from './map/creatures3d';
 import { loadRig, rigData, type Mover } from './map/figureRig';
+import { beastsReady, loadBeasts } from './map/beastRig';
 
 export default function FigurePreview({ look, creature, ring = '#d8b25a', size = 280 }: { look?: FigureLook; creature?: { kind: string; tint?: string; variant?: 'male' | 'female' | 'young' }; ring?: string; size?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -14,6 +15,8 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
   const moverRef = useRef<Mover | null>(null), lastRef = useRef(0);
   const [people, setPeople] = useState(() => !!rigData());
   useEffect(() => (people ? undefined : loadRig(() => setPeople(true))), [people]);
+  const [beasts, setBeasts] = useState(beastsReady);
+  useEffect(() => (beasts ? undefined : loadBeasts(() => setBeasts(true))), [beasts]);
   const t = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; holder: THREE.Group; yaw: number; drag: number | null; dragY: number | null; spin: boolean; zoom: number; focus: number; h: number } | null>(null);
 
   useEffect(() => {
@@ -71,7 +74,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
     const h = Math.max(2.2, fig.height + 0.3);
     s.h = h;
     s.holder.add(base, ringM, fig.group);
-  }, [look, creature?.kind, creature?.tint, creature?.variant, ring, people]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [look, creature?.kind, creature?.tint, creature?.variant, ring, people, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomBy = (k: number) => { const st = t.current; if (st) st.zoom = Math.max(1, Math.min(4.5, st.zoom * k)); };
   return (

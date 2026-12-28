@@ -78,16 +78,16 @@ describe('campaign engine API integration',()=>{
       {id:'npc-hidden',name:'Hidden guard',initiative:19,visible:false},
       {id:'npc-wolf',name:'Wolf',initiative:5,visible:true},
     ];
-    // Arriving on a battle map starts initiative automatically; end it to set up a manual encounter.
-    expect(repo.states.get(cid)!.state.sceneEncounters?.[scene.id]?.status).toBe('active');
-    expect((await request('gm','scene-turn',{action:'endInitiative',sceneId:scene.id})).status).toBe(200);
+    // APEX 3.3: arriving on a battle map without enemies means free movement
+    expect(repo.states.get(cid)!.state.sceneEncounters?.[scene.id]).toBeUndefined();
+    expect((await request('gm','scene-turn',{action:'startInitiative',sceneId:other.id})).status).toBe(200);
     const started=await request('gm','command',{campaignId:cid,requestId:crypto.randomUUID(),command:{type:'sceneEncounterStart',sceneId:scene.id,publishedRevision:revision,encounterId:'encounter-live',title:'Gate skirmish',participants}});
     expect(started.status).toBe(200);
     hannah=(await request('hannah','state')).body as PlayerPayload;
     jean=(await request('jean','state')).body as PlayerPayload;
     expect(hannah.view?.sceneEncounter?.participants.map(p=>p.id)).toEqual(['pc-sinna','npc-wolf']);
     expect(hannah.view?.sceneEncounter?.turnIndex).toBe(-1);
-    // Jean only sees the initiative of her own battle map (started automatically on arrival).
+    // Jean only sees the initiative of her own battle map (started by the GM).
     expect(jean.view?.sceneEncounter?.sceneId).toBe(other.id);
     expect(jean.view?.sceneEncounter?.participants.map(p=>p.id)).toEqual([`pc-${user('jean').tokenIds[0]}`]);
 
@@ -106,7 +106,6 @@ describe('campaign engine API integration',()=>{
   });
   it('revalidates assigned encounter participants after a concurrent scene transfer',async()=>{
     const scene=await battle(); await assign(scene.id,0);
-    expect((await request('gm','scene-turn',{action:'endInitiative',sceneId:scene.id})).status).toBe(200);
     repo.beforeSave=()=>{ void repo.sceneRuntime.transition({id:user('gm').userId,campaignId:cid,role:'gm'} as AuthUser,null,[{userId:user('hannah').userId,revision:1}],crypto.randomUUID()); };
     const response=await request('gm','command',{campaignId:cid,requestId:crypto.randomUUID(),command:{
       type:'sceneEncounterStart',sceneId:scene.id,publishedRevision:scene.published_revision!,encounterId:'raced-assignment',title:'Assignment race',
@@ -119,7 +118,6 @@ describe('campaign engine API integration',()=>{
   });
   it('revalidates the published scene revision after a concurrent republish',async()=>{
     const scene=await battle(); await assign(scene.id,0);
-    expect((await request('gm','scene-turn',{action:'endInitiative',sceneId:scene.id})).status).toBe(200);
     repo.beforeSave=()=>{
       const row=repo.sceneRows.find(item=>item.campaign_id===cid&&item.id===scene.id)!;
       void repo.sceneCatalog.update(cid,scene.id,row.revision,{published_metadata:row.published_metadata});
@@ -167,6 +165,7 @@ describe('campaign engine API integration',()=>{
   });
   it('enforces variant encumbrance speed limits for scene-map movement',async()=>{
     const scene=await battle(); await assign(scene.id,0);
+    expect((await request('gm','scene-turn',{action:'startInitiative',sceneId:scene.id})).status).toBe(200);
     const stored=repo.states.get(cid)!;
     stored.state.itemRules={encumbranceVariant:1};
     stored.state.tokens.sinna.inventory=[{ id:'load', name:'Heavy pack', kind:'misc', description:'', quantity:1, weightKg:lbToKg(60) }];

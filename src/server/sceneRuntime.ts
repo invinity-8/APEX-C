@@ -20,7 +20,11 @@ import { fxFor, recentFx, type SceneFx } from '../game/sceneFx.js';
 import { hiddenOf } from '../game/combatEffects.js';
 import { reactionsOf, type ReactionOffer } from '../game/sceneActions.js';
 import { fogString, sceneVision } from '../campaign/hexVision.js';
-import { hexKey, hexesInRange } from '../game/hex.js';
+import { ORIGIN, hexKey, hexesInRange } from '../game/hex.js';
+import { decodeTiles } from '../campaign/hexScene.js';
+import { roofsSeen } from '../campaign/rooms.js';
+import { alertOf, heardView, temperFor } from './alertness.js';
+import type { HeardView, Temper } from '../game/alertness.js';
 import type { SceneClockState } from '../game/types.js';
 import { initiativeForArrivals, placeArrivals, rememberCurrentVision } from './sceneTurns.js';
 
@@ -54,6 +58,10 @@ export interface SceneSnapshot {
   torch?: boolean;
   /** APEX 1.6: recent visual combat events (animated by the client). */
   fx?: SceneFx[];
+  /** APEX 3.3 – noises of enemies the viewer's characters do not see: where on the rim of their sight, how near, what it sounds like. */
+  heard?: HeardView[];
+  /** APEX 3.3 (GM) – the tension before a fight: on or off, attention per enemy, who hears whom. */
+  alert?: { off: boolean; level: Record<string, number>; temper: Record<string, Temper>; heard: Array<{ by: string; from: string }> };
   /** APEX 3.0 – thrown weapons lying on the map. */
   items?: GroundItemView[];
   /** APEX 3.0 – actions that can be taken back: the viewer's newest one; for the GM all recent ones. */
@@ -94,7 +102,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
   const full = parseMap(s.published_metadata)!;
   const local = ctx && motionStore && (s.category === 'battle' || s.category === 'region') ? await motionStore.localSnapshot(user.campaignId, s.id, user.id, user.tokenIds) : null;
   const motion = local ? motionShape(local, ctx!.state, s.id) : await motionStore?.snapshot(user.campaignId, s.id, user.id, user.tokenIds);
-  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo'> = {};
+  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard'> = {};
   if (local && ctx?.state) {
     const clock = clockFor(ctx.state, s.id);
     const pcs = ctx.pcs ? await ctx.pcs(s.id, full) : [];
@@ -106,7 +114,12 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
       // Server-side fog: unknown hexes are removed from the map before it leaves the server.
       visible = await visionFor(ctx, full, clock, positions, carriedLights(ctx.state, s.id, pcs), s.id);
       const fogged = fogMap(full, visible, local.seen);
-      if (fogged) { map.hex = fogged.hex; extra.fog = fogged.fog; }
+      if (fogged) {
+        map.hex = fogged.hex; extra.fog = fogged.fog;
+        // APEX 3.3 – the roofs of houses seen from outside (only which hexes they cover)
+        const all = decodeTiles(full.hex), fog = fogged.fog, open = new Set(hexesInRange(ORIGIN, full.hex.radius).map(hexKey).filter((_, i) => fog[i] !== '.')), roofs = roofsSeen(all, (k) => open.has(k));
+        if (roofs.length) map.roofs = roofs;
+      }
     }
     // Allies and enemies only where the player can see them.
     // hidden enemies are only seen when one of the viewer's characters notices them (passive Perception)
@@ -121,6 +134,8 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     // APEX 3.0: thrown weapons on hexes in sight (own ones always), and the viewer's newest action that can be taken back
     const items = groundItems(ctx.state, s.id).filter((g) => !visible || (g.owner && user.tokenIds.includes(g.owner)) || visible.has(hexKeyAt(full, g))).map((g) => groundView(g, user.tokenIds));
     if (items.length) extra.items = items;
+    const heard = heardView(ctx.state, s.id, full, positions, visible, new Set(extra.figures.map((f) => f.id)));
+    if (heard.length) extra.heard = heard;
     const mine = undoRecords(ctx.state, s.id).filter((r) => r.by === user.id).at(-1);
     if (mine) extra.undo = [undoView(mine)];
     extra.self = Object.fromEntries(user.tokenIds.map((id) => {
@@ -240,7 +255,8 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
             if (local) pcMovement = Object.fromEntries(await Promise.all(pcs.map(async (p) => [p.tokenId, movementFor(stored.state, focus.id, focus.category as 'battle' | 'region', p.tokenId, true, await sheetOf(ctx, p.tokenId).catch(() => emptySheet()), local)] as const)));
           } catch { pcMovement = {}; }
           const who = (id: string) => profiles.find((p) => p.userId === id)?.displayName;
-          return { figures, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
+          const al = alertOf(stored.state, focus.id), alert = { off: !!al.off, level: al.level ?? {}, temper: Object.fromEntries(enemiesOf(stored.state, focus.id).filter((e) => !e.defeated && e.side !== 'ally').map((e) => [e.id, e.calm ? 'peaceful' as const : temperFor(stored.state, e)])), heard: (al.heard ?? []).map((h) => ({ by: h.by, from: h.from })) };
+          return { figures, alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
         })() : {}),
       } };
     }

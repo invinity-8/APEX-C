@@ -12,6 +12,9 @@ import { mergeByMaterial } from './merge3d';
 import { blob, claw, featherWing, horn, insectWing, membraneWing, skin, tentacle, tone, tube, type V3 } from './kit3d';
 import { arthropod, avian, beast, brute, dragon, foldWing, neckHead, serpent, varyBeast, type Beast } from './beasts3d';
 import * as X from './monsters3d';
+import { buildBeast, hasSpecies } from './beastRig';
+import type { Mover } from './figureRig';
+import type { RigFigure } from './rigHero';
 
 /** A wing pivot at `at` for side s (+1 right, −1 left), spanning `span` units outward (also used by the figure kit). */
 export function wing(at: V3, s: number, span: number, kind: 'feather' | 'membrane' | 'insect', c1: string, c2: string, amp = 0.55): THREE.Group {
@@ -26,7 +29,7 @@ const pair = (at: (x: number) => V3, kind: 'feather' | 'membrane', span: number,
 };
 const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
-export interface CreatureModel { group: THREE.Group; height: number; wings: THREE.Object3D[]; ride?: number; /** default size class if the stat block gives none */ size: string; flies: boolean; /** where a rider sits */ seat?: V3; /** APEX 2.10 – the head (portraits frame it) */ head?: V3 }
+export interface CreatureModel { /** APEX 3.3 – a rigged animal */ mover?: Mover; moves?: RigFigure['moves']; group: THREE.Group; height: number; wings: THREE.Object3D[]; ride?: number; /** default size class if the stat block gives none */ size: string; flies: boolean; /** where a rider sits */ seat?: V3; /** APEX 2.10 – the head (portraits frame it) */ head?: V3 }
 /** APEX 2.3 – male / female / young (see varyBeast: a cow has no bull horns, a lioness no mane, young ones big heads). */
 export type CreatureVariant = 'male' | 'female' | 'young';
 /** Builds into `g`; `height` is measured from the model when left out. `airborne`: wings spread (else folded). */
@@ -244,6 +247,30 @@ export const CREATURES: Record<string, { label: string; group: 'Beasts' | 'Mount
   worldturtle: { label: 'World turtle (boss)', group: 'Monstrosities', size: 'gargantuan', build: (g) => { X.turtle(g, { c: '#6a7a5a', shell: '#4a5a3a', world: true }); } },
   skywhale: { label: 'Sky whale (boss)', group: 'Monstrosities', size: 'gargantuan', flies: true, build: (g) => { X.whale(g, '#3a5a8a', true); } },
   colossus: { label: 'Obsidian colossus (boss)', group: 'Constructs & plants', size: 'gargantuan', build: (g) => { X.golem(g, '#1e1c22', '#ff6a2a', 'rough'); const lava = skin('#ff6a2a', { glow: 1.4 }); for (let i = 0; i < 6; i++) { const a = i * 1.1; tube(g, [[Math.cos(a) * 0.45, 1.1 + i * 0.08, Math.sin(a) * 0.25 + 0.05], [Math.cos(a + 0.4) * 0.48, 1.3 + i * 0.07, Math.sin(a + 0.4) * 0.27 + 0.05], [Math.cos(a + 0.8) * 0.44, 1.45 + i * 0.05, Math.sin(a + 0.8) * 0.25 + 0.05]], () => 0.018, lava, { sides: 5 }); } } },
+  // APEX 3.3 – these live from the rigged bodies (species3d.ts); until their file is there a relative stands in
+  husky: { label: 'Sled dog / husky', group: 'Beasts', size: 'medium', build: (o) => CREATURES.dog.build(o) },
+  mastiff: { label: 'Mastiff', group: 'Beasts', size: 'medium', build: (o) => CREATURES.dog.build(o) },
+  pug: { label: 'Pug', group: 'Beasts', size: 'small', build: (o) => CREATURES.dog.build(o) },
+  jackal: { label: 'Jackal / coyote', group: 'Beasts', size: 'small', build: (o) => CREATURES.dog.build(o) },
+  worg: { label: 'Worg', group: 'Monstrosities', size: 'large', build: (o) => CREATURES.wardog.build(o) },
+  lioness: { label: 'Lioness', group: 'Beasts', size: 'large', build: (o) => CREATURES.cat.build(o) },
+  leopard: { label: 'Leopard / jaguar', group: 'Beasts', size: 'medium', build: (o) => CREATURES.panther.build(o) },
+  snowleopard: { label: 'Snow leopard', group: 'Beasts', size: 'medium', build: (o) => CREATURES.panther.build(o) },
+  cheetah: { label: 'Cheetah', group: 'Beasts', size: 'medium', build: (o) => CREATURES.panther.build(o) },
+  lynx: { label: 'Lynx / bobcat', group: 'Beasts', size: 'small', build: (o) => CREATURES.panther.build(o) },
+  blackbear: { label: 'Black bear', group: 'Beasts', size: 'medium', build: (o) => CREATURES.bear.build(o) },
+  elk: { label: 'Elk', group: 'Beasts', size: 'large', build: (o) => CREATURES.deer.build(o) },
+  moose: { label: 'Moose', group: 'Beasts', size: 'large', build: (o) => CREATURES.deer.build(o) },
+  doe: { label: 'Doe / roe deer', group: 'Beasts', size: 'medium', build: (o) => CREATURES.deer.build(o) },
+  ram: { label: 'Ram', group: 'Beasts', size: 'medium', build: (o) => CREATURES.billygoat.build(o) },
+  bull: { label: 'Bull / aurochs', group: 'Beasts', size: 'large', build: (o) => CREATURES.ox.build(o) },
+  alpaca: { label: 'Alpaca', group: 'Beasts', size: 'medium', build: (o) => CREATURES.llama.build(o) },
+  mule: { label: 'Mule (pack saddle)', group: 'Mounts', size: 'large', build: (o) => CREATURES.donkey.build(o) },
+  wildhorse: { label: 'Wild horse', group: 'Beasts', size: 'large', build: (o) => CREATURES.horse.build(o) },
+  raptor: { label: 'Raptor / deinonychus', group: 'Beasts', size: 'medium', build: (o) => CREATURES.lizard.build(o) },
+  trex: { label: 'Tyrannosaurus', group: 'Beasts', size: 'huge', build: (o) => CREATURES.lizard.build(o) },
+  triceratops: { label: 'Triceratops', group: 'Beasts', size: 'huge', build: (o) => CREATURES.lizard.build(o) },
+  gorgon: { label: 'Gorgon (iron bull)', group: 'Monstrosities', size: 'large', build: (o) => CREATURES.ox.build(o) },
 };
 
 const DRAGON: Record<string, { c: string; c2: string; horn: string }> = {
@@ -258,8 +285,10 @@ export const DRAGON_COLOURS = Object.keys(DRAGON);
 export { creatureFor } from '../../game/creatureKinds';
 
 /** Builds a creature model (merged, wings as separate flapping pivots). */
-export function buildCreature(kind: string, tint?: string, airborne = false, variant?: CreatureVariant): CreatureModel | null {
+export function buildCreature(kind: string, tint?: string, airborne = false, variant?: CreatureVariant, seed = 0): CreatureModel | null {
   const spec = CREATURES[kind];
+  // APEX 3.3 – animals with a real body and movements (beastRig.ts) once their file is there
+  if (hasSpecies(kind)) { const b = buildBeast(kind, tint, variant, seed, airborne); if (b) return { group: b.group, height: b.height, wings: b.wings, size: spec?.size ?? 'medium', ...(spec?.ride ? { ride: spec.ride } : {}), flies: !!spec?.flies, seat: b.seat, head: b.head, mover: b.mover, moves: b.moves }; }
   if (!spec) return null;
   const raw = new THREE.Group();
   const r = spec.build(raw, tint, variant, airborne) ?? {};

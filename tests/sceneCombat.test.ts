@@ -126,6 +126,7 @@ describe('API: enemies, attacks, torches, library preview', () => {
     const ps = ((await request('gm', 'scene-runtime')).body as { players: Array<{ userId: string; revision: number }> }).players;
     const hannahRow = ps.find((p) => p.userId === user('hannah').userId)!;
     expect((await request('gm', 'scene-runtime', { sceneId: scene.id, targets: [hannahRow], requestId: crypto.randomUUID() })).status).toBe(200);
+    await request('gm', 'scene-turn', { action: 'startInitiative', sceneId: scene.id }); // APEX 3.3: arriving alone starts no fight
     const sinna = user('hannah').tokenIds[0];
     const me = ((await request('hannah', 'state')).body as PlayerPayload).scene!.motion!.tokens.find((t) => t.tokenId === sinna)!;
     const step = Math.sqrt(3) * 30;

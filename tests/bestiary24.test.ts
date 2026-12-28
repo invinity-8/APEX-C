@@ -15,9 +15,9 @@ describe('extended bestiary', () => {
     }
   });
   it('every non-humanoid creature finds a 3D model by its name', () => {
-    // humanoid-shaped undead and constructs use the figure kit
-    const FIGURES = ['skeleton', 'zombie', 'ghoul', 'ghast', 'wight', 'mummy', 'shadow', 'ogre-zombie', 'animated-armor'];
-    const missing = BUILTIN_BESTIARY.filter((b) => !/^humanoid|^giant/.test(b.type) && !FIGURES.includes(b.id) && !b.creature && !creatureFor(`${b.id} ${b.name}`)).map((b) => b.id);
+    // humanoid-shaped fey, fiends, undead and constructs use the figure kit
+    const FIGURES = ['skeleton', 'zombie', 'ghoul', 'ghast', 'wight', 'mummy', 'shadow', 'ogre-zombie', 'animated-armor', 'marilith'];
+    const missing = BUILTIN_BESTIARY.filter((b) => !/^humanoid|^giant|\(humanoid\)|^undead/.test(b.type) && !FIGURES.includes(b.id) && !b.creature && !creatureFor(`${b.id} ${b.name}`)).map((b) => b.id);
     expect(missing).toEqual([]);
   });
 });

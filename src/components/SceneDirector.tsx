@@ -67,7 +67,9 @@ export function SceneDirector() {
       const page = await api.sceneList(0,{category,archived,sort,search:appliedSearch||undefined}); cache(page.scenes);setLibraryIds(page.scenes.map(s=>s.id));setOffset(page.nextOffset);
     } catch (e) { setError(String(e)); } finally { setBusy(false); }
   }
+  const [drawer, setDrawer] = useState(false);
   async function open(id: string) {
+    setDrawer(false);
     const request = ++generation.current;
     setPreview(null); setError('');
     try {
@@ -88,7 +90,8 @@ export function SceneDirector() {
     try { saved((await api.sceneAction(preview.id, preview.revision, action, fields)).scene,action==='duplicate'); }
     catch (e) { setError(String(e)); } finally { setBusy(false); }
   }
-  return <section className="scene-director scene-director-full" aria-label="Scene library and editor">
+  return <section className={`scene-director scene-director-full${preview ? ' is-editing' : ''}${drawer ? ' has-drawer' : ''}`} aria-label="Scene library and editor">
+    {/* APEX 3.3 – while a scene is open the map gets the room: no heading, the library behind a button */}
     <header className="scene-director-heading"><div><p className="eyebrow">Campaign workspace</p><h1>Scenes</h1><p>Create, organise and edit maps. Publish a scene here, then switch to it and move players in Game.</p></div><span className="chip">{scenes.length} loaded</span></header>
     <div className="scene-director-layout">
     <aside className="scene-director-library" aria-label="Scene library">
@@ -113,6 +116,7 @@ export function SceneDirector() {
     {preview ? <section className="scene-private-editor">
       {/* APEX 2.4 – compact head: name, status and the scene actions in one row; the map and its tools follow at once */}
       <div className="scene-editor-head">
+        <button type="button" className="btn btn-ghost" aria-expanded={drawer} onClick={() => setDrawer(!drawer)} data-testid="scene-drawer">☰ Scenes</button>
         <h2>{preview.name}</h2>
         <span className="chip">{labels[preview.category]} · {preview.is_draft ? 'Draft' : 'Published'}</span>
         <span className="scene-editor-head-actions">

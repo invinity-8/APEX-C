@@ -41,7 +41,7 @@ function tex(kind: Roof | 'plaster' | 'planks'): THREE.Texture {
     // rows of tiles, slates or shingles; each a little different, lower edge in shadow
     g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, 256, 256);
     const rows = 8, w = kind === 'tile' ? 21.33 : 32, h = 256 / rows;
-    for (let r = 0; r < rows; r++) for (let c = -1; c < 256 / w + 1; c++) {
+    for (let r = 0; r <= rows; r++) for (let c = -1; c < 256 / w + 1; c++) {
       const x = c * w + (r % 2 ? w / 2 : 0), y = r * h, v = 186 + rnd() * 66, k = rnd() * 14;
       for (const ox of [0]) { g.fillStyle = `rgb(${v},${v - k},${v - k * 1.4})`; g.beginPath(); if (kind === 'tile') g.roundRect(x + ox + 0.8, y - 6, w - 1.6, h + 4, [0, 0, 10, 10]); else g.roundRect(x + ox + 0.8, y - 3 + (kind === 'shingle' ? rnd() * 4 : 0), w - 1.6, h + 1, 2); g.fill(); }
       const gr = g.createLinearGradient(0, y + h - 9, 0, y + h); gr.addColorStop(0, 'rgba(20,15,10,0)'); gr.addColorStop(1, 'rgba(20,15,10,.42)'); g.fillStyle = gr; g.fillRect(x, y + h - 9, w, 9);
@@ -89,6 +89,45 @@ export function toWall(p: P2, loops: P2[][]): number {
 
 // ---------------------------------------------------------------- building
 const box = (g: THREE.Object3D, m: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, ry = 0, rz = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(0, ry, rz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+
+/** One roof over a group of hexes: its height follows the distance to the outline, so ridges and hips come out by themselves. */
+function raiseRoof(g: THREE.Group, group: HexKey[], loops: P2[][], sides: Side[], eave: number, slope: number, kind: Roof, roofM: THREE.Material, wood: THREE.Material, over = 0.26): { rise: (p: P2) => number } {
+  // ---- the roof: every hex cut into small triangles, height by the distance to the walls
+  const pos: number[] = [], uvs: number[] = [], rise = (p: P2) => eave + Math.min(toWall(p, loops), 2.3) * slope;
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)); if (n.y < 0) { [b, c] = [c, b]; n.negate(); } if (n.length() < 1e-6) return; n.normalize();
+    // rows of tiles run along the nearest wall
+    const m = { x: (a.x + b.x + c.x) / 3, z: (a.z + b.z + c.z) / 3 }, near = sides.reduce<{ d: number; x: number; z: number }>((best, s) => { const ux = (s.b.x - s.a.x) / s.len, uz = (s.b.z - s.a.z) / s.len, along = Math.max(0, Math.min(s.len, (m.x - s.a.x) * ux + (m.z - s.a.z) * uz)), d = Math.hypot(m.x - s.a.x - ux * along, m.z - s.a.z - uz * along); return d < best.d - 1e-4 ? { d, x: uz, z: -ux } : best; }, { d: Infinity, x: 0, z: 1 });
+    const down = new THREE.Vector2(near.x, near.z); const steep = 1 / Math.max(0.35, n.y);
+    for (const q of [a, b, c]) { pos.push(q.x, q.y, q.z); uvs.push((-q.x * down.y + q.z * down.x) * 0.42, -(q.x * down.x + q.z * down.y) * steep * 0.42); }
+  };
+  const smooth = new Map<string, P2>(); // corners of the hexes, moved like the outline
+  { const cnt = new Map<string, { n: number; p: P2; s: P2 }>(); for (const k of group) { const w = worldOf(k); for (let i = 0; i < 6; i++) { const o = off(i), p = { x: w.x + o.x, z: w.z + o.z }, c = cnt.get(pk(p)) ?? { n: 0, p, s: { x: 0, z: 0 } }; c.n++; c.s.x += w.x; c.s.z += w.z; cnt.set(pk(p), c); } }
+    const pull = group.length === 1 ? 0.08 : 0.25; for (const [key, c] of cnt) { if (c.n >= 3) { smooth.set(key, c.p); continue; } const tx = c.n === 1 ? c.s.x : c.p.x * 3 - c.s.x, tz = c.n === 1 ? c.s.z : c.p.z * 3 - c.s.z; smooth.set(key, { x: c.p.x + (tx - c.p.x) * pull, z: c.p.z + (tz - c.p.z) * pull }); } }
+  const v3 = (p: P2) => new THREE.Vector3(p.x, rise(p), p.z), mid = (a: P2, b: P2, t = 0.5): P2 => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+  for (const k of group) { const w = worldOf(k); for (let i = 0; i < 6; i++) {
+    const a = off(i), b = off((i + 1) % 6), pa = smooth.get(pk({ x: w.x + a.x, z: w.z + a.z }))!, pb = smooth.get(pk({ x: w.x + b.x, z: w.z + b.z }))!, m = mid(pa, pb), ca = mid(w, pa), cb = mid(w, pb), cm = mid(w, m);
+    for (const [x, y, z] of [[w, ca, cm], [w, cm, cb], [ca, pa, m], [ca, m, cm], [cm, m, cb], [cb, m, pb]]) tri(v3(x), v3(y), v3(z));
+  } }
+  // overhanging eaves with a board underneath
+  for (const l of loops) {
+    const n = l.length, out = l.map((p, i) => { const a = l[(i + n - 1) % n], b = l[(i + 1) % n], u = { x: p.x - a.x, z: p.z - a.z }, v = { x: b.x - p.x, z: b.z - p.z }, lu = Math.hypot(u.x, u.z), lv = Math.hypot(v.x, v.z); const n1 = { x: u.z / lu, z: -u.x / lu }, n2 = { x: v.z / lv, z: -v.x / lv }, d = Math.max(0.35, 1 + n1.x * n2.x + n1.z * n2.z); return { x: p.x + ((n1.x + n2.x) / d) * over, z: p.z + ((n1.z + n2.z) / d) * over }; });
+    l.forEach((p, i) => { const j = (i + 1) % n, q = l[j], y1 = eave, y0 = eave - over * slope, A = new THREE.Vector3(p.x, y1, p.z), B = new THREE.Vector3(q.x, y1, q.z), C = new THREE.Vector3(out[j].x, y0, out[j].z), D = new THREE.Vector3(out[i].x, y0, out[i].z); tri(A, B, C); tri(A, C, D);
+      const len = Math.hypot(C.x - D.x, C.z - D.z); box(g, kind === 'thatch' ? roofM : wood, len, kind === 'thatch' ? 0.2 : 0.1, 0.09, (C.x + D.x) / 2, y0 - (kind === 'thatch' ? 0.06 : 0.02), (C.z + D.z) / 2, -Math.atan2(C.z - D.z, C.x - D.x)); });
+  }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); rg.computeVertexNormals();
+  const roof = new THREE.Mesh(rg, roofM); roof.castShadow = roof.receiveShadow = true; g.add(roof);
+  return { rise };
+}
+interface Side { a: P2; b: P2; len: number }
+/** APEX 3.3 – a roof on its own, over rooms built from walls (rooms.ts). `eave`: height of the walls' top. */
+export function buildRoof(group: HexKey[], eave: number, seed: number): THREE.Group {
+  const g = new THREE.Group(), loops = outline(group), sides: Side[] = loops.flatMap((l) => l.map((a, i) => { const b = l[(i + 1) % l.length]; return { a, b, len: Math.hypot(b.x - a.x, b.z - a.z) }; }));
+  const [kind, colour] = ([['tile', '#a4543a'], ['thatch', '#b8965a'], ['slate', '#5b6670'], ['shingle', '#6b5a4a'], ['tile', '#8a5f46']] as Array<[Roof, string]>)[Math.abs(seed) % 5];
+  const wood = std('#5b4029', { roughness: 1 }), { rise } = raiseRoof(g, group, loops, sides, eave, 0.8, kind, surf(kind, colour), wood, 0.12);
+  if (group.length > 9) { const w = worldOf(group.reduce((b, k) => (toWall(worldOf(k), loops) > toWall(worldOf(b), loops) ? k : b), group[0])), y = rise(w); box(g, std('#8f8678', { roughness: 1, flatShading: true }), 0.55, 1.5, 0.55, w.x + 0.5, y + 0.25, w.z + 0.3); }
+  return g;
+}
 
 export function buildHouse(id: string, group: HexKey[], floor: number, look: Look, stone: THREE.Material): THREE.Group {
   const st = STYLE[id], g = new THREE.Group();
@@ -139,32 +178,7 @@ export function buildHouse(id: string, group: HexKey[], floor: number, look: Loo
     }
   }
 
-  // ---- the roof: every hex cut into small triangles, height by the distance to the walls
-  const pos: number[] = [], uvs: number[] = [], rise = (p: P2) => eave + Math.min(toWall(p, loops), 2.3) * st.slope;
-  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
-    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)); if (n.y < 0) { [b, c] = [c, b]; n.negate(); } if (n.length() < 1e-6) return; n.normalize();
-    // rows of tiles run along the nearest wall
-    const m = { x: (a.x + b.x + c.x) / 3, z: (a.z + b.z + c.z) / 3 }, near = sides.reduce<{ d: number; x: number; z: number }>((best, s) => { const ux = (s.b.x - s.a.x) / s.len, uz = (s.b.z - s.a.z) / s.len, along = Math.max(0, Math.min(s.len, (m.x - s.a.x) * ux + (m.z - s.a.z) * uz)), d = Math.hypot(m.x - s.a.x - ux * along, m.z - s.a.z - uz * along); return d < best.d - 1e-4 ? { d, x: uz, z: -ux } : best; }, { d: Infinity, x: 0, z: 1 });
-    const down = new THREE.Vector2(near.x, near.z); const steep = 1 / Math.max(0.35, n.y);
-    for (const q of [a, b, c]) { pos.push(q.x, q.y, q.z); uvs.push((-q.x * down.y + q.z * down.x) * 0.42, -(q.x * down.x + q.z * down.y) * steep * 0.42); }
-  };
-  const smooth = new Map<string, P2>(); // corners of the hexes, moved like the outline
-  { const cnt = new Map<string, { n: number; p: P2; s: P2 }>(); for (const k of group) { const w = worldOf(k); for (let i = 0; i < 6; i++) { const o = off(i), p = { x: w.x + o.x, z: w.z + o.z }, c = cnt.get(pk(p)) ?? { n: 0, p, s: { x: 0, z: 0 } }; c.n++; c.s.x += w.x; c.s.z += w.z; cnt.set(pk(p), c); } }
-    const pull = group.length === 1 ? 0.08 : 0.25; for (const [key, c] of cnt) { if (c.n >= 3) { smooth.set(key, c.p); continue; } const tx = c.n === 1 ? c.s.x : c.p.x * 3 - c.s.x, tz = c.n === 1 ? c.s.z : c.p.z * 3 - c.s.z; smooth.set(key, { x: c.p.x + (tx - c.p.x) * pull, z: c.p.z + (tz - c.p.z) * pull }); } }
-  const v3 = (p: P2) => new THREE.Vector3(p.x, rise(p), p.z), mid = (a: P2, b: P2, t = 0.5): P2 => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
-  for (const k of group) { const w = worldOf(k); for (let i = 0; i < 6; i++) {
-    const a = off(i), b = off((i + 1) % 6), pa = smooth.get(pk({ x: w.x + a.x, z: w.z + a.z }))!, pb = smooth.get(pk({ x: w.x + b.x, z: w.z + b.z }))!, m = mid(pa, pb), ca = mid(w, pa), cb = mid(w, pb), cm = mid(w, m);
-    for (const [x, y, z] of [[w, ca, cm], [w, cm, cb], [ca, pa, m], [ca, m, cm], [cm, m, cb], [cb, m, pb]]) tri(v3(x), v3(y), v3(z));
-  } }
-  // overhanging eaves with a board underneath
-  const over = 0.26;
-  for (const l of loops) {
-    const n = l.length, out = l.map((p, i) => { const a = l[(i + n - 1) % n], b = l[(i + 1) % n], u = { x: p.x - a.x, z: p.z - a.z }, v = { x: b.x - p.x, z: b.z - p.z }, lu = Math.hypot(u.x, u.z), lv = Math.hypot(v.x, v.z); const n1 = { x: u.z / lu, z: -u.x / lu }, n2 = { x: v.z / lv, z: -v.x / lv }, d = Math.max(0.35, 1 + n1.x * n2.x + n1.z * n2.z); return { x: p.x + ((n1.x + n2.x) / d) * over, z: p.z + ((n1.z + n2.z) / d) * over }; });
-    l.forEach((p, i) => { const j = (i + 1) % n, q = l[j], y1 = eave, y0 = eave - over * st.slope, A = new THREE.Vector3(p.x, y1, p.z), B = new THREE.Vector3(q.x, y1, q.z), C = new THREE.Vector3(out[j].x, y0, out[j].z), D = new THREE.Vector3(out[i].x, y0, out[i].z); tri(A, B, C); tri(A, C, D);
-      const len = Math.hypot(C.x - D.x, C.z - D.z); box(g, st.roof === 'thatch' ? roofM : wood, len, st.roof === 'thatch' ? 0.2 : 0.1, 0.09, (C.x + D.x) / 2, y0 - (st.roof === 'thatch' ? 0.06 : 0.02), (C.z + D.z) / 2, -Math.atan2(C.z - D.z, C.x - D.x)); });
-  }
-  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); rg.computeVertexNormals();
-  const roof = new THREE.Mesh(rg, roofM); roof.castShadow = roof.receiveShadow = true; g.add(roof);
+  const { rise } = raiseRoof(g, group, loops, sides, eave, st.slope, st.roof, roofM, wood);
   // chimney on the inner side of the ridge
   if (st.chimney) { const k = pick(group, 9), w = worldOf(k), p = { x: w.x + (rnd(11) - 0.5) * 0.7, z: w.z + (rnd(12) - 0.5) * 0.7 }, y = rise(p); box(g, stone, 0.4, 1.3, 0.4, p.x, y + 0.2, p.z, rnd(13)); box(g, trim, 0.5, 0.1, 0.5, p.x, y + 0.88, p.z, rnd(13)); for (const s of [-0.09, 0.09]) box(g, std('#a8654a', { roughness: 1 }), 0.12, 0.18, 0.12, p.x + s, y + 1.0, p.z, rnd(13)); }
   return g;

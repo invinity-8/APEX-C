@@ -77,7 +77,9 @@ export function applyCoat(group: THREE.Object3D, ind: Individual): void {
   const main = [...weight.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (!main) return;
   const mainColour = new THREE.Color(`#${main}`);
-  const box = new THREE.Box3().setFromObject(group);
+  // a rigged animal is painted in its resting pose: measure that, not the scaled figure
+  const box = new THREE.Box3(), rigged = meshes.filter((m) => (m as THREE.SkinnedMesh).isSkinnedMesh);
+  if (rigged.length) for (const m of rigged) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!); } else box.setFromObject(group);
   const size = box.getSize(new THREE.Vector3());
   const done = new Map<THREE.Material, THREE.Material>();
   for (const m of meshes) {

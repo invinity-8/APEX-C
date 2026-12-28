@@ -59,6 +59,10 @@ export interface SceneEnemy {
   tempHp?: number;
   /** APEX 2.7 – enemy AI: this creature's own tactic / mood (else the stat block's default); `off`: the GM steers it by hand. */
   ai?: { off?: boolean; tactic?: import('./enemyAi.js').Tactic; mood?: import('./enemyAi.js').Mood };
+  /** APEX 3.3 – how it reacts before a fight (else by its personality, see alertness.ts). */
+  temper?: import('./alertness.js').Temper;
+  /** APEX 3.3 – still alive when the GM ended the fight: it keeps the peace until somebody strikes again. */
+  calm?: boolean;
   /** APEX 2.6 – carries a light (torch, lantern); unset: humanoids and giants without darkvision carry one, others don't. */
   light?: boolean;
   /** APEX 2.8 – this figure as a man or a woman (else the stat block's choice, else automatic). */

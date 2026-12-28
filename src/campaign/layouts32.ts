@@ -2,6 +2,7 @@
  * APEX 3.2 – 18 more battle maps. Each is a few words of description turned into rules: roads bend, houses stand along
  * them, water cuts through and gets its bridge, and what lies around fits the place. Same seed → same map.
  */
+import { sized } from './climbing.js';
 import { ORIGIN, distance, hexKey, hexesInRange, neighbors, type Axial, type HexKey } from '../game/hex.js';
 import type { HexSceneData, TileId } from './hexScene.js';
 
@@ -32,7 +33,7 @@ export function layout32(preset: string, r: number, seed: number, T: LayoutTools
   const put = (list: Axial[], things: TileId[]) => things.forEach((t, i) => { if (list[i]) set(list[i], t); });
   const done = (fn: (h: Axial) => TileId) => { const d = T.encode((h) => tiles.get(hexKey(h)) ?? fn(h)); return lv.size ? T.levels(d, (h) => lv.get(hexKey(h)) ?? 0) : d; };
   const lawn = (h: Axial): TileId => { const x = rnd(h, 41); return x > 0.95 ? 'flowers' : x > 0.89 ? 'tallgrass' : x > 0.87 ? 'berrybush' : 'grass'; };
-  const wood = (h: Axial, dense: number, a: TileId = 'tree', b: TileId = 'pine'): TileId => { const x = rnd(h, 43); return x > 1 - dense ? (n(h, 4, 3) > 0.55 ? b : a) : x > 1 - dense * 1.35 ? 'bush' : x > 1 - dense * 1.8 ? 'fernery' : lawn(h); };
+  const wood = (h: Axial, dense: number, a: TileId = 'tree', b: TileId = 'pine'): TileId => { const x = rnd(h, 43); return x > 1 - dense ? sized(n(h, 4, 3) > 0.55 ? b : a, rnd(h, 114)) : x > 1 - dense * 1.35 ? 'bush' : x > 1 - dense * 1.8 ? 'fernery' : lawn(h); };
   const edge = (h: Axial) => distance(h, ORIGIN) >= r - 1;
   /** A room of a building: floor, walls round it, doors where `doors` says. */
   const hall = (ok: (h: Axial) => boolean, floor: (h: Axial) => TileId, wall: TileId, doors: Axial[]) => { for (const h of hexesInRange(ORIGIN, r)) { if (ok(h)) set(h, floor(h), false); else if (neighbors(h).some(ok)) set(h, wall, false); } for (const d of doors) set(d, 'door'); };

@@ -249,7 +249,7 @@ export default function App({ game }: { game: GameApi }) {
   // APEX 0.7 consolidation: related panels share one widget (tabs inside); pages that have a navigation tab
   // (Character, Inventory, Arsenal, Feedback, Merchant) are not duplicated as widgets.
   // Game: scene selection, player locations and scene tools are ordinary widgets (GM online).
-  const director = useGameDirector({ game, enabled: isGm && !!game.online, run, active: screen === 'map' });
+  const director = useGameDirector({ game, enabled: isGm && !!game.online, run, active: screen === 'map' || screen === 'enemies', openLibrary: () => setScreen('enemies') });
   // Arena tools only appear while the Arena is on the table; their placement is kept meanwhile.
   const arenaOff = isGm ? director.enabled && !director.arenaShown : !!game.scene && game.scene.kind !== 'arena';
   const widgets: WidgetDef[] = [];
@@ -512,7 +512,7 @@ export default function App({ game }: { game: GameApi }) {
               <SceneDirector />
             </GroupsContext.Provider>
           ) : screen === 'enemies' && isGm && state ? (
-            <EnemyLibrary state={state} run={run} busy={game.busy} />
+            <EnemyLibrary state={state} run={run} busy={game.busy} live={director.live ?? null} onBack={() => setScreen('map')} />
           ) : screen === 'arsenal' && isGm && state ? (
             <ArsenalPanel state={state} run={run} />
           ) : screen === 'merchant' && !isGm && view.merchant && myToken ? (

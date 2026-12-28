@@ -14,7 +14,7 @@ import { activeActors, budgetOf, isActiveActor } from '../game/sceneActions';
 import { InitiativeBar } from './PlayerScene';
 import type { SceneInteraction } from './SceneSurface';
 import { areaHexes } from '../campaign/hexArea';
-import { approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
+import { altFor, approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import { NpcBar } from './NpcBar';
@@ -26,7 +26,8 @@ import { createPortal } from 'react-dom';
 import { speedWith } from '../game/combatEffects';
 import { withShillelagh, withSrdSpells } from '../game/sceneActions';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
-import { hexAt, hexCentre, hexMovementCost, pathChecks } from '../campaign/hexScene';
+import { hexAt, hexCentre, hexMovementCost, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
+import { CHECK_ICON, climbFt, modeFor, wayText } from '../campaign/climbing';
 import { distance, hexKey, parseKey } from '../game/hex';
 import { combatAttacks } from '../game/effectiveStats';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -58,9 +59,8 @@ import { HexThumbnail } from './HexThumbnail';
 import { GmLootRolls } from './LootRolls';
 import { SceneLiveControls } from './SceneLiveControls';
 import { WorldTravel } from './WorldTravel';
-import { ENEMY_TEMPLATES, npcAttacks } from '../game/sceneCombat';
+import { npcAttacks } from '../game/sceneCombat';
 import { bestiary } from '../game/bestiary';
-import { EnemyPicker } from './EnemyPicker';
 import { TimeDial } from './TimeDial';
 
 /** Kept for existing callers/tests: a short location label relative to a focused scene. */
@@ -105,9 +105,20 @@ export interface GameDirector {
   zoomable: boolean;
   widgets: WidgetDef[];
   renderMap: (arena: ReactNode) => ReactNode;
+  /** APEX 3.3 – the battle map that is live right now, for placing creatures from the Enemy Library. */
+  live?: LiveScene | null;
+}
+export interface LiveScene {
+  id: string; name: string; busy: boolean; notice: string; error: string;
+  creatures: Array<{ id: string; name: string; hp: number; maxHp: number; side?: string; defeated?: boolean; templateId?: string }>;
+  /** The map with everybody on it; a click on a hex calls `onHex`. */
+  render: (onHex: ((x: number, y: number) => void) | undefined, selected: string | null, onFigure?: (id: string) => void) => ReactNode;
+  place: (templateId: string, x: number, y: number, side: 'enemy' | 'ally') => void;
+  placeGroup: (groupId: string, x: number, y: number, side: 'enemy' | 'ally') => void;
+  remove: (id: string) => void;
 }
 
-export function useGameDirector({ game, enabled, run, active = true }: { game: GameApi; enabled: boolean; run: (cmd: Command) => Promise<DispatchResult>; /** Game tab is visible: refresh the published scene list (e.g. after publishing in Scenes). */ active?: boolean }): GameDirector {
+export function useGameDirector({ game, enabled, run, active = true, openLibrary }: { /** APEX 3.3 – go to the Enemy Library (it shows the live map). */ openLibrary?: () => void; game: GameApi; enabled: boolean; run: (cmd: Command) => Promise<DispatchResult>; /** Game tab is visible: refresh the published scene list (e.g. after publishing in Scenes). */ active?: boolean }): GameDirector {
   const online = enabled ? game.online : undefined;
   const campaignId = online?.campaignId ?? '';
   const [state, dispatch] = useReducer(directorReducer, undefined, () => initialDirector(storedToCurrent(campaignId ? readFocus(campaignId) : null)));
@@ -128,12 +139,10 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   const [placementToken, setPlacementToken] = useState('');
   const [placeMode, setPlaceMode] = useState(false);
   // Enemy tools: place a new enemy / move the selected one by clicking a hex.
-  const [enemyTemplate, setEnemyTemplate] = useState(ENEMY_TEMPLATES[0].id);
   const enemyLibrary = useMemo(() => bestiary(game.gmState ?? {}), [game.gmState]);
-  const [enemyMode, setEnemyMode] = useState<null | 'place' | 'move'>(null);
+  const [enemyMode, setEnemyMode] = useState<null | 'move'>(null);
   const [selectedEnemy, setSelectedEnemy] = useState<string | null>(null);
   const [enemyTarget, setEnemyTarget] = useState('');
-  const [enemySide, setEnemySide] = useState<'enemy' | 'ally'>('enemy');
   // APEX 1.1 battle command: vision mode, selected figure, click mode, GM attack choice for characters
   const [view, setView] = useState('all');
   const [selected, setSelected] = useState<FigureRef | null>(null);
@@ -389,8 +398,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
   }
 
   function enemyClick(x: number, y: number) {
-    if (enemyMode === 'place') sceneTurn({ action: 'enemyAdd', templateId: enemyTemplate, x, y, side: enemySide });
-    else if (enemyMode === 'move' && selectedEnemy) { sceneTurn({ action: 'enemyMove', id: selectedEnemy, x, y }); setEnemyMode(null); }
+    if (enemyMode === 'move' && selectedEnemy) { sceneTurn({ action: 'enemyMove', id: selectedEnemy, x, y }); setEnemyMode(null); }
   }
 
   function placeToken(x: number, y: number) {
@@ -441,7 +449,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     await guarded(async () => {
       const position = snapshot?.motion?.tokens.find((t) => t.tokenId === tokenId);
       const assignment = shownPlayers.find((p) => p.tokenIds.includes(tokenId));
-      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(typeof alt === 'number' && (snapshot?.pcMovement?.[tokenId]?.fly || alt === 0) ? { alt } : {}) })) as SceneReply;
+      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(snapshot?.scene?.map ? altFor(snapshot.scene.map, x, y, alt, !!snapshot.pcMovement?.[tokenId]?.fly) : {}) })) as SceneReply;
       arrived = !r.paused;
       if (!r.synced) game.online?.refresh();
     });
@@ -741,8 +749,10 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
           {clock && shownScene.category === 'battle' && (
             <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Battle lighting" data-testid="scene-lighting">
               <span className="text-marble-300">Light:</span>
+              {/* APEX 3.3 – Normal follows the time of day; the others stay until you go back to Normal */}
+              <button type="button" className="btn btn-ghost" aria-pressed={clock.followTime !== false} disabled={busy || clock.followTime !== false} title="The light follows the time of day" onClick={() => sceneTurn({ action: 'clock', expectedVersion: clock.version, followTime: true })} data-testid="light-normal">🕰 Normal{clock.followTime !== false ? ` (${clock.lighting})` : ''}</button>
               {(['bright', 'dim', 'dark'] as const).map((l) => (
-                <button key={l} type="button" className="btn btn-ghost" aria-pressed={clock.lighting === l} disabled={busy || clock.lighting === l} onClick={() => sceneTurn({ action: 'clock', expectedVersion: clock.version, lighting: l })}>
+                <button key={l} type="button" className="btn btn-ghost" aria-pressed={clock.followTime === false && clock.lighting === l} disabled={busy || (clock.followTime === false && clock.lighting === l)} title="Stays like this whatever the time – until you choose Normal again" onClick={() => sceneTurn({ action: 'clock', expectedVersion: clock.version, lighting: l })} data-testid={`light-${l}`}>
                   {l === 'bright' ? '☀ Bright' : l === 'dim' ? '◐ Dim' : '🌑 Dark'}
                 </button>
               ))}
@@ -751,17 +761,10 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
           {shownScene.category === 'battle' && shownScene.map.hex && (
             <section className="space-y-1 text-xs" aria-label="Enemies" data-testid="gm-enemies">
               <h3 className="font-bold text-marble-300">Enemies & allies · {enemies.filter((e) => !e.defeated && e.side !== 'ally').length} enemies, {enemies.filter((e) => !e.defeated && e.side === 'ally').length} allies</h3>
-              <EnemyPicker library={enemyLibrary} value={enemyTemplate} onPick={setEnemyTemplate} />
-              <div className="flex flex-wrap items-center gap-2">
-                <select aria-label="Side" className="rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs" value={enemySide} onChange={(e) => setEnemySide(e.target.value as 'enemy' | 'ally')}>
-                  <option value="enemy">as enemy</option>
-                  <option value="ally">as ally (fights with the party)</option>
-                </select>
-                <button type="button" className="btn btn-ghost" aria-pressed={enemyMode === 'place'} disabled={busy} onClick={() => setEnemyMode((m) => (m === 'place' ? null : 'place'))}>
-                  {enemyMode === 'place' ? 'Done placing' : 'Place on map'}
-                </button>
-              </div>
-              {enemyMode && <p className="text-gold-200">{enemyMode === 'place' ? 'Click free hexes to place enemies.' : 'Click the destination hex.'}</p>}
+              {/* APEX 3.3 – no more table here: the library opens with this very map next to it */}
+              <button type="button" className="btn btn-gold w-full" disabled={!openLibrary} onClick={() => openLibrary?.()} data-testid="open-enemy-library">📖 Enemy Library / Scene Editor →</button>
+              <p className="text-[11px] text-marble-500">Opens the Enemy Library with this live map beside it: pick creatures or groups and click where they stand.</p>
+              {enemyMode && <p className="text-gold-200">Click the destination hex.</p>}
               <ul className="space-y-1">
                 {enemies.map((e) => (
                   <li key={e.id} className={`rounded border px-1.5 py-1 ${selectedEnemy === e.id ? 'border-gold-500' : 'border-ink-700'} ${e.defeated ? 'opacity-50' : ''}`}>
@@ -878,7 +881,7 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     if (!selected) return;
     setBattleMode(null);
     const npc = selected.kind === 'npc' ? gmEnemies.find((e) => e.id === selected.id) : undefined;
-    if (selected.kind === 'npc') sceneTurn({ action: 'enemyMove', id: selected.id, x, y, ...(typeof alt === 'number' && (npc?.flyFt || alt === 0) ? { alt } : {}) });
+    if (selected.kind === 'npc') sceneTurn({ action: 'enemyMove', id: selected.id, x, y, ...(snapshot?.scene?.map ? altFor(snapshot.scene.map, x, y, alt, !!npc?.flyFt) : {}) });
     else moveCharacter(selected.id, x, y, 'move');
   }
 
@@ -918,11 +921,11 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     const figAtHex = (k: string) => (snapshot.figures ?? []).find((f) => f !== fig && f.condition !== 'down' && hexKey(hexAt(map, f)) === k);
     const npcMove = (x: number, y: number, alt?: number) => battleMove(x, y, alt);
     const npcDashThen = (_bonus: boolean, x: number, y: number) => { void sceneTurnP({ action: 'standard', actor: { kind: 'npc', id: npc!.id }, act: 'dash' }).then((r) => { if (r.ok) battleMove(x, y); }); };
-    const npcMode = { ...((fig.alt ?? 0) > 0 && npc?.flyFt ? { fly: true } : { athletics: true }), ...(npc?.climbFt ? { climb: true } : {}) };
+    const npcMode: MoveMode = { ...((fig.alt ?? 0) > 0 && npc?.flyFt ? { fly: true } : { athletics: true }), ...(npc?.climbFt ? { climb: true } : {}) };
     const interaction: SceneInteraction = {
       moveMode: npcMode,
       pathDash: npcDash ? npcDash.speedFt : 0,
-      intentAt: (k) => {
+      intentAt: (k, aimFt = 0) => {
         if (!active || !npc) return null;
         const tf = figAtHex(k);
         if (area) return { icon: '✨', label: `${area.name} here`, tone: 'spell' };
@@ -935,12 +938,14 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
           if (attack.kind !== 'melee') return dist <= (attack.longRangeFt ?? attack.rangeFt ?? attack.reachFt) ? { icon: attack.kind === 'spell' ? '✨' : '🏹', label: `${attack.name} → ${tf.name}`, tone: attack.kind === 'spell' ? 'spell' : 'attack', ...edge } : { icon: '⛔', label: `${tf.name} is out of range (${dist} ft)`, tone: 'bad' };
           return dist <= attack.reachFt ? { icon: '🗡️', label: `${attack.name} → ${tf.name}`, tone: 'attack', ...edge } : { icon: '👣🗡️', label: `Walk up and ${attack.name} → ${tf.name}`, tone: 'attack' };
         }
-        const r = hexMovementCost(map, fig, hexCentre(map, parseKey(k)), npcMode);
+        const tile = tileLookup(map)(k), top = climbFt(tile?.id), way = modeFor(npcMode, k, tile?.id, aimFt, { key: hexKey(hexAt(map, fig)), alt: fig.alt ?? 0 });
+        const r0 = hexMovementCost(map, fig, hexCentre(map, parseKey(k)), way.mode), r = r0.ok ? { ...r0, cost: r0.cost + way.extraFt } : r0;
+        if (!r.ok && top && !npcMode.fly && !aimFt) return { icon: '🧗', label: `${tile!.label}: Shift + mouse wheel to climb it (up to ${top} ft)`, tone: 'menu' };
         if (!r.ok) return { icon: '⛔', label: 'No way there', tone: 'bad' };
-        const checks = pathChecks(map, r.path, hexAt(map, fig), npcMode);
+        const checks = pathChecks(map, r.path, hexAt(map, fig), way.mode);
         if (typeof checks === 'string') return { icon: '⛔', label: checks, tone: 'bad' };
-        if (checks.length && (left === null || r.cost <= left + 1e-9)) return { icon: checks.some((c) => c.kind === 'jump') ? '🤸' : '🧗', label: `Move ${r.cost} ft – Athletics ${checks.map((c) => `${c.kind} ${c.ft} ft DC ${c.dc}`).join(', ')}`, tone: 'move' };
-        if (left === null || r.cost <= left + 1e-9) return { icon: '👣', label: `Move ${r.cost} ft`, tone: 'move' };
+        const told = wayText(checks, npcMode.fly || npcMode.climb ? [] : pathDrops(map, r.path, hexAt(map, fig)), npc.abilities ? Math.floor((npc.abilities.str - 10) / 2) : 0);
+        if (left === null || r.cost <= left + 1e-9) return { icon: checks.length ? CHECK_ICON[checks.at(-1)!.kind] : '👣', label: `Move ${r.cost} ft${told ? ` – ${told}` : ''}`, tone: 'move' };
         if (npcDash && r.cost <= left + npcDash.speedFt + 1e-9) return { icon: '💨', label: `${r.cost} ft – needs a Dash (right-click to choose)`, tone: 'dash' };
         return { icon: '👣', label: `${r.cost} ft – too far: as far as possible`, tone: 'bad' };
       },
@@ -1071,5 +1076,13 @@ export function useGameDirector({ game, enabled, run, active = true }: { game: G
     );
   };
 
-  return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap };
+  const live: LiveScene | null = shownScene && snapshot && shownScene.category === 'battle' && shownScene.map.hex ? {
+    id: shownScene.id, name: shownScene.name, busy, notice, error,
+    creatures: enemies.map((e) => ({ id: e.id, name: e.name, hp: e.hp, maxHp: e.maxHp, side: e.side, defeated: e.defeated, templateId: e.templateId })),
+    render: (onHex, sel, onFigure) => <SceneSurface compact snapshot={snapshot} tokenLabels={markers} tokenViews={game.view.tokens} gm selectedId={sel} onDestination={onHex} onFigureClick={onFigure ? (id) => onFigure(id) : undefined} />,
+    place: (templateId, x, y, side) => sceneTurn({ action: 'enemyAdd', templateId, x, y, side }),
+    placeGroup: (groupId, x, y, side) => sceneTurn({ action: 'encounter', op: 'placeGroup', groupId, x, y, side }),
+    remove: (id) => sceneTurn({ action: 'enemyRemove', id }),
+  } : null;
+  return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap, live };
 }

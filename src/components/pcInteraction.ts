@@ -12,7 +12,9 @@ import type { MapIntent, MapMenuItem, SceneInteraction } from './SceneSurface';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import type { ReadyAction } from './PlayerCombat';
 import { areaHexes, parseArea } from '../campaign/hexArea';
-import { hexAt, hexCentre, hexMovementCost, pathChecks, tileLookup } from '../campaign/hexScene';
+import { hexAt, hexCentre, hexMovementCost, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
+import { CHECK_ICON, climbFt, modeFor, wayText } from '../campaign/climbing';
+import { pcAthletics } from '../game/perception';
 import { attackChoices, edgeText, previewEdge, sameStandard, type AttackChoice, type Standard } from './attackChoice';
 import type { Item } from '../game/types';
 import { lineOfSight, sightRules } from '../campaign/hexVision';
@@ -130,11 +132,13 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const figOf = (id: string) => figures.find((x) => (x.kind === 'pc' ? x.tokenId === id : x.id === id));
   // APEX 1.9: flying while in the air, climbing with a climb speed (the player's own movement or the GM's view of it)
   const mv = i.snapshot.movement?.tokenId === i.tokenId ? i.snapshot.movement : i.snapshot.pcMovement?.[i.tokenId];
-  const moveMode = { ...(mv?.fly && (mv.alt ?? 0) > 0 ? { fly: true } : { athletics: true }), ...(mv?.climb ? { climb: true } : {}) };
+  const moveMode: MoveMode = { ...(mv?.fly && (mv.alt ?? 0) > 0 ? { fly: true } : { athletics: true }), ...(mv?.climb ? { climb: true } : {}) };
   const me = hexKey(hexAt(map, pos));
   const figAt = (k: string) => figures.find((x) => x.condition !== 'down' && hexKey(hexAt(map, x)) === k && !(x.kind === 'pc' && x.tokenId === i.tokenId));
   const remaining = i.remaining;
-  const pathTo = (p: { x: number; y: number }) => hexMovementCost(map, pos, p, moveMode);
+  const tileAt = tileLookup(map), here = { key: me, alt: mv?.alt ?? 0 };
+  const wayTo = (p: { x: number; y: number }, aimFt = 0) => { const goal = hexKey(hexAt(map, p)); return modeFor(moveMode, goal, tileAt(goal)?.id, aimFt, here); };
+  const pathTo = (p: { x: number; y: number; alt?: number }) => { const w = wayTo(p, p.alt ?? 0), r = hexMovementCost(map, pos, p, w.mode); return r.ok ? { ...r, cost: r.cost + w.extraFt } : r; };
   const dashThen = (viaBonus: boolean, x: number, y: number) => { void Promise.resolve(i.act({ action: 'standard', actor: { kind: 'pc', tokenId: i.tokenId }, act: 'dash', ...(viaBonus ? { viaBonus: true } : {}) })).then((ok) => { if (ok !== false) void i.move(x, y); }); };
   // APEX 3.0 – things on the ground: walk onto the hex (when needed) and pick up
   const itemAt = (k: string) => (i.snapshot.items ?? []).find((x) => hexKey(hexAt(map, x)) === k);
@@ -165,7 +169,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 ? ok[0] : null); };
   const note = (c: AttackChoice) => [c.walk ? `walk ${c.walk.cost} ft` : '', ...edgeText(c)].filter(Boolean).join(' · ');
   /** What a right-click on this hex does now (shown at the pointer). */
-  const intentAt = (k: string): MapIntent | null => {
+  const intentAt = (k: string, aimFt = 0): MapIntent | null => {
     if (!i.acting) return null;
     const f = figAt(k);
     const lying = !readySpell && (!f || k === me) ? itemAt(k) : undefined;
@@ -190,13 +194,15 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     }
     if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell' };
     if (!i.canMove) return null;
-    const r = pathTo(hexCentre(map, parseKey(k)));
+    const goal = { ...hexCentre(map, parseKey(k)), alt: aimFt }, r = pathTo(goal), top = climbFt(tileAt(k)?.id);
+    if (!r.ok && top && !moveMode.fly && !aimFt) return { icon: '🧗', label: `${tileAt(k)!.label}: Shift + mouse wheel to climb it (up to ${top} ft)`, tone: 'menu' };
     if (!r.ok) return { icon: '⛔', label: r.error.includes('cannot be entered') ? r.error : 'No way there', tone: 'bad' };
     // APEX 2.6 – a climb or a jump on the way: say which Athletics check it takes
-    const checks = pathChecks(map, r.path, hexAt(map, pos), moveMode);
+    const way = wayTo(goal, aimFt).mode, checks = pathChecks(map, r.path, hexAt(map, pos), way);
     if (typeof checks === 'string') return { icon: '⛔', label: checks, tone: 'bad' };
-    const extra = checks.length ? ` – Athletics ${checks.map((c) => `${c.kind === 'climb' ? 'climb' : 'jump'} ${c.ft} ft DC ${c.dc}`).join(', ')}` : '';
-    const icon = checks.some((c) => c.kind === 'jump') ? '🤸' : checks.length ? '🧗' : '👣';
+    const told = wayText(checks, moveMode.fly || moveMode.climb ? [] : pathDrops(map, r.path, hexAt(map, pos)), i.sheet ? pcAthletics(i.sheet) : undefined);
+    const extra = `${'rise' in way && way.rise && aimFt > top ? ` (up to ${top} ft)` : ''}${told ? ` – ${told}` : ''}`;
+    const icon = checks.length ? CHECK_ICON[checks.at(-1)!.kind] : '👣';
     if (remaining === null || r.cost <= remaining + 1e-9) return { icon: lying ? '👣✋' : icon, label: lying ? `Walk ${r.cost} ft and pick up ${lying.name}${extra}` : `Move ${r.cost} ft${extra}`, tone: 'move' };
     if (i.dash && (i.dash.action || i.dash.bonus) && r.cost <= remaining + i.dash.speedFt + 1e-9) return { icon: '💨', label: `${r.cost} ft – needs a Dash (right-click to choose)`, tone: 'dash' };
     return { icon: '👣', label: `${r.cost} ft – too far: as far as possible`, tone: 'bad' };
@@ -207,7 +213,8 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     const lying = !readySpell && !figAt(_k) ? itemAt(_k) : undefined;
     if (lying && feet(_k) <= 5) { void pickUp(lying.id); return; }
     if (lying && i.canMove) { void i.move(p.x, p.y).then((arrived) => { if (arrived) void pickUp(lying.id); }); return; }
-    if (i.canMove) void i.move(p.x, p.y, (p as { alt?: number }).alt);
+    // the aim height counts for flyers – and for walkers where there is something to climb (or to come down from)
+    if (i.canMove) void i.move(p.x, p.y, mv?.fly || climbFt(tileAt(_k)?.id) || here.alt ? (p as { alt?: number }).alt : undefined);
   };
   return {
     moveMode,
@@ -300,4 +307,9 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     },
     onHexContext: onHex,
   };
+}
+
+/** The altitude to send with a move: for flyers always, for walkers only where there is something to climb (0: down again). */
+export function altFor(map: Parameters<typeof tileLookup>[0] & Parameters<typeof hexAt>[0], x: number, y: number, alt: number | undefined, flies: boolean): { alt?: number } {
+  return typeof alt === 'number' && (flies || alt === 0 || climbFt(tileLookup(map)(hexKey(hexAt(map, { x, y })))?.id) > 0) ? { alt } : {};
 }

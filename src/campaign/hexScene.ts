@@ -12,6 +12,8 @@
  */
 import { LAYOUTS32, layout32, type Layout32 } from './layouts32.js';
 import { TILES32, code32 } from './tiles32.js';
+import { REGROUP, TILES33 } from './tiles33.js';
+import { climbDc, sized, vaultable, type PathCheck } from './climbing.js';
 import { ORIGIN, distance, fromPixel, hexKey, hexesInRange, hexCount, neighbors, parseKey, toPixel, type Axial, type HexKey } from '../game/hex.js';
 import { dijkstra, pathTo } from '../game/movement.js';
 import { generateArena } from '../game/mapgen.js';
@@ -220,9 +222,9 @@ const BATTLE_TILES: TileDef[] = [
     ['dummy', 'ù', 'Training dummy', null, false, '#8a6f4a', 'Farm & village', 'statue', '#c8b890'],
     ['ladder', 'ú', 'Ladder', 1, false, '#8a8580', 'Structures', 'stairs', '#7a5230', undefined, 'Climb up or down one level at no extra cost.'],
   ] as Def[]).map(make),
-  // APEX 3.2 – 72 more (tiles32.ts)
-  ...TILES32.map((d, i) => make([d[0], code32(i), d[1], d[2], d[3], d[4], d[5], d[6] as TileStyle, d[7], d[8], d[9]])),
-];
+  // APEX 3.2 – 72 more (tiles32.ts); APEX 3.3 – 130 more (tiles33.ts)
+  ...[...TILES32, ...TILES33].map((d, i) => make([d[0], code32(i), d[1], d[2], d[3], d[4], d[5], d[6] as TileStyle, d[7], d[8], d[9]])),
+].map((t) => (REGROUP[t.id] ? { ...t, group: REGROUP[t.id] } : t));
 export const TILESETS: Record<TileSet, TileDef[]> = { region: REGION_TILES, battle: BATTLE_TILES };
 const BY_CODE: Record<TileSet, Map<string, TileDef>> = { region: new Map(REGION_TILES.map((t) => [t.code, t])), battle: new Map(BATTLE_TILES.map((t) => [t.code, t])) };
 const BY_ID: Record<TileSet, Map<string, TileDef>> = { region: new Map(REGION_TILES.map((t) => [t.id, t])), battle: new Map(BATTLE_TILES.map((t) => [t.id, t])) };
@@ -560,7 +562,7 @@ function siteScene(preset: HexPreset, r: number, seed: number, rnd: (h: Axial, s
   const noise = (h: Axial, sx: number, salt = 0) => valueNoise(h.q / sx + salt, h.r / sx - salt, seed);
   const d0 = (h: Axial) => distance(h, ORIGIN);
   const row = (h: Axial) => h.r + Math.round(h.q / 2);
-  const wild = (h: Axial, salt: number, trees = 0.9): TileId => { const x = rnd(h, salt); return x > trees ? (noise(h, 5, 3) > 0.5 ? 'pine' : 'tree') : x > trees - 0.08 ? 'bush' : x > trees - 0.2 ? 'tallgrass' : x < 0.03 ? 'rocks' : ground(h); };
+  const wild = (h: Axial, salt: number, trees = 0.9): TileId => { const x = rnd(h, salt); return x > trees ? sized(noise(h, 5, 3) > 0.5 ? 'pine' : 'tree', rnd(h, salt + 71)) : x > trees - 0.08 ? 'bush' : x > trees - 0.2 ? 'tallgrass' : x < 0.03 ? 'rocks' : ground(h); };
   switch (preset) {
     case 'bridge': {
       // a wide river from west to east, a stone bridge three hexes wide in the middle, a road over it
@@ -1301,6 +1303,9 @@ export function stepCost(map: Pick<SceneMap, 'hex'>, lookup = tileLookup(map), o
     if (tile.cost === null && opts.climb && CLIMBABLE.test(tile.id)) return 2;
     // APEX 2.6 – walkers may jump over lava, a pit or deep water (up to 10 ft, Athletics check on the move)
     if (tile.cost === null && opts.athletics && HAZARD.test(tile.id)) return 1;
+    // APEX 3.3 – up a tree or a wall where the move ends; over a low obstacle (never two in a row)
+    if (tile.cost === null && opts.into === k) return 1;
+    if (tile.cost === null && opts.athletics && vaultable(tile)) return from !== undefined && lookup(from)?.cost === null ? null : 3;
     const c = tile.cost;
     if (c === null || !height || from === undefined) return c;
     const dh = height(k) - height(from);
@@ -1325,10 +1330,10 @@ export function pathDrops(map: Pick<SceneMap, 'hex'>, path: Axial[], from?: Axia
   return out;
 }
 /** How a creature moves: flying (in the air) or with a climbing speed; `athletics` – may climb cliffs and jump hazards with a check (APEX 2.6). */
-export interface MoveMode { fly?: boolean; climb?: boolean; athletics?: boolean }
+export interface MoveMode { fly?: boolean; climb?: boolean; athletics?: boolean; /** APEX 3.3 – climb up onto this hex (a tree, a wall, a roof), `rise` feet high */ into?: HexKey; rise?: number }
 /** APEX 2.6 – tiles a walker can jump over (lava, pits, chasms, deep water) and that a climbing speed climbs (trees, walls). */
 export const HAZARD = /^(lava|lavafield|pit|deep|chasm)$/;
-export const CLIMBABLE = /^(tree|pine|birch|deadtree|fruittree|wall|cavewall|rockwall|boulder|palisade)$/;
+export const CLIMBABLE = /^(tree|pine|birch|deadtree|fruittree|orchard|oldtree|palm|giantoak|giantpine|wall|cavewall|rockwall|boulder|palisade)$/;
 /** Feet a hazard tile does to a creature that falls in (APEX: lava 4d10 fire; a pit 2d6 falling, SRD 1d6 per 10 ft). */
 export const HAZARD_HARM: Record<string, { dice: string; type: string; prone?: boolean; text: string }> = {
   lava: { dice: '4d10', type: 'fire', text: 'falls into the lava' }, lavafield: { dice: '4d10', type: 'fire', text: 'falls into the lava' },
@@ -1341,14 +1346,19 @@ export const HAZARD_HARM: Record<string, { dice: string; type: string; prone?: b
  * 15 ft) and jumping over a hazard (DC 10 for 5 ft, 15 for 10 ft; wider gaps cannot be jumped). `at` is the index
  * in the path where the check happens (the cliff top / the first hazard hex).
  */
-export function pathChecks(map: Pick<SceneMap, 'hex'>, path: Axial[], from: Axial, mode: MoveMode): Array<{ at: number; kind: 'climb' | 'jump'; dc: number; ft: number; tile?: string }> | string {
+export function pathChecks(map: Pick<SceneMap, 'hex'>, path: Axial[], from: Axial, mode: MoveMode): PathCheck[] | string {
   if (mode.fly) return [];
   const look = tileLookup(map), h = map.hex?.heights ? heightLookup(map) : () => 0;
-  const out: Array<{ at: number; kind: 'climb' | 'jump'; dc: number; ft: number; tile?: string }> = [];
+  const out: PathCheck[] = [];
   const pts = [from, ...path];
   for (let i = 1; i < pts.length; i++) {
     const k = hexKey(pts[i]), prev = hexKey(pts[i - 1]), t = look(k);
     if (!t) continue;
+    if (t.cost === null && mode.into === k) { if (!mode.climb) out.push({ at: i - 1, kind: 'climb', dc: climbDc(t.id), ft: mode.rise ?? 5, tile: t.id, label: t.label }); continue; }
+    if (t.cost === null && vaultable(t) && !(mode.climb && CLIMBABLE.test(t.id))) {
+      if (i === pts.length - 1) return `You cannot end your move on the ${t.label.toLowerCase()}.`;
+      out.push({ at: i - 1, kind: 'vault', dc: 10, ft: 5, tile: t.id, label: t.label }); continue;
+    }
     if (t.cost === null && HAZARD.test(t.id) && !HAZARD.test(look(prev)?.id ?? '')) {
       let n = 0; while (i + n < pts.length && look(hexKey(pts[i + n]))?.cost === null && HAZARD.test(look(hexKey(pts[i + n]))?.id ?? '')) n++;
       if (i + n >= pts.length) return `You cannot end your move in ${t.label.toLowerCase()}.`;
@@ -1358,6 +1368,8 @@ export function pathChecks(map: Pick<SceneMap, 'hex'>, path: Axial[], from: Axia
     const dh = h(k) - h(prev);
     if (!mode.climb && dh > 1 + 1e-9 && t.cost !== null) out.push({ at: i - 1, kind: 'climb', dc: dh > 3 + 1e-9 ? 15 : 10, ft: Math.round(dh * 5) });
   }
+  // higher up in the tree it is already in
+  if (!path.length && mode.into === hexKey(from) && mode.rise && !mode.climb) { const t = look(mode.into); out.push({ at: 0, kind: 'climb', dc: climbDc(t?.id), ft: mode.rise, tile: t?.id, label: t?.label }); }
   return out;
 }
 
@@ -1367,7 +1379,7 @@ export function hexMovementCost(map: HexMapLike, start: { x: number; y: number }
   const goal = hexAt(map, end);
   const goalTile = lookup(hexKey(goal));
   if (!goalTile) return { ok: false, error: 'Destination is outside the map.' };
-  if (goalTile.cost === null && !(mode.fly && goalTile.id !== 'wall') && !(mode.climb && CLIMBABLE.test(goalTile.id))) return { ok: false, error: `${goalTile.label} cannot be entered.` };
+  if (goalTile.cost === null && !(mode.fly && goalTile.id !== 'wall') && !(mode.climb && CLIMBABLE.test(goalTile.id)) && mode.into !== hexKey(goal)) return { ok: false, error: `${goalTile.label} cannot be entered.` };
   const from = hexAt(map, start);
   const reach = dijkstra(hexKey(from), stepCost(map, lookup, mode), Infinity, hexKey(goal));
   const info = reach.get(hexKey(goal));

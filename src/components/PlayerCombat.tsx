@@ -3,6 +3,7 @@
  * the standard actions (Dash, Disengage, Dodge …), a target menu when an enemy is clicked (weapon attacks with
  * range, spells with slot choice / upcasting) and the opportunity-attack prompt. The server checks every rule.
  */
+import { NEAR_LABEL } from '../game/alertness';
 import { canHideFrom, offHandNow } from './pcInteraction';
 import { ammoLeft, ammoOf } from '../game/ammunition';
 import type { Item } from '../game/types';
@@ -403,6 +404,13 @@ export function PlayerCombat(given: Props) {
     {p.barTarget ? createPortal(barNode, p.barTarget) : null}
     <section className="space-y-2 rounded-xl border border-gold-700/60 bg-gradient-to-b from-ink-900/95 to-ink-950/95 p-2.5 text-xs shadow-[0_6px_24px_rgba(0,0,0,0.45)]" aria-label="Combat actions" data-testid="player-combat">
       {!p.barTarget && barNode}
+      {!encounter && (
+        <div className="explore-bar" data-testid="explore-bar" aria-label="Exploring">
+          <button type="button" className={`btn px-2.5 py-1 ${hidden ? 'btn-gold' : 'btn-ghost'}`} aria-pressed={hidden} disabled={p.pending} onClick={hideNow} title={HIDE_TEXT(hidden)} data-testid="explore-sneak">🥷 {hidden ? 'Sneaking – stop' : 'Sneak'}</button>
+          <button type="button" className="btn btn-ghost px-2.5 py-1" disabled={p.pending} onClick={() => p.act({ action: 'standard', act: 'search', actor: { kind: 'pc', tokenId } })} title="Perception check: finds what hides in sight, and hears what is behind walls or in the dark (harder with distance)" data-testid="explore-search">👂 Search &amp; listen</button>
+          <p>{p.snapshot.heard?.length ? <>You hear {p.snapshot.heard.slice(0, 3).map((h) => `${h.sound} (${NEAR_LABEL[h.near]})`).join(', ')} – the red glow shows where.</> : 'No initiative: move freely. With every move enemies look and listen – once one is sure of you, the fight begins.'}</p>
+        </div>
+      )}
       {beast && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/60 bg-emerald-900/25 px-2 py-1.5 text-emerald-100" data-testid="wild-shape-banner">
           <span className="text-lg" aria-hidden>{beastIcon(beast.formName)}</span>

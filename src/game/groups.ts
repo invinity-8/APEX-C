@@ -44,11 +44,40 @@ export const BUILTIN_GROUPS: EnemyGroup[] = [
   g('g-wolf-pack', 'Wolf pack', '🐺', '#7d8fa3', [['wolf', 4]], 'Pack tactics: they surround one target.'),
   g('g-spider-nest', 'Spider nest', '🕷', '#2a2a2a', [['spider', 2], ['giant-bat', 2]], 'Webs and bats in the dark.'),
   g('g-wild-beasts', 'Bear and hawks', '🐻', '#6b4224', [['bear', 1], ['blood-hawk', 2]], 'A furious bear with hawks overhead.'),
+  // APEX 3.3 – who belongs into a room (campaign/fill.ts) or a building (structures.ts)
+  g('g-witch', 'Witch and familiar', '🧙', '#4a5a2a', [['witch', 1], ['cat', 1], ['raven', 1]], 'She talks first – and lies. The cat watches the door.'),
+  g('g-hag', 'Hag coven', '🧹', '#3a4a2a', [['green-hag', 1], ['night-hag', 1], ['sea-hag', 1]], 'Three sisters who bargain with everything but the truth.'),
+  g('g-mage', 'Mage and guardian', '🔮', '#3a3a7a', [['mage', 1], ['animated-armor', 2]], 'The armour moves when the mage snaps a finger.'),
+  g('g-necromancer', 'Necromancer', '☠', '#3a2a4a', [['necromancer', 1], ['skeleton', 3], ['zombie', 2]], 'Keeps the dead between himself and the living.'),
+  g('g-temple', 'Priest and acolytes', '✝', '#b8a060', [['priest', 1], ['acolyte', 2]], 'Peaceful until the altar is touched.'),
+  g('g-villagers', 'Villagers', '👨‍🌾', '#7a6a4a', [['commoner', 2], ['farmer', 1], ['beggar', 1]], 'Ordinary people; most of them run.'),
+  g('g-tavern', 'Tavern guests', '🍺', '#8a5a2a', [['innkeeper', 1], ['commoner', 3], ['bard-npc', 1], ['thug', 1]], 'One of them is looking for trouble.'),
+  g('g-merchant', 'Merchant with guards', '💰', '#8a6a2a', [['merchant', 1], ['guard', 2]], 'Pays well, talks more.'),
+  g('g-smith', 'Smith and helper', '⚒', '#5a4a3a', [['blacksmith', 1], ['commoner', 1]], 'Strong arms, short temper.'),
+  g('g-rats', 'Rats in the cellar', '🐀', '#5a5048', [['giant-rat', 4], ['swarm-rats', 1]], 'It is always rats.'),
+  g('g-guards', 'Watch patrol', '🛡', '#4a5a7a', [['watch-captain', 1], ['guard', 3], ['crossbowman', 1]], 'They ask questions first and call for more second.'),
+  g('g-guardians', 'Treasure guardians', '🗿', '#6a6a72', [['animated-armor', 2], ['flying-sword', 2], ['mimic', 1]], 'Nothing in this room is what it looks like.'),
+  g('g-goblin-camp', 'Goblin camp', '👺', '#7f9a5a', [['goblin-boss', 1], ['goblin-shaman', 1], ['goblin', 4]], 'The boss hides behind the others.'),
+  g('g-orc-horde', 'Orc war chief', '🪓', '#4a5a2a', [['orc-chief', 1], ['orc', 4], ['worg', 1]], 'They came to conquer, not to steal.'),
+  g('g-hobgoblins', 'Hobgoblin squad', '⚔', '#8a4a2a', [['hobgoblin-captain', 1], ['hobgoblin', 4]], 'Disciplined: shields in front, bows behind.'),
+  g('g-gnolls', 'Gnoll pack', '🐾', '#a08a4a', [['gnoll-packlord', 1], ['gnoll', 3], ['hyena', 2]], 'Hungry and in no mood to talk.'),
+  g('g-drow', 'Drow patrol', '🕸', '#3a2a5a', [['drow', 4], ['spider', 1]], 'Silent steps, poisoned bolts.'),
+  g('g-werewolves', 'Werewolves', '🌕', '#5a4a4a', [['werewolf', 2], ['wolf', 3]], 'Silver would help.'),
+  g('g-vampire', 'Vampire’s court', '🩸', '#5a1a2a', [['vampire', 1], ['vampire-spawn', 2], ['swarm-bats', 2]], 'Polite until midnight.'),
+  g('g-devils', 'Devils', '🔱', '#8a2a1a', [['bearded-devil', 2], ['barbed-devil', 1], ['imp', 2]], 'They would rather sign a contract.'),
+  g('g-demons', 'Demon rift', '👿', '#6a1a3a', [['vrock', 1], ['dretch', 4], ['quasit', 1]], 'Pure hunger from below.'),
+  g('g-elementals', 'Elementals unleashed', '🔥', '#c8702a', [['fire-elemental', 1], ['magmin', 3]], 'Everything here burns, them included.'),
+  g('g-dinosaurs', 'Raptor pack', '🦖', '#6a7a3a', [['velociraptor', 5]], 'Clever, quick and never alone.'),
+  g('g-farm', 'Farm animals', '🐄', '#8a7a5a', [['cow', 2], ['sheep', 3], ['pig', 2], ['goat', 1]], 'Harmless – unless someone opens the gate.'),
+  g('g-lions', 'Pride of lions', '🦁', '#b08a4a', [['lion', 1], ['lioness', 3], ['lion-cub', 2]], 'The lionesses hunt, the lion guards.'),
+  g('g-swamp', 'Swamp ambush', '🐊', '#4a5a3a', [['crocodile', 2], ['giant-frog', 2], ['lizardfolk', 2]], 'They wait under water.'),
 ];
 
 export const groupSize = (gr: EnemyGroup) => gr.members.reduce((n, m) => n + m.count, 0);
 export const groupTemplates = (gr: EnemyGroup) => gr.members.flatMap((m) => Array.from({ length: m.count }, () => m.templateId));
 export const groupXp = (gr: EnemyGroup, blocks: StatBlock[]) => groupTemplates(gr).reduce((n, id) => n + crXp(blocks.find((b) => b.id === id)?.cr ?? '0'), 0);
+/** APEX 3.3 – one kind of creature as a “group” of its own: marker groups named one-<stat block>, count in the marker. */
+export const singleGroup = (id: string, blocks: ReadonlyArray<Pick<StatBlock, 'id' | 'name' | 'color'>>, count = 1): EnemyGroup | null => { const b = id.startsWith('one-') ? blocks.find((x) => x.id === id.slice(4)) : undefined; return b ? { id, name: count > 1 ? `${count} × ${b.name}` : b.name, icon: '•', color: b.color, members: [{ templateId: b.id, count: Math.max(1, Math.min(12, count)) }], source: 'APEX' } : null; };
 export const allGroups = (custom: EnemyGroup[] | undefined) => [...BUILTIN_GROUPS.filter((b) => !(custom ?? []).some((c) => c.id === b.id)), ...(custom ?? [])];
 
 /** Validates a group from the client (ids against the given stat blocks). */

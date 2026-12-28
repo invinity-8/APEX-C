@@ -5,11 +5,12 @@
  * from hero3d.ts / gear3d.ts. Everything of one material is one mesh. Old looks stay valid.
  */
 import * as THREE from 'three';
-import type { FigureLook } from '../../game/figure';
+import type { BeastHead, FigureLook } from '../../game/figure';
+import { beastsReady, borrow, type BaseId } from './beastRig';
 import { BONES, Mover, boneIndex, rigData, type BoneName, type RigBody } from './figureRig';
 import { heroParts, type HeroParts, type LowPolyFigure } from './hero3d';
 import { wing } from './creatures3d';
-import { skin, tone } from './kit3d';
+import { mixHex, skin, tone } from './kit3d';
 
 /** Units of the map per metre of the rig: a person of 1.8 m is as tall as the figures were. */
 const UNIT = 1.1;
@@ -19,6 +20,14 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math
 const seg = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) => { const d = b.clone().sub(a); return p.clone().sub(a).dot(d) / d.lengthSq(); };
 
 /** Which looks can use the moving body (bones only, riders and the like keep the older figures). */
+/** APEX 3.3 – the head of an animal in human size (its own model, beastRig.ts). */
+const HEADS: Record<BeastHead, [base: BaseId, size: number, part: RegExp]> = { wolf: ['wolf', 1.3, /^(Head|Neck3|Neck2|Ear)/], hyena: ['wolf', 1.22, /^(Head|Neck3|Ear)/], rat: ['fox', 1.2, /^(Head|Neck3|Ear)/], boar: ['pig', 1.05, /^Head/], tiger: ['husky', 1.12, /^(Head|Neck3|Ear)/], bear: ['wolf', 1.42, /^(Head|Neck3|Neck2)/], bull: ['bull', 0.95, /^(Head|Neck3)/], goat: ['deer', 0.95, /^(Head|Neck3|Ear)/], lizard: ['raptor', 1.5, /^(Head|Neck)/], stag: ['stag', 0.85, /^(Head|Neck3)/] };
+function beastHead(kind: BeastHead, fur: string): THREE.Group | null {
+  const [base, size, part] = HEADS[kind], light = mixHex(fur, '#efe4cc', 0.45), dark = tone(fur, 0.5);
+  const h = borrow(base, part, (s, c) => (s === 'main' ? skin(fur, { surface: kind === 'lizard' ? 'scales' : 'fur', rough: 0.95 }) : s === 'light' ? skin(light, { surface: kind === 'lizard' ? 'scales' : 'fur', rough: 0.95 }) : s === 'dark' || s === 'hair' ? skin(dark, { surface: 'fur', rough: 0.95 }) : s === 'eye' ? skin(kind === 'boar' ? '#1a120c' : '#e0a030', { rough: 0.2, glow: kind === 'wolf' ? 0.5 : 0 }) : s === 'nose' ? skin('#1c1512', { rough: 0.45 }) : skin(c, { rough: 0.6 })), size); if (!h) return null;
+  if (kind === 'tiger' || kind === 'hyena') h.obj.scale.set(1.15, 1.05, 0.82); if (kind === 'bear') h.obj.scale.set(1.25, 1.1, 0.78);
+  const g = new THREE.Group(); g.add(h.obj); return g;
+}
 export const canRig = (look: FigureLook) => !!rigData() && look.body !== 'skeleton' && (!look.mount || look.mount === 'none');
 
 export interface RigFigure extends LowPolyFigure { mover: Mover; /** movements for this figure's weapon */ moves: { idle: string; guard: string; walk: string; strike: string[]; shoot: string; cast: string } }
@@ -28,7 +37,7 @@ interface Pattern { meshes: Array<[THREE.BufferGeometry, THREE.Material]>; bind:
 const patterns = new Map<string, Pattern>(); const KEEP = 48;
 
 export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
-  const key = JSON.stringify(look); let p = patterns.get(key);
+  const key = JSON.stringify(look) + (look.beast ? beastsReady() : ''); let p = patterns.get(key);
   if (p) patterns.delete(key); else p = sew(look);
   patterns.set(key, p); if (patterns.size > KEEP) patterns.delete(patterns.keys().next().value as string);
   const rig = rigData()!, bones = BONES.map((n) => { const b = new THREE.Bone(); b.name = n; return b; }), body = new THREE.Group();
@@ -117,12 +126,14 @@ function sew(look: FigureLook): Pattern {
   // ---------------------------------------------------------------- clothes
   const neckZ = neck.z;
   const waist = at0('spine_01').y + 0.03, neckline = neck.y - 0.01, hem = hip - 0.02, cuff = (c: number) => (v: V) => (v.arm < 0 ? 1 : c - v.arm), down = (y: number) => (v: V) => v.y - y, 
+    // (never higher than the throat: the body's own chin must not wear the shirt)
     // below this height – or outside the column of the neck (the slope of the shoulders is covered)
-    collar = (y: number) => (v: V) => Math.max(y - v.y, v.arm > -0.4 || v.y < neck.y - 0.06 ? 0.05 : Math.hypot(v.p.x, (v.p.z - neckZ) * 0.85) - (y < neck.y - 0.02 ? 0.105 : 0.082));
+    collar = (y: number) => (v: V) => v.y > neck.y + 0.052 && v.p.z > neckZ + 0.02 ? Math.min(y - v.y, neck.y + 0.052 - v.y) : Math.max(y - v.y, v.arm > -0.4 || v.y < neck.y - 0.06 ? 0.05 : Math.hypot(v.p.x, (v.p.z - neckZ) * 0.85) - (y < neck.y - 0.02 ? 0.105 : 0.082));
   const all = (...f: Array<(v: V) => number>) => (v: V) => Math.min(...f.map((g) => g(v) ));
   const body = (v: V) => (v.leg >= 0 && v.y < hip - 0.1 ? -1 : 1);
   const robe = ['robe', 'cultrobe', 'dress'].includes(look.torso), bare = look.torso === 'bare', plate = look.torso === 'plate';
-  layer(mats.skin, 0, () => 1);
+  // APEX 3.3 – the neck, but not the body's own jaw: it stood in front of the sculpted face and hid mouth and chin
+  layer(mats.skin, 0, (v) => (v.y < neck.y + 0.045 || v.p.z < neckZ + 0.01 ? 1 : 0.062 - Math.hypot(v.p.x, (v.p.z - neckZ - 0.012) * 0.95)));
   // legs
   const bareLegs = mats.leg === mats.skin;
   if (!bareLegs) layer(mats.leg, 0.007, (v) => (v.arm >= 0 ? -1 : Math.min(waist + 0.02 - v.y, 2.05 - v.leg)));
@@ -221,7 +232,7 @@ function sew(look: FigureLook): Pattern {
   if (look.tail || ['tiefling', 'dragonborn', 'lizardfolk'].includes(look.body)) { const thick = look.body !== 'tiefling', y = HIP + 0.02, b = front(HIP, -1); const c = new THREE.CatmullRomCurve3([new THREE.Vector3(0, y, b + 0.03), new THREE.Vector3(0, y - 0.22, b - 0.2), new THREE.Vector3(0.06, thick ? 0.14 : y - 0.42, b - 0.5), new THREE.Vector3(-0.03, thick ? 0.06 : y - 0.3, b - 0.8)]), n = 14, r0 = thick ? 0.085 : 0.024; for (let i = 0; i < n; i++) { const p = c.getPoint(i / n), q = c.getPoint((i + 1) / n), l = p.distanceTo(q), m = new THREE.Mesh(new THREE.CylinderGeometry(r0 * (1 - (i + 1) / n * 0.85), r0 * (1 - (i / n) * 0.85), l * 1.08, 9), mats.skin); m.position.copy(p).lerp(q, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize()); fix(m, 'pelvis'); } }
 
   // ---------------------------------------------------------------- head and hands
-  const headBone = pos('Head'), hs = (0.112 / 0.116) * (H.fem ? 0.97 : 1), hg = new THREE.Group(); hg.add(H.head); H.head.scale.setScalar(hs); hg.position.set(headBone.x, headBone.y + H.hr * hs * 0.78, headBone.z + 0.018 + H.hr * 0.12); fix(hg, 'Head');
+  const headBone = pos('Head'), hs = (0.112 / 0.116) * (H.fem ? 0.97 : 1), hg = new THREE.Group(), wild = look.beast ? beastHead(look.beast, look.skin) : null; if (wild) { wild.position.set(0, -0.02, -0.03); hg.add(wild); } else hg.add(H.head); H.head.scale.setScalar(hs); hg.position.set(headBone.x, headBone.y + H.hr * hs * 0.78, headBone.z + 0.018 + H.hr * 0.12); fix(hg, 'Head');
   const inHand = (o: THREE.Object3D | null, side: 'l' | 'r', turn = 0) => { if (!o) return; const g = new THREE.Group(), bone = side === 'l' ? 'hand_l' : 'hand_r'; g.applyMatrix4(bind[boneIndex(bone)].clone().multiply(src.hold[side])); const k = Math.sqrt(anc.limb) * 0.95; o.scale.multiplyScalar(Math.max(0.85, k)); o.rotation.y += turn; g.add(o); fix(g, bone); };
   const archer = look.main === 'bow';
   // a staff or torch stands upright in the raised left hand; what the other hand held changes sides

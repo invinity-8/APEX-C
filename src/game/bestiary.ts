@@ -13,6 +13,7 @@ import { parseLook, parseSex, type FigureLook, type FigureSex } from './figure.j
 import { parsePersonality, type PersonalityOverride } from './morale.js';
 import { parseCreature, type CreatureChoice } from './creatures.js';
 import { EXTRA_BESTIARY } from './bestiaryExtra.js';
+import { MORE_BESTIARY } from './bestiaryMore.js';
 export type AbilityKey = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 export const ABILITY_KEYS: AbilityKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
@@ -137,6 +138,7 @@ export const BUILTIN_BESTIARY: StatBlock[] = [
   },
   // APEX 2.4: the extended library (beasts, mounts, monstrosities, dragons, giants, undead, aberrations, humanoids …)
   ...EXTRA_BESTIARY,
+  ...MORE_BESTIARY,
 ];
 
 /** The library of a campaign: built-in creatures plus the GM's own (same id replaces a built-in). */

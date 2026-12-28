@@ -10,7 +10,8 @@ import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { HexView, TokenView, ViewModel } from '../../game/visibility';
 import { fmt } from '../../game/text';
 import type { MapNode, SceneMap } from '../../campaign/maps';
-import { decodeTiles, hexAt, hexMovementCost, sceneElevation, tileLookup, tileSetOf } from '../../campaign/hexScene';
+import { CHECK_ICON, modeFor, riskOf } from '../../campaign/climbing';
+import { decodeTiles, hexAt, hexMovementCost, pathChecks, sceneElevation, tileLookup, tileSetOf } from '../../campaign/hexScene';
 import type { TerrainType } from '../../game/terrain';
 import { paintBattleChunk, paintRegionChunk } from './battlePainter';
 import { gradientMap, paletteKey } from '../../campaign/palette';
@@ -27,6 +28,7 @@ import { useHexViewport } from './useHexViewport';
 import { useFigurePictures } from './useFigurePictures';
 import { sceneTone } from '../../game/individual';
 import type { AwarenessRing, StealthMark } from '../../game/stealth';
+import { rimEdges, waryText, type HeardView, type Wary } from '../../game/alertness';
 
 import type { FigureLook, FigureSex } from '../../game/figure';
 
@@ -68,7 +70,7 @@ interface Props {
   turnIds?: string[];
   ghosts?: MapGhost[];
   items?: Array<{ id: string; name: string; x: number; y: number; mine?: boolean }>;
-  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[] } | null;
+  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
   map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
@@ -200,16 +202,19 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
   const pathPreview = useMemo(() => {
     if (!pathFrom || !hover || !map.hex || !known(hover)) return null;
     const c = center(parseKey(hover));
-    const r = hexMovementCost(map, pathFrom, { x: c.x + ox, y: c.y + oy }, pathMode);
-    if (!r.ok || !r.steps.length) return null;
+    const own = hexKey(hexAt(map, pathFrom)), up = modeFor(pathMode ?? {}, hover, byKey[hover]?.tile ?? undefined, aimAlt, { key: own, alt: targetTokens.find((t) => hexKey(hexAt(map, t)) === own && t.alt)?.alt ?? 0 });
+    const r0 = hexMovementCost(map, pathFrom, { x: c.x + ox, y: c.y + oy }, up.mode);
+    if (!r0.ok || !r0.steps.length) return null;
+    const r = { ...r0, cost: r0.cost + up.extraFt }, found = tileSetOf(map.hex) === 'battle' ? pathChecks(map, r.path, hexAt(map, pathFrom), up.mode) : [];
     const pts = [toWorld(pathFrom), ...r.steps.map((p) => toWorld(p))];
     // APEX 2.5 – white within the movement left, orange where only a Dash gets there, red beyond
     const band = (cost: number) => (pathBudget === null || cost <= pathBudget + 1e-9 ? 0 : cost <= pathBudget + (pathDash ?? 0) + 1e-9 ? 1 : 2);
     const parts: string[] = ['', '', ''];
     r.steps.forEach((s, i) => { const b = band(s.cost); parts[b] += `M${pts[i].x},${pts[i].y}L${pts[i + 1].x},${pts[i + 1].y}`; });
     const level = band(r.cost);
-    return { d: `M${pts.map((p) => `${p.x},${p.y}`).join('L')}`, parts, cost: r.cost, end: pts[pts.length - 1], ok: level === 0, level };
-  }, [pathFrom?.x, pathFrom?.y, hover, pathBudget, pathDash, map.hex, pathMode?.fly, pathMode?.climb]); // eslint-disable-line react-hooks/exhaustive-deps
+    const checks = typeof found === 'string' ? [] : found.slice(0, 6).map((q) => { const a = pts[Math.min(pts.length - 1, q.at)], b = pts[Math.min(pts.length - 1, q.at + 1)], risk = riskOf(q); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: `${CHECK_ICON[q.kind]} DC ${q.dc}${risk ? ` · ${risk}` : ''}`, risk: !!risk }; });
+    return { checks, d: `M${pts.map((p) => `${p.x},${p.y}`).join('L')}`, parts, cost: r.cost, end: pts[pts.length - 1], ok: level === 0, level };
+  }, [pathFrom?.x, pathFrom?.y, hover, pathBudget, pathDash, map.hex, pathMode?.fly, pathMode?.climb, aimAlt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onHoverHex?.(hover); }, [hover]); // eslint-disable-line react-hooks/exhaustive-deps
   const blocksSight = useMemo(() => { const look = tileLookup(map); return (k: HexKey) => !!look(k)?.blocksSight; }, [map.hex]); // eslint-disable-line react-hooks/exhaustive-deps
   const groundHeight = useMemo(() => sightRules(map).height, [map.hex]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -418,6 +423,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
               <g pointerEvents="none" data-testid="path-preview">
                 <path d={pathPreview.d} fill="none" stroke="#000" strokeOpacity={0.55} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />
                 {pathPreview.parts.map((d, i) => d && <path key={i} d={d} fill="none" stroke={['#f6f1e2', '#ffa040', '#ff5a4a'][i]} strokeWidth={3} strokeDasharray="7 5" strokeLinecap="round" strokeLinejoin="round" data-testid={`path-${['move', 'dash', 'far'][i]}`} />)}
+                {pathPreview.checks.map((q, i) => <text key={`ck-${i}`} x={q.x} y={q.y + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill={q.risk ? '#ff9a7a' : '#ffe3a0'} stroke="#000" strokeWidth={3} paintOrder="stroke" data-testid="path-check">{q.text}</text>)}
                 <text x={pathPreview.end.x} y={pathPreview.end.y - HEX_SIZE * 0.7} textAnchor="middle" fontSize={12} fontWeight={700} fill={['#f6f1e2', '#ffb870', '#ff9a8a'][pathPreview.level]} stroke="#000" strokeWidth={3} paintOrder="stroke">{fmt(pathPreview.cost)} {unit}{pathPreview.level === 1 ? ' – Dash' : pathPreview.level === 2 ? ' – too far' : ''}</text>
               </g>
             )}
@@ -465,6 +471,8 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
             {selectedHex && byKey[selectedHex] && <HexOutline k={selectedHex} color="#e8d4a6" width={3} />}
             {hover && hover !== selectedHex && <HexOutline k={hover} color="rgba(255,255,255,0.75)" width={1.6} />}
             {tokens.filter((t) => t.torch).map((t) => { const c = center(hexAt(map, t)); return <circle key={`torch-${t.tokenId}`} cx={c.x} cy={c.y} r={HEX_SIZE * 8 * 1.6} fill="url(#scene-light-glow)" pointerEvents="none" opacity={phase === 'day' ? 0.2 : 0.85} />; })}
+            {stealth?.heard?.map((h, i) => <g key={`hr-${i}`} className={`heard-rim is-near-${h.near}`} pointerEvents="none" data-testid="heard-rim">{[13, 5].map((w) => <path key={w} strokeWidth={w} d={rimEdges(h.rim, (k) => !!byKey[k] && byKey[k].fog === 'visible').map(({ k, d }) => { const c = center(parseKey(k)), a = (-Math.PI / 3) * d, pt = (o: number) => `${(c.x + Math.cos(a + o) * HEX_SIZE).toFixed(1)},${(c.y + Math.sin(a + o) * HEX_SIZE).toFixed(1)}`; return `M${pt(-Math.PI / 6)}L${pt(Math.PI / 6)}`; }).join('')} />)}</g>)}
+            {stealth?.wary?.map((w) => { const c = center(hexAt(map, w)), t = waryText(w); return <text key={`wa-${w.id}`} x={c.x} y={c.y - HEX_SIZE * 1.05} textAnchor="middle" fontSize={13} fontWeight={700} fill={t.color} stroke="#000" strokeWidth={3} paintOrder="stroke" pointerEvents="none" data-testid="wary">{t.text}</text>; })}
             {stealth?.rings.map((r, i) => { const c = center(hexAt(map, r)); const rad = (r.ft / (map.unitsPerCell || 5)) * HEX_SIZE * Math.sqrt(3); return <g key={`st-${i}`} pointerEvents="none" data-testid="awareness-ring"><circle cx={c.x} cy={c.y} r={rad} fill={r.danger ? 'rgba(255,90,74,.05)' : 'none'} stroke={r.danger ? '#ff5a4a' : '#f3c86a'} strokeOpacity={0.75} strokeWidth={2} strokeDasharray={r.danger ? undefined : '9 7'} /><text x={c.x} y={c.y - rad - 4} textAnchor="middle" fontSize={10} fill={r.danger ? '#ff9a8a' : '#f3dc9a'} stroke="#000" strokeWidth={3} paintOrder="stroke">👁 {r.passive} · {r.ft} ft</text></g>; })}
             {[...items.reduce((m, it) => { const k = hexKey(hexAt(map, it)); return m.set(k, [...(m.get(k) ?? []), it]); }, new Map<HexKey, typeof items>())].map(([k, list]) => { const c = center(parseKey(k)), mine = list.some((i) => i.mine); return (
               <g key={`it-${k}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" data-testid="ground-item">
