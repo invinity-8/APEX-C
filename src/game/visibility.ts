@@ -1,6 +1,6 @@
 import type { FigureLook } from './figure.js';
-import { wornItems, type Equipment } from './equipment.js';
-import { gearLook, showsGear } from './gearLook.js';
+import { type Equipment } from './equipment.js';
+import { showsGear, shownLook } from './gearLook.js';
 /**
  * Fog of War, player knowledge and filtered views.
  *
@@ -139,6 +139,9 @@ export interface TokenDetails {
   sharesWithParty: boolean;
   /** Private: only the character's own player and the GM receive the inventory. */
   inventory: Item[];
+  /** APEX 4.1 – the recipe book, worn mana that is used up */
+  craft?: Token['craft'];
+  manaUsed?: number[];
   itemRequests?: NarrativeItemRequest[];
   containers?: InventoryContainer[];
   /** APEX 0.5: private like the inventory (owner + GM only). */
@@ -293,6 +296,8 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
   ...(withInventory && t.weaponsAway?.length ? { weaponsAway: [...t.weaponsAway] } : {}),
   ...(withInventory && showsGear(t) ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
+  ...(withInventory && t.craft ? { craft: structuredClone(t.craft) } : {}),
+  ...(withInventory && t.manaUsed?.length ? { manaUsed: [...t.manaUsed] } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && t.chronicle?.length ? { chronicle: t.chronicle } : {}),
   ...(withInventory && t.chronicleVoice ? { chronicleVoice: t.chronicleVoice } : {}),
@@ -315,7 +320,7 @@ const tokenView = (t: Token, withDetails: boolean, withInventory = true, redact 
   ...(t.marker ? { marker: t.marker } : {}),
   ...(t.portrait ? { portraitV: t.portrait.v } : {}),
   // APEX 2.9: in the equipped gear, unless the character chose its own clothes (everyone sees what it wears on the map)
-  ...(showsGear(t) ? { figure: gearLook(t.figure, wornItems(t)) } : t.figure ? { figure: t.figure } : {}),
+  ...((look) => (look ? { figure: look } : {}))(shownLook(t)),
   details: withDetails ? detailsOf(t, withInventory, redact) : undefined,
 });
 

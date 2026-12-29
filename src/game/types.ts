@@ -130,6 +130,8 @@ export interface Item {
   uniqueId?: string;
   /** APEX 0.7: activatable ability state of a unique item (spent until the GM recharges it). */
   charge?: { spent: boolean; spentDay?: number };
+  /** APEX 4.1: charges of an artifact used since the last long rest. */
+  used?: number;
   /** Short, public item history (newest last, bounded) – never contains hidden modifier data. */
   history?: Array<{ day: number; text: string }>;
 }
@@ -212,6 +214,10 @@ export interface Token {
   ammoOut?: string[];
   /** APEX 4.0 – names of weapons thrown, dropped or given away and not replaced */
   weaponsAway?: string[];
+  /** APEX 4.1 – extra spell slots from worn mana that are used up (levels), until the next long rest */
+  manaUsed?: number[];
+  /** APEX 4.1 – recipe book of the rune table (items/crafting.ts): how often each was made, and which combinations are empty */
+  craft?: { known: Record<string, number>; empty: string[] };
   /** Server timestamp when active body armour was put on; Mage Armor ends after this point. */
   armorWornAt?: string;
   /** APEX 0.6: magical currency balances (server-authoritative) and their revision. */
@@ -412,6 +418,9 @@ export interface SceneClockState { day: number; phase: 'day' | 'night'; lighting
 
 export interface GameState {
   version: number;
+  /** APEX 4.1 – which clean-up of old items this campaign has seen, and what it replaced (for the GM to read) */
+  itemsRev?: number;
+  itemsReport?: Record<string, string[]>;
   world?: WorldMeta;
   config: GameConfig;
   day: number;

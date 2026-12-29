@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { attackChoices, previewEdge } from '../src/components/attackChoice';
 import { againOf, lastActOf } from '../src/components/again';
-import { parseOwn } from '../src/components/barPrefs';
+import { inOrder } from '../src/components/FightBar';
+import { spentBy } from '../src/state/blink';
 import { pcInteraction } from '../src/components/pcInteraction';
 import { encodeTiles, hexCentre } from '../src/campaign/hexScene';
 import { downtimePlace } from '../src/game/downtime';
@@ -72,9 +73,10 @@ describe('again', () => {
     againOf(done, { ...known([]), act: (x) => { sent = x; }, hand: () => undefined })!.run();
     expect(sent).toEqual({ action: 'ready', kind: 'spell', spellId: 'fb', when: 'reach' });
   });
-  it('reactions and torches are not repeated; own buttons are checked when loaded', () => {
+  it('reactions and torches are not repeated; the row keeps its order and has no holes; “used up” blinks instead of talking', () => {
     expect(lastActOf({ action: 'reaction' }, known([]))).toBeNull();
-    expect(parseOwn([{ id: 'a', name: 'x', icon: '⭐', does: { t: 'attack', i: 0 } }, { id: 'b' }, null, { id: 'c', name: 'y', icon: '!', does: { t: 'evil' } }])).toHaveLength(1);
+    expect(inOrder([{ key: 'a' }, { key: 'b' }, { key: 'new' }, { key: 'c' }], ['c', 'gone', 'a']).map((x) => x.key)).toEqual(['c', 'a', 'b', 'new']);
+    expect([spentBy('The action was already used this turn.'), spentBy('The bonus action was already used this turn.'), spentBy('Both quick interactions of this turn are used.'), spentBy('Only 5 ft of movement left this turn.'), spentBy('Goblin is out of reach.')]).toEqual(['action', 'bonus', 'interact', 'move', null]);
   });
 });
 

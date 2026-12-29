@@ -16,6 +16,8 @@ import { UNIQUES } from '../game/items/uniques';
 import { CONSUMABLE_BASES, DRAFT_LIMITS, ENCOUNTER_TABLE, ENCOUNTERS, LOOT_CATEGORY_LABEL, POTION_BASE, ROLLED_CATEGORIES, type Encounter, type LootCategory, type LootDraft, type LootDraftEntry } from '../game/items/lootDraft';
 import { BeastEditor } from './BeastEditor';
 import { WidgetTabs } from '../workspace/WidgetTabs';
+import { ModTables } from './items/ModTables';
+import { ARTIFACTS } from '../game/items/artifacts';
 import { GmLootRolls } from './LootRolls';
 import { MerchantAdmin } from './Merchant';
 import { DEFAULT_MERCHANT } from '../game/items/merchant';
@@ -109,6 +111,7 @@ export function ArsenalPanel({ state, run }: { state: GameState; run: Run }) {
                 </div>
               ),
             },
+            { id: 'tables', label: '📖 Mods, artifacts & recipes', render: () => <ModTables /> },
             {
               id: 'rules',
               label: '⚖ Rules & log',
@@ -291,14 +294,33 @@ function BaseSummary({ base }: { base: BaseItem }) {
 
 // ---------------------------------------------------------------- uniques + pending time twists (APEX 0.7)
 
+/** APEX 4.1 – one line: find a thing (base item, legend or artifact), choose who gets it. For the Game tab. */
+export function QuickItem({ players, run, trayFull }: { players: Token[]; run: Run; trayFull: boolean }) {
+  const [q, setQ] = useState(''), [id, setId] = useState(''), [rarity, setRarity] = useState<GenRarity>('magic'), [ilvl, setIlvl] = useState(5), [n, setN] = useState(1), [to, setTo] = useState(''), [busy, setBusy] = useState(false);
+  const all = useMemo(() => [...BASE_ITEMS.filter((b) => b.category !== 'currency').map((b) => ({ id: b.id, name: b.name, kind: 'base' as const })), ...ARTIFACTS.map((a) => ({ id: a.id, name: `${a.name} (artifact)`, kind: 'unique' as const })), ...UNIQUES.map((u) => ({ id: u.id, name: `${u.name} (legendary)`, kind: 'unique' as const }))], []);
+  const hits = q.trim() ? all.filter((x) => x.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [], pick = all.find((x) => x.id === id), base = pick?.kind === 'base' ? baseItem(pick.id) : undefined, rolls = !!base?.modTags.length;
+  const go = async () => { if (!pick) return; setBusy(true); try { const giveTo = to ? { giveTo: to } : {}; const r = await run(pick.kind === 'unique' ? { type: 'arsenalGenerateUnique', stagedId: newEntryId('itm'), uniqueId: pick.id, ...giveTo } : { type: 'arsenalGenerate', stagedId: newEntryId('itm'), baseId: pick.id, rarity: rolls ? rarity : 'normal', itemLevel: ilvl, identified: true, ...(base?.stackable ? { quantity: n } : n > 1 ? { count: Math.min(MAX_COUNT, n) } : {}), ...giveTo }); if (r.ok) { setQ(''); setId(''); setN(1); } } finally { setBusy(false); } };
+  return (
+    <section className="space-y-1.5 rounded-lg border border-ink-600 p-2 text-xs" aria-label="Give a thing" data-testid="quick-item">
+      <input className={`${input} w-full`} placeholder="Give a thing: dagger, potion, Winged Boots …" aria-label="Find a thing" value={pick ? pick.name : q} onChange={(e) => { setId(''); setQ(e.target.value); }} />
+      {!pick && hits.length > 0 && <ul className="rounded-md border border-ink-700">{hits.map((x) => <li key={x.id}><button type="button" className="w-full px-2 py-1 text-left hover:bg-ink-800" onClick={() => setId(x.id)}>{x.name}</button></li>)}</ul>}
+      {pick && <div className="flex flex-wrap items-center gap-1">
+        {rolls && <><select className={input} aria-label="Rarity" value={rarity} onChange={(e) => setRarity(e.target.value as GenRarity)}>{(['normal', 'magic', 'rare'] as GenRarity[]).map((r) => <option key={r} value={r}>{RARITY_LABEL[r]}</option>)}</select><label>Level <input className={`${input} w-14`} type="number" min={1} max={MAX_ITEM_LEVEL} value={ilvl} onChange={(e) => setIlvl(Math.max(1, Math.min(MAX_ITEM_LEVEL, Math.round(Number(e.target.value) || 1))))} /></label></>}
+        {base && <label>× <input className={`${input} w-14`} type="number" min={1} max={99} aria-label="How many" value={n} onChange={(e) => setN(Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 1))))} /></label>}
+        <select className={input} aria-label="Who gets it" value={to} onChange={(e) => setTo(e.target.value)}><option value="">Into the tray</option>{players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <button type="button" className="btn btn-gold px-3 py-1" disabled={busy || (!to && trayFull)} onClick={() => void go()} data-testid="quick-item-go">{to ? 'Give' : 'Make'}</button></div>}
+    </section>
+  );
+}
+
 function UniquesAndTwists({ players, run }: { players: Token[]; run: Run }) {
   const [to, setTo] = useState(players[0]?.id ?? '');
   const pending = players.filter((p) => p.timeTwist);
   const spent = players.flatMap((p) => p.inventory.filter((i) => i.charge?.spent).map((i) => ({ p, i })));
   return (
     <section className="panel space-y-2 p-3" aria-label="Unique items">
-      <h3 className="panel-title">Unique items</h3>
-      <p className="text-[11px] text-marble-500">Uniques are created by hand only – they never appear in random loot.</p>
+      <h3 className="panel-title">Legendary items</h3>
+      <p className="text-[11px] text-marble-500">They drop very rarely; here you make them by hand. Artifacts: “Give a thing” in the Game tab, or the list under Mods, artifacts &amp; recipes.</p>
       {UNIQUES.map((u) => (
         <div key={u.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[#c9733a]/50 bg-[#c9733a]/10 p-2 text-xs" data-unique-def={u.id}>
           <b className="text-[#e8a06a]">{u.name}</b>
@@ -356,7 +378,7 @@ function UniquesAndTwists({ players, run }: { players: Token[]; run: Run }) {
 
 // ---------------------------------------------------------------- tray
 
-function Tray({ staged, players, run }: { staged: Item[]; players: Token[]; run: Run }) {
+export function Tray({ staged, players, run }: { staged: Item[]; players: Token[]; run: Run }) {
   const [to, setTo] = useState<Record<string, string>>({});
   return (
     <section className="panel space-y-2 p-3" aria-label="Arsenal tray">
@@ -413,7 +435,7 @@ function entryLabel(e: LootDraftEntry): string {
   return `${e.quantity > 1 ? `${e.quantity} × ` : ''}${b?.name ?? e.baseId}`;
 }
 
-function LootDraftPanel({ draft, run, trayFree }: { draft?: LootDraft; run: Run; trayFree: number }) {
+export function LootDraftPanel({ draft, run, trayFree }: { draft?: LootDraft; run: Run; trayFree: number }) {
   const [encounter, setEncounter] = useState<Encounter>('standard');
   const [level, setLevel] = useState(readLevel);
   const [useMedian, setUseMedian] = useState(true);

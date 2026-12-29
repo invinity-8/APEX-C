@@ -7,6 +7,7 @@
  * (`charge`) and – while it is waiting to be resolved – on the CHARACTER (`token.timeTwist`), so moving or selling
  * the item can never duplicate or carry the effect.
  */
+import { artifactDef } from './artifacts.js';
 import type { RolledMod } from '../types.js';
 import type { ItemEquip } from '../equipment.js';
 import type { Element } from './modifiers.js';
@@ -55,6 +56,38 @@ export interface UniquePowers {
   firstStrike?: number;
   executioner?: number;
   startTemp?: number;
+  // APEX 4.1 – artifacts (items/artifacts.ts) and the newer modifiers
+  /** An ability score that is at least this high. */
+  setAbility?: Partial<Record<'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha', number>>;
+  /** Advantage on Stealth; whoever searches has a hard time (−5). */
+  quiet?: boolean;
+  blend?: boolean;
+  /** Climbing / flying as fast as walking. */
+  climb?: number;
+  fly?: boolean;
+  /** Half damage of these kinds. */
+  half?: Element[];
+  surefoot?: boolean;
+  noFall?: boolean;
+  /** Armor Class without body armour and shield. */
+  bareAc?: number;
+  bowDamage?: number;
+  /** Attacks have disadvantage until the wearer is hurt (back in the next round). */
+  displaced?: boolean;
+  darkvision?: number;
+  /** Hit Dice give twice as much. */
+  closure?: boolean;
+  /** More rows in the backpack. */
+  roomy?: number;
+  spellHit?: number;
+  /** Extra dice of a critical hit / of a throw with this weapon; it comes back to the hand. */
+  critDice?: string;
+  thrownDice?: string;
+  returns?: boolean;
+  /** Points: physical damage reduction, attack speed (100 = one light extra blow per turn), mana (60 per extra spell slot). */
+  endurance?: number;
+  swift?: number;
+  mana?: number;
   focus?: number;
 }
 
@@ -141,7 +174,7 @@ export const UNIQUES: UniqueDef[] = [
 ];
 
 const BY_ID = new Map(UNIQUES.map((u) => [u.id, u]));
-export const uniqueDef = (id: string | undefined) => (id ? BY_ID.get(id) : undefined);
+export const uniqueDef = (id: string | undefined) => (id ? BY_ID.get(id) ?? artifactDef(id) : undefined);
 
 /** Chance that a drop holds a unique at all, by the class of the fight. */
 export const UNIQUE_CHANCE = { minion: 0.0005, standard: 0.0015, elite: 0.005, boss: 0.02 } as const;

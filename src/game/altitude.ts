@@ -34,13 +34,13 @@ const speedFrom = (sheet: Pick<CharacterSheet, 'combat'>, re: RegExp) => {
   return Number.isFinite(n) ? n : 0;
 };
 /** Flying / climbing speed of a character: Wild Shape form, else the sheet, else effects (Fly: 60 ft). */
-export function pcSpeeds(sheet: Pick<CharacterSheet, 'combat' | 'wildShape'>, beast?: { speed: { fly?: number; climb?: number } } | null, effects: Array<{ mods: { fly?: number } }> = []): { fly: number; climb: number; flySource?: FlightSource } {
+export function pcSpeeds(sheet: Pick<CharacterSheet, 'combat' | 'wildShape'>, beast?: { speed: { fly?: number; climb?: number } } | null, effects: Array<{ mods: { fly?: number } }> = [], /** APEX 4.1 – what worn things allow, and how fast that is */ gear: { fly?: boolean; climb?: number; walk?: number } = {}): { fly: number; climb: number; flySource?: FlightSource } {
   const spell = Math.max(0, ...effects.map((e) => e.mods.fly ?? 0));
   if (sheet.wildShape && beast) {
     const fly = beast.speed.fly ?? 0;
     return { fly: Math.max(fly, spell), climb: beast.speed.climb ?? 0, ...(fly || spell ? { flySource: fly >= spell ? 'speed' : 'spell' } : {}) };
   }
-  const fly = speedFrom(sheet, /speed.*(fly|flying)/i), climb = speedFrom(sheet, /speed.*climb/i);
+  const fly = Math.max(speedFrom(sheet, /speed.*(fly|flying)/i), gear.fly ? gear.walk ?? 30 : 0), climb = Math.max(speedFrom(sheet, /speed.*climb/i), gear.climb ? gear.walk ?? 30 : 0);
   return { fly: Math.max(fly, spell), climb, ...(fly || spell ? { flySource: fly >= spell ? 'speed' : 'spell' } : {}) };
 }
 export function npcSpeeds(e: { flyFt?: number; climbFt?: number }, effects: Array<{ mods: { fly?: number } }> = []) {

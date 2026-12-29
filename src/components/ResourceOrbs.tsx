@@ -275,7 +275,7 @@ export function OrbConfigEditor({ sheet, onSave }: { sheet: CharacterSheet; onSa
   const hasSlots = spellSlotLevels(sheet).length > 0;
   const options = [
     ...(hasSlots ? [{ v: 'slots', l: 'Spell slots (weighted)' }] : []),
-    ...sheet.resources.filter((r) => !/^spell slots/i.test(r.name)).map((r) => ({ v: `r:${r.id}`, l: r.name })),
+    ...sheet.resources.filter((r) => !/^spell slots|attuned magic|attunement/i.test(r.name)).map((r) => ({ v: `r:${r.id}`, l: r.name })),
   ];
   const suggestions = suggestedResources(sheet);
   const sel = 'w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50';

@@ -9,3 +9,6 @@ handoff/
 *.tsbuildinfo
 .test-output/
 .test-tools/
+
+# picture of dev/gallery.cjs
+/gallery.png

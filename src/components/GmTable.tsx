@@ -1,0 +1,62 @@
+/** APEX 4.1 – what the GM needs at the table without leaving the Game tab: hand out loot, open the merchant, give coins; and the way to every hideout. */
+import { useState } from 'react';
+import type { GameState, Token } from '../game/types';
+import type { Command } from '../game/commands';
+import type { DispatchResult } from '../state/gameApi';
+import { CURRENCIES, CURRENCY_IDS, type CurrencyId } from '../game/items/currency';
+import { haveOrbs } from '../game/items/orbs';
+import { MAX_STAGED } from '../game/items/loot';
+import { DEFAULT_MERCHANT } from '../game/items/merchant';
+import { WidgetTabs } from '../workspace/WidgetTabs';
+import { GmLootRolls } from './LootRolls';
+import { LootDraftPanel, QuickItem, Tray } from './ArsenalPanel';
+import { MerchantAdmin } from './Merchant';
+import { CurrencyIcon } from './items/ItemUi';
+import { api } from '../online/api';
+
+type Run = (c: Command) => Promise<DispatchResult>;
+type Notify = (text: string, kind?: 'error' | 'info') => void;
+
+/** Everybody at once or one hero: pick a currency, an amount, done. */
+function QuickCurrency({ players, run }: { players: Token[]; run: Run }) {
+  const [who, setWho] = useState<Set<string>>(() => new Set(players.map((p) => p.id))), [cur, setCur] = useState<CurrencyId>('gold'), [n, setN] = useState(10), [busy, setBusy] = useState(false);
+  const give = async (sign: 1 | -1) => { setBusy(true); try { for (const p of players.filter((x) => who.has(x.id))) await run({ type: 'gmGrantCurrency', tokenId: p.id, currency: cur, amount: sign * n }); } finally { setBusy(false); } };
+  return (
+    <div className="space-y-2 text-xs" data-testid="quick-currency">
+      <div className="flex flex-wrap gap-1">{players.map((p) => <button key={p.id} type="button" aria-pressed={who.has(p.id)} className={`btn px-2 py-1 ${who.has(p.id) ? 'btn-active' : 'btn-ghost'}`} onClick={() => setWho((s) => { const x = new Set(s); if (!x.delete(p.id)) x.add(p.id); return x; })}>{p.name} <small className="tabular-nums text-marble-400">{haveOrbs(p, cur)}</small></button>)}</div>
+      <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Currency">{CURRENCY_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={cur === c} title={`${CURRENCIES[c].name} – ${CURRENCIES[c].purpose}`} className={`flex flex-col items-center rounded-md border px-1 py-1 text-[10px] leading-tight ${cur === c ? 'border-gold-300 bg-gold-400/15 text-gold-100' : 'border-ink-600 text-marble-300 hover:border-gold-500'}`} onClick={() => setCur(c)}><CurrencyIcon id={c} size={24} />{CURRENCIES[c].name.replace(/^Orb of |^Seal of | Piece$|^Arcane /, '')}</button>)}</div>
+      <div className="flex flex-wrap items-center gap-1">{[1, 5, 10, 50, 100].map((x) => <button key={x} type="button" className={`btn px-2 py-0.5 ${n === x ? 'btn-active' : 'btn-ghost'}`} onClick={() => setN(x)}>{x}</button>)}
+        <input type="number" min={1} max={9999} aria-label="Amount" className="w-20 rounded-md border border-ink-600 bg-ink-900 px-2 py-1" value={n} onChange={(e) => setN(Math.max(1, Math.min(9999, Math.round(Number(e.target.value) || 1))))} /></div>
+      <div className="flex gap-1"><button type="button" className="btn btn-gold flex-1 px-2 py-1.5" disabled={busy || !who.size} onClick={() => void give(1)} data-testid="quick-give">Give {n} {CURRENCIES[cur].plural} to {who.size === players.length ? 'everybody' : who.size}</button><button type="button" className="btn btn-ghost px-2 py-1.5" disabled={busy || !who.size} onClick={() => void give(-1)}>Take</button></div>
+    </div>
+  );
+}
+
+export function GmHandOut({ state, run }: { state: GameState; run: Run }) {
+  const players = Object.values(state.tokens).filter((t) => t.kind === 'player'), staged = state.arsenal?.staged ?? [], open = (state.lootRolls ?? []).filter((r) => r.status === 'open').length;
+  return <WidgetTabs id="gm-handout" tabs={[
+    { id: 'loot', label: '🎁 Loot', badge: staged.length + open, render: () => <div className="space-y-3"><QuickItem players={players} run={run} trayFull={staged.length >= MAX_STAGED} /><Tray staged={staged} players={players} run={run} /><LootDraftPanel draft={state.arsenal?.draft} run={run} trayFree={MAX_STAGED - staged.length} /><GmLootRolls rolls={state.lootRolls ?? []} staged={staged} players={players.map((p) => ({ id: p.id, name: p.name }))} run={run} /></div> },
+    { id: 'merchant', label: `🏛 Merchant${state.merchant?.active ? ' ●' : ''}`, render: () => <MerchantAdmin merchant={state.merchant ?? DEFAULT_MERCHANT} staged={staged} run={run} /> },
+    { id: 'currency', label: '🪙 Currency', render: () => <QuickCurrency players={players} run={run} /> },
+  ]} />;
+}
+
+/** To every hideout with one click – and the old maps out of the way. */
+export function GmHideouts({ state, watch, notify, shown }: { state: GameState; watch: (sceneId: string) => void; notify: Notify; shown?: string | null }) {
+  const [busy, setBusy] = useState(false), [sure, setSure] = useState(false), dt = state.downtime, homes = Object.values(dt?.hideouts ?? {});
+  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input) as { message?: string; sceneId?: string }; if (r.message) notify(r.message, 'info'); if (r.sceneId) watch(r.sceneId); } catch (e) { notify(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); setSure(false); } };
+  const jump = (id: string, label: string, icon: string) => <button key={id} type="button" className={`btn justify-start px-2.5 py-1.5 text-left ${shown === id ? 'btn-active' : 'btn-ghost'}`} aria-current={shown === id ? 'true' : undefined} onClick={() => watch(id)}>{icon} {label}</button>;
+  return (
+    <div className="space-y-2 text-xs" data-testid="gm-hideouts">
+      <div className="grid gap-1">
+        {dt?.group ? jump(dt.group.sceneId, 'Group Hideout', '🏘') : <button type="button" className="btn btn-ghost px-2.5 py-1.5 text-left" disabled={busy} onClick={() => void act({ action: 'group' })}>🏘 Found the Group Hideout</button>}
+        {homes.map((h) => jump(h.sceneId, h.name.replace(/^Hideout · /, ''), '🏠'))}
+        {dt?.campSceneId && jump(dt.campSceneId, 'Camp', '🏕')}
+      </div>
+      {!dt?.active ? <button type="button" className="btn btn-gold w-full px-2 py-1.5" disabled={busy} onClick={() => void act({ action: 'start', mode: 'home' })} data-testid="gm-send-home">Send everyone home – and go along</button>
+        : <button type="button" className="btn btn-ghost w-full px-2 py-1" disabled={busy} onClick={() => void act({ action: 'end' })}>End downtime – back where they were</button>}
+      {!sure ? <button type="button" className="btn btn-ghost w-full px-2 py-1" disabled={busy} title="Every battle map on which nobody stands. Hideouts stay. Archived maps can be brought back in Scenes." onClick={() => setSure(true)} data-testid="archive-others">🗄 Archive all other maps …</button>
+        : <div className="rounded-md border border-gold-700/60 p-2" role="alertdialog" aria-label="Archive the other maps"><p>Put away every battle map on which nobody stands, and end fights that still run there? Hideouts stay. You can bring maps back in Scenes.</p><div className="mt-1 flex gap-1"><button type="button" className="btn btn-gold px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'archiveOthers' })} data-testid="archive-yes">Archive them</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setSure(false)}>Keep them</button></div></div>}
+    </div>
+  );
+}

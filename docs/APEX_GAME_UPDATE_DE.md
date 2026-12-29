@@ -1610,3 +1610,51 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Nebel.** Gelände im Umkreis von etwa 55 ft ist erkennbar, bevor jemand dort war; Kreaturen und Verstecke nicht. Weiter weg liegt Nebel.
 
 **Items.** Dinge ohne Funktion heißen „Trade good“ mit ungefährem Goldwert. Rein schmückende Modifier werden nicht mehr gewürfelt oder angezeigt. „Edit“ öffnet ein eigenes Fenster.
+
+## APEX 4.1 – Runentisch, Artefakte, neue Kampfleiste
+
+**Regeln im Kampf.** Wer am Boden liegt, sieht überall einen Knopf „Stand up“ und kriecht mit doppelten Bewegungskosten. Tränke trinken, geben und werfen ist eine Bonus Action (ist sie verbraucht, geht auch die Action). Pro Zug gibt es zwei schnelle Handgriffe („Quick“): aufheben, öffnen, übergeben, Waffenset oder Ausrüstung wechseln. Dinge unter einem Gegner lassen sich vom Nachbarfeld aufheben. Ist die Attack Action verbraucht, schlägt der nächste Rechtsklick von selbst mit der zweiten leichten Waffe zu (Bonus Action).
+
+**Alte Items.** `src/game/items/upgrade.ts` ersetzt beim ersten Laden Einträge ohne Basis-Item durch das echte Gegenstück: gleiche Id, gleicher Platz, gleiche Menge. Das passiert einmal je Kampagne (`itemsRev`), der Bericht steht in `itemsReport`. Dinge der Geschichte bleiben unverändert. „Tidy up“ legt Gleiches auf einen Stapel.
+
+**Munition.** Pfeile, Bolzen, Kugeln und Nadeln sind Items. Wer einen Bogen hatte, bekam einmal 20 Stück. Nach dem Sieg wird automatisch gesammelt, jedes Stück ist mit 55 % noch ganz. Feuerpfeile und Frostbolzen verbrauchen sich.
+
+**Kampfleiste.** Haltungen (eine Hand, zwei Hände, werfen, schießen, Magie) bestimmen den Rechtsklick, der Mauszeiger zeigt ihn. Action, Bonus, Reaction und Quick sind große Zeichen; fehlt etwas, blinkt das Zeichen statt einer Meldung. Die Reihe stellt das Spiel zusammen, verschieben geht, entfernen nicht (nur selbst angeheftete Zauber). Tasten 1–8, X wechselt das Set. Ein Plätzchen für den Trank und eines für die Munition. Ping: Strg + mittlere Maustaste.
+
+**Runentisch.** Im Rucksack neben den Orbs. Drei Räder mit je acht Runen, 120 verschiedene Kombinationen, 23 Rezepte. Ein Versuch kostet 1 Arcane Fragment, Nieten werden gemerkt. Stufen nach 5, 15, 40 und 100 Stück, jede senkt den Preis um 10 %. Material: Scrap (normale Ausrüstung zerlegen, Beute, Zerschlagenes), Resin (Bäume fällen, Holz zerschlagen), Moonwort (Büsche und Blumen durchsuchen, lange Rast), Everember (Feuer löschen, Obelisk).
+
+| Ergebnis | Runen (Reihenfolge egal) | Kosten auf Stufe 1 |
+|---|---|---|
+| Arrow ×10 | Iron · Root · Thorn | 1 Fragment, 1 Scrap, 1 Resin |
+| Crossbow Bolt ×10 | Iron · Iron · Root | 1 Fragment, 2 Scrap, 1 Resin |
+| Sling Bullet ×10 | Iron · Iron · Iron | 1 Fragment, 2 Scrap |
+| Blowgun Needle ×10 | Thorn · Thorn · Thorn | 1 Fragment, 1 Scrap |
+| Fire Arrow ×5 | Ash · Root · Thorn | 3 Fragment, 2 Resin, 2 Everember |
+| Frost Bolt ×5 | Frost · Iron · Root | 3 Fragment, 2 Scrap, 2 Moonwort |
+| Potion of Healing | Blood · Root · Root | 2 Fragment, 3 Moonwort |
+| Potion of Greater Healing | Blood · Blood · Root | 7 Fragment, 6 Moonwort |
+| Potion of Superior Healing | Blood · Blood · Star | 20 Fragment, 12 Moonwort, 3 Resin |
+| Potion of Supreme Healing | Blood · Blood · Blood | 55 Fragment, 24 Moonwort, 6 Everember |
+| Alchemist's Fire | Ash · Ash · Veil | 2 Fragment, 1 Resin, 2 Everember |
+| Acid | Thorn · Thorn · Veil | 3 Fragment, 1 Scrap, 2 Moonwort |
+| Holy Water | Frost · Star · Star | 3 Fragment, 1 Moonwort, 1 Everember |
+| Torch ×5 | Ash · Root · Root | 1 Fragment, 2 Resin |
+| Rations ×3 | Root · Root · Root | 1 Fragment, 2 Moonwort |
+| Healer's Kit | Blood · Root · Veil | 2 Fragment, 4 Moonwort, 1 Resin |
+| Seal of Revelation | Star · Veil · Veil | 6 Fragment, 2 Resin |
+| Orb of Renewal | Star · Star · Veil | 14 Fragment, 1 Everember |
+| Orb of Cleansing | Frost · Star · Veil | 20 Fragment, 4 Moonwort |
+| Orb of Upheaval | Ash · Star · Thorn | 26 Fragment, 4 Everember |
+| Orb of Augmentation | Iron · Star · Star | 30 Fragment, 6 Scrap |
+| Orb of Perfection | Star · Star · Star | 36 Fragment, 4 Scrap, 4 Everember |
+| Orb of Tempering | Ash · Iron · Star | 80 Fragment, 12 Scrap, 10 Everember |
+
+**Artefakte.** 46 magische Items aus dem SRD 5.1 (`src/game/items/artifacts.ts`), höchstens drei zugleich. Wundersames liegt in den drei Artefakt-Plätzen, magische Waffen und Rüstungen bleiben an ihrem Platz und zählen mit. Zauber aus Items kosten Ladungen (lange Rast). Unsere Uniques heißen jetzt „Legendary“.
+
+**Neue Modifier.** Endurance (weniger Schaden von Hieb, Stich, Wucht), Attack Speed (100 Punkte: ein leichter Zusatzhieb je Zug), Mana (60 Punkte je zusätzlichem Zauberplatz), Spider Climb, Darkvision. Resistenzen, Skills und Temp HP wurden deutlich seltener, Thorns und Tempo häufiger. Die ganze Liste mit Item-Level, Gruppenlevel und Obelisk-Stufe steht im Arsenal unter „Mods, artifacts & recipes“.
+
+**GM.** Im Game-Tab: „Loot, merchant, currency“ und „Hideouts“ (Sprung zu jedem Hideout, alle anderen Karten archivieren). Beim Heimschicken geht der GM mit ins Group Hideout. Obelisk: Fortschritt zurücksetzen (einer oder alle), Bestenliste mit Solo und Duo. Ist der Händler offen, kommt er mit zwei Lamas ins Group Hideout (`trader3d.ts`), Rechtsklick öffnet den Laden.
+
+**Leistung.** Figuren brauchen rund 85 % weniger Speicher (`slim3d.ts`; vier Figuren: 13,7 → 2,0 MB). 3D-Ansichten geben beim Schließen alles sofort frei. Geräte mit wenig Speicher zeichnen ohne Kantenglättung.
+
+**Aussehen.** Größe, Beine, Schultern und Masse wirken mehr als doppelt so stark, die Vorschau zeigt den Unterschied. Zwölf neue Dinge für den Rücken und alle alten neu gebaut, sechs neue Waffenmodelle, sechs Griffe für Schwerter, vierzehn Kartenobjekte neu (`props41.ts`). Die Hände zeigen immer die echten Waffen.

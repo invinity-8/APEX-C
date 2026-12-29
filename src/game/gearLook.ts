@@ -14,9 +14,9 @@ type Worn = { slot: EquipSlot; item: { id?: string; name: string; baseId?: strin
 const text = (w: Worn) => (w.item.baseId ?? w.item.name).toLowerCase().replace(/[-_]/g, ' ');
 
 const WEAPONS: Array<[RegExp, FigureLook['main']]> = [
-  [/greatsword|zweihänder|claymore/, 'greatsword'], [/longsword|bastard/, 'longsword'], [/scimitar|sabre|saber|falchion|cutlass/, 'scimitar'], [/rapier|shortsword|short sword|\bsword/, 'sword'],
-  [/greataxe/, 'greataxe'], [/battleaxe|battle axe|handaxe|hand axe|\baxe/, 'axe'], [/maul|warhammer|war hammer/, 'warhammer'], [/light hammer|\bhammer/, 'hammer'],
-  [/morningstar|\bmace/, 'mace'], [/flail/, 'flail'], [/halberd|glaive|poleaxe/, 'halberd'], [/spear|pike|lance|javelin/, 'spear'], [/trident/, 'trident'],
+  [/greatsword|zweihänder|claymore/, 'greatsword'], [/longsword|bastard/, 'longsword'], [/scimitar|sabre|saber|falchion|cutlass/, 'scimitar'], [/rapier/, 'rapier'], [/katana|odachi/, 'katana'], [/shortsword|short sword|\bsword/, 'sword'],
+  [/greataxe/, 'greataxe'], [/battleaxe|battle axe|handaxe|hand axe|\baxe/, 'axe'], [/maul/, 'maul'], [/warhammer|war hammer/, 'warhammer'], [/light hammer|\bhammer/, 'hammer'],
+  [/morningstar/, 'morningstar'], [/\bmace/, 'mace'], [/flail/, 'flail'], [/glaive/, 'glaive'], [/halberd|poleaxe/, 'halberd'], [/javelin/, 'javelin'], [/spear|pike|lance/, 'spear'], [/trident/, 'trident'],
   [/dagger|knife|dirk|stiletto/, 'dagger'], [/greatclub|\bclub|cudgel/, 'club'], [/quarterstaff|\bbo\b/, 'quarterstaff'], [/\bstaff/, 'staff'], [/wand|rod\b/, 'wand'],
   [/crossbow/, 'crossbow'], [/longbow|shortbow|\bbow/, 'bow'], [/whip/, 'whip'], [/sickle/, 'sickle'], [/scythe/, 'scythe'], [/war pick|\bpick/, 'pick'], [/torch/, 'torch'], [/lute|lyre|flute|drum/, 'lute'],
 ];
@@ -27,6 +27,12 @@ const OFF: Array<[RegExp, FigureLook['off']]> = [
 
 /** APEX 3.8 – what somebody wears shows on the figure, unless they chose their own clothes (figureGear false). Nothing worn: the look as it is. */
 export const showsGear = (t: Pick<Token, 'figureGear' | 'inventory' | 'equipment'>): boolean => t.figureGear ?? (!!t.inventory?.length && wornItems(t).some((w) => w.active));
+
+/** APEX 4.1 – the figure everybody sees: own clothes or worn gear, but the hands always hold what is really in them (a dagger is no lantern). */
+export function shownLook(t: Pick<Token, 'figureGear' | 'inventory' | 'equipment' | 'figure'>): FigureLook | undefined {
+  if (showsGear(t)) return gearLook(t.figure, wornItems(t)); if (!t.figure || !wornItems(t).some((w) => w.active && /^(main|off)/.test(w.slot))) return t.figure;
+  const { main, off } = gearLook(t.figure, wornItems(t)); return { ...t.figure, main, off };
+}
 
 /** The look with the worn gear (active slots only). `worn`: wornItems(token). */
 export function gearLook(base: FigureLook | undefined, worn: Worn[]): FigureLook {

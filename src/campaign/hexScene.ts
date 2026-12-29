@@ -1323,6 +1323,7 @@ export function passable(map: Pick<SceneMap, 'hex'>, h: Axial): boolean {
  * levels up or down are a cliff that walkers can't take. Flat maps: the tile cost only.
  */
 export function stepCost(map: Pick<SceneMap, 'hex'>, lookup = tileLookup(map), opts: MoveMode = {}): (k: HexKey, from?: HexKey) => number | null {
+  if (opts.crawl) { const walk = stepCost(map, lookup, { ...opts, crawl: undefined, fly: undefined }); return (k, from) => { const c = walk(k, from); return c === null ? null : c * 2; }; }
   const height = map.hex?.heights ? heightLookup(map) : null;
   return (k, from) => {
     const tile = lookup(k);
@@ -1336,7 +1337,7 @@ export function stepCost(map: Pick<SceneMap, 'hex'>, lookup = tileLookup(map), o
     // APEX 3.3 – up a tree or a wall where the move ends; over a low obstacle (never two in a row)
     if (tile.cost === null && opts.into === k) return 1;
     if (tile.cost === null && opts.athletics && vaultable(tile)) return from !== undefined && lookup(from)?.cost === null ? null : 3;
-    const c = tile.cost;
+    const c = opts.sure && tile.cost === 2 ? 1 : tile.cost;
     if (c === null || !height || from === undefined) return c;
     const dh = height(k) - height(from);
     // climbing speed: cliffs are climbable at normal cost (going up and down)
@@ -1360,7 +1361,7 @@ export function pathDrops(map: Pick<SceneMap, 'hex'>, path: Axial[], from?: Axia
   return out;
 }
 /** How a creature moves: flying (in the air) or with a climbing speed; `athletics` – may climb cliffs and jump hazards with a check (APEX 2.6). */
-export interface MoveMode { fly?: boolean; climb?: boolean; athletics?: boolean; /** APEX 3.3 – climb up onto this hex (a tree, a wall, a roof), `rise` feet high */ into?: HexKey; rise?: number }
+export interface MoveMode { /** APEX 4.1 – on the ground: every foot costs two */ crawl?: boolean; /** difficult ground costs nothing extra */ sure?: boolean; fly?: boolean; climb?: boolean; athletics?: boolean; /** APEX 3.3 – climb up onto this hex (a tree, a wall, a roof), `rise` feet high */ into?: HexKey; rise?: number }
 /** APEX 2.6 – tiles a walker can jump over (lava, pits, chasms, deep water) and that a climbing speed climbs (trees, walls). */
 export const HAZARD = /^(lava|lavafield|pit|deep|chasm|styx|sky)$/;
 export const CLIMBABLE = /^(tree|pine|birch|deadtree|fruittree|orchard|oldtree|palm|giantoak|giantpine|wall|cavewall|rockwall|boulder|palisade)$/;

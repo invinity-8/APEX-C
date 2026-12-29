@@ -62,11 +62,19 @@ export function orbValue(sheet: CharacterSheet, src: OrbSource | null): OrbValue
   return { label: r.name, current: r.current, max, fill: max ? Math.min(1, r.current / max) : 0, source: src };
 }
 
+/** Nothing one looks at in a fight: coins, and the attunement of old sheets (APEX 4.1: artifacts have their own three slots). */
+export const NO_ORB = /^(gold|silver|copper|electrum|platinum)|attuned magic|attunement/i;
+/** APEX 4.1 – what the second orb may show. */
+export function orbChoices(sheet: CharacterSheet): OrbValue[] {
+  const own = sheet.resources.filter((r) => !SLOT_RE.test(r.name.trim()) && !NO_ORB.test(r.name) && (r.max ?? 0) > 0);
+  return [...(spellSlotLevels(sheet).length ? [{ type: 'spellSlots' } as OrbSource] : []), ...own.map((r): OrbSource => ({ type: 'resource', resourceId: r.id }))].flatMap((x) => orbValue(sheet, x) ?? []);
+}
 /** The orb configuration in effect: the player's choice, else spell slots if present, else the first resource. */
 export function effectiveOrbs(sheet: CharacterSheet): OrbConfig {
-  if (sheet.orbs) return sheet.orbs;
+  const useful = (s: OrbSource | null) => (s?.type === 'resource' && NO_ORB.test(sheet.resources.find((r) => r.id === s.resourceId)?.name ?? '') ? null : s);
+  if (sheet.orbs) return { ...sheet.orbs, primary: useful(sheet.orbs.primary), secondary: useful(sheet.orbs.secondary) };
   if (spellSlotLevels(sheet).length) return { primary: { type: 'spellSlots' }, secondary: null };
-  const first = sheet.resources.find((r) => !SLOT_RE.test(r.name) && !/^(gold|silver|copper|electrum|platinum)/i.test(r.name));
+  const first = sheet.resources.find((r) => !SLOT_RE.test(r.name) && !NO_ORB.test(r.name));
   return { primary: first ? { type: 'resource', resourceId: first.id } : null, secondary: null };
 }
 

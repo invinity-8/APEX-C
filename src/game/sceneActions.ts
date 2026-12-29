@@ -58,6 +58,10 @@ export interface TurnBudget {
   hasted?: boolean;
   /** APEX 3.0 – the free object interaction of the turn (pick up or draw one thing). */
   interact?: boolean;
+  /** APEX 4.1 – quick things done this turn (pick up, open, hand over, change weapons or gear): two are free. */
+  interacts?: number;
+  /** APEX 4.1 – the light extra blow of attack speed is used */
+  swift?: boolean;
   /** APEX 3.1 – a weapon with Loading was shot in this Attack action. */
   loaded?: boolean;
   /** APEX 3.0 – feet given back this turn (a move was taken back). */
@@ -117,6 +121,10 @@ export function spend(e: SceneEncounter, actor: string, change: Partial<Omit<Tur
  * Checks (and with `apply` spends) one use of the action economy. `gm` may act out of turn (table authority), but
  * the budget is still recorded so everyone sees what was used.
  */
+export const INTERACTIONS = 2;
+export const interactionsLeft = (b: Pick<TurnBudget, 'interacts' | 'interact'>) => Math.max(0, INTERACTIONS - (b.interacts ?? (b.interact ? 1 : 0)));
+/** One quick thing, if the turn still has one. */
+export function useInteraction(e: SceneEncounter, actor: string): boolean { const b = budgetOf(e, actor); if (!interactionsLeft(b)) return false; spend(e, actor, { interacts: (b.interacts ?? (b.interact ? 1 : 0)) + 1 }); return true; }
 export function useEconomy(e: SceneEncounter | null, actor: string, kind: 'action' | 'bonus' | 'attack' | 'reaction', opts: { gm: boolean; attacksAllowed?: number; /** Hasted and this use is allowed for the Haste action. */ haste?: boolean }): string | null {
   if (!e) return null; // no initiative: free play
   const active = isActiveActor(e, actor);
@@ -333,6 +341,7 @@ export function planSpell(sheet: CharacterSheet, spellId: string, slotLevel: num
   const spell = withSrdMechanics(found); // imported sheets often list spells without range or text
   if (spell.level > 0 && !spell.prepared) return { error: `${spell.name} is not prepared.` };
   if (spell.level === 0) slotLevel = 0;
+  else if (spellId.startsWith('item-')) slotLevel = spell.level; // APEX 4.1 – a charge of the thing, no slot
   else {
     if (!Number.isInteger(slotLevel) || slotLevel < spell.level || slotLevel > 9) return { error: `${spell.name} needs a slot of level ${spell.level} or higher.` };
     const slot = spellSlots(sheet).find((s) => s.level === slotLevel);
@@ -347,6 +356,9 @@ export function planSpell(sheet: CharacterSheet, spellId: string, slotLevel: num
   const half = mode === 'save' && spell.level > 0 && /half/.test(text);
   return { spell, slotLevel, mode, save, half, rangeFt: spellRangeFt(spell.range), damage: spellDamage(spell, slotLevel, characterLevel), bonusAction: /bonus/.test(ct), reaction: /reaction/.test(ct) };
 }
+
+/** APEX 4.1 – a spell that lies in a thing (its numbers come from the SRD mechanics). */
+export const itemSpell = (id: string, name: string, level: number): SheetSpell => ({ id, name, level, prepared: true, source: 'Item', notes: '', school: '', castingTime: '1 action', range: '', components: '', duration: '', concentration: false, ritual: false, description: '' });
 
 /** Sheet with one slot of the level spent (null for cantrips: no slot). */
 export function spendSlot(sheet: CharacterSheet, slotLevel: number): CharacterSheet {

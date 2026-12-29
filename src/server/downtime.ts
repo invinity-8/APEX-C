@@ -4,7 +4,7 @@
  * Scene creation and moving players run as the GM profile (the database only lets the GM assign scenes).
  */
 import type { AuthUser, Repo } from './repo.js';
-import type { SceneResult } from './scenes.js';
+import type { SceneResult, SceneSummary } from './scenes.js';
 import type { GameState } from '../game/types.js';
 import { emptyMap, parseMap, type SceneMap } from '../campaign/maps.js';
 import { decodeTiles, hexAt, newHexScene, paintHexes, type HexPreset } from '../campaign/hexScene.js';
@@ -140,9 +140,27 @@ async function groupView(repo: Repo, cid: string, dt: DowntimeState, user: AuthU
   return { open: rests && dt.mode === 'home', here: !!live && here === live.sceneId, plot: mine < 0 ? null : mine, plots: Array.from({ length: PLOTS }, (_, i) => { const id = live?.plots[i]; return id ? { name: names.get(id) ?? 'Somebody', there: list.some(({ p, a }) => p.userId === id && a?.scene_id === live!.sceneId) } : null; }), ...(live && here === live.sceneId ? { map: sc!.published_metadata } : {}) };
 }
 
+/** APEX 4.1 – the group hideout is there before the first one moves in: the GM waits there, merchants come by. */
+async function foundGroup(gm: AuthUser, repo: Repo, state: GameState): Promise<string | null> {
+  const cid = gm.campaignId, g = downtimeOf(state).group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null; if (g && sc && !sc.archived) return g.sceneId;
+  const id = await createScene(repo, cid, 'Group hideout', newGroupHome('meadow', rand32() % 100000)); if (!id) return null; let now = id;
+  const r = await update(repo, cid, gm.id, (s) => { const d = downtimeOf(s); if (d.group && d.group.sceneId !== g?.sceneId) { now = d.group.sceneId; return; } s.downtime = { ...d, group: { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow' } }; }); return r.ok ? now : null;
+}
+/** Battle maps on which nobody stands go into the archive (they can be brought back); fights that were left running there end. */
+async function archiveOthers(gm: AuthUser, repo: Repo, state: GameState): Promise<SceneResult> {
+  const cid = gm.campaignId, dt = downtimeOf(state), stay = new Set<string>([dt.campSceneId, dt.group?.sceneId, ...Object.values(dt.hideouts).map((h) => h.sceneId), ...Object.values(state.obelisk?.runs ?? {}).map((r) => r.sceneId), ...(await repo.sceneRuntime!.assignments(cid)).map((a) => a.scene_id)].filter((x): x is string => !!x));
+  // the whole list first: archiving while one turns the pages would skip some
+  const gone: string[] = [], all: SceneSummary[] = []; for (let i = 0; i < 40; i++) { const page = await repo.sceneCatalog!.list(cid, all.length, { category: 'battle', archived: false }); const fresh = page.filter((x) => !all.some((y) => y.id === x.id)); all.push(...fresh); if (!fresh.length) break; }
+  for (const s of all) if (!s.is_legacy_arena && !stay.has(s.id) && (await repo.sceneCatalog!.update(cid, s.id, s.revision, { archived: true }).catch(() => null))) gone.push(s.id);
+  if (gone.length) await update(repo, cid, gm.id, (s) => { const e = { ...(s.sceneEncounters ?? {}) }; let hit = false; for (const id of gone) if (e[id]) { delete e[id]; hit = true; } if (hit) s.sceneEncounters = e; });
+  return { status: 200, body: { ok: true, message: gone.length ? `${gone.length} map${gone.length === 1 ? '' : 's'} archived. Bring them back in Scenes whenever you want.` : 'There is no other map to archive.' } };
+}
+
 async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, state: GameState): Promise<SceneResult> {
   const cid = gm.campaignId, rt = repo.sceneRuntime!;
   const dt = downtimeOf(state);
+  if (v.action === 'group') { const id = await foundGroup(gm, repo, state); return id ? { status: 200, body: { ok: true, message: 'The group hideout is ready.', sceneId: id } } : err(409, 'The group hideout could not be founded.'); }
+  if (v.action === 'archiveOthers') return archiveOthers(gm, repo, state);
   if (v.action === 'start') {
     if (v.mode !== 'road' && v.mode !== 'home') return err(400, 'Choose on the road or at home.');
     const list = await players(repo, cid);
@@ -188,8 +206,10 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
     }
     const saved = await update(repo, cid, gm.id, (s) => { s.downtime = next; });
     if (!saved.ok) return err(409, saved.error);
+    // APEX 4.1 – the GM goes along: to the group hideout, or into the camp
+    const goes = v.mode === 'road' ? next.campSceneId : (await foundGroup(gm, repo, { ...state, downtime: next })) ?? undefined;
     const where = v.mode === 'road' ? 'The party makes camp.' : 'Everyone travels home to their hideout.';
-    return { status: 200, body: { ok: true, message: failed.length ? `${where} Not moved: ${failed.join(', ')}.` : where } };
+    return { status: 200, body: { ok: true, message: failed.length ? `${where} Not moved: ${failed.join(', ')}.` : where, ...(goes ? { sceneId: goes } : {}) } };
   }
   if (v.action === 'end') {
     if (!dt.active) return err(409, 'There is no downtime to end.');

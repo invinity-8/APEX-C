@@ -7,11 +7,14 @@
  * Camera: hold the middle mouse button and drag to orbit (left/right) and tilt (up/down); drag with the left
  * button to pan; the mouse wheel zooms; arrow keys pan, Q/E orbit, R/F tilt, 0 recentres.
  */
+import { buildTrader, type Trader } from './trader3d';
+import { letGo } from './slim3d';
+import { heldFlame, holdStep, veilTexture } from './turnLight';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
 import * as THREE from 'three';
 import type { MapNode, SceneMap } from '../../campaign/maps';
-import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type TileDef } from '../../campaign/hexScene';
+import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type TileDef, hexLine } from '../../campaign/hexScene';
 import { MAX_ALTITUDE_FT, flightCost } from '../../game/altitude';
 import { neighbors, ORIGIN, distance, hexKey, hexesInRange, parseKey, type HexKey } from '../../game/hex';
 import { HEX_SIZE, center, corner } from './geometry';
@@ -103,6 +106,11 @@ interface Props {
   pathDash?: number | null;
   /** APEX 2.5 – the hovered hex (for the action shown at the pointer). */
   onHoverHex?: (k: HexKey | null) => void;
+  /** APEX 4.1 – the travelling merchant is a guest here (null: nobody; undefined: not that kind of place) */
+  trader?: { spot: { q: number; r: number } } | null;
+  /** APEX 4.1 – Ctrl + middle button: point at a hex; the spell somebody holds ready (a flame in the hand) */
+  onPing?: (k: HexKey) => void;
+  holding?: { tokenId: string; color: string } | null;
   /** APEX 1.9 – flying / climbing for the path preview. */
   pathMode?: { fly?: boolean; climb?: boolean };
   areaAt?: ((point: { x: number; y: number }) => HexKey[]) | null;
@@ -310,7 +318,8 @@ function Scene3D(p: Props & { onLost: () => void }) {
   // --- renderer, lights, camera (once)
   useEffect(() => {
     const el = wrap.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const lean = readQuality() === 'low' && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4; // APEX 4.1: smoothing holds the picture four times over
+    const renderer = new THREE.WebGLRenderer({ antialias: !lean, alpha: false, powerPreference: lean ? 'default' : 'high-performance' });
     renderer.debug.checkShaderErrors = false; // asking the driver for its log blocks the page while a new material appears
     // APEX 1.9: sharper picture – at least 1.5× supersampling, filmic tone mapping, larger shadow map
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[readQuality()].ratio * Math.max(1, window.devicePixelRatio || 1)));
@@ -343,7 +352,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
-    return () => { renderer.domElement.removeEventListener('webglcontextlost', lost); ro.disconnect(); renderer.dispose(); el.removeChild(renderer.domElement); three.current = null; };
+    return () => { renderer.domElement.removeEventListener('webglcontextlost', lost); ro.disconnect(); three.current?.composer?.dispose(); if (three.current) letGo(renderer, three.current.scene); else renderer.dispose(); el.removeChild(renderer.domElement); three.current = null; };
   }, []);
 
   // --- APEX 2.5: sky, sun and fog from the time of day and the weather (or the map's 3D mood, APEX 2.1)
@@ -967,6 +976,15 @@ function Scene3D(p: Props & { onLost: () => void }) {
           mark.position.y = fig.height + 0.55; mark.userData.baseY = mark.position.y;
           mark.renderOrder = 5;
           g.add(mark);
+          // APEX 4.1 – and nobody can miss it: a white-green light around the figure, a turning ring on the ground
+          const aura = new THREE.Group(), size = Math.max(0.95, 0.95 * sizeScale(enemy?.size)), glow = enemy && !enemy.ally ? 0xffb29a : 0xc9ffd9;
+          const lit = (opacity: number) => new THREE.MeshBasicMaterial({ color: glow, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+          const disc = new THREE.Mesh(new THREE.CircleGeometry(size, 40), lit(0.28)); disc.rotation.x = -Math.PI / 2;
+          const edge = new THREE.Mesh(new THREE.RingGeometry(size * 0.98, size * 1.12, 48), lit(0.95)); edge.rotation.x = -Math.PI / 2;
+          const veil = new THREE.Mesh(new THREE.CylinderGeometry(size * 1.05, size * 1.05, fig.height * 1.05, 40, 1, true), new THREE.MeshBasicMaterial({ map: veilTexture(), color: glow, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); veil.position.y = fig.height * 0.525;
+          for (let i = 0; i < 4; i++) { const a = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 4), lit(0.95)); a.position.set(Math.cos((i * Math.PI) / 2) * size * 1.24, 0, Math.sin((i * Math.PI) / 2) * size * 1.24); a.rotation.set(0, 0, 0); a.lookAt(0, 0, 0); a.rotateX(Math.PI / 2); aura.add(a); }
+          aura.add(disc, edge, veil); aura.position.y = 0.09 - lift; aura.userData.baseY = aura.position.y; aura.userData.aura = [disc, veil]; aura.renderOrder = 4;
+          g.add(aura); g.userData.aura = aura;
           g.userData.mark = mark;
         }
         if (lift > 0) {
@@ -999,6 +1017,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
         if (fig.card) anim.current.cards.push(fig.card);
         if (fig.wings) anim.current.wings.push(...fig.wings);
         if (g.userData.mark) anim.current.turnMarks.push(g.userData.mark as THREE.Object3D);
+        if (g.userData.aura) anim.current.turnMarks.push(g.userData.aura as THREE.Object3D);
         // APEX 3.8 – may rise: the golden arrow until the level is taken
         if (tk.rise && !g.userData.rise) { const { mark, ring } = riseMark(fig.height); g.add(mark, ring); g.userData.rise = mark; }
         if (g.userData.rise) anim.current.turnMarks.push(g.userData.rise as THREE.Object3D);
@@ -1414,7 +1433,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
-      const animate = cfg.fps > 0;
+      const animate = cfg.fps > 0, guest = traderRef.current; if (guest) { if (guest.step(now)) dirty.current = true; if (guest.gone) { t.effects.remove(guest.group); guest.dispose(); traderRef.current = null; dirty.current = true; } }
       if (!dirty.current && !busy && !animate) return;
       if (!dirty.current && !busy && now - last < 1000 / cfg.fps) return;
       last = now;
@@ -1434,7 +1453,8 @@ function Scene3D(p: Props & { onLost: () => void }) {
       faunaStep(a.fauna, t.tokens, sec);
       // standees turn towards the camera (around the vertical axis)
       const camPos = t.camera.position;
-      for (const m of a.turnMarks) { m.position.y = (m.userData.baseY as number) + Math.sin(now / 420) * 0.08; m.rotation.y = now / 900; }
+      if (heldRef.current) holdStep(heldRef.current, t.tokens, sec);
+      for (const m of a.turnMarks) { const veil = m.userData.aura as THREE.Mesh[] | undefined; if (veil) { m.rotation.y = -now / 1600; const beat = 0.75 + Math.sin(now / 380) * 0.25; (veil[0].material as THREE.Material).opacity = 0.32 * beat; (veil[1].material as THREE.Material).opacity = 0.6 * beat; continue; } m.position.y = (m.userData.baseY as number) + Math.sin(now / 420) * 0.08; m.rotation.y = now / 900; }
       for (const c of a.cards) { const wp = c.getWorldPosition(new THREE.Vector3()); const parentRot = c.parent ? c.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion(); const yaw = Math.atan2(camPos.x - wp.x, camPos.z - wp.z); const pe = new THREE.Euler().setFromQuaternion(parentRot, 'YXZ'); c.rotation.y = yaw - pe.y; }
       a.fx = a.fx.filter((f) => { const age = now - f.born; if (age > f.life) { f.dispose(); return false; } if (age >= 0) f.update(age / f.life); return true; });
       a.moves = a.moves.filter((m) => stepMove(m, now));
@@ -1488,6 +1508,18 @@ function Scene3D(p: Props & { onLost: () => void }) {
       const g = t.tokens.children.find((c) => c.userData.tokenId === id);
       return g ? g.position.clone().add(new THREE.Vector3(0, 1.2, 0)) : null;
     };
+    // APEX 4.1 – a ping: rings run out from the hex, a beam stands over it, the name above
+    const pingAt = (f: SceneFx) => {
+      const k = hexKey(hexAt(p.map, f.point!)), w = toWorld(center(parseKey(k))), y = top(k) + 0.12, col = new THREE.Color(f.color ?? '#ffe39a'), g = new THREE.Group(); g.position.set(w.x, y, w.z);
+      const flat = () => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+      const rings = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 40), flat()); m.rotation.x = -Math.PI / 2; g.add(m); return m; });
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.34, 7, 20, 1, true), flat()); beam.position.y = 3.5; g.add(beam);
+      const name = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(f.label ?? 'Here!', `#${col.getHexString()}`, true), transparent: true, depthTest: false })); name.scale.set(2.6, 0.65, 1); name.position.y = 2.4; name.renderOrder = 11; g.add(name);
+      t.effects.add(g);
+      const update = (q: number) => { rings.forEach((m, i) => { const x = (q * 4 + i / 3) % 1; m.scale.setScalar(0.4 + x * 2.6); m.material.opacity = (1 - x) * 0.85 * Math.min(1, (1 - q) * 5); }); beam.material.opacity = 0.4 * Math.min(1, (1 - q) * 4) * (0.75 + Math.sin(q * 50) * 0.25); name.material.opacity = Math.min(1, (1 - q) * 5); name.position.y = 3 + Math.sin(q * 25) * 0.12; };
+      anim.current.fx.push({ born: performance.now(), life: 5000, update, dispose: () => { t.effects.remove(g); g.traverse((o) => { const m = o as THREE.Mesh; if (!(o instanceof THREE.Sprite)) m.geometry?.dispose(); const mat = m.material as (THREE.Material & { map?: THREE.Texture | null }) | undefined; mat?.map?.dispose(); mat?.dispose(); }); } });
+      play('coins');
+    };
     fresh.forEach((f, i) => {
       seenFx.current!.add(f.id);
       const born = now + i * 220;
@@ -1503,6 +1535,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       }
       if (victim && (f.kind === 'hit' || f.kind === 'crit' || f.kind === 'miss')) victim.userData.pose = { kind: f.kind === 'miss' ? 'dodge' : 'flinch', born: born + (f.ranged ? 420 : 180) } satisfies Pose;
       const objs: THREE.Object3D[] = [];
+      if (f.kind === 'ping' && f.point) { pingAt(f); return; }
       const add = (o: THREE.Object3D) => { t.effects.add(o); objs.push(o); return o; };
       let update: (k: number) => void = () => undefined;
       const parts: Array<(k: number) => void> = [];
@@ -1547,6 +1580,27 @@ function Scene3D(p: Props & { onLost: () => void }) {
     });
   }, [p.fx]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // APEX 4.1 – a spell held ready burns in the caster's hand
+  const heldRef = useRef<THREE.Group | null>(null);
+  useEffect(() => {
+    const t = three.current; if (!t || !p.holding) return; const g = heldFlame(p.holding.color); g.userData.follow = p.holding.tokenId; heldRef.current = g; t.effects.add(g); redraw();
+    return () => { t.effects.remove(g); g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); heldRef.current = null; redraw(); };
+  }, [p.holding?.tokenId, p.holding?.color, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // APEX 4.1 – the merchant with the llamas: walks in when the shop opens, leaves when it closes
+  const traderRef = useRef<Trader | null>(null), sawNone = useRef(false), traderKey = p.trader ? `${p.trader.spot.q},${p.trader.spot.r}` : p.trader === null ? 'none' : '';
+  useEffect(() => {
+    const t = three.current; if (!t || !traderKey) return;
+    if (traderKey === 'none') { sawNone.current = true; traderRef.current?.leave(performance.now()); redraw(); return; }
+    if (traderRef.current) { t.effects.remove(traderRef.current.group); traderRef.current.dispose(); traderRef.current = null; }
+    const spot = parseKey(traderKey as HexKey), R = p.map.hex!.radius, to = hexCentre(p.map, spot);
+    // the shortest free way in from the edge of the land
+    const rim = hexesInRange({ q: 0, r: 0 }, R - 1).filter((h) => distance(h, { q: 0, r: 0 }) === R - 1).sort((a, b) => distance(a, spot) - distance(b, spot)), way = rim.slice(0, 40).filter((_, i) => i % 2 === 0).flatMap((h) => { const m = hexMovementCost(p.map, hexCentre(p.map, h), to); return m.ok ? [{ cost: m.cost, hexes: [h, ...m.steps.map((s) => hexAt(p.map, s))] }] : []; }).sort((a, b) => a.cost - b.cost)[0];
+    const path = (way?.hexes ?? hexLine(rim[0], spot)).map((h) => { const w = toWorld(center(h)); return new THREE.Vector3(w.x, top(hexKey(h)), w.z); });
+    const guest = buildTrader(path.length > 1 ? path : [path[0], path[0].clone()], !sawNone.current, performance.now(), new THREE.Vector3(toWorld(center({ q: 0, r: 0 })).x, 0, toWorld(center({ q: 0, r: 0 })).z)); traderRef.current = guest; t.effects.add(guest.group); redraw();
+  }, [traderKey, quality, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { traderRef.current?.dispose(); traderRef.current = null; }, []);
+
   // --- picking
   const ray = useRef(new THREE.Raycaster());
   const pick = (e: { clientX: number; clientY: number }): { token?: string; hex?: HexKey } => {
@@ -1589,6 +1643,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.current.size === 2) { pinch.current = twoFinger(); if (drag.current) drag.current.moved = true; return; }
     }
+    if (e.button === 1 && e.ctrlKey && p.onPing) { e.preventDefault(); const k = pick(e).hex; if (k) p.onPing(k); return; }
     drag.current = { button: e.button, x: e.clientX, y: e.clientY, moved: false };
     if (e.button === 1) e.preventDefault();
   };

@@ -2,11 +2,10 @@
  * Scene-local view and movement rules (server only). Shared by the player snapshot, the GM focus and
  * scene movement so that what a player sees and what the server accepts always agree.
  */
-import { gearSheet } from '../game/gearSheet.js';
+import { gearSheet, powersOf } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { npcPassivePerception } from '../game/perception.js';
-import { gearLook, showsGear } from '../game/gearLook.js';
-import { wornItems } from '../game/equipment.js';
+import { shownLook } from '../game/gearLook.js';
 import { sheetSenses } from '../game/senses.js';
 import { effectiveClock } from '../game/worldTime.js';
 import type { FigureLook, FigureSex } from '../game/figure.js';
@@ -79,7 +78,7 @@ export function figuresFor(state: GameState, sceneId: string, map: SceneMap, pcs
     const t = state.tokens[p.tokenId];
     if (!t || exclude.includes(p.tokenId) || !seen(p, `pc-${p.tokenId}`) || !noticed(`pc-${p.tokenId}`, 'party')) continue;
     // APEX 2.12 – the character's public 3D look travels with the figure (other players' clients do not hold its token)
-    const look = showsGear(t) ? gearLook(t.figure, wornItems(t)) : t.figure;
+    const look = shownLook(t);
     out.push({ id: `pc-${p.tokenId}`, kind: 'pc', tokenId: p.tokenId, name: t.name, color: t.color, x: p.x, y: p.y, condition: 'healthy', torch: torches.has(p.tokenId), ...(look ? { look } : {}), ...fx(`pc-${p.tokenId}`, p) });
   }
   for (const e of enemiesOf(state, sceneId)) {
@@ -135,7 +134,7 @@ export function sceneSpeed(state: GameState, tokenId: string, sheet: CharacterSh
 /** Flying and climbing of a character on a scene (speeds, altitude, the allowance while flying). */
 export function flightOf(state: GameState, sceneId: string, tokenId: string, sheet: CharacterSheet, mode: MovementMode): Pick<ViewerMovement, 'fly' | 'climb' | 'alt' | 'flyAllowance'> {
   const beast = sheet.wildShape ? findBeast(state.customBeasts, sheet.wildShape.formId) : undefined;
-  const sp = pcSpeeds(sheet, beast ?? null, effectsOf(state, sceneId, pcActor(tokenId)));
+  const sp = pcSpeeds(sheet, beast ?? null, effectsOf(state, sceneId, pcActor(tokenId)), { ...powersOf(state.tokens[tokenId]), walk: sceneSpeed(state, tokenId, sheet).speedFt });
   const alt = altitudeOf(state, sceneId, pcActor(tokenId));
   if (!sp.fly && !sp.climb && !alt) return {};
   const dash = mode === 'turn' && budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).dash ? 2 : 1;
@@ -181,7 +180,7 @@ export async function visionFor(ctx: SceneViewContext, map: SceneMap, clock: Sce
     const sheet = await sheetOf(ctx, p.tokenId);
     const form = sheet.wildShape ? findBeast(ctx.state?.customBeasts, sheet.wildShape.formId)?.senses : undefined;
     const s = sheetSenses(sheet, form);
-    viewers.push({ at: p, darkvisionFt: s.darkvisionFt, ...(s.blindFt ? { blindFt: s.blindFt } : {}), ...(altFt ? { altFt } : {}) });
+    viewers.push({ at: p, darkvisionFt: s.darkvisionFt + (powersOf(ctx.state?.tokens[p.tokenId]).darkvision ?? 0), ...(s.blindFt ? { blindFt: s.blindFt } : {}), ...(altFt ? { altFt } : {}) });
   }
   return sceneVision(map, clock, viewers, carried);
 }

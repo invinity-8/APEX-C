@@ -46,7 +46,7 @@ import { equipItem, type EquipSlot } from '../game/equipment.js';
 import { npcPassivePerception, pcStealth } from '../game/perception.js';
 import {
   afterClear, afterDeath, clampTier, clockText, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, obeliskLiving, tierPlan,
-  inviteFor, MAX_PARTY, partyOf, rankTime, recordOf, restoreLost, runOf, safeFloor, tierLevel, type ObeliskInvite, type ObeliskMember, type ObeliskRecord, type ObeliskRun, type ObeliskState, type SheetSnap,
+  inviteFor, MAX_PARTY, partyOf, rankTime, recordOf, restoreLost, runOf, safeFloor, tierLevel, type ObeliskInvite, type ObeliskMember, type ObeliskRecord, type ObeliskRun, type ObeliskState, type SheetSnap, emptyRecord,
 } from '../game/obelisk.js';
 
 const uuid = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x);
@@ -423,7 +423,7 @@ async function finish(gm: AuthUser, repo: Repo, run: ObeliskRun, how: How, moveB
       const loot: string[] = [], items: Item[] = [], r = afterClear(recordOf({ obelisk: ob }, m.tokenId), run.tier, boss), keys = keysFound(r, rolls[n], boss);
       r.keystones = Math.min(MAX_KEYSTONES, r.keystones + keys);
       for (const id of m.tokenIds) if (s.tokens[id]) { loot.push(...obeliskLoot(own(id), run.tier, (seed + nth * 0x85ebca6b) >>> 0, day, `${run.id}${nth}`, boss, items)); nth++; }
-      const last: ObeliskResult = { run: run.id, outcome: 'victory', tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}), party: party.length, ...(party.length === 1 ? rankTime(ob, { tokenId: m.tokenId, name: s.tokens[m.tokenId]?.name ?? 'A hero', tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : {}), keys, loot, items: items.map(redactItem), floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) };
+      const last: ObeliskResult = { run: run.id, outcome: 'victory', tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}), party: party.length, ...(party.length === 1 ? rankTime(ob, { tokenId: m.tokenId, name: s.tokens[m.tokenId]?.name ?? 'A hero', tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : party.length === 2 ? rankTime(ob, { party: 2, tokenId: party.map((x) => x.tokenId).sort().join('+'), name: party.map((x) => s.tokens[x.tokenId]?.name ?? 'A hero').join(' & '), tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : {}), keys, loot, items: items.map(redactItem), floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) };
       ob.records[m.tokenId] = { ...r, last } as RecordWithLast; allLoot.push(...loot);
     }
     text = `${names} ${boss ? (party.length > 1 ? 'slay' : 'slays') : party.length > 1 ? 'clear' : 'clears'} ${where} in ${clockText(ms)}${allLoot.length ? ` – loot: ${allLoot.join(', ')}` : ''}.`; obeliskLog(ob, at, text);
@@ -512,6 +512,17 @@ async function gmAction(user: AuthUser, repo: Repo, v: Record<string, unknown>):
         ob.records[t.id] = { ...rec, keystones: Math.max(0, Math.min(MAX_KEYSTONES, rec.keystones + (v.delta as number))) };
       });
       return say(r, `${name}: ${(v.delta as number) >= 0 ? '+' : ''}${v.delta} key${Math.abs(v.delta as number) === 1 ? '' : 's'}.`);
+    }
+    case 'reset': {
+      // APEX 4.1 – one hero (or everybody) begins again at tier 1; keys stay unless told otherwise, lost things can still be given back
+      if (v.tokenId !== null && typeof v.tokenId !== 'string') return err(400, 'Choose a hero.'); let who = '';
+      const r = await update(repo, user.campaignId, user.id, (s, ob) => {
+        const ids = v.tokenId === null ? Object.values(s.tokens).filter((t) => t.kind === 'player').map((t) => t.id) : [v.tokenId as string]; if (ids.some((id) => s.tokens[id]?.kind !== 'player')) return 'Character not found.';
+        if (Object.values(ob.runs ?? {}).some((x) => partyOf(x).some((m) => ids.includes(m.tokenId)))) return 'There is still a trial running – end it first.';
+        for (const id of ids) { const was = ob.records[id]; ob.records[id] = { ...emptyRecord(), slain: [], keystones: was?.keystones ?? emptyRecord().keystones, ...(was?.losses?.length ? { losses: was.losses } : {}) }; }
+        ob.board = (ob.board ?? []).filter((b) => !b.tokenId.split('+').some((id) => ids.includes(id))); who = v.tokenId === null ? 'Everybody' : s.tokens[v.tokenId as string].name; obeliskLog(ob, new Date().toISOString(), `${who}: the climb begins anew (GM).`);
+      });
+      return say(r, `${who || 'The climb'} begins again at tier 1.`);
     }
     case 'unlock': {
       if (!Number.isSafeInteger(v.unlocked)) return err(400, 'Invalid tier.');

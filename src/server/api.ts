@@ -31,6 +31,7 @@ import { SCENE_OPERATION_COMMANDS, type SceneOperationCommand } from '../game/sc
 import { SEEDED_COMMANDS } from '../game/items/loot.js';
 import { PARTY_LOOT_SEEDED, PARTY_LOOT_TIMED } from '../game/items/partyLoot.js';
 import { medianLevel } from '../game/items/lootDraft.js';
+import { upgradeItems } from '../game/items/upgrade.js';
 import { migrateState, stripLegacy } from '../game/migrate.js';
 import { readBuildInfo } from '../build/buildInfo.js';
 import { APP_VERSION } from '../build/version.js';
@@ -157,7 +158,7 @@ export function withLegacyReader(repo: Repo): Repo {
       if (prop === 'loadState')
         return async (cid: string) => {
           const s = await target.loadState(cid);
-          if (s) stripLegacy(s.state);
+          if (s) { stripLegacy(s.state); upgradeItems(s.state); }
           return s;
         };
       if (prop === 'loadSnapshot')

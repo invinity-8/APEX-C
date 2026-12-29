@@ -49,7 +49,7 @@ describe('modifier repository', () => {
   it('is internally consistent', () => {
     expect(new Set(MODIFIERS.map((m) => m.id)).size).toBe(MODIFIERS.length);
     for (const m of MODIFIERS) {
-      expect(m.text).toContain('{v}');
+      expect(m.text.includes('{v}') || m.id === 'spider', m.id).toBe(true);
       expect(m.tags.length).toBeGreaterThan(0);
       m.tiers.forEach((t, i) => {
         expect(t.min).toBeLessThanOrEqual(t.max);

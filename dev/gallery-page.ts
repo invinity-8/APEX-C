@@ -26,6 +26,10 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const act = ids.find((x) => x.startsWith('@'))?.slice(1); ids = ids.filter((x) => !x.startsWith('@'));
     for (const id of ids) { const worn = id.split('+').map((n) => { const fine = n.startsWith('*'), b = I.BASE_ITEMS.find((x) => x.name.toLowerCase() === n.replace('*', '').toLowerCase()); if (!b?.equip) { console.log('no', n); return null as never; } const slot = E.EQUIP_SLOTS.find((q) => E.slotAccepts(q, b.equip))!; return { slot, active: true, item: { name: b.name, baseId: b.id, equip: b.equip, rarity: fine ? 'rare' : 'normal' } }; }).filter(Boolean);
       const f = buildLowPoly(G.gearLook({ ...F.DEFAULT_LOOK }, worn as never)); if (act && f.mover) { const [mv, sec] = act.split(':'); f.mover.play(mv, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(sec) / 20); } items.push({ name: id.slice(0, 40), obj: f.group }); }
+  } else if (what === 'backs') {
+    // what is carried on the back, seen from behind: “backs <out> backpack,basket …”
+    const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); });
+    for (const id of ids.length ? ids : F.FIGURE_PARTS.back.filter((x) => x !== 'none')) { const f = buildLowPoly({ ...F.DEFAULT_LOOK, torso: id === 'framepack' ? 'plate' : 'tunic', main: 'none', back: id as never }), g = new THREE.Group(); f.group.rotation.y = Math.PI - 0.75; g.add(f.group); items.push({ name: F.partLabel(id), obj: g }); }
   } else if (what === 'shields') {
     const G = await import('../src/components/map/gear3d'), K = await import('../src/components/map/kit3d'), c = ['#7a2a26', '#2d4f8f', '#2f6b3a', '#5a2a6e', '#8a6a2a', '#e6dcc4'], t = ['#d8b25a', '#e6dcc4', '#b87333', '#c9a24a', '#8e2f2f', '#2d4f8f'];
     const M = (x: string, surface: 'metal' | 'leather' | 'cloth' | 'wood', glow = 0) => K.skin(x, { surface, ...(surface === 'metal' ? { metal: 0.75, rough: 0.4 } : {}), ...(glow ? { glow } : {}) });

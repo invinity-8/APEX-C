@@ -24,7 +24,8 @@ import type { Item } from '../game/types';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
-import { budgetOf, characterLevel, planSpell, spellRangeFt } from '../game/sceneActions';
+import { budgetOf, characterLevel, planSpell, spellRangeFt, attacksPerAction } from '../game/sceneActions';
+import { blink } from '../state/blink';
 import { helpOptions } from './helpFallen';
 import { spellCount, spellEffectOf, spellHealing, supportive } from '../game/spellEffects';
 
@@ -89,6 +90,8 @@ export interface PcInteractionInput {
   openTargetMenu: (enemyId: string) => void;
   notify: (text: string) => void;
   focusKey?: string | null;
+  /** APEX 4.1 – the stance alone decides what a right-click does: no menu, but a word why it does not work */
+  fixed?: boolean;
   /** APEX 2.5 – a Dash still possible this turn: as the action and/or as a bonus action (Cunning Action), and the speed it adds. */
   dash?: { action: boolean; bonus: boolean; speedFt: number } | null;
 }
@@ -165,13 +168,16 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const doChoice = (c: AttackChoice, f: { id: string }) => {
     const go = () => (c.what.k === 'spell'
       ? i.act({ action: 'cast', tokenId: i.tokenId, spellId: c.what.id, slotLevel: 0, targets: [{ kind: 'npc', id: f.id }] })
-      : i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex: c.what.i, ...(offHandNow(i.attacks[c.what.i], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) }));
+      : i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex: handFor(c.what.i), ...(offHandNow(i.attacks[handFor(c.what.i)], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) }));
     if (c.walk) void i.move(c.walk.x, c.walk.y).then((arrived) => { if (arrived) void go(); });
     else void go();
   };
   const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return !!b.action && !b.attackAction && !b.hasted; };
   /** The attack a right-click makes at once: the standard one while it reaches, or the only one there is. */
-  const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 ? ok[0] : null); };
+  const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 && !i.fixed ? ok[0] : null); };
+  /** APEX 4.1 – the main weapon has struck as often as it may: the next blow is the off hand's, with the bonus action. */
+  const handFor = (index: number) => { const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`), own = i.attacks[index]; if (!i.encounter || !b.attackAction || b.bonus || (b.attacks ?? 0) < attacksPerAction(i.sheet) || !/^eq-main/.test(own?.id ?? '')) return index; const off = i.attacks.findIndex((a) => /^eq-off\d$/.test(a.id)); return off < 0 ? index : off; };
+  const whyNot = (f: (typeof figures)[number]) => { const c = choicesFor(f).find((x) => sameStandard(x.what, i.standard)); return c && !c.ok ? c.why ?? 'not possible from here' : ''; };
   // APEX 3.9 – what a Sneak Attack would do here, and whether the player lets it happen
   const sneakOf = (f: (typeof figures)[number], c: AttackChoice) => sneakView({ snapshot: i.snapshot, tokenId: i.tokenId, attacks: i.attacks, sheet: i.sheet, token: (i.token ?? null) as never, used: !!budgetOf(i.encounter ?? null, `pc-${i.tokenId}`).sneak }, f, c);
   const sneakText = (f: (typeof figures)[number], c: AttackChoice) => { const x = sneakOf(f, c); return !x ? '' : x.ok ? (i.sneakHeld ? `🗡 Sneak Attack held back (${x.dice})` : `🗡 +${x.dice} Sneak Attack (${x.why})`) : `no Sneak Attack: ${x.why}`; };
@@ -230,9 +236,10 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
         if (ranged) return { icon: '⛔', label: `${f.name} is out of range (${dist} ft)`, tone: 'bad' };
         return { icon: '👣🗡️', label: `Walk up and ${readyAttack.name} → ${f.name}`, tone: 'attack' };
       }
+      if (spent(f) && i.fixed) return { icon: '⛔', label: 'No action left this turn', tone: 'bad' };
       if (spent(f)) return { icon: '☰', label: `Action used – options against ${f.name}`, tone: 'menu' };
-      const one = direct(f), list = choicesFor(f), c = one ?? list.find((x) => x.ok);
-      if (!c) return { icon: '⛔', label: `${f.name}: ${list[0]?.why ?? 'nothing to attack with'}`, tone: 'bad' };
+      const one = direct(f), list = choicesFor(f), c = one ?? (i.fixed ? undefined : list.find((x) => x.ok));
+      if (!c) return { icon: '⛔', label: `${f.name}: ${whyNot(f) || (list[0]?.why ?? 'nothing to attack with')}`, tone: 'bad' };
       return { icon: `${c.walk ? '👣' : ''}${c.icon}`, label: one ? `${c.name} → ${f.name}` : `Attack ${f.name} … (${c.name}?)`, tone: c.what.k === 'spell' ? 'spell' : 'attack', edge: c.edge, note: note(c, f) };
     }
     if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) };
@@ -268,7 +275,13 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     tokenMenu: (id) => {
       const f = figOf(id);
       if (i.acting && !i.ready && f?.kind === 'pc' && f.tokenId && f.tokenId !== i.tokenId && fallen(f.tokenId)) return helpMenu(f);
-      if (!i.acting || i.ready || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f)) return null;
+      // APEX 4.1 – something lies under the feet of the enemy: it can be taken from the hex beside it
+      const under = i.acting && !i.ready && f && f.kind === 'enemy' ? itemAt(hexKey(hexAt(map, f))) : undefined;
+      if (under && f) {
+        const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5, spot = dist > 5 && i.canMove ? approachHex(map, pos, f, 5, occupied(), i.remaining) : null, c = f.side !== 'ally' && f.condition !== 'down' && !spent(f) ? direct(f) : null;
+        if (dist <= 5 || spot) return [...(c ? [{ icon: c.icon, label: c.name, edge: c.edge, note: note(c, f), run: () => doChoice(c, f) }] : []), { icon: '✋', label: `Pick up ${under.name}`, note: spot ? `walk ${spot.cost} ft` : `under ${f.name}`, run: () => { if (spot) void i.move(spot.x, spot.y).then((ok) => { if (ok) void pickUp(under.id); }); else void pickUp(under.id); } }];
+      }
+      if (!i.acting || i.ready || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f) || i.fixed) return null;
       const ok = choicesFor(f).filter((c) => c.ok);
       if (!ok.length) return null;
       return [...ok.slice(0, 6).map((c) => ({ icon: c.icon, label: c.name, edge: c.edge, note: note(c, f), run: () => doChoice(c, f), ...(i.setStandard ? { star: { on: sameStandard(c.what, i.standard), toggle: () => i.setStandard!(sameStandard(c.what, i.standard) ? null : c.what) } } : {}) })),
@@ -343,7 +356,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       }
       // the default attack: attack, walking into reach first if needed
       if (readyAttack && i.ready?.kind === 'attack' && atkRange && i.acting) {
-        const attackIndex = i.ready.index;
+        const attackIndex = handFor(i.ready.index);
         const strike = () => i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex, ...(offHandNow(i.attacks[attackIndex], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) });
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) { void strike(); return; }
@@ -355,6 +368,8 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       }
       const c = i.acting && !spent(f) ? direct(f) : null;
       if (c) { doChoice(c, f); return; }
+      if (i.fixed && i.acting && spent(f)) { blink('action'); return; }
+      if (i.fixed && i.acting) { i.notify(`${f.name}: ${whyNot(f) || 'choose how you want to fight'}.`); return; }
       i.openTargetMenu(f.id);
     },
     onHexContext: onHex,

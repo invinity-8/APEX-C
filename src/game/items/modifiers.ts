@@ -20,9 +20,9 @@ export type SaveAbility = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 export type DamageKind = 'physical' | 'fire' | 'cold' | 'lightning' | 'poison' | 'necrotic' | 'radiant';
 export type Creature = 'beasts' | 'undead' | 'fiends' | 'constructs' | 'dragons' | 'giants' | 'elementals' | 'aberrations';
 /** APEX 3.6 – effects the fight applies by itself (gearSheet.ts → powersOf); each has a cap for all worn items together. */
-export type ModPower = 'regenLow' | 'shieldRegen' | 'lifeOnHit' | 'lifeOnKill' | 'spellDamage' | 'ward' | 'critGuard' | 'healPlus' | 'firstStrike' | 'executioner' | 'startTemp' | 'focus';
-export const POWER_CAPS: Record<ModPower, number> = { regenLow: 3, shieldRegen: 3, lifeOnHit: 2, lifeOnKill: 12, spellDamage: 4, ward: 2, critGuard: 8, healPlus: 6, firstStrike: 6, executioner: 5, startTemp: 12, focus: 3 };
-export const POWER_LABEL: Record<ModPower, string> = { regenLow: 'Regeneration (below half HP)', shieldRegen: 'Energy Shield per turn', lifeOnHit: 'Life per hit', lifeOnKill: 'Life per kill', spellDamage: 'Spell damage', ward: 'Damage taken from blows', critGuard: 'Damage from critical hits', healPlus: 'Healing received', firstStrike: 'Damage in the first round', executioner: 'Damage below half HP', startTemp: 'Temporary HP per fight', focus: 'Concentration' };
+export type ModPower = 'regenLow' | 'shieldRegen' | 'lifeOnHit' | 'lifeOnKill' | 'spellDamage' | 'ward' | 'critGuard' | 'healPlus' | 'firstStrike' | 'executioner' | 'startTemp' | 'focus' | 'endurance' | 'swift' | 'mana' | 'climb' | 'darkvision';
+export const POWER_CAPS: Record<ModPower, number> = { endurance: 60, swift: 100, mana: 180, climb: 1, darkvision: 60, regenLow: 3, shieldRegen: 3, lifeOnHit: 2, lifeOnKill: 12, spellDamage: 4, ward: 2, critGuard: 8, healPlus: 6, firstStrike: 6, executioner: 5, startTemp: 12, focus: 3 };
+export const POWER_LABEL: Record<ModPower, string> = { endurance: 'Endurance', swift: 'Attack speed', mana: 'Mana', climb: 'Spider climb', darkvision: 'Darkvision (ft)', regenLow: 'Regeneration (below half HP)', shieldRegen: 'Energy Shield per turn', lifeOnHit: 'Life per hit', lifeOnKill: 'Life per kill', spellDamage: 'Spell damage', ward: 'Damage taken from blows', critGuard: 'Damage from critical hits', healPlus: 'Healing received', firstStrike: 'Damage in the first round', executioner: 'Damage below half HP', startTemp: 'Temporary HP per fight', focus: 'Concentration' };
 
 export type ModEffect =
   | { type: 'resistance'; element: Element }
@@ -87,7 +87,7 @@ const resistance = (e: Element): ModDef => ({
   affix: 'suffix',
   family: `res-${e}`,
   tags: DEFENSIVE_SLOTS,
-  tiers: [t(1, 1, 4, 8, 1000), t(2, 5, 9, 13, 800), t(3, 10, 14, 18, 600), t(4, 15, 19, 24, 400), t(5, 21, 25, 30, 240), t(6, 26, 31, 36, 120)],
+  tiers: [t(1, 1, 4, 8, 90), t(2, 5, 9, 13, 75), t(3, 10, 14, 18, 60), t(4, 15, 19, 24, 45), t(5, 21, 25, 30, 28), t(6, 26, 31, 36, 14)],
   effect: { type: 'resistance', element: e },
   text: `+{v} ${e[0].toUpperCase()}${e.slice(1)} Resistance`,
   description: `APEX resistance points against ${e} damage (100 points = 50 % reduction).`,
@@ -156,7 +156,7 @@ export const MODIFIERS: ModDef[] = [
     affix: 'prefix',
     family: 'max-hp',
     tags: ['armour', 'shield', 'belt', 'jewellery', 'head'],
-    tiers: [t(1, 1, 1, 3, 800), t(2, 5, 4, 5, 650), t(3, 10, 6, 8, 500), t(4, 15, 9, 11, 320), t(5, 20, 12, 14, 180), t(6, 25, 15, 18, 80)],
+    tiers: [t(1, 1, 1, 3, 260), t(2, 5, 4, 5, 220), t(3, 10, 6, 8, 180), t(4, 15, 9, 11, 120), t(5, 20, 12, 14, 70), t(6, 25, 15, 18, 35)],
     effect: { type: 'maxHp' },
     text: '+{v} maximum hit points',
     description: 'Extra hit points while equipped (shown next to the sheet value, never written into it).',
@@ -209,7 +209,7 @@ export const MODIFIERS: ModDef[] = [
       affix: 'suffix',
       family: 'skill',
       tags: ['jewellery', 'head', 'shoulders', 'hands', 'feet', 'cloak', 'belt'],
-      tiers: [t(1, 1, 1, 1, 110), t(2, 15, 2, 2, 45)],
+      tiers: [t(1, 1, 1, 1, 32), t(2, 15, 2, 2, 16)],
       effect: { type: 'skill', skill },
       text: `+{v} to ${skill}`,
       description: 'At most +2 per skill from all equipped modifiers.',
@@ -244,7 +244,7 @@ export const MODIFIERS: ModDef[] = [
     affix: 'suffix',
     family: 'speed',
     tags: ['feet'],
-    tiers: [t(1, 12, 5, 5, 120), t(2, 22, 10, 10, 40)],
+    tiers: [t(1, 5, 5, 5, 220), t(2, 18, 10, 10, 90)],
     effect: { type: 'speed' },
     text: '+{v} ft walking speed',
     description: 'Walking speed in scenes, on the character sheet and in scene combat (Arena movement points stay a GM decision).',
@@ -291,8 +291,8 @@ export const MODIFIERS: ModDef[] = [
     name: 'of Thorns',
     affix: 'suffix',
     family: 'thorns',
-    tags: ['armour', 'shield'],
-    tiers: [t(1, 6, 1, 1, 130), t(2, 14, 2, 2, 80), t(3, 22, 3, 4, 35)],
+    tags: ['armour', 'shield', 'shoulders'],
+    tiers: [t(1, 1, 1, 1, 200), t(2, 10, 2, 2, 140), t(3, 20, 3, 4, 60)],
     effect: { type: 'thorns' },
     text: 'Thorns: once per turn, when a creature within 5 ft hits you with a melee attack, it takes {v} piercing damage',
     description: 'Total from all items at most 4. Thorns damage never triggers thorns (no recursion); the GM applies it.',
@@ -311,18 +311,24 @@ export const MODIFIERS: ModDef[] = [
   // ---------- APEX 3.6 – effects the fight applies by itself; all of them small and capped (POWER_CAPS)
   ...([
     ['regrowth', 'Troll-blooded', 'prefix', 'regenLow', ['armour', 'belt', 'jewellery'], [t(1, 12, 1, 1, 60), t(2, 24, 2, 2, 14)], 'Regain {v} hit points at the start of your turn in a fight while you are below half', 'Closes wounds up to half of your hit points, never at 0. At most 3 per turn from all items.'],
-    ['rested', 'Rested', 'prefix', 'startTemp', ['armour', 'belt', 'cloak', 'head'], [t(1, 1, 1, 3, 320), t(2, 8, 4, 6, 220), t(3, 16, 7, 9, 120), t(4, 24, 10, 12, 50)], 'Start every fight with {v} temporary hit points', 'Granted when initiative is rolled; does not add to temporary hit points you already have. At most 12.'],
+    ['rested', 'Rested', 'prefix', 'startTemp', ['armour', 'belt', 'cloak', 'head'], [t(1, 1, 1, 3, 130), t(2, 8, 4, 6, 95), t(3, 16, 7, 9, 60), t(4, 24, 10, 12, 28)], 'Start every fight with {v} temporary hit points', 'Granted when initiative is rolled; does not add to temporary hit points you already have. At most 12.'],
     ['stalwart', 'Stalwart', 'prefix', 'ward', ['armour', 'shield'], [t(1, 16, 1, 1, 45), t(2, 27, 2, 2, 10)], 'Blows hurt you {v} less', 'Weapon and spell attacks that hit you deal less damage, never less than 1. At most 2.'],
     ['runed', 'Runed', 'prefix', 'spellDamage', ['jewellery', 'arcane'], [t(1, 6, 1, 1, 160), t(2, 14, 2, 2, 80), t(3, 24, 3, 3, 25)], '+{v} damage with damaging spells', 'Added once per damage roll of a spell. At most 4 from all items.'],
     ['ambusher', 'Ambusher’s', 'prefix', 'firstStrike', ['weapon'], [t(1, 4, 1, 2, 220), t(2, 12, 3, 4, 130), t(3, 20, 5, 6, 55)], '+{v} damage with this weapon in the first round of a fight', 'Every hit in round one.'],
     ['merciless', 'Merciless', 'prefix', 'executioner', ['weapon'], [t(1, 8, 1, 2, 170), t(2, 17, 3, 4, 85), t(3, 26, 5, 5, 25)], '+{v} damage with this weapon against enemies below half of their hit points', 'Applied by the fight.'],
     ['reaper', 'of the Reaper', 'suffix', 'lifeOnKill', ['weapon'], [t(1, 2, 1, 3, 320), t(2, 9, 4, 6, 220), t(3, 17, 7, 9, 110), t(4, 25, 10, 12, 45)], 'Regain {v} hit points when you slay an enemy with this weapon', 'At most 12.'],
+    // APEX 4.1
+    ['enduring', 'Enduring', 'prefix', 'endurance', ['armour', 'shield', 'shoulders', 'belt', 'feet', 'hands', 'head'], [t(1, 1, 4, 7, 260), t(2, 7, 8, 12, 200), t(3, 14, 13, 17, 130), t(4, 22, 18, 24, 60)], '+{v} Endurance', 'Less damage from bludgeoning, piercing and slashing blows: 2 points = 1 %. At most 60 points (30 %) from all items.'],
+    ['swift', 'Swift', 'prefix', 'swift', ['hands', 'jewellery', 'weapon', 'cloak'], [t(1, 3, 8, 14, 190), t(2, 10, 15, 22, 130), t(3, 18, 23, 30, 70), t(4, 26, 31, 38, 28)], '+{v} Attack Speed', 'At 100 points from all worn items the first weapon attack of each of your turns is followed by a light extra blow: half the weapon dice, no modifiers. It never brings a second one.'],
+    ['lucid', 'Lucid', 'prefix', 'mana', ['arcane', 'jewellery', 'head'], [t(1, 3, 8, 14, 170), t(2, 10, 15, 22, 120), t(3, 18, 23, 30, 60), t(4, 26, 31, 38, 25)], '+{v} Mana', '60 points = one extra 1st-level spell slot per long rest, 120 also a 2nd-level one, 180 also a 3rd-level one. Only for characters who cast with slots.'],
+    ['spider', 'of the Spider', 'suffix', 'climb', ['hands', 'feet'], [t(1, 12, 1, 1, 26)], 'Spider climb: you climb as fast as you walk', 'Walls, trees and cliffs need no check. Rare.'],
+    ['owl', 'of the Owl', 'suffix', 'darkvision', ['head', 'jewellery'], [t(1, 6, 30, 30, 55), t(2, 18, 60, 60, 20)], '+{v} ft darkvision', 'Adds to darkvision you already have. At most 60 ft.'],
     ['leech', 'of the Leech', 'suffix', 'lifeOnHit', ['weapon'], [t(1, 14, 1, 1, 55), t(2, 26, 2, 2, 12)], 'Regain {v} hit points per hit with this weapon', 'At most 2 per hit.'],
     ['unbroken', 'of the Unbroken', 'suffix', 'critGuard', ['head', 'armour', 'shield'], [t(1, 3, 1, 2, 260), t(2, 11, 3, 4, 170), t(3, 19, 5, 6, 80)], 'Critical hits against you deal {v} less damage', 'Never less than 1 damage. At most 8 from all items.'],
     ['mending', 'of Mending', 'suffix', 'healPlus', ['jewellery', 'hands', 'belt'], [t(1, 3, 1, 1, 260), t(2, 13, 2, 3, 150), t(3, 23, 4, 5, 60)], 'Potions and healing spells give you {v} more hit points', 'At most 6 from all items.'],
     ['kindling', 'of Kindling', 'suffix', 'shieldRegen', ['arcane', 'jewellery'], [t(1, 10, 1, 1, 90), t(2, 20, 2, 2, 30)], 'Your Energy Shield regains {v} at the start of your turn in a fight', 'Only for a shield that has been damaged. At most 3.'],
     ['clear-thought', 'of Clear Thought', 'suffix', 'focus', ['jewellery', 'head', 'arcane'], [t(1, 5, 1, 1, 170), t(2, 14, 2, 2, 80), t(3, 25, 3, 3, 25)], '+{v} to saving throws that keep concentration', 'At most 3 from all items.'],
-  ] as Array<[string, string, 'prefix' | 'suffix', ModPower, ModTag[], ModTier[], string, string]>).map(([id, name, affix, power, tags, tiers, text, description]): ModDef => ({ id, name, affix, family: `power-${power}`, tags, tiers, effect: { type: 'power', power }, text, description, ...(tags.includes('weapon') ? { local: true } : {}) })),
+  ] as Array<[string, string, 'prefix' | 'suffix', ModPower, ModTag[], ModTier[], string, string]>).map(([id, name, affix, power, tags, tiers, text, description]): ModDef => ({ id, name, affix, family: `power-${power}`, tags, tiers, effect: { type: 'power', power }, text, description, ...(tags.includes('weapon') && power !== 'swift' ? { local: true } : {}) })),
   // ---------- APEX 0.7 flavour: low impact, common – more variety, fewer "perfect" rares
   {
     id: 'glimmering',

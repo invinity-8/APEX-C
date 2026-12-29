@@ -1,3 +1,4 @@
+import { powersOf } from '../game/gearSheet.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { burnMeanwhile } from './sceneThings.js';
 import { parseMap, regionMilesPerHour, type MapNode } from '../campaign/maps.js';
@@ -5,7 +6,7 @@ import { afterMove, tense } from './alertness.js';
 import { movementCost, snappedPoint } from '../campaign/sceneMovement.js';
 import type { AuthUser, Repo } from './repo.js';
 import { noticeGoodies } from './goodies.js';
-import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, gearOf, visionFor } from './sceneLocal.js';
+import { carriedLights, clockFor, hexKeyAt, movementFor, sceneSpeed, sheetOf, gearOf, visionFor } from './sceneLocal.js';
 import { enemiesOf, logCombat } from '../game/sceneCombat.js';
 import { pcAthletics } from '../game/perception.js';
 import { sceneContext } from './sceneRuntime.js';
@@ -85,7 +86,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const sheet = await sheetOf(ctx, token.id);
   const battleHex = scene.category === 'battle' && !!map.hex;
   const beast = sheet.wildShape ? findBeast(state!.state.customBeasts, sheet.wildShape.formId) : undefined;
-  const speeds = battleHex ? pcSpeeds(sheet, beast ?? null, effectsOf(state!.state, scene.id, actor)) : { fly: 0, climb: 0 };
+  const speeds = battleHex ? pcSpeeds(sheet, beast ?? null, effectsOf(state!.state, scene.id, actor), { ...powersOf(token), walk: sceneSpeed(state!.state, token.id, sheet).speedFt }) : { fly: 0, climb: 0 };
   // APEX 3.7 – the move happens on the floor the character stands on (or takes the stairs)
   const was = altitudeOf(state!.state, scene.id, actor), floor = battleHex ? v.action === 'place' && Number.isInteger(v.storey) ? placedOn(full, to, v.storey as number) : floorMove(full, start, to, was, typeof v.alt === 'number' ? v.alt : undefined, v.storey, speeds.fly > 0) : null;
   if (typeof floor === 'string') return { status: 422, body: { error: `${token.name} ${floor}` } };
@@ -97,6 +98,9 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   if (typeof leap === 'string') return { status: 422, body: { error: `${token.name} ${leap}` } };
   if (leap && air && typeof air !== 'string') { air.mode = { fly: true }; air.verticalFt = 0; air.to = 0; }
   if (typeof air === 'string') return { status: 422, body: { error: `${token.name} ${air}` } };
+  // APEX 4.1 – whoever lies on the ground crawls: twice the way
+  if (air && typeof air !== 'string' && v.action === 'move' && !leap && effectsOf(state!.state, scene.id, actor).some((e) => e.key === 'prone')) air.mode = { ...air.mode, fly: undefined, crawl: true };
+  if (air && typeof air !== 'string' && powersOf(token).surefoot) air.mode = { ...air.mode, sure: true };
   const endAltWanted = air?.to ?? 0, absAlt = (p: { x: number; y: number }, a: number) => floor ? floor.abs(p, a) : a;
   // Two figures never share a spot (battle and region hex maps) – flyers may be above or below another creature.
   if (map.hex) {

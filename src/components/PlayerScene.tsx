@@ -6,15 +6,22 @@ import { play } from '../audio/sound';
 import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
 import { hexAt, tileLookup } from '../campaign/hexScene';
-import { distance } from '../game/hex';
-import { hexKey } from '../game/hex';
+import { distance, hexKey, parseKey, type HexKey } from '../game/hex';
 import { noteInfo } from '../state/actionFeed';
+import { blink } from '../state/blink';
+import { traderSpot } from '../campaign/trader';
+import { elementOf } from '../game/sceneFx';
+import { FX_COLOR } from './map/CombatFx';
+import { stancesOf } from './FightBar';
+import { ammoPile } from './fightChoices';
+import { withItemSpells } from '../game/gearSheet';
+import type { OrbSource } from '../game/sheet';
 import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import type { SceneInteraction } from './SceneSurface';
 import { altFor, dashOptions, pcInteraction } from './pcInteraction';
-import { activeActors, blockOf, pcActor, withShillelagh, withSrdSpells } from '../game/sceneActions';
+import { activeActors, blockOf, pcActor, withShillelagh, withSrdSpells, budgetOf, interactionsLeft } from '../game/sceneActions';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import { useEffect, useRef, useState } from 'react';
 import type { GameApi } from '../state/gameApi';
@@ -30,7 +37,7 @@ import type { SanctuarySettings } from '../server/sanctuary';
 import type { SceneFigure } from '../server/sceneLocal';
 import { sceneTone } from '../game/individual';
 
-export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (screen: 'character' | 'inventory') => void; /** APEX 3.4 – at camp and at home: the chest and the Obelisk on the map can be opened */ openWindow?: (w: 'chest' | 'obelisk') => void }) {
+export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (screen: 'character' | 'inventory') => void; /** APEX 3.4 – at camp and at home: the chest and the Obelisk on the map can be opened */ openWindow?: (w: 'chest' | 'obelisk' | 'shop') => void }) {
   const scene = game.scene;
   const me = game.view.tokens.find(t => t.id === game.view.viewerId);
   const [background, setBackground] = useState(() => { try { return localStorage.getItem('apex.sanctuary.background') ?? 'campaign'; } catch { return 'campaign'; } });
@@ -74,7 +81,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // … and the last thing done, for “Again”
   const [last, setLast] = useState<LastAct | null>(null);
   useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
-  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withSrdSpells(r.sheet.sheet)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
+  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withItemSpells(withSrdSpells(r.sheet.sheet), myDetails)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
   // APEX 3.1 – a hex picked for something else than the own move (readied move)
   const [pick, setPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
   const pickSpot = (done: (to: { x: number; y: number }) => void) => { setMoveMode(false); setPick({ done }); };
@@ -152,6 +159,8 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   async function sceneAction(input: Record<string, unknown>): Promise<boolean> {
     if (!scene?.scene) return false;
     if (!sneakOn && (input.action === 'strike' || input.action === 'attack') && input.sneak === undefined) input = { ...input, sneak: false };
+    if (me && input.action === 'strike' && myDetails) { const pile = ammoPile(me.id, myDetails.inventory); if (pile) input = { ...input, ammo: pile }; }
+    if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('item-')) input = { ...input, itemId: input.spellId.slice(5) };
     const key = JSON.stringify(input);
     if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
     running.current = key;
@@ -177,20 +186,28 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const attacksNow = mySheet && me ? withShillelagh(attacks, mySheet, !mySheet.wildShape && !!scene.self?.[me.id]?.effects.some(e => e.key === 'shillelagh')) : attacks;
   // APEX 1.4 map interaction (shared with the GM acting for a character): reach, path, LoS, right-click rules
   const acting = category === 'battle' && (myTurn || free);
+  // APEX 4.1 – the stance (what a right-click does): the one chosen, else the first way to fight with what is in the hands
+  const ways = stancesOf(attacksNow as Parameters<typeof stancesOf>[0]), stance: Standard | null = standard?.k === 'attack' && ways.some((x) => x.index === standard.i) ? standard : ways.length ? { k: 'attack', i: ways[0].index } : null;
   const base: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
-    ready, setReady, standard, setStandard, sneakHeld: !sneakOn, token: game.view.tokens.find((t) => t.id === me.id)?.details,
+    ready, setReady, standard: stance, fixed: !!stance, setStandard, sneakHeld: !sneakOn, token: game.view.tokens.find((t) => t.id === me.id)?.details,
     setSpellTargets, act: (input) => sceneAction(input), move: (x, y, alt) => move(x, y, true, alt),
     openTargetMenu: (id) => setTarget(id), notify: setMessage,
     focusKey: myTurn && liveEncounter ? `${liveEncounter.id}:${liveEncounter.turnSerial ?? 0}` : null,
     dash: dashOptions(liveEncounter, pcActor(me.id), mv, mySheet, myTurn),
   });
 
+  const gear = myDetails?.equipment, otherMain = gear && myDetails?.inventory.find((x) => x.id === gear.slots[gear.activeSet === 1 ? 'main2' : 'main1'])?.name;
+  const swap = !me || !gear ? undefined : { name: otherMain, run: () => { const b = liveEncounter && budgetOf(liveEncounter, pcActor(me.id)); if (b && myTurn && !interactionsLeft(b)) { blink('interact'); return; } setReady(null); void game.dispatch({ type: 'setWeaponSet', tokenId: me.id, set: gear.activeSet === 1 ? 2 : 1 }); } };
+  const setOrb = async (source: OrbSource | null) => { if (!me) return; const r = await game.sheets.load(me.id); if (r.ok) await game.sheets.save(me.id, { ...r.sheet.sheet, orbs: { primary: source, secondary: null } }, r.sheet.version); };
+  const readySpell = ready?.kind === 'spell' ? mySheet?.spells.find((x) => x.id === ready.spellId) : undefined;
+  if (me && readySpell) base.holding = { tokenId: me.id, color: FX_COLOR[elementOf(`${readySpell.name} ${readySpell.description.slice(0, 200)}`, true)] ?? '#ffb347' };
   // APEX 3.4 – the chest and the Obelisk of camp and hideout open with a click
   const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;
-  const standsAt = (key: string): 'chest' | 'obelisk' | null => { const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
+  const stall = homeMap?.hex && game.view.merchant && /^Group hideout/i.test(scene.scene.name) ? traderSpot(homeMap.hex) : null;
+  const standsAt = (key: string): 'chest' | 'obelisk' | 'shop' | null => { if (stall && distance(parseKey(key as HexKey), stall) <= 1) return 'shop'; const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
   const interaction: SceneInteraction = !homeMap ? base : { ...base,
-    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'chest' ? '🧰' : '◭', label: w === 'chest' ? 'Open your chest' : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
+    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'chest' ? '🧰' : w === 'shop' ? '✋' : '◭', label: w === 'chest' ? 'Open your chest' : w === 'shop' ? `Trade with ${game.view.merchant?.name ?? 'the merchant'}` : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
     menuAt: (k, p) => (standsAt(k) ? null : base.menuAt?.(k, p) ?? null),
     onHexContext: (k, p) => { const w = standsAt(k); if (w) openWindow!(w); else base.onHexContext?.(k, p); } };
   const clickThing = homeMap?.hex ? (x: number, y: number) => { const w = standsAt(hexKey(hexAt(homeMap, { x, y }))); if (w) openWindow!(w); } : undefined;
@@ -228,13 +245,13 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
       <BattleLayout windows label={scene.scene.name}
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<><SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+        map={<><SceneSurface merchantHere={!!game.view.merchant} compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
           {/^(Hideout ·|Group hideout)/.test(scene.scene.name) && <div className="group-top"><GroupHome game={game} /></div>}
           <DeathSaves dying={scene.dying?.[me.id]} name={me.name} tokenId={me.id} encounter={liveEncounter} pending={pending} act={(input) => void sceneAction(input)} endTurn={() => void endTurn()} woke={(scene.vitals?.[me.id]?.hp ?? 0) > 0} />
           {scene.dying && Object.keys(scene.dying).some((id) => id !== me.id) && <div className="fallen-corner"><FallenFriends dying={scene.dying} mine={me.id} names={(id) => (scene.figures ?? []).find((f) => f.tokenId === id)?.name ?? 'A friend'} help={(id) => { const f = (scene.figures ?? []).find((x) => x.tokenId === id), a = scene.motion?.tokens.find((t) => t.tokenId === me.id), m = scene.scene?.map; if (!f || !a || !m || scene.dying?.[me.id]) return null; const feet = distance(hexAt(m, a), hexAt(m, f)) * 5; return { feet, list: helpOptions({ me: me.id, target: id, name: f.name, feet, items: game.view.tokens.find((t) => t.id === me.id)?.details?.inventory ?? [], sheet: mySheet, stable: scene.dying?.[id]?.stable }) }; }} canAct={!pending && (free || myTurn)} act={(input) => void sceneAction(input)} /></div>}
         </>}
         dock={(bar) => <>
-          <PlayerCombat sneakOn={sneakOn} setSneakOn={setSneakOn} again={again} standard={standard} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
+          <PlayerCombat sneakOn={sneakOn} setSneakOn={setSneakOn} again={again} standard={stance} setStandard={setStandard} swap={swap} onOrb={(source) => void setOrb(source)} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
           {pick && <p className="text-gold-200">Click the hex you want to go to. <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setPick(null)}>Cancel</button></p>}
           {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : 'your speed this turn'}.</p>}

@@ -10,7 +10,7 @@ import type { Rarity } from '../game/items/rules';
 import type { Item } from '../game/types';
 
 export type ItemCategory = 'weapon' | 'armor' | 'accessory' | 'consumable' | 'other';
-const RARITY_RANK: Record<Rarity, number> = { normal: 0, magic: 1, rare: 2, unique: 3 };
+const RARITY_RANK: Record<Rarity, number> = { normal: 0, magic: 1, rare: 2, unique: 4, artifact: 3 };
 
 const meta = (i: Item) => ({ ...i, category: baseItem(i.baseId)?.category as string | undefined });
 
@@ -36,7 +36,8 @@ export const RARITY_STYLE: Record<Rarity, { label: string; color: string; border
   normal: { label: 'Normal', color: '#c8c3b8', border: 'rgba(200,195,184,.45)' },
   magic: { label: 'Magic', color: '#7da2ff', border: 'rgba(125,162,255,.6)' },
   rare: { label: 'Rare', color: '#e3c25b', border: 'rgba(227,194,91,.7)' },
-  unique: { label: 'Unique', color: '#b0713f', border: 'rgba(160,98,50,.85)' },
+  artifact: { label: 'Artifact', color: '#e2674a', border: 'rgba(226,103,74,.8)' },
+  unique: { label: 'Legendary', color: '#b0713f', border: 'rgba(160,98,50,.85)' },
 };
 
 /** Item name with rarity colour AND a text label (never colour alone). */

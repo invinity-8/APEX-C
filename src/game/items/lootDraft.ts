@@ -17,6 +17,7 @@ import { CURRENCY_IDS } from './currency.js';
 import { BASE_ITEMS, type BaseCategory, type BaseItem } from './bases.js';
 import { canRollMods, weightedPick, type Rng } from './generate.js';
 import { MAX_ITEM_LEVEL } from './rules.js';
+import { ARTIFACT_CHANCE, ARTIFACT_WEIGHT, droppableArtifacts } from './artifacts.js';
 import { UNIQUE_CHANCE, droppableUniques, uniqueDef } from './uniques.js';
 
 export type LootCategory = 'weapon' | 'armor' | 'accessory' | 'seal' | 'orb' | 'fragment' | 'potion' | 'consumable' | 'currency' | 'quest' | 'custom';
@@ -51,7 +52,7 @@ export const ENCOUNTER_TABLE: Record<Encounter, { label: string; rolls: number; 
 /** Relative weight of each category in a roll (only enabled categories count). */
 export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor: 16, accessory: 18, seal: 10, orb: 5, fragment: 12, potion: 12, consumable: 7, currency: 7, quest: 0, custom: 0 };
 
-const ACCESSORY: BaseCategory[] = ['ring', 'amulet', 'cloak', 'belt'];
+const ACCESSORY: BaseCategory[] = ['ring', 'amulet', 'cloak', 'belt', 'focus'];
 /** APEX 1.0: helmets, gloves and boots are armour pieces now (armour / evasion), so they drop as armour. */
 const ARMOUR: BaseCategory[] = ['armor', 'shield', 'head', 'shoulders', 'gloves', 'boots'];
 export const CONSUMABLE_BASES = ['srd-torch', 'srd-rations-1-day', 'apex-arcane-dust', 'apex-iron-ingot'];
@@ -159,6 +160,9 @@ export function rollDraft(encounter: Encounter, referenceLevel: number, categori
   // APEX 3.4: once in a very long while a legend lies among it
   const legends = rng() < UNIQUE_CHANCE[encounter] ? droppableUniques(draftItemLevel(encounter, referenceLevel, rng)) : [];
   if (legends.length) out.push(uniqueEntry(`${keyPrefix}-u`, pick(rng, legends).id));
+  // APEX 4.1: and, less seldom, an artifact
+  const wonders = rng() < ARTIFACT_CHANCE[encounter] && out.length && enabled.includes('accessory') ? droppableArtifacts(clampLevel(referenceLevel)) : [];
+  if (wonders.length) out.push(uniqueEntry(`${keyPrefix}-a`, weightedPick(rng, wonders.map((a) => ({ value: a.id, weight: ARTIFACT_WEIGHT[a.artifact] })))!));
   return out;
 }
 export function uniqueEntry(key: string, uniqueId: string): LootDraftEntry {
@@ -178,6 +182,7 @@ export function normaliseEntry(e: LootDraftEntry, baseOf: (id?: string) => BaseI
     case 'accessory': {
       const b = baseOf(e.baseId);
       const ok = b && basesOf(e.category).some((x) => x.id === b.id);
+      if (e.uniqueId && uniqueDef(e.uniqueId)?.baseId === b?.id) return uniqueEntry(e.key, e.uniqueId);
       if (!ok) return 'Choose a base item of this category.';
       if (e.uniqueId) return uniqueDef(e.uniqueId)?.baseId === b.id ? uniqueEntry(e.key, e.uniqueId) : 'Unknown unique item.';
       const rarity: DraftRarity = canRollMods(b) ? (e.rarity ?? 'normal') : 'normal';

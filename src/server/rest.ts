@@ -8,7 +8,8 @@ import type { SceneResult } from './scenes.js';
 import { hitDice, longRest, REST_LABEL, shortRest, type RestKind, type RestState } from '../game/rest.js';
 import { spellSlotLevels } from '../game/resources.js';
 import { applyHealing } from '../game/abilities.js';
-import { hpBonusOf } from '../game/gearSheet.js';
+import { addOrbs } from '../game/items/orbs.js';
+import { hpBonusOf, powersOf } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { parseStoredSheet } from './sceneLocal.js';
 import { settleFallen, wakeAll } from './dying.js';
@@ -92,12 +93,14 @@ export async function restRequest(user: AuthUser, method: string, body: unknown,
     const spent: Record<string, number> = {}, lines: Record<string, string> = {}, votes = rest.vote?.kind === kind ? rest.vote.votes : {};
     for (const id of ids) for (let i = 0; i < 5; i++) {
       const { sheet, version, has } = await load(id); if (!has) break; const extra = hpBonusOf(sheet, state.tokens[id], itemRulesOf(state)), was = rest.spent?.[id] ?? 0;
-      const r = kind === 'short' ? shortRest(sheet, was, votes[id] ?? null, die, extra) : longRest(sheet, was, extra);
+      const r = kind === 'short' ? shortRest(sheet, was, votes[id] ?? null, die, extra, powersOf(state.tokens[id]).closure ? 2 : 1) : longRest(sheet, was, extra);
       if ((await repo.saveSheet(cid, id, r.sheet, version, user.id)) === null) continue; spent[id] = r.spent; lines[id] = r.text; if (kind === 'long' && fallenOf(state, id)) await raiseAll(id); else await settleFallen(user, repo, id).catch(() => undefined); break;
     }
     const r = await update(repo, cid, user.id, (s, _ob, own) => {
       closeFights(s, [...fights.on, ...fights.stale]);
       const q = restOf(s); s.rest = { spent: { ...(q.spent ?? {}), ...spent }, done: { at: Date.now(), kind, lines } };
+      if (kind === 'long') for (const id of Object.keys(lines)) addOrbs(own(id), 'herb', 2, `herb-${id}`.slice(0, 60)); // around every camp something grows
+      if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].manaUsed?.length || s.tokens[id].inventory.some((i) => i.used)) { const t = own(id); delete t.manaUsed; for (const i of t.inventory) delete i.used; }
       if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].inventory.some((i) => i.charge?.spent)) for (const i of own(id).inventory) if (i.charge?.spent) i.charge = { ...i.charge, spent: false };
     });
     return r.ok ? done(`${REST_LABEL[kind]} for ${Object.keys(lines).map((id) => state.tokens[id].name).join(', ') || 'nobody – no sheets yet'}.`) : err(409, r.error);

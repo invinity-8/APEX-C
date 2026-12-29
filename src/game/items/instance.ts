@@ -5,7 +5,7 @@ import type { Item, ItemOrigin, RolledMod } from '../types.js';
 import type { BaseItem } from './bases.js';
 import { generatedName, rollMods, clampItemLevel, type Rng } from './generate.js';
 import { modifier, modText, shownMod } from './modifiers.js';
-import { MODIFIER_VERSION, RARITY_LABEL, type Rarity } from './rules.js';
+import { MODIFIER_VERSION, RARITY_LABEL, type RollRarity } from './rules.js';
 
 const KIND_OF: Record<BaseItem['category'], Item['kind']> = {
   weapon: 'weapon',
@@ -18,7 +18,7 @@ const KIND_OF: Record<BaseItem['category'], Item['kind']> = {
   shoulders: 'armor',
   gloves: 'armor',
   boots: 'armor',
-  belt: 'misc',
+  belt: 'misc', focus: 'misc',
   gear: 'tool',
   consumable: 'consumable',
   material: 'misc',
@@ -28,7 +28,7 @@ const KIND_OF: Record<BaseItem['category'], Item['kind']> = {
 
 export interface CreateOptions {
   id: string;
-  rarity: Exclude<Rarity, 'unique'>;
+  rarity: RollRarity;
   itemLevel: number;
   rng: Rng;
   identified?: boolean;
@@ -61,7 +61,7 @@ export function createItem(base: BaseItem, o: CreateOptions): Item {
 }
 
 /** Checks manual modifiers against the repository: known id, tag allowed, tier reachable, value in range, families unique. */
-export function validateMods(base: BaseItem, itemLevel: number, mods: RolledMod[], rarity: Exclude<Rarity, 'unique'>): string | null {
+export function validateMods(base: BaseItem, itemLevel: number, mods: RolledMod[], rarity: RollRarity): string | null {
   const families = new Set<string>();
   let p = 0;
   let s = 0;
