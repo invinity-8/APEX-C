@@ -29,6 +29,8 @@ export interface TerrainCell {
   /** APEX 3.5 – what the drops at this hex are made of (cliffs3d.ts), and whether its turf hangs over the rim. */
   cliff?: CliffStyle;
   turf?: boolean;
+  /** APEX 3.6 – open air: what stands next to it is an island hanging in the sky. */
+  air?: boolean;
 }
 
 const cornerOffset = (i: number) => { const a = (Math.PI / 180) * (60 * i - 30); return { x: Math.cos(a), z: Math.sin(a) }; };
@@ -154,12 +156,12 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
   const faces: Face[] = [], turnAt = new Map<string, { x: number; z: number }>();
   const edgeOwner = new Map<string, HexKey[]>();
   for (const [k] of cells) { const ck = cornerKeys.get(k)!; for (let i = 0; i < 6; i++) { const e = [ck[i], ck[(i + 1) % 6]].sort().join('|'); const l = edgeOwner.get(e); if (l) l.push(k); else edgeOwner.set(e, [k]); } }
-  const quad = (c: TerrainCell, ca: string, cb: string, ax: number, az: number, ay1: number, ay0: number, bx: number, bz: number, by1: number, by0: number) => {
+  const quad = (c: TerrainCell, ca: string, cb: string, ax: number, az: number, ay1: number, ay0: number, bx: number, bz: number, by1: number, by0: number, low?: TerrainCell) => {
     if (ay1 - ay0 < 0.01 && by1 - by0 < 0.01) return;
     // outward: to the right of a → b
     const len = Math.hypot(bx - ax, bz - az) || 1, n = { x: (bz - az) / len, z: -(bx - ax) / len };
     for (const e of [ca, cb]) { const t = turnAt.get(e) ?? { x: 0, z: 0 }; t.x += n.x; t.z += n.z; turnAt.set(e, t); }
-    faces.push({ a: { x: ax, z: az }, b: { x: bx, z: bz }, aTop: ay1, bTop: by1, aLow: ay0, bLow: by0, style: c.cliff ?? 'rock', cap: c.color, soft: !!c.turf, na: { x: n.x, z: n.z }, nb: { x: n.x, z: n.z } });
+    faces.push({ a: { x: ax, z: az }, b: { x: bx, z: bz }, aTop: ay1, bTop: by1, aLow: ay0, bLow: by0, style: c.cliff ?? 'rock', cap: c.color, soft: !!c.turf, na: { x: n.x, z: n.z }, nb: { x: n.x, z: n.z }, ...(low?.air ? { hang: true } : {}) });
     ends.push([ca, cb]);
   };
   const ends: Array<[string, string]> = [];
@@ -177,7 +179,7 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
       if (oc.top > c.top) continue;
       const ohs = cornerH.get(other)!, ock = cornerKeys.get(other)!;
       const lo = (pk: string) => ohs[ock.indexOf(pk)];
-      quad(c, ck[i], ck[j], ax, az, hs[i], Math.min(hs[i], lo(ck[i])), bx, bz, hs[j], Math.min(hs[j], lo(ck[j])));
+      quad(c, ck[i], ck[j], ax, az, hs[i], Math.min(hs[i], lo(ck[i])), bx, bz, hs[j], Math.min(hs[j], lo(ck[j])), oc);
     }
   }
   // around a corner the faces share one direction, so they meet without a gap
@@ -185,7 +187,7 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
   const starts = new Map<string, { x: number; z: number }>(), stops = new Map<string, { x: number; z: number }>();
   faces.forEach((f, i) => { const len = Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z) || 1, n = { x: (f.b.z - f.a.z) / len, z: -(f.b.x - f.a.x) / len }; starts.set(ends[i][0], n); stops.set(ends[i][1], n); });
   const push = (key: string) => { const n1 = stops.get(key), n2 = starts.get(key); if (!n1 || !n2) return 0; const turn = n1.x * n2.z - n1.z * n2.x; return turn > 0.2 ? -0.17 : turn < -0.2 ? 0.3 : 0; };
-  faces.forEach((f, i) => { f.pa = push(ends[i][0]); f.pb = push(ends[i][1]); });
+  faces.forEach((f, i) => { if (f.hang) return; f.pa = push(ends[i][0]); f.pb = push(ends[i][1]); });
   for (const [part, g] of buildCliffs(faces, fine)) { const m = new THREE.Mesh(g, cliffMaterial(part)); m.castShadow = true; m.receiveShadow = true; meshes.set(`cliff:${part}`, m); }
 
   // ---- APEX 3.2: fringes – grass creeps over the edge of a path, earth over flagstones: a strip that fades out

@@ -160,7 +160,7 @@ export const STANDS33 = TILES33.filter((t) => t[5] !== WALLS && t[5] !== FLOOR &
 /** Things with their back to the wall. */
 export const BACKED33 = ['sideboard', 'dresser', 'nightstand', 'doublebed', 'noblebed', 'bunkbed', 'cot', 'clock', 'paintings', 'trunks', 'lowshelf', 'readingnook', 'drapes', 'standmirror', 'bottleshelf', 'bigkeg', 'worktop', 'stove', 'kitchenshelf', 'workbench', 'toolwall', 'armorstand', 'swordwall', 'clothbolts', 'organ', 'reliquary', 'saint', 'holybanner', 'walltorch', 'manacles', 'remains', 'ironmaiden', 'witchshelf', 'potionshelf', 'scrollrack', 'herbs', 'brooms', 'magicmirror', 'pulpit', 'sofa', 'armchair', 'goods', 'cratestack', 'barrelstack', 'weaponcrates'];
 /** Openings: they stand in the line of a wall and take its look. */
-export const OPENINGS = ['door', 'doubledoor', 'irondoor', 'archway', 'curtainway', 'portcullis', 'window', 'stainedglass', 'crackedwall'];
+export const OPENINGS = ['door', 'doubledoor', 'irondoor', 'archway', 'curtainway', 'portcullis', 'window', 'stainedglass', 'crackedwall', 'doorshut', 'dooropen', 'shutters'];
 /** One hex thick walls, drawn as a run from hex to hex. */
 export const WALL_KINDS = ['wall', 'timberwall', 'logwall'];
 /** APEX 3.3 – the library's drawers: the older tiles sorted into the same groups. */

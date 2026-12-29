@@ -8,6 +8,8 @@
  * separate state (src/game/sceneDirector.ts) and never reset each other; every transfer carries the
  * player revisions the GM saw, and stale revisions are reported instead of being overwritten.
  */
+import { thingMenu, withWay } from './thingMenu';
+import { EnemyWorn } from './EnemyWorn';
 import { loadStandard, previewEdge } from './attackChoice';
 import { BattleCommand, refKey, toSide, type BattleMode, type FigureRef } from './BattleCommand';
 import { activeActors, budgetOf, isActiveActor } from '../game/sceneActions';
@@ -780,7 +782,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
                     <span className="text-marble-400">
                       AC {e.ac} · HP {e.hp}/{e.maxHp}
                       {e.defeated ? ' · defeated' : ''} · {npcAttacks(e).map((a) => `${a.name} +${a.bonus}`).join(', ')}
-                    </span>
+                    </span>{' '}<EnemyWorn gear={e.gear} size={22} />
                     {selectedEnemy === e.id && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         {[-10, -5, -1, 1, 5].map((d) => (
@@ -892,6 +894,15 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   }
 
   const turnKey = gmEncounter ? `${gmEncounter.id}:${gmEncounter.turnSerial ?? 0}` : '';
+  // APEX 3.6 – things on the map: with a character selected it acts by the rules; with nothing in hand the GM's own hand does it at once
+  const withThings = (base: SceneInteraction): SceneInteraction => {
+    const map = shownScene?.map; if (!snapshot || !map?.hex || shownScene?.category !== 'battle' || pcReady || areaMode !== null || placeMode || enemyMode || battleMode) return base;
+    const pc = selected?.kind === 'pc' ? (snapshot.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === selected.id) : undefined; if (selected?.kind === 'npc') return base;
+    const menuOf = (k: string) => thingMenu({ map, from: pc ?? null, busy: (h) => (snapshot.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(map, f)) === h), act: (deed, hex) => void sceneTurn({ action: 'thing', deed, hex, ...(pc ? { tokenId: pc.tokenId } : {}) }), ...(pc ? { walk: (x: number, y: number) => void moveCharacterP(pc.tokenId!, x, y) } : {}) }, k);
+    const reset = Object.keys(game.gmState?.sceneThings?.[shownScene.id]?.was ?? {}).length ? [{ icon: '↺', label: 'Put the whole map back as it was', run: () => void sceneTurn({ action: 'thingsReset' }) }] : [];
+    return { ...base, menuAt: (k, p) => { const m = p.alt ? null : menuOf(k); return m ? pc ? withWay(m, base.intentAt?.(k) ?? null, () => base.onHexContext?.(k, p)) : [...m, ...reset] : base.menuAt?.(k, p) ?? null; },
+      intentAt: (k, aim) => { const m = aim ? null : menuOf(k); return m ? { icon: '✋', label: `${tileLookup(map)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : base.intentAt?.(k, aim) ?? null; } };
+  };
   const battle = (() => {
     const none = { reach: null as number | null, interaction: {} as SceneInteraction };
     const map = shownScene?.map;
@@ -1028,7 +1039,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               onFigureClick={figureClick}
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}
-              interaction={{ ...battle.interaction, ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
+              interaction={{ ...withThings(battle.interaction), ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
             />}
               dock={(bar) => <>
                 {snapshot.extend && <div role="alertdialog" aria-label="Extend the map" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-xs text-gold-100" data-testid="extend-ask">
@@ -1070,7 +1081,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               onFigureClick={figureClick}
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}
-              interaction={battle.interaction}
+              interaction={withThings(battle.interaction)}
             />
           </>
           )

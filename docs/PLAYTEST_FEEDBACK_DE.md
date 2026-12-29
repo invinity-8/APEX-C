@@ -4,7 +4,7 @@ Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnit
 
 ## Encounter-Test des GM zu APEX 3.1 (Dezember 2026)
 
-| # | Beobachtung | Priorität | Stand (zuletzt 3.5) |
+| # | Beobachtung | Priorität | Stand (zuletzt 3.6) |
 |---|---|---|---|
 | 18 | Die Musik ist grässlich | 1 | Ersetzt: acht Stücke auf Laute, Harfe und Flöte, dazu eigene Musikdateien. Geschmack bitte beurteilen |
 | 19 | Vieles muss man doppelt klicken, etwa bei Ready mit Fire Bolt | 1 | Umgesetzt: Klicks während der Serverantwort gingen verloren, der neueste wird jetzt nachgeholt |
@@ -103,3 +103,20 @@ Tests mit professionellen Testern, zusammengefasst vom GM. Die Tester sind hier 
 | Weniger Charakter-Tabs | erledigt: fünf statt neun |
 | AC nicht zu hoch | erledigt: volles Set 16 / 17 / 18, am Tisch prüfen |
 | Mehr Terrain, Objekte, Figuren | 12 Landschaften, 30 Kartenteile, 14 Figuren |
+
+## Rückmeldung zu 3.5 (Stand in 3.6)
+
+| Wunsch | Stand |
+| --- | --- |
+| Farbschema und Szenen-Einstellungen im Editor fehlen | zurück, Regal „🎭 Scene“ |
+| Jede Szene in ein anderes Biom übertragen, mehr Situationen | erledigt: 23 Länder × 31 Situationen |
+| D&D-Domänen, Lithoiden | erledigt, siehe Update 3.6 |
+| Item-Icons auf Pergament, mehr Vielfalt | erledigt |
+| Tiers mit Spannen, mehr Modifikatoren | erledigt, T1 = beste; Zahlen am Tisch prüfen |
+| Orbs als Gegenstände, „Store all consumables“ | erledigt |
+| Gegner tragen Items, ein Teil zerbricht | erledigt |
+| Dinge untersuchen, anzünden, löschen, umwerfen, fällen, Türen | erledigt |
+| Treppen steigen | teilweise: Höhenstufen und Klettern ja, Stockwerke übereinander noch nicht |
+| Zerstörbares Gelände | erledigt, Feld für Feld |
+| Oberfläche farblich an Diablo 3 | erledigt, Geschmack bitte beurteilen |
+| Kugelhelm, Mundtücher | ersetzt |

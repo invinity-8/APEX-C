@@ -5,6 +5,7 @@
  * becomes a line, and a weighted score gives the verdict. The weights only rank the lines (AC and attack bonus
  * matter more than a skill point); the player always sees every individual change.
  */
+import { POWER_LABEL, type ModPower } from './items/modifiers.js';
 import { previewEquipStats, type EquipmentPreview } from './equipment.js';
 import type { CharacterSheet } from './sheet.js';
 import type { Token } from './types.js';
@@ -28,6 +29,7 @@ export function averageDamage(text: string | undefined): number | null {
   return found ? total : null;
 }
 
+const POWER_WEIGHT: Record<ModPower, number> = { regenLow: 5, shieldRegen: 4, lifeOnHit: 5, lifeOnKill: 0.8, spellDamage: 3, ward: 6, critGuard: 0.7, healPlus: 1, firstStrike: 0.8, executioner: 1.2, startTemp: 0.8, focus: 2 };
 const WEIGHT = { ac: 10, toHit: 6, damage: 2, resistancePct: 0.3, maxHp: 1, initiative: 3, speedFt: 0.6, save: 4, skill: 1.5, ability: 5, spellAttack: 6, spellDc: 8, thorns: 1, carry: 0.05 };
 
 export function compareItem(sheet: CharacterSheet, token: Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'>, itemId: string, rules?: ItemRules): Comparison | { reason: string } {
@@ -71,6 +73,7 @@ export function compareItem(sheet: CharacterSheet, token: Pick<Token, 'inventory
   add('Spell attack', a.bonuses.spellAttack.value, b.bonuses.spellAttack.value, WEIGHT.spellAttack);
   add('Spell save DC', a.bonuses.spellDc.value, b.bonuses.spellDc.value, WEIGHT.spellDc);
   add('Thorns', a.bonuses.thorns.value, b.bonuses.thorns.value, WEIGHT.thorns);
+  for (const k of new Set([...Object.keys(a.bonuses.powers), ...Object.keys(b.bonuses.powers)]) as Set<ModPower>) add(POWER_LABEL[k], a.bonuses.powers[k]?.value ?? 0, b.bonuses.powers[k]?.value ?? 0, POWER_WEIGHT[k]);
   for (const k of new Set([...Object.keys(a.abilityScores), ...Object.keys(b.abilityScores)]) as Set<keyof typeof a.abilityScores>) add(k.toUpperCase(), a.abilityScores[k]?.value, b.abilityScores[k]?.value, WEIGHT.ability);
   for (const k of new Set([...Object.keys(a.bonuses.saves), ...Object.keys(b.bonuses.saves)]) as Set<keyof typeof a.bonuses.saves>) add(`${k.toUpperCase()} saves`, a.bonuses.saves[k]?.value ?? 0, b.bonuses.saves[k]?.value ?? 0, WEIGHT.save);
   for (const k of new Set([...Object.keys(a.bonuses.skills), ...Object.keys(b.bonuses.skills)])) add(k, a.bonuses.skills[k]?.value ?? 0, b.bonuses.skills[k]?.value ?? 0, WEIGHT.skill);

@@ -11,7 +11,7 @@ import { BASE_ITEMS, baseItem, type BaseCategory, type BaseItem } from '../game/
 import { balanceOf, CURRENCIES, CURRENCY_IDS, type CurrencyId } from '../game/items/currency';
 import { canRollMods } from '../game/items/generate';
 import { MAX_COUNT, MAX_STAGED, type GenRarity } from '../game/items/loot';
-import { eligibleMods } from '../game/items/modifiers';
+import { eligibleMods, tierRank } from '../game/items/modifiers';
 import { UNIQUES } from '../game/items/uniques';
 import { CONSUMABLE_BASES, DRAFT_LIMITS, ENCOUNTER_TABLE, ENCOUNTERS, LOOT_CATEGORY_LABEL, POTION_BASE, ROLLED_CATEGORIES, type Encounter, type LootCategory, type LootDraft, type LootDraftEntry } from '../game/items/lootDraft';
 import { BeastEditor } from './BeastEditor';
@@ -241,7 +241,7 @@ function Generator({ players, run, trayFull }: { players: Token[]; run: Run; tra
             <ul className="mt-1 grid gap-x-3 text-[11px] text-marble-300 sm:grid-cols-2" aria-label="Possible modifiers">
               {pool.map(({ def, tiers }) => (
                 <li key={def.id}>
-                  <span className="text-marble-500">{def.affix === 'prefix' ? 'P' : 'S'}</span> {def.text.replace('{v}', `${tiers[0].min}–${tiers[tiers.length - 1].max}`)} <span className="text-marble-600">(T{tiers.map((t) => t.tier).join(',')})</span>
+                  <span className="text-marble-500">{def.affix === 'prefix' ? 'P' : 'S'}</span> {def.text.replace('{v}', `${tiers[0].min}–${tiers[tiers.length - 1].max}`)} <span className="text-marble-600">(T{tierRank(def, tiers[tiers.length - 1].tier)}–T{tierRank(def, tiers[0].tier)})</span>
                 </li>
               ))}
             </ul>
@@ -837,6 +837,7 @@ function Balance({ state, run }: { state: GameState; run: Run }) {
     ['transmuteWeightAugment', 'Transmutation weight: Augmentation'],
     ['transmuteWeightAscension', 'Transmutation weight: Ascension'],
     ['encumbranceVariant', 'Encumbrance (0 = SRD standard, 1 = SRD variant −10/−20 ft, 2 = APEX −25 %/−50 %)'],
+    ['enemyGear', 'Enemies wear gear (0 = no, 1 = yes, 2 = generous)'],
     ['resistanceCap', 'Resistance cap (points)'],
     ['toHitCap', 'To-hit cap per weapon'],
     ['acCap', 'AC cap'],

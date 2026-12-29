@@ -176,6 +176,19 @@ export const CREATURE_LIST: Array<{ id: string; label: string; group: string }> 
   { id: 'trex', label: 'Tyrannosaurus', group: 'Beasts' },
   { id: 'triceratops', label: 'Triceratops', group: 'Beasts' },
   { id: 'gorgon', label: 'Gorgon (iron bull)', group: 'Monstrosities' },
+  // APEX 3.6 – people and beasts of other planes (planar3d.ts)
+  { id: 'lithoid', label: 'Lithoid (living stone)', group: 'Constructs & plants' },
+  { id: 'lithoidtitan', label: 'Lithoid titan', group: 'Constructs & plants' },
+  { id: 'shardling', label: 'Shardling (walking crystal)', group: 'Constructs & plants' },
+  { id: 'stonehound', label: 'Stone hound', group: 'Constructs & plants' },
+  { id: 'skyray', label: 'Sky ray', group: 'Monstrosities' },
+  { id: 'angler', label: 'Deep-sea angler', group: 'Monstrosities' },
+  { id: 'clockwork', label: 'Clockwork knight', group: 'Constructs & plants' },
+  { id: 'clockspider', label: 'Clockwork spider', group: 'Constructs & plants' },
+  { id: 'stalker', label: 'Shadow stalker', group: 'Undead & spirits' },
+  { id: 'souleater', label: 'Soul eater', group: 'Fiends' },
+  { id: 'lanternmoth', label: 'Lantern moth', group: 'Monstrosities' },
+  { id: 'coralguard', label: 'Coral guard', group: 'Constructs & plants' },
 ];
 export const CREATURE_KINDS = CREATURE_LIST.map((c) => c.id);
 export const DRAGON_TINTS = ['red', 'blue', 'green', 'black', 'white', 'gold', 'silver', 'bronze', 'copper', 'brass', 'shadow', 'fairy'];

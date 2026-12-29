@@ -39,7 +39,7 @@ describe('APEX 0.7 modifier families', () => {
     const dc = modifier('spell-dc')!;
     expect(dc.tiers).toHaveLength(1);
     expect(dc.tiers[0].max).toBe(1);
-    expect(dc.tiers[0].ilvl).toBeGreaterThanOrEqual(20);
+    expect(dc.tiers[0].ilvl).toBeGreaterThanOrEqual(16);
     expect(modifier('spell-attack')!.tiers[0].max).toBe(1);
     // APEX 1.0: +1 from ilvl 10, +2 only from ilvl 24 and rare; the per-ability cap (+2) bounds the total
     for (const m of MODIFIERS.filter((m) => m.family === 'attribute')) expect(m.tiers.every((t) => t.max <= 2 && (t.max === 1 ? t.ilvl >= 10 : t.ilvl >= 24 && t.weight <= 20))).toBe(true);
@@ -155,8 +155,10 @@ describe('loot draft commands', () => {
     const frag = tray.find((i) => i.grant?.amount === 7)!;
     expect(frag.grant).toEqual({ currency: 'fragment', amount: 7 });
 
-    // giving: currency goes into the purse, the quest item into the inventory without GM notes for the player
+    // giving: orbs and fragments lie in the backpack as a stack (APEX 3.6), the quest item into the inventory without GM notes for the player
     s = run(s, { type: 'arsenalGive', stagedId: frag.id, tokenId: 'sinna' });
+    expect(s.tokens.sinna.inventory).toMatchObject([{ baseId: 'orb-fragment', quantity: 7 }]);
+    s = run(s, { type: 'orbsStore', tokenId: 'sinna' }, { role: 'player', tokenId: 'sinna' });
     expect(s.tokens.sinna.currency?.fragment).toBe(7);
     expect(s.tokens.sinna.inventory).toHaveLength(0);
     s = run(s, { type: 'arsenalGive', stagedId: quest.id, tokenId: 'sinna' });

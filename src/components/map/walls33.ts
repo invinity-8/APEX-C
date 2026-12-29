@@ -62,7 +62,7 @@ export function railingRun(look: Look, k: HexKey): THREE.Object3D {
 
 // ---------------------------------------------------------------- openings
 interface Hole { w: number; y0: number; y1: number; arch?: 'round' | 'pointed' }
-const HOLE: Record<string, Hole> = { door: { w: 1.05, y0: 0, y1: 1.75, arch: 'round' }, irondoor: { w: 1.05, y0: 0, y1: 2.25 }, doubledoor: { w: 1.44, y0: 0, y1: 1.8, arch: 'round' }, archway: { w: 1.4, y0: 0, y1: 1.85, arch: 'round' }, curtainway: { w: 1.2, y0: 0, y1: 2.3 }, portcullis: { w: 1.4, y0: 0, y1: 1.85, arch: 'round' }, window: { w: 0.86, y0: 1.05, y1: 2.2 }, stainedglass: { w: 0.86, y0: 0.75, y1: 1.95, arch: 'pointed' }, crackedwall: { w: 0, y0: 0, y1: 0 } };
+const HOLE: Record<string, Hole> = { doorshut: { w: 1.05, y0: 0, y1: 1.75, arch: 'round' }, dooropen: { w: 1.05, y0: 0, y1: 1.75, arch: 'round' }, shutters: { w: 0.86, y0: 1.05, y1: 2.2 }, door: { w: 1.05, y0: 0, y1: 1.75, arch: 'round' }, irondoor: { w: 1.05, y0: 0, y1: 2.25 }, doubledoor: { w: 1.44, y0: 0, y1: 1.8, arch: 'round' }, archway: { w: 1.4, y0: 0, y1: 1.85, arch: 'round' }, curtainway: { w: 1.2, y0: 0, y1: 2.3 }, portcullis: { w: 1.4, y0: 0, y1: 1.85, arch: 'round' }, window: { w: 0.86, y0: 1.05, y1: 2.2 }, stainedglass: { w: 0.86, y0: 0.75, y1: 1.95, arch: 'pointed' }, crackedwall: { w: 0, y0: 0, y1: 0 } };
 const top = (h: Hole) => h.y1 + (h.arch === 'round' ? h.w / 2 : h.arch === 'pointed' ? h.w * 0.95 : 0);
 function trace(s: THREE.Path, h: Hole) { const a = h.w / 2; s.lineTo(a, h.y1); if (h.arch === 'round') s.absarc(0, h.y1, a, 0, Math.PI, false); else if (h.arch === 'pointed') { s.quadraticCurveTo(a * 0.95, h.y1 + a * 1.1, 0, top(h)); s.quadraticCurveTo(-a * 0.95, h.y1 + a * 1.1, -a, h.y1); } else s.lineTo(-a, h.y1); }
 /** The wall itself with its hole. */
@@ -105,6 +105,9 @@ export function opening(id: string, kind: WallKind, rnd: Rnd): THREE.Group {
   if (id === 'door') { leaf(1, 1.0, 0.75, 2.05); floor(); }
   else if (id === 'irondoor') { leaf(1, 1.0, 0.35, 2.2, true); floor(); }
   else if (id === 'doubledoor') { leaf(1, 0.7, 1.05, 2.15); leaf(-1, 0.7, 0.8, 2.15); floor(); }
+  else if (id === 'doorshut') { leaf(1, 1.0, 0, 2.05); floor(); for (const z of [-0.12, 0.12]) w.b('#4a3322', 1.1, 0.13, 0.07, 0, 1.25, z, WOODY); }
+  else if (id === 'dooropen') { leaf(1, 1.0, 1.95, 2.05); floor(); }
+  else if (id === 'shutters') { const sh = ['#5c7458', '#7a4a3a', '#4f6577', '#8a6a3c'][Math.floor(rnd(8) * 4) % 4], mid = (h.y0 + h.y1) / 2, hh = h.y1 - h.y0; for (const z of [-0.06, 0.06]) { for (let i = 0; i < 4; i++) w.b(sh, h.w / 4 - 0.012, hh, 0.05, -a + (i + 0.5) * (h.w / 4), mid, z, WOODY); for (const y of [0.25, 0.75]) w.b('#3f3a36', h.w, 0.06, 0.07, 0, h.y0 + hh * y, z, STONY); } }
   else if (id === 'archway') floor();
   else if (id === 'curtainway') { const c = ['#7a2a36', '#3a4f78', '#4a6340', '#6a4a7a'][Math.floor(rnd(4) * 4) % 4]; w.k(new THREE.CylinderGeometry(0.03, 0.03, h.w + 0.1, 7), GOLD, STONY, 0, T - 0.06, 0, 0, 0, Math.PI / 2); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const x = s * (a - 0.06 - i * 0.12); w.k(new THREE.CylinderGeometry(0.07, 0.085, T - 0.1, 7), c, CLOTHY, x, T / 2, (i % 2) * 0.05 - 0.02, 0, 0, s * i * 0.018); } }
   else if (id === 'portcullis') { for (let i = 0; i < 6; i++) { const x = -a + 0.12 + (i * (h.w - 0.24)) / 5, y = h.y1 + Math.sqrt(Math.max(0, a * a - x * x)); w.b(IRON, 0.07, y, 0.07, x, y / 2, 0, STONY); w.k(new THREE.ConeGeometry(0.05, 0.14, 5), '#8a8a88', STONY, x, 0.06, 0, 0, Math.PI); } for (let y = 0.4; y < T - 0.2; y += 0.42) { const half = y < h.y1 ? a : Math.sqrt(Math.max(0, a * a - (y - h.y1) ** 2)); w.b(IRON, half * 2, 0.06, 0.09, 0, y, 0, STONY); } }

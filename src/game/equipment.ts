@@ -13,7 +13,7 @@
 import type { CharacterSheet } from './sheet.js';
 import type { Item, Token } from './types.js';
 import { LEGACY_WORN_CONTAINER, containerOfItem, containersOf } from './inventory.js';
-import { modifier, type Element, ELEMENTS, type SaveAbility } from './items/modifiers.js';
+import { modifier, type Element, ELEMENTS, type SaveAbility, POWER_CAPS, type ModPower } from './items/modifiers.js';
 import { DEFAULT_ITEM_RULES, type ItemRules } from './items/rules.js';
 import { resistanceReduction } from './items/resistance.js';
 import { combinePieces, defenceOf, type Defence, type PieceInput, type PieceSlot } from './items/armour.js';
@@ -281,6 +281,8 @@ export interface ItemBonuses {
   spellDc: BonusLine;
   abilities: Partial<Record<SaveAbility, BonusLine>>;
   thorns: BonusLine;
+  /** APEX 3.6 – what the fight applies by itself (weapons: only with that weapon). */
+  powers: Partial<Record<ModPower, BonusLine>>;
   skills: Record<string, BonusLine>;
 }
 
@@ -307,6 +309,7 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     carry: line(Infinity),
     saves: {},
     skills: {},
+    powers: {},
     spellAttack: line(rules.spellAttackCap),
     spellDc: line(rules.spellDcCap),
     abilities: {},
@@ -316,8 +319,10 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     if (item.identified === false) continue;
     for (const m of item.mods ?? []) {
       const def = modifier(m.modId);
-      if (!def || def.local) continue;
+      if (!def) continue;
       const e = def.effect;
+      if (e.type === 'power') addTo((b.powers[e.power] ??= line(POWER_CAPS[e.power])), item.name, m.value);
+      if (def.local) continue;
       if (e.type === 'resistance') addTo(b.resistances[e.element], item.name, m.value);
       else if (e.type === 'ac') addTo(b.ac, item.name, m.value);
       else if (e.type === 'maxHp') addTo(b.maxHp, item.name, m.value);
@@ -338,7 +343,7 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     finish(r);
     r.reduction = resistanceReduction(r.value, rules.resistanceCap);
   }
-  [b.ac, b.maxHp, b.initiative, b.speed, b.carry, b.spellAttack, b.spellDc, b.thorns, ...Object.values(b.saves), ...Object.values(b.skills), ...Object.values(b.abilities)].forEach((l) => l && finish(l));
+  [b.ac, b.maxHp, b.initiative, b.speed, b.carry, b.spellAttack, b.spellDc, b.thorns, ...Object.values(b.saves), ...Object.values(b.skills), ...Object.values(b.abilities), ...Object.values(b.powers)].forEach((l) => l && finish(l));
   return b;
 }
 

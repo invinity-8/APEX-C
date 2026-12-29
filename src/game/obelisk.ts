@@ -18,8 +18,8 @@ import type { CharacterSheet } from './sheet.js';
 import type { Item, Token } from './types.js';
 import { proposeEncounter, type EncounterProposal } from './randomEncounter.js';
 import { rollDraft, ROLLED_CATEGORIES, type Encounter } from './items/lootDraft.js';
-import { addToInventory, draftItem, setBalance } from './items/loot.js';
-import { balanceOf, MAX_CURRENCY } from './items/currency.js';
+import { addToInventory, draftItem } from './items/loot.js';
+import { addOrbs } from './items/orbs.js';
 import { seededRng } from './items/generate.js';
 
 export const OBELISK_MAX = 150;
@@ -244,8 +244,7 @@ export function obeliskLoot(t: Token, tier: number, seed: number, day: number, r
     item.source = { kind: 'loot', label: `Obelisk tier ${clampTier(tier)}`, day };
     item.history = [{ day, text: `Won at the Obelisk (tier ${clampTier(tier)})` }];
     if (item.grant) {
-      const next = Math.min(MAX_CURRENCY, balanceOf(t, item.grant.currency) + item.grant.amount);
-      setBalance(t, item.grant.currency, next);
+      addOrbs(t, item.grant.currency, item.grant.amount, item.id);
       got.push(item.name); items.push(item);
     } else if (!addToInventory(t, item) && items.push(item)) got.push(item.quantity > 1 ? `${item.name} ×${item.quantity}` : item.name);
   });

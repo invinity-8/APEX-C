@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mergeByMaterial } from './merge3d';
 import { blob, claw, featherWing, horn, insectWing, membraneWing, skin, tentacle, tone, tube, type V3 } from './kit3d';
 import { arthropod, avian, beast, brute, dragon, foldWing, neckHead, serpent, varyBeast, type Beast } from './beasts3d';
+import * as P from './planar3d';
 import * as X from './monsters3d';
 import { buildBeast, hasSpecies } from './beastRig';
 import type { Mover } from './figureRig';
@@ -81,6 +82,8 @@ const displacerTentacles: Extra = (g, r) => {
   }
 };
 
+/** The kind of stone by its colour. */
+const stoneOf = (t: string | undefined): P.Stone => Object.values(P.STONES).find((x) => x.stone === t) ?? (t?.startsWith('#') ? { stone: t, crystal: '#5ad0e8' } : P.STONES.granite);
 /** Every model with its default size, colour and builder. */
 export const CREATURES: Record<string, { label: string; group: 'Beasts' | 'Mounts' | 'Monstrosities' | 'Dragons' | 'Aberrations' | 'Elementals & oozes' | 'Constructs & plants' | 'Undead & spirits' | 'Fiends'; size: string; flies?: boolean; mount?: boolean; /** scale when ridden by a medium hero (default: the size class) */ ride?: number; build: Builder }> = {
   // beasts
@@ -243,6 +246,19 @@ export const CREATURES: Record<string, { label: string; group: 'Beasts' | 'Mount
   // ---------------------------------------------------------------- undead beasts and dragons
   bonedragon: { label: 'Bone dragon (dracolich)', group: 'Dragons', size: 'huge', flies: true, build: (g, _t, _v, air) => ({ wings: dragon(g, { c: '#e8e2cc', c2: '#3a3a4a', horn: '#2a2a2a', kind: 'dragon', eye: '#7ad8ff' }, air) }) },
   skelhorse: { label: 'Skeletal steed', group: 'Undead & spirits', size: 'large', mount: true, build: B({ ...HORSE, c: '#2a2826', belly: '#2a2826', face: '#e8e2cc', socks: '#e8e2cc', nose: '#3a3632', mane: 'none', tail: 'thin', tailLen: 0.6, eye: '#7ad8ff', eyeGlow: 1.6, girth: 0.25 }, { seat: true, extra: ribs }) },
+  // ---------------------------------------------------------------- APEX 3.6: other planes
+  lithoid: { label: 'Lithoid (living stone)', group: 'Constructs & plants', size: 'medium', build: (g, tint) => { P.lithoid(g, stoneOf(tint), { weapon: true }); } },
+  lithoidtitan: { label: 'Lithoid titan', group: 'Constructs & plants', size: 'huge', build: (g, tint) => { P.lithoid(g, stoneOf(tint), { titan: true, crown: 5 }); } },
+  shardling: { label: 'Shardling (walking crystal)', group: 'Constructs & plants', size: 'small', build: (g, tint) => { P.shardling(g, tint ?? '#b06af0'); } },
+  stonehound: { label: 'Stone hound', group: 'Constructs & plants', size: 'medium', build: (g, tint) => { P.stoneHound(g, stoneOf(tint ?? P.STONES.obsidian.stone)); } },
+  skyray: { label: 'Sky ray', group: 'Monstrosities', size: 'large', flies: true, build: (g, tint, _v, air) => ({ wings: P.skyRay(g, tint ?? '#5a86b8', air !== false) }) },
+  angler: { label: 'Deep-sea angler', group: 'Monstrosities', size: 'large', build: (g, tint) => { P.angler(g, tint ?? '#3a4a58'); } },
+  clockwork: { label: 'Clockwork knight', group: 'Constructs & plants', size: 'medium', build: (g) => { P.clockwork(g); } },
+  clockspider: { label: 'Clockwork spider', group: 'Constructs & plants', size: 'small', build: (g) => { P.clockwork(g, true); } },
+  stalker: { label: 'Shadow stalker', group: 'Undead & spirits', size: 'medium', build: (g) => { P.stalker(g); } },
+  souleater: { label: 'Soul eater', group: 'Fiends', size: 'large', build: (g) => { P.soulEater(g); } },
+  lanternmoth: { label: 'Lantern moth', group: 'Monstrosities', size: 'medium', flies: true, build: (g, tint, _v, air) => ({ wings: P.lanternMoth(g, tint ?? '#d8a0e8', air !== false) }) },
+  coralguard: { label: 'Coral guard', group: 'Constructs & plants', size: 'medium', build: (g, tint) => { P.coralGuard(g, tint ?? '#e0647a'); } },
   // ---------------------------------------------------------------- bosses
   worldturtle: { label: 'World turtle (boss)', group: 'Monstrosities', size: 'gargantuan', build: (g) => { X.turtle(g, { c: '#6a7a5a', shell: '#4a5a3a', world: true }); } },
   skywhale: { label: 'Sky whale (boss)', group: 'Monstrosities', size: 'gargantuan', flies: true, build: (g) => { X.whale(g, '#3a5a8a', true); } },

@@ -6,13 +6,17 @@
 import * as THREE from 'three';
 import type { HexKey } from '../../game/hex';
 import type { TileDef } from '../../campaign/hexScene';
+import type { Land } from '../../campaign/biomes';
 import { weatherMix, type Season, type Weather, type WeatherMix } from '../../game/worldTime';
 
-export type Biome = 'plains' | 'forest' | 'swamp' | 'desert' | 'snow' | 'cave' | 'town' | 'coast' | 'highland' | 'volcanic' | 'redrock' | 'jungle' | 'fungal';
+export type Biome = Land;
 
+const PLANE_OF = new Map<string, Biome>(Object.entries({ hell: 'hellground hellslab styx', sky: 'sky', sea: 'seafloor kelp', ember: 'magmarock firebowl', underdark: 'duskstone crystalfloor', shadow: 'shadesoil', fey: 'dreamgrass', heaven: 'sunmarble', clockwork: 'brasstile' }).flatMap(([b, l]) => l.split(' ').map((t) => [t, b as Biome] as [string, Biome])));
 /** What kind of land surrounds the map, from its tiles. */
 export function biomeOf(tiles: Map<HexKey, TileDef>): Biome {
   const n = Math.max(1, tiles.size);
+  // APEX 3.6 – other planes are told by their ground
+  { const c = new Map<Biome, number>(); for (const t of tiles.values()) { const l = PLANE_OF.get(t.id); if (l) c.set(l, (c.get(l) ?? 0) + 1); } const top = [...c].sort((a, b) => b[1] - a[1])[0]; if (top && top[1] / n > 0.14) return top[0] === 'sky' && (c.get('heaven') ?? 0) / n > 0.05 ? 'heaven' : top[0]; }
   { const c = { volcanic: 0, redrock: 0, jungle: 0, fungal: 0 }; for (const t of tiles.values()) { if (/^(ash|basalt|lava|obsidianspire|ventrock|burnttree)$/.test(t.id)) c.volcanic++; if (/^(redsand|hoodoo|rockarch)$/.test(t.id)) c.redrock++; if (/^(mossground|jungletree|bigflower|bamboo)$/.test(t.id)) c.jungle++; if (/^(mycelium|giantshroom|glowcaps)$/.test(t.id)) c.fungal++; } const [b, v] = (Object.entries(c) as Array<[Biome, number]>).sort((x, y) => y[1] - x[1])[0]; if (v / n > 0.2) return b; }
   let tree = 0, water = 0, swamp = 0, sand = 0, snow = 0, cave = 0, floor = 0, rock = 0;
   for (const t of tiles.values()) {
@@ -132,8 +136,32 @@ const BIOME: Record<Biome, { ground: number; far: number; near: number; farH: nu
   redrock: { ground: 0xa9603c, far: 0x9a5a44, near: 0xa85c38, farH: 40, nearH: 18, rough: 1.0, trees: 0, tree: 0x8a5a30, sky: true },
   jungle: { ground: 0x46702f, far: 0x4f7a6a, near: 0x2f5f2c, farH: 30, nearH: 14, rough: 0.8, trees: 220, tree: 0x2a5f28, sky: true },
   fungal: { ground: 0x5a4c66, far: 0x5a5a7a, near: 0x4a3f58, farH: 24, nearH: 10, rough: 0.7, trees: 40, tree: 0x6a3f4a, sky: true },
+  hell: { ground: 0x6d3226, far: 0x4a1f1c, near: 0x3a1c1a, farH: 66, nearH: 22, rough: 1.3, trees: 0, tree: 0x1f1416, sky: true },
+  sky: { ground: 0xe4edf5, far: 0xe8f2fa, near: 0xf2f7fb, farH: 20, nearH: 5, rough: 0.35, trees: 0, tree: 0x7a9a50, sky: true },
+  sea: { ground: 0x5f8a86, far: 0x1f5a78, near: 0x2c6474, farH: 34, nearH: 12, rough: 0.8, trees: 0, tree: 0x2f6a4a, sky: true },
+  ember: { ground: 0x4a2a22, far: 0x7a2f1c, near: 0x3a201c, farH: 50, nearH: 16, rough: 1.2, trees: 0, tree: 0x2a1a18, sky: true },
+  underdark: { ground: 0x322d40, far: 0x1c1828, near: 0x2a2638, farH: 42, nearH: 18, rough: 1.0, trees: 0, tree: 0x000000, sky: false },
+  shadow: { ground: 0x4a4c52, far: 0x3a3c46, near: 0x34363e, farH: 30, nearH: 10, rough: 0.9, trees: 90, tree: 0x1c1a20, sky: true },
+  fey: { ground: 0x4f8a64, far: 0x7a6ab0, near: 0x3f7a6a, farH: 30, nearH: 12, rough: 0.6, trees: 160, tree: 0x9a7ac8, sky: true },
+  heaven: { ground: 0xf4f0e4, far: 0xf6e6c0, near: 0xfaf4e4, farH: 24, nearH: 5, rough: 0.35, trees: 0, tree: 0xe8d8a0, sky: true },
+  clockwork: { ground: 0x7d6a40, far: 0x6a5a48, near: 0x5f4f34, farH: 44, nearH: 16, rough: 0.5, trees: 0, tree: 0x4a3a20, sky: true },
   highland: { ground: 0x6a7048, far: 0x6a7480, near: 0x5a6048, farH: 60, nearH: 14, rough: 1.1, trees: 40, tree: 0x2f4a2a, sky: true },
 };
+/** APEX 3.6 – the light of a plane: its own sky, whatever the clock says; night still makes it darker. */
+const PLANE_LIGHT: Partial<Record<Biome, { zenith: number; horizon: number; sky: number; ground: number; sun: number; mix: number; fog: [number, number]; hemi?: number; sunI?: number }>> = {
+  hell: { zenith: 0x2a0d10, horizon: 0xb0401f, sky: 0xffb090, ground: 0x4a1a14, sun: 0xff9a6a, mix: 0.9, fog: [45, 190], hemi: 1.0, sunI: 0.8 },
+  ember: { zenith: 0x3a140c, horizon: 0xff8a3a, sky: 0xffc890, ground: 0x6a2410, sun: 0xffb070, mix: 0.9, fog: [40, 170], hemi: 1.05, sunI: 0.8 },
+  sky: { zenith: 0x3f8ee0, horizon: 0xe8f4fc, sky: 0xffffff, ground: 0xb8cce0, sun: 0xfff4d8, mix: 0.6, fog: [90, 300], hemi: 1.15 },
+  heaven: { zenith: 0x7ab0f0, horizon: 0xfff0c8, sky: 0xfffaf0, ground: 0xe8dcc0, sun: 0xffe8b0, mix: 0.75, fog: [80, 280], hemi: 1.2 },
+  sea: { zenith: 0x2f8ab0, horizon: 0x14506e, sky: 0xa8e0f0, ground: 0x1f4a5a, sun: 0xb8f0ff, mix: 0.92, fog: [14, 85], hemi: 1.1, sunI: 0.75 },
+  shadow: { zenith: 0x14151c, horizon: 0x4a4c58, sky: 0xb0b4c4, ground: 0x24252c, sun: 0xb8c0d8, mix: 0.88, fog: [26, 120], hemi: 0.8, sunI: 0.5 },
+  fey: { zenith: 0x4a3a9a, horizon: 0xf0b0d8, sky: 0xffe8ff, ground: 0x3f7a6a, sun: 0xffe0f0, mix: 0.7, fog: [50, 200], hemi: 1.05 },
+  clockwork: { zenith: 0x5a4a3a, horizon: 0xe0c080, sky: 0xfff0d0, ground: 0x5a4628, sun: 0xffe0a0, mix: 0.75, fog: [60, 220] },
+};
+export function planeLight(l: Light, b: Biome): Light {
+  const p = PLANE_LIGHT[b]; if (!p) return l; const dim = 1 - l.night * 0.45, at = (c: number) => C(c).multiplyScalar(dim).getHex();
+  return { ...l, zenith: mixHex(l.zenith, at(p.zenith), p.mix), horizon: mixHex(l.horizon, at(p.horizon), p.mix), fog: mixHex(l.fog, at(p.horizon), p.mix), hemiSky: mixHex(l.hemiSky, p.sky, 0.6), hemiGround: mixHex(l.hemiGround, p.ground, 0.7), sun: mixHex(l.sun, p.sun, 0.7), fogNear: Math.min(l.fogNear, p.fog[0]), fogFar: Math.min(l.fogFar, p.fog[1]), hemi: l.hemi * (p.hemi ?? 1), sunI: l.sunI * (p.sunI ?? 1), stars: b === 'sea' || b === 'hell' || b === 'ember' ? 0 : l.stars };
+}
 export const biomeHasSky = (b: Biome) => BIOME[b].sky;
 
 /** A jagged ring of silhouettes (mountains, hills) at a distance; heights from layered noise, seeded. */

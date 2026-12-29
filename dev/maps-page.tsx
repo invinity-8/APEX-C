@@ -4,6 +4,8 @@ import HexScene3D from '../src/components/map/HexScene3D';
 import { generateBattleScene, hexCentre, hexSceneMap, type HexPreset } from '../src/campaign/hexScene';
 import { emptyMap } from '../src/campaign/maps';
 import { placeStructure, structure } from '../src/campaign/structures';
+import { buildSituation } from '../src/campaign/situations';
+import { rebiome } from '../src/campaign/biomes';
 import { paintHexes } from '../src/campaign/hexScene';
 import { ORIGIN, hexKey, hexesInRange } from '../src/game/hex';
 import '../src/index.css';
@@ -14,7 +16,9 @@ export function show(preset: string, radius: number, seed: number, quality: stri
   // “house:tavern” – one building of the structure library on a meadow; “+roof” keeps its roof on
   const foggy = preset.endsWith('~fog'); if (foggy) preset = preset.slice(0, -4); // “forest~fog”: what a player sees who knows only the middle
   const [kind, id] = preset.split(':'), [name, roof] = (id ?? '').split('+'); localStorage.setItem('apex.3d.roofs', roof ? 'on' : kind === 'house' ? 'off' : 'auto');
-  let data = generateBattleScene((kind === 'house' ? 'meadow' : preset) as HexPreset, radius, seed);
+  // “leycircle@hell” – a situation in a land; “forest>air” – a layout moved to another land
+  const [sit, land] = preset.split('@'), [lay, to] = preset.split('>');
+  let data = land ? buildSituation(sit, land, radius, seed)!.hex : to ? rebiome(generateBattleScene(lay as HexPreset, radius, seed), to, seed) : generateBattleScene((kind === 'house' ? 'meadow' : preset) as HexPreset, radius, seed);
   if (kind === 'house') { data = paintHexes({ ...data, heights: undefined, fine: undefined }, hexesInRange(ORIGIN, radius).map(hexKey), 'grass'); data = placeStructure(data, structure(name)!, '0,0', 0, seed).hex; }
   const map = { ...hexSceneMap(emptyMap('battle'), data) };
   const tokens = looks.map((l, i) => ({ tokenId: `t${i}`, ...hexCentre(map, { q: i * 2 - looks.length + 1, r: 1 }), name: l, color: '#8bb5dc', enemy: { icon: '?', ally: i % 2 === 0, condition: 'healthy', look: undefined, breed: l } }));

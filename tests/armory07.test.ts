@@ -141,10 +141,9 @@ describe('Arcane Transmutation', () => {
     s = run(s, { type: 'transmuteFragments', tokenId: 'sinna', sets: n, currencyRev: 0 } as Command, P, 42);
     const c = s.tokens.sinna.currency!;
     expect(c.fragment).toBe(10_000 - n * 10);
-    expect((c.orb ?? 0) + (c.augment ?? 0) + (c.ascend ?? 0)).toBe(n);
-    expect(Math.abs((c.orb ?? 0) / n - 0.65)).toBeLessThan(0.06);
-    expect(Math.abs((c.augment ?? 0) / n - 0.3)).toBeLessThan(0.06);
-    expect(Math.abs((c.ascend ?? 0) / n - 0.05)).toBeLessThan(0.03);
+    const table = transmuteTable(itemRulesOf({})), all = table.reduce((k, x) => k + x.weight, 0);
+    expect(table.reduce((k, x) => k + (c[x.value] ?? 0), 0)).toBe(n);
+    for (const x of table) expect(Math.abs((c[x.value] ?? 0) / n - x.weight / all), x.value).toBeLessThan(0.06);
     expect(s.tokens.sinna.lastTransmute?.rev).toBe(s.tokens.sinna.currencyRev);
     expect(refuse(s, { type: 'transmuteFragments', tokenId: 'sinna', sets: 1, currencyRev: 0, seed: 1 })).toMatch(/changed in the meantime/);
     const poor = fresh([], { fragment: 9 });

@@ -15,7 +15,7 @@ function fresh() {
 }
 
 describe('APEX 3.4 – no Cube any more: every currency works for everybody', () => {
-  it('transmutation needs only fragments', () => { expect(transmute(fresh()).ok).toBe(true); expect(CURRENCY_IDS).toEqual(['gold', 'seal', 'orb', 'augment', 'ascend', 'fragment']); });
+  it('transmutation needs only fragments', () => { expect(transmute(fresh()).ok).toBe(true); expect(CURRENCY_IDS).toEqual(['gold', 'seal', 'orb', 'augment', 'ascend', 'fragment', 'upheaval', 'perfection', 'tempering', 'cleansing']); });
   it('old saves lose the cube and its levels; its fragments become Arcane Fragments', () => {
     const s = fresh(), t = s.tokens.sinna as unknown as Record<string, unknown> & { inventory: unknown[]; currency: Record<string, number> };
     Object.assign(t, { cubeAccess: true, cubeProgression: { level: 3 } }); t.currency = { fragment: 5, cubeFragment: 4 }; t.inventory.push({ id: 'cube', name: 'Cube', kind: 'misc', description: '', quantity: 1, baseId: 'apex-imperial-transmutation-cube' });

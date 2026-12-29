@@ -71,7 +71,7 @@ describe('modifier repository', () => {
     expect(ring).not.toContain('dmg-fire');
     expect(eligibleMods(baseItem('srd-torch')!.modTags, 30)).toEqual([]);
     const fire = eligibleMods(baseItem('apex-iron-band')!.modTags, 10).find((e) => e.def.id === 'res-fire')!;
-    expect(fire.tiers.map((t) => t.tier)).toEqual([1, 2]);
+    expect(fire.tiers.map((t) => t.tier)).toEqual([1, 2, 3]);
   });
 });
 

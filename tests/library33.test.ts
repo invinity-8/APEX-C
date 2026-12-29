@@ -1,4 +1,5 @@
 /** APEX 3.3 – tiles, houses, area filling, families, groups and faces. */
+import { TILES36 } from '../src/campaign/tiles36';
 import { describe, expect, it } from 'vitest';
 import { TILESETS, encodeTiles, decodeTiles } from '../src/campaign/hexScene';
 import { FILL_THEMES, fillArea } from '../src/campaign/fill';
@@ -18,7 +19,7 @@ describe('tiles', () => {
   it('ids and codes are unique; saved maps read the same (codes only ever grow at the end)', () => {
     expect(ids.size).toBe(TILESETS.battle.length); expect(new Set(TILESETS.battle.map((t) => t.code)).size).toBe(ids.size);
     const late = TILESETS.battle.filter((t) => t.code.charCodeAt(0) >= 0x100); expect(late.map((t) => t.code.charCodeAt(0))).toEqual(late.map((_, i) => 0x100 + i));
-    expect(late.slice(-34, -30).map((t) => t.id)).toEqual(['youngtree', 'youngpine', 'giantoak', 'giantpine']); expect(late[72].id).toMatchInlineSnapshot(`"timberwall"`);
+    expect(late.slice(-34 - TILES36.length, -30 - TILES36.length).map((t) => t.id)).toEqual(['youngtree', 'youngpine', 'giantoak', 'giantpine']); expect(late[72].id).toMatchInlineSnapshot(`"timberwall"`);
   });
 });
 describe('houses', () => {

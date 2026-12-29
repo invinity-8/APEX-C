@@ -20,7 +20,12 @@ export function creatureFor(text: string): { kind: string; tint?: string; varian
   const variant: CreatureVariant | undefined = /\b(cub|pup|puppy|kitten|calf|lamb|foal|fawn|piglet|kid|chick|duckling|hatchling|wyrmling|young|baby|juvenile|welpe|junges|kalb|lamm|fohlen|kitz|ferkel|küken|jung)\b/.test(t) ? 'young'
     : /\b(female|she|lioness|doe|hind|cow|ewe|sow|mare|vixen|hen|weibchen|löwin|hirschkuh|bärin|wölfin|stute|sau|henne|kuh|ricke|fähe)\b/.test(t) ? 'female' : undefined;
   const dragonTint = () => { for (const c of DRAGON_COLOURS) if (t.includes(c)) return c; const de: Record<string, string> = { rot: 'red', blau: 'blue', grün: 'green', schwarz: 'black', weiß: 'white', weiss: 'white', gold: 'gold', silber: 'silver', bronze: 'bronze', kupfer: 'copper', messing: 'brass', schatten: 'shadow', fee: 'fairy' }; for (const [k, v] of Object.entries(de)) if (t.includes(k)) return v; return undefined; };
+  /** The colours of planar3d.ts STONES. */
+  const stone = () => Object.entries({ sandstone: '#b98a5a', obsidian: '#37333f', amethyst: '#6a6078', marble: '#cfcac0', moss: '#6f7a62', granite: '#7d7a76' }).find(([k]) => t.includes(k))?.[1];
   const rules: Array<[RegExp, string, (() => string | undefined)?]> = [
+    // APEX 3.6: other planes
+    [/lithoid (titan|elder|colossus)|steintitan/, 'lithoidtitan', stone], [/lithoid|living stone|steinmensch|steinwesen/, 'lithoid', stone], [/shardling|kristallling/, 'shardling'], [/stone hound|basalt hound|steinhund/, 'stonehound', stone],
+    [/sky ?ray|himmelsrochen|\bmanta\b/, 'skyray'], [/angler/, 'angler'], [/clockwork spider|uhrwerkspinne/, 'clockspider'], [/clockwork|uhrwerk/, 'clockwork'], [/shadow stalker|schattenpirscher|nightwalker/, 'stalker'], [/soul eater|seelenfresser/, 'souleater'], [/lantern moth|laternenfalter/, 'lanternmoth'], [/coral (guard|golem)|korallenwächter/, 'coralguard'],
     // exceptions and compound names first
     [/wolf spider|phase spider|wolfsspinne|phasenspinne/, 'spider', () => (/phase|phasen/.test(t) ? '#8a6ad8' : undefined)],
     [/dracolich|bone dragon|skeletal dragon|knochendrache|skelettdrache/, 'bonedragon'], [/winter wolf|frost wolf|frostwolf|eiswolf/, 'winterwolf'], [/spectral wolf|ghost wolf|geisterwolf|shadow wolf|schattenwolf/, 'ghostwolf'],

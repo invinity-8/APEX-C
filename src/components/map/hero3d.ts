@@ -463,7 +463,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   if (look.extra === 'monocle') part(head, new THREE.TorusGeometry(hr * 0.12, hr * 0.012, 4, 14), gold, [ex, ey, ez + hr * 0.05]);
   if (look.extra === 'pipe') tube(head, [[hr * 0.1, -hr * 0.5, fz], [hr * 0.25, -hr * 0.62, fz + hr * 0.35], [hr * 0.32, -hr * 0.5, fz + hr * 0.55]], () => hr * 0.03, leatherD, { sides: 6 });
   // beard, hair, horns
-  const hatCover = ['hood', 'cowl', 'greathelm', 'turban'].includes(look.hat) ? 'full' : ['helmet', 'horned', 'cap', 'tricorn', 'feathercap', 'strawhat', 'wizard', 'skullcap', 'bandana'].includes(look.hat) ? 'brim' : 'none';
+  const hatCover = ['hood', 'cowl', 'greathelm', 'turban', 'bascinet'].includes(look.hat) ? 'full' : ['helmet', 'horned', 'cap', 'tricorn', 'feathercap', 'strawhat', 'wizard', 'skullcap', 'bandana', 'winged', 'kabuto', 'skullhelm', 'plaguemask'].includes(look.hat) ? 'brim' : 'none';
   const surf = F ? (x: number, y: number, z: number) => faceAt(F, x, y, z) : undefined;
   if (!bone && !a.snout) buildBeard(head, look.beard, hr * (F ? 1.005 : 0.96), shape, fz * 0.98, { hair: hairM, skinMix: S(mixHex(skinC, look.hairColor, F ? 0.28 : 0.45), 'skin'), gold }, surf);
   if (!bone && !a.snout) buildHair(head, look.hair, hr * (F ? 0.985 : 0.97), shape, { hair: hairM, dark: S(tone(look.hairColor, 0.7), 'hair'), shaved: S(mixHex(skinC, look.hairColor, 0.5), 'skin'), tie: sec }, hatCover, surf);
@@ -490,12 +490,37 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
       break;
     }
     case 'greathelm': {
-      // Corinthian helm: a closed face with eye openings and a T-slit, a tall crest
-      blob(head, [R * 1.0 * hs[0], R * 1.12, R * 1.05], metal, [0, hr * 0.02, 0], undefined, 1.3);
-      for (const sx of [-1, 1]) blob(head, [hr * 0.18, hr * 0.07, hr * 0.06], dark, [sx * hr * 0.3, hr * 0.06, R * 0.98]);
-      blob(head, [hr * 0.06, hr * 0.35, hr * 0.05], dark, [0, -hr * 0.4, R * 0.98]);
-      tube(head, [[0, R * 1.05, R * 0.6], [0, R * 1.5, 0], [0, R * 1.1, -R * 1.0]], (t) => [hr * 0.09, hr * (0.32 - Math.abs(t - 0.4) * 0.22)], S(look.secondary, 'fur', { rough: 1 }), { sides: 10, steps: 18 });
+      // APEX 3.6 – a real great helm: walls of plate that taper to a flat crown, a reinforcing cross, eye slits, breaths
+      const wall = new THREE.LatheGeometry([[0.9, -1.12], [1.0, -0.95], [1.06, -0.1], [1.05, 0.32], [0.88, 0.86], [0.55, 1.08], [0, 1.12]].map(([x, y]) => new THREE.Vector2(x * R, y * R)), 14); wall.scale(1, 1, 1.12); part(head, wall, metal, [0, hr * 0.02, hr * 0.02]);
+      part(head, new THREE.TorusGeometry(R * 1.055, hr * 0.045, 6, 28), metalD, [0, hr * 0.3, hr * 0.02], [Math.PI / 2, 0, 0], [1, 1.12, 1]); part(head, new THREE.BoxGeometry(hr * 0.15, R * 1.75, hr * 0.06), gold, [0, -hr * 0.12, R * 1.2]);
+      for (const sx of [-1, 1]) { part(head, new THREE.BoxGeometry(hr * 0.62, hr * 0.15, hr * 0.06), gold, [sx * hr * 0.42, hr * 0.1, R * 1.1], [0, sx * 0.42, 0]); part(head, new THREE.BoxGeometry(hr * 0.5, hr * 0.065, hr * 0.08), dark, [sx * hr * 0.4, hr * 0.1, R * 1.13], [0, sx * 0.42, 0]); for (let k = 0; k < 6; k++) blob(head, [hr * 0.03, hr * 0.03, hr * 0.02], dark, [sx * hr * (0.26 + (k % 3) * 0.16), -hr * (0.35 + Math.floor(k / 3) * 0.2), R * (1.14 - (k % 3) * 0.075)]); }
       break;
+    }
+    case 'bascinet': {
+      // a pointed bowl and a visor drawn out like a hound's muzzle
+      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > -0.35 && !(d.z > 0.35 && d.y < 0.3)), metal); horn(head, [0, R * 0.85, -hr * 0.2], [0, 1, -0.35], hr * 0.62, hr * 0.42, metal, { curl: 0.2, axis: [1, 0, 0] });
+      const v = new THREE.ConeGeometry(R * 0.86, R * 1.5, 14, 1, true); part(head, v, metal, [0, -hr * 0.16, R * 0.92], [Math.PI / 2 + 0.12, 0, 0], [1, 1, 0.92]); part(head, new THREE.TorusGeometry(R * 1.02, hr * 0.05, 6, 28), gold, [0, hr * 0.42, 0], [Math.PI / 2, 0, 0], [0.86, 0.98, 1]);
+      for (const sx of [-1, 1]) { part(head, new THREE.BoxGeometry(hr * 0.42, hr * 0.07, hr * 0.1), dark, [sx * hr * 0.36, hr * 0.2, R * 1.06], [0.4, sx * 0.55, 0]); blob(head, [hr * 0.12, hr * 0.12, hr * 0.06], metalD, [sx * R * 1.04, hr * 0.05, hr * 0.1], [sx, 0, 0]); for (let k = 0; k < 5; k++) blob(head, [hr * 0.028, hr * 0.028, hr * 0.028], dark, [sx * hr * 0.2, -hr * 0.26 + (k % 2) * hr * 0.14, R * (1.12 + k * 0.1)]); }
+      drape(head, -hr * 0.5, -hr * 1.05, [R * 0.92, R * 0.95], [R * 1.4, R * 1.35], S('#8a8d92', 'metal', { side: true }), { folds: 6, depth: 0.02 }); break;
+    }
+    case 'winged': {
+      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > (d.z > 0.5 ? 0.26 : -0.05)), metal); part(head, new THREE.TorusGeometry(R * 1.0, hr * 0.06, 6, 28), gold, [0, hr * 0.3, hr * 0.02], [Math.PI / 2 + 0.08, 0, 0], [0.9, 1.0, 1]); tube(head, [[0, hr * 0.35, R * 1.04], [0, -hr * 0.18, R * 1.12]], () => [hr * 0.06, hr * 0.03], gold, { sides: 6 }); const feather = S('#f0ead8', 'fur', { rough: 1 });
+      for (const sx of [-1, 1]) for (let k = 0; k < 5; k++) tube(head, [[sx * R * 0.98, hr * 0.38, hr * 0.1 - k * hr * 0.05], [sx * R * (1.12 + k * 0.05), hr * (0.85 + (4 - k) * 0.12), -hr * (0.2 + k * 0.14)], [sx * R * (1.05 + k * 0.08), hr * (1.35 + (4 - k) * 0.2), -hr * (0.45 + k * 0.2)]], (t) => [hr * 0.025, hr * 0.13 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.15))], feather, { sides: 6 }); break;
+    }
+    case 'kabuto': {
+      // bowl with ribs, a neck guard of lames, a crest like a crescent moon, a war mask below
+      part(head, headShell(surf ?? null, hr, 1.13, (d) => d.y > (d.z > 0.4 ? 0.3 : 0.02)), metal); for (let k = 0; k < 7; k++) { const a = -1.5 + k * 0.5; tube(head, [[Math.sin(a) * R * 1.02, hr * 0.3, Math.cos(a) * R * 1.02], [Math.sin(a) * R * 0.62, hr * 1.0, Math.cos(a) * R * 0.62], [0, R * 1.14, 0]], () => hr * 0.03, metalD, { sides: 5 }); }
+      for (let k = 0; k < 3; k++) { const c = new THREE.CylinderGeometry(R * (1.04 + k * 0.17), R * (1.2 + k * 0.17), hr * 0.26, 26, 1, true, Math.PI * 0.32, Math.PI * 1.36); part(head, c, k % 2 ? sec : prim, [0, hr * (0.12 - k * 0.24), -hr * 0.04]); } part(head, new THREE.CylinderGeometry(R * 1.05, R * 1.35, hr * 0.12, 26, 1, true, -0.9, 1.8), metalD, [0, hr * 0.42, 0]);
+      part(head, new THREE.TorusGeometry(hr * 0.75, hr * 0.06, 6, 26, 3.5), gold, [0, hr * 1.28, R * 0.82], [-0.12, 0, Math.PI - 0.18], [1, 1, 0.5]); part(head, headShell(surf ?? null, hr, 1.07, (d) => d.z > 0.15 && d.y < -0.3), S('#5a1712', 'metal')); break;
+    }
+    case 'skullhelm': {
+      const bn = S('#d8ceb2', 'bone', { rough: 0.7 }); part(head, headShell(surf ?? null, hr, 1.13, (d) => d.y > (d.z > 0.4 ? 0.16 : -0.2)), bn); for (const sx of [-1, 1]) { blob(head, [hr * 0.2, hr * 0.17, hr * 0.08], dark, [sx * hr * 0.36, hr * 0.42, R * 0.93]); horn(head, [sx * R * 0.75, hr * 0.7, -hr * 0.1], [sx, 0.7, -0.2], hr * 1.3, hr * 0.16, S('#3a322a', 'bone'), { curl: -1.2, axis: [0, 0, sx], ridges: true }); tube(head, [[sx * hr * 0.55, hr * 0.2, R * 0.85], [sx * hr * 0.75, -hr * 0.3, R * 0.62], [sx * hr * 0.55, -hr * 0.78, R * 0.6]], () => [hr * 0.05, hr * 0.12], bn, { sides: 7 }); } for (let k = 0; k < 6; k++) blob(head, [hr * 0.05, hr * 0.1, hr * 0.04], bn, [hr * (-0.35 + k * 0.14), hr * 0.12, R * (1.0 - Math.abs(k - 2.5) * 0.03)]); break;
+    }
+    case 'plaguemask': {
+      // leather over the face, round glasses, the long beak full of herbs, a flat hat
+      const lm = S('#3b2f26', 'leather'); part(head, headShell(surf ?? null, hr, 1.07, (d) => d.z > -0.05 && d.y < 0.55), lm); tube(head, [[0, -hr * 0.12, fz], [0, -hr * 0.22, fz + hr * 0.75], [0, -hr * 0.62, fz + hr * 1.55]], (t) => hr * (0.36 * (1 - t * 0.88)), lm, { sides: 12 });
+      for (const sx of [-1, 1]) { part(head, new THREE.TorusGeometry(hr * 0.2, hr * 0.045, 6, 20), gold, [sx * hr * 0.4, hr * 0.12, fz + hr * 0.02], [0, sx * 0.4, 0]); blob(head, [hr * 0.17, hr * 0.17, hr * 0.05], skin('#8fb0a8', { glow: 0.35, rough: 0.1 }), [sx * hr * 0.4, hr * 0.12, fz + hr * 0.02], [sx * 0.4, 0, 1]); }
+      drape(head, hr * 0.72, hr * 0.62, [R * 0.95, R * 0.95], [R * 1.85, R * 1.85], S('#1b1816', 'leather'), { folds: 1, depth: 0 }); part(head, new THREE.CylinderGeometry(R * 0.86, R * 0.98, hr * 0.62, 22), S('#1b1816', 'leather'), [0, hr * 1.02, 0]); part(head, new THREE.CylinderGeometry(R * 1.0, R * 1.0, hr * 0.13, 22), sec, [0, hr * 0.8, 0]); break;
     }
     case 'horned': part(head, new THREE.SphereGeometry(R, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), metal, [0, hr * 0.12, -hr * 0.04]); tube(head, [[0, R, R * 0.4], [0, hr * -0.1, R * 1.05]], () => [hr * 0.05, hr * 0.03], metalD, { sides: 6 }); for (const sx of [-1, 1]) horn(head, [sx * R * 0.85, hr * 0.45, 0], [sx, 0.5, 0], hr * 1.5, hr * 0.15, ivory, { curl: -1.4, axis: [0, 0, sx] }); break;
     case 'hood': case 'cowl': {
@@ -508,15 +533,18 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
     case 'crown': for (let i = 0; i < 16; i++) { const ang = (i / 16) * Math.PI * 2; if (Math.abs(Math.sin(ang)) < 0.12 && Math.cos(ang) > 0) continue; blob(head, [hr * 0.12, hr * 0.05, hr * 0.03], gold, [Math.sin(ang) * R * 0.98, hr * 0.52 + Math.cos(ang * 2) * hr * 0.03, Math.cos(ang) * R * 0.98], [Math.cos(ang), 0.6, -Math.sin(ang)]); } break; // laurel wreath
     case 'circlet': part(head, new THREE.TorusGeometry(R * 0.98, hr * 0.03, 5, 28), gold, [0, hr * 0.38, 0], [Math.PI / 2 - 0.1, 0, 0]); blob(head, [hr * 0.06, hr * 0.06, hr * 0.03], skin(glowC, { glow: 1.6 }), [0, hr * 0.35, R * 1.0]); break;
     case 'cap': part(head, headShell(surf ?? null, hr, 1.07, (d) => d.y > (d.z > 0.4 ? 0.36 : 0.12)), prim); break; // pileus: a soft cap that fits
-    case 'bandana': part(head, new THREE.SphereGeometry(R * 1.0, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), sec, [0, hr * 0.12, 0]); tube(head, [[0, hr * 0.3, -R * 0.95], [hr * 0.05, -hr * 0.1, -R * 1.15]], () => [hr * 0.1, hr * 0.02], sec, { sides: 6 }); break;
+    case 'bandana': part(head, headShell(surf ?? null, hr, 1.06, (d) => d.y > (d.z > 0.2 ? 0.34 : 0.08)), sec); part(head, new THREE.TorusGeometry(R * 0.93, hr * 0.045, 5, 28), S(tone(look.secondary, 0.75), 'cloth'), [0, hr * 0.36, -hr * 0.02], [Math.PI / 2 + 0.12, 0, 0], [0.9, 1, 1]); blob(head, [hr * 0.12, hr * 0.1, hr * 0.08], sec, [0, hr * 0.12, -R * 1.0]); for (const sx of [-1, 1]) tube(head, [[0, hr * 0.1, -R * 1.02], [sx * hr * 0.2, -hr * 0.2, -R * 1.2], [sx * hr * 0.26, -hr * 0.65, -R * 1.12]], (t) => [hr * (0.04 + t * 0.1), hr * 0.02], sec, { sides: 6 }); break;
     case 'headband': part(head, new THREE.TorusGeometry(R * 0.95, hr * 0.06, 5, 28), sec, [0, hr * 0.4, 0], [Math.PI / 2, 0, 0]); break;
     case 'tricorn': drape(head, hr * 0.5, hr * 0.78, [R * 0.85, R * 0.85], [R * 1.5, R * 1.5], S('#1d1612', 'leather'), { folds: 3, depth: 0.2 }); part(head, new THREE.SphereGeometry(R * 0.95, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), S('#1d1612', 'leather'), [0, hr * 0.62, 0]); break;
     case 'feathercap': part(head, new THREE.SphereGeometry(R * 1.02, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), prim, [0, hr * 0.15, 0], [0, 0, -0.15]); tube(head, [[hr * 0.5, hr * 0.9, -hr * 0.3], [hr * 0.8, hr * 1.5, -hr * 0.9], [hr * 0.6, hr * 1.9, -hr * 1.6]], (t) => [hr * 0.12 * Math.sin(Math.PI * Math.min(1, t + 0.1)), hr * 0.02], sec, { sides: 6 }); break;
     case 'strawhat': drape(head, hr * 0.7, hr * 0.5, [R * 1.0, R * 1.0], [R * 2.1, R * 2.1], S('#bfa56a', 'wood'), { folds: 1, depth: 0 }); part(head, new THREE.CylinderGeometry(R * 0.85, R * 0.95, hr * 0.5, 20), S('#bfa56a', 'wood'), [0, hr * 0.9, 0]); break;
-    case 'turban': for (let i = 0; i < 4; i++) part(head, new THREE.TorusGeometry(R * (0.95 - i * 0.12), hr * 0.18, 8, 24), prim, [0, hr * (0.4 + i * 0.18), 0], [Math.PI / 2 + (i % 2 ? 0.15 : -0.15), 0, 0]); blob(head, [hr * 0.08, hr * 0.08, hr * 0.04], skin(glowC, { glow: 1.5 }), [0, hr * 0.5, R * 1.12]); break;
+    case 'turban': part(head, headShell(surf ?? null, hr, 1.1, (d) => d.y > (d.z > 0.3 ? 0.3 : -0.05)), prim); for (let i = 0; i < 6; i++) { const a = i * 0.52; tube(head, [[Math.cos(a) * R * 1.05, hr * (0.36 + (i % 2) * 0.1), Math.sin(a) * R * 1.05], [Math.cos(a + 1.57) * R * 1.08, hr * (0.72 + (i % 3) * 0.12), Math.sin(a + 1.57) * R * 1.08], [Math.cos(a + 3.14) * R * 1.05, hr * (0.42 + (i % 2) * 0.12), Math.sin(a + 3.14) * R * 1.05]], () => [hr * 0.11, hr * 0.17], i % 3 === 2 ? sec : prim, { sides: 8, steps: 18 }); } blob(head, [hr * 0.36, hr * 0.2, hr * 0.36], prim, [0, hr * 1.12, 0]); blob(head, [hr * 0.09, hr * 0.12, hr * 0.05], skin(glowC, { glow: 1.2 }), [0, hr * 0.62, R * 1.22]); part(head, new THREE.TorusGeometry(hr * 0.1, hr * 0.025, 5, 16), gold, [0, hr * 0.62, R * 1.22]); break;
     case 'skullcap': part(head, headShell(surf ?? null, hr, 1.045, (d) => d.y > 0.38), leather); break;
     case 'antlers': for (const sx of [-1, 1]) { horn(head, [sx * hr * 0.5, hr * 0.8, 0], [sx * 0.6, 1, -0.1], hr * 2.2, hr * 0.06, S('#6b4a2b', 'wood'), { curl: 0.3, axis: [0, 0, 1] }); for (let k = 1; k <= 2; k++) horn(head, [sx * hr * (0.5 + k * 0.35), hr * (0.8 + k * 0.6), 0], [sx * 0.2, 1, 0.4], hr * 0.7, hr * 0.04, S('#6b4a2b', 'wood'), { curl: 0.3, axis: [1, 0, 0] }); } break;
-    case 'mask': blob(head, [hr * 0.85, hr * 0.42, hr * 0.3], S(tone(look.primary, 0.5), 'leather'), [0, -hr * 0.45, fz - hr * 0.1]); break;
+    case 'mask': { // a cloth tied over nose and mouth: it follows the face, falls to a point and is knotted behind
+      const cl = S(tone(look.secondary, 0.62), 'cloth', { side: true }); part(head, headShell(surf ?? null, hr, 1.05, (d) => d.y < (d.z > 0.2 ? 0.04 : -0.02) && d.y > -0.86 && d.z > -0.15), cl);
+      tube(head, [[-R * 0.94, -hr * 0.12, hr * 0.1], [0, -hr * 0.05, -R * 1.08], [R * 0.94, -hr * 0.12, hr * 0.1]], () => [hr * 0.03, hr * 0.12], cl, { sides: 6 }); blob(head, [hr * 0.13, hr * 0.11, hr * 0.09], cl, [0, -hr * 0.07, -R * 1.12]); for (const sx of [-1, 1]) tube(head, [[0, -hr * 0.08, -R * 1.12], [sx * hr * 0.16, -hr * 0.4, -R * 1.25], [sx * hr * 0.22, -hr * 0.85, -R * 1.16]], (t) => [hr * (0.05 + t * 0.09), hr * 0.02], cl, { sides: 6 });
+      drape(head, -hr * 0.55, -hr * 1.12, [hr * 0.62, fz * 0.86], [hr * 0.3, fz * 0.9], cl, { folds: 4, depth: 0.05 }); break; }
     default: break;
   }
   // neck jewellery and scarf
@@ -567,13 +595,13 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
     weapon?.obj.parent?.remove(weapon.obj); offItem?.parent?.remove(offItem);
     if (weapon) { weapon.obj.position.set(0, -weapon.grip, 0); weapon.obj.rotation.set(0, 0, 0); }
     root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
-    return { head, hr, main: weapon?.obj ?? null, off: offItem ?? null, anc: a, build: b, fem, W, gear, hatH: ({ wizard: hr * 3.0, helmet: hr * 1.8, greathelm: hr * 2.0, antlers: hr * 2.6, horned: hr * 1.6, feathercap: hr * 2.0 } as Record<string, number>)[look.hat] ?? hr * 1.15,
+    return { head, hr, main: weapon?.obj ?? null, off: offItem ?? null, anc: a, build: b, fem, W, gear, hatH: ({ wizard: hr * 3.0, helmet: hr * 1.8, greathelm: hr * 1.5, winged: hr * 2.4, kabuto: hr * 2.3, bascinet: hr * 1.7, skullhelm: hr * 1.9, plaguemask: hr * 1.6, antlers: hr * 2.6, horned: hr * 1.6, feathercap: hr * 2.0 } as Record<string, number>)[look.hat] ?? hr * 1.15,
       mats: { skin: skinM, prim, primD, sec, leather, leatherD, metal, metalD, chain, scale: scaleM, gold, fur, torso: torsoM, sleeve, fore: foreM, leg: legM, boot: bootM, hood: hatM } };
   }
   // the whole figure on the ancestry's scale, merged for speed
   const S0 = a.s * (1 + (shp.height ?? 0) * 0.07);
   g.scale.setScalar(S0);
-  const hatH = ({ wizard: hr * 3.0, helmet: hr * 1.8, greathelm: hr * 2.0, crown: hr * 1.2, antlers: hr * 2.6, horned: hr * 1.6, cowl: hr * 1.6, strawhat: hr * 1.3, feathercap: hr * 2.0, turban: hr * 1.4 } as Record<string, number>)[look.hat] ?? hr * 1.15;
+  const hatH = ({ wizard: hr * 3.0, helmet: hr * 1.8, greathelm: hr * 1.5, winged: hr * 2.4, kabuto: hr * 2.3, bascinet: hr * 1.7, skullhelm: hr * 1.9, plaguemask: hr * 1.6, crown: hr * 1.2, antlers: hr * 2.6, horned: hr * 1.6, cowl: hr * 1.6, strawhat: hr * 1.3, feathercap: hr * 2.0, turban: hr * 1.4 } as Record<string, number>)[look.hat] ?? hr * 1.15;
   let height = (headY + hatH) * S0;
   root.updateMatrixWorld(true);
   const headMatrix = head.matrixWorld.clone();

@@ -3,6 +3,7 @@
  * bar: action economy, its attacks (the chosen one is the default for right-clicks), area abilities, war cries,
  * Dash / Disengage / Dodge / Hide, the target strip and End turn.
  */
+import { EnemyWorn } from './EnemyWorn';
 import { TEMPERS, TEMPER_LABEL, temperOf } from '../game/alertness';
 import { speedWith } from '../game/combatEffects';
 import { MOODS, MOOD_LABEL, TACTICS, TACTIC_LABEL, defaultProfile } from '../game/enemyAi';
@@ -67,6 +68,7 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <b className="font-display text-gold-200">{npc.name}</b>
           <span className="text-marble-300">AC {npc.ac} · {npc.hp}/{npc.maxHp} HP{npc.tempHp ? ` +${npc.tempHp}` : ''} · {npc.speedFt} ft{npc.flyFt ? ` · fly ${npc.flyFt}` : ''}</span>
+          <EnemyWorn gear={npc.gear} />
           {encounter && <>
             {orb('Action', !!b.action, 'rounded-full bg-emerald-500')}
             {orb('Bonus', !!b.bonus, 'rotate-45 scale-75 bg-amber-400')}

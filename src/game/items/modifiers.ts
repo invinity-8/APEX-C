@@ -4,7 +4,8 @@
  * Concepts (inspired by action-RPG itemisation in general, not copied from any game's database):
  *  - prefix / suffix: a magic item has at most one of each, a rare item at most two of each;
  *  - family: an item can carry at most ONE modifier of a family (no "+1 to hit" twice on one sword);
- *  - tiers: each tier has a minimum item level, a value range and a roll weight – higher item levels unlock
+ *  - tiers (APEX 3.6): shown as T1 (best) downwards, each with its own range (`rollInfo`); in the data they are listed
+ *    from weak to strong. Each tier has a minimum item level, a value range and a roll weight – higher item levels unlock
  *    stronger tiers but never remove the weaker ones, so higher rarity widens combinations rather than
  *    multiplying numbers;
  *  - tags: which base items may roll the modifier (weapons, armour, jewellery …);
@@ -16,8 +17,12 @@ import type { ModTag } from './bases.js';
 export type Element = 'fire' | 'cold' | 'lightning' | 'poison' | 'necrotic' | 'radiant';
 export const ELEMENTS: Element[] = ['fire', 'cold', 'lightning', 'poison', 'necrotic', 'radiant'];
 export type SaveAbility = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
-export type DamageKind = 'physical' | 'fire' | 'cold' | 'lightning';
-export type Creature = 'beasts' | 'undead' | 'fiends' | 'constructs';
+export type DamageKind = 'physical' | 'fire' | 'cold' | 'lightning' | 'poison' | 'necrotic' | 'radiant';
+export type Creature = 'beasts' | 'undead' | 'fiends' | 'constructs' | 'dragons' | 'giants' | 'elementals' | 'aberrations';
+/** APEX 3.6 – effects the fight applies by itself (gearSheet.ts → powersOf); each has a cap for all worn items together. */
+export type ModPower = 'regenLow' | 'shieldRegen' | 'lifeOnHit' | 'lifeOnKill' | 'spellDamage' | 'ward' | 'critGuard' | 'healPlus' | 'firstStrike' | 'executioner' | 'startTemp' | 'focus';
+export const POWER_CAPS: Record<ModPower, number> = { regenLow: 3, shieldRegen: 3, lifeOnHit: 2, lifeOnKill: 12, spellDamage: 4, ward: 2, critGuard: 8, healPlus: 6, firstStrike: 6, executioner: 5, startTemp: 12, focus: 3 };
+export const POWER_LABEL: Record<ModPower, string> = { regenLow: 'Regeneration (below half HP)', shieldRegen: 'Energy Shield per turn', lifeOnHit: 'Life per hit', lifeOnKill: 'Life per kill', spellDamage: 'Spell damage', ward: 'Damage taken from blows', critGuard: 'Damage from critical hits', healPlus: 'Healing received', firstStrike: 'Damage in the first round', executioner: 'Damage below half HP', startTemp: 'Temporary HP per fight', focus: 'Concentration' };
 
 export type ModEffect =
   | { type: 'resistance'; element: Element }
@@ -42,6 +47,7 @@ export type ModEffect =
   | { type: 'ability'; ability: SaveAbility }
   /** APEX 0.7: retaliatory damage – see the trigger in the text. */
   | { type: 'thorns' }
+  | { type: 'power'; power: ModPower }
   /** APEX 0.7: applies only in a narrow situation the GM adjudicates – shown, never added automatically. */
   | { type: 'situational' }
   /** APEX 0.7: no mechanical effect at all. */
@@ -82,12 +88,12 @@ const resistance = (e: Element): ModDef => ({
   affix: 'suffix',
   family: `res-${e}`,
   tags: DEFENSIVE_SLOTS,
-  tiers: [t(1, 1, 5, 10, 1000), t(2, 8, 11, 18, 700), t(3, 16, 19, 26, 400), t(4, 24, 27, 34, 200)],
+  tiers: [t(1, 1, 4, 8, 1000), t(2, 5, 9, 13, 800), t(3, 10, 14, 18, 600), t(4, 15, 19, 24, 400), t(5, 21, 25, 30, 240), t(6, 26, 31, 36, 120)],
   effect: { type: 'resistance', element: e },
   text: `+{v} ${e[0].toUpperCase()}${e.slice(1)} Resistance`,
   description: `APEX resistance points against ${e} damage (100 points = 50 % reduction).`,
 });
-const FLAT_NAMES: Record<DamageKind, string> = { physical: 'Honed', fire: 'Smouldering', cold: 'Frostbitten', lightning: 'Stormcharged' };
+const FLAT_NAMES: Record<DamageKind, string> = { physical: 'Honed', fire: 'Smouldering', cold: 'Frostbitten', lightning: 'Stormcharged', poison: 'Venomous', necrotic: 'Withering', radiant: 'Consecrated' };
 const flat = (d: DamageKind): ModDef => ({
   id: `dmg-${d}`,
   name: FLAT_NAMES[d],
@@ -107,6 +113,8 @@ const SKILLS: Array<[string, string]> = [
   ['Survival', 'of the Wilds'],
   ['Insight', 'of Discernment'],
   ['Persuasion', 'of the Senate'],
+  ['Arcana', 'of the Archive'], ['History', 'of the Annals'], ['Investigation', 'of the Inquirer'], ['Nature', 'of the Grove'], ['Religion', 'of the Rites'], ['Medicine', 'of the Healer'],
+  ['Animal Handling', 'of the Drover'], ['Deception', 'of Many Faces'], ['Intimidation', 'of Dread'], ['Performance', 'of the Stage'], ['Sleight of Hand', 'of the Cutpurse'],
 ];
 const SAVES: Array<[SaveAbility, string, string]> = [
   ['con', 'Constitution', 'of Fortitude'],
@@ -119,7 +127,7 @@ const SAVES: Array<[SaveAbility, string, string]> = [
 
 export const MODIFIERS: ModDef[] = [
   // ---------- prefixes
-  ...(['physical', 'fire', 'cold', 'lightning'] as DamageKind[]).map(flat),
+  ...(['physical', 'fire', 'cold', 'lightning', 'poison', 'necrotic', 'radiant'] as DamageKind[]).map(flat),
   {
     id: 'to-hit',
     name: 'Disciplined',
@@ -149,7 +157,7 @@ export const MODIFIERS: ModDef[] = [
     affix: 'prefix',
     family: 'max-hp',
     tags: ['armour', 'shield', 'belt', 'jewellery', 'head'],
-    tiers: [t(1, 1, 2, 4, 800), t(2, 10, 5, 8, 500), t(3, 20, 9, 12, 250), t(4, 27, 13, 16, 90)],
+    tiers: [t(1, 1, 1, 3, 800), t(2, 5, 4, 5, 650), t(3, 10, 6, 8, 500), t(4, 15, 9, 11, 320), t(5, 20, 12, 14, 180), t(6, 25, 15, 18, 80)],
     effect: { type: 'maxHp' },
     text: '+{v} maximum hit points',
     description: 'Extra hit points while equipped (shown next to the sheet value, never written into it).',
@@ -161,19 +169,19 @@ export const MODIFIERS: ModDef[] = [
     family: 'energy-shield',
     // never on armour or evasion pieces: a piece has one defence
     tags: ['arcane', 'jewellery'],
-    tiers: [t(1, 1, 1, 3, 500), t(2, 10, 3, 6, 320), t(3, 20, 6, 10, 160)],
+    tiers: [t(1, 1, 1, 2, 500), t(2, 6, 3, 4, 400), t(3, 12, 5, 6, 280), t(4, 18, 7, 9, 160), t(5, 24, 10, 12, 70)],
     effect: { type: 'energyShield' },
     text: '+{v} Energy Shield',
     description: 'Extra hit points that are lost first and return after every fight.',
   },
-  ...(['beasts', 'undead', 'fiends', 'constructs'] as Creature[]).map(
+  ...(['beasts', 'undead', 'fiends', 'constructs', 'dragons', 'giants', 'elementals', 'aberrations'] as Creature[]).map(
     (c): ModDef => ({
       id: `bane-${c}`,
       name: `${c[0].toUpperCase()}${c.slice(1, -1)}-bane`,
       affix: 'prefix',
       family: 'bane',
       tags: ['weapon'],
-      tiers: [t(1, 6, 1, 2, 200), t(2, 18, 2, 4, 100)],
+      tiers: [t(1, 4, 1, 2, 100), t(2, 12, 3, 4, 70), t(3, 20, 5, 6, 40)],
       effect: { type: 'bane', creature: c },
       local: true,
       text: `+{v} damage against ${c}`,
@@ -202,7 +210,7 @@ export const MODIFIERS: ModDef[] = [
       affix: 'suffix',
       family: 'skill',
       tags: ['jewellery', 'head', 'hands', 'feet', 'cloak', 'belt'],
-      tiers: [t(1, 1, 1, 1, 300), t(2, 15, 2, 2, 120)],
+      tiers: [t(1, 1, 1, 1, 110), t(2, 15, 2, 2, 45)],
       effect: { type: 'skill', skill },
       text: `+{v} to ${skill}`,
       description: 'At most +2 per skill from all equipped modifiers.',
@@ -225,7 +233,7 @@ export const MODIFIERS: ModDef[] = [
     affix: 'suffix',
     family: 'crit-damage',
     tags: ['weapon'],
-    tiers: [t(1, 1, 2, 3, 500), t(2, 10, 3, 5, 300), t(3, 20, 5, 8, 120)],
+    tiers: [t(1, 1, 1, 2, 500), t(2, 7, 3, 4, 400), t(3, 13, 5, 6, 260), t(4, 19, 7, 8, 140), t(5, 25, 9, 11, 60)],
     effect: { type: 'critDamage' },
     local: true,
     text: '+{v} damage on a critical hit with this weapon',
@@ -237,7 +245,7 @@ export const MODIFIERS: ModDef[] = [
     affix: 'suffix',
     family: 'carry',
     tags: ['belt', 'hands'],
-    tiers: [t(1, 1, 10, 20, 400), t(2, 12, 25, 40, 200)],
+    tiers: [t(1, 1, 5, 15, 400), t(2, 8, 16, 30, 300), t(3, 15, 31, 45, 180), t(4, 22, 46, 60, 80)],
     effect: { type: 'carry' },
     text: '+{v} lb carrying capacity',
     description: 'Adds to the carrying capacity shown for the character.',
@@ -259,8 +267,8 @@ export const MODIFIERS: ModDef[] = [
     name: 'Channeling',
     affix: 'prefix',
     family: 'spell-attack',
-    tags: ['jewellery', 'weapon'],
-    tiers: [t(1, 14, 1, 1, 60)],
+    tags: ['jewellery', 'weapon', 'arcane'],
+    tiers: [t(1, 12, 1, 1, 70)],
     effect: { type: 'spellAttack' },
     text: '+{v} to spell attack rolls',
     description: 'Bounded accuracy: at most +1 from all equipped items.',
@@ -270,8 +278,8 @@ export const MODIFIERS: ModDef[] = [
     name: 'Commanding',
     affix: 'prefix',
     family: 'spell-dc',
-    tags: ['jewellery'],
-    tiers: [t(1, 22, 1, 1, 15)],
+    tags: ['jewellery', 'arcane'],
+    tiers: [t(1, 16, 1, 1, 35)],
     effect: { type: 'spellDc' },
     text: '+{v} to your spell save DC',
     description: 'Extremely rare. At most +1 from all equipped items.',
@@ -296,7 +304,7 @@ export const MODIFIERS: ModDef[] = [
     affix: 'suffix',
     family: 'thorns',
     tags: ['armour', 'shield'],
-    tiers: [t(1, 8, 1, 2, 120), t(2, 18, 2, 3, 50)],
+    tiers: [t(1, 6, 1, 1, 130), t(2, 14, 2, 2, 80), t(3, 22, 3, 4, 35)],
     effect: { type: 'thorns' },
     text: 'Thorns: once per turn, when a creature within 5 ft hits you with a melee attack, it takes {v} piercing damage',
     description: 'Total from all items at most 4. Thorns damage never triggers thorns (no recursion); the GM applies it.',
@@ -312,6 +320,21 @@ export const MODIFIERS: ModDef[] = [
     text: '+{v} to Acrobatics',
     description: 'At most +2 per skill from all equipped modifiers.',
   },
+  // ---------- APEX 3.6 – effects the fight applies by itself; all of them small and capped (POWER_CAPS)
+  ...([
+    ['regrowth', 'Troll-blooded', 'prefix', 'regenLow', ['armour', 'belt', 'jewellery'], [t(1, 12, 1, 1, 60), t(2, 24, 2, 2, 14)], 'Regain {v} hit points at the start of your turn in a fight while you are below half', 'Closes wounds up to half of your hit points, never at 0. At most 3 per turn from all items.'],
+    ['rested', 'Rested', 'prefix', 'startTemp', ['armour', 'belt', 'cloak', 'head'], [t(1, 1, 1, 3, 320), t(2, 8, 4, 6, 220), t(3, 16, 7, 9, 120), t(4, 24, 10, 12, 50)], 'Start every fight with {v} temporary hit points', 'Granted when initiative is rolled; does not add to temporary hit points you already have. At most 12.'],
+    ['stalwart', 'Stalwart', 'prefix', 'ward', ['armour', 'shield'], [t(1, 16, 1, 1, 45), t(2, 27, 2, 2, 10)], 'Blows hurt you {v} less', 'Weapon and spell attacks that hit you deal less damage, never less than 1. At most 2.'],
+    ['runed', 'Runed', 'prefix', 'spellDamage', ['jewellery', 'arcane'], [t(1, 6, 1, 1, 160), t(2, 14, 2, 2, 80), t(3, 24, 3, 3, 25)], '+{v} damage with damaging spells', 'Added once per damage roll of a spell. At most 4 from all items.'],
+    ['ambusher', 'Ambusher’s', 'prefix', 'firstStrike', ['weapon'], [t(1, 4, 1, 2, 220), t(2, 12, 3, 4, 130), t(3, 20, 5, 6, 55)], '+{v} damage with this weapon in the first round of a fight', 'Every hit in round one.'],
+    ['merciless', 'Merciless', 'prefix', 'executioner', ['weapon'], [t(1, 8, 1, 2, 170), t(2, 17, 3, 4, 85), t(3, 26, 5, 5, 25)], '+{v} damage with this weapon against enemies below half of their hit points', 'Applied by the fight.'],
+    ['reaper', 'of the Reaper', 'suffix', 'lifeOnKill', ['weapon'], [t(1, 2, 1, 3, 320), t(2, 9, 4, 6, 220), t(3, 17, 7, 9, 110), t(4, 25, 10, 12, 45)], 'Regain {v} hit points when you slay an enemy with this weapon', 'At most 12.'],
+    ['leech', 'of the Leech', 'suffix', 'lifeOnHit', ['weapon'], [t(1, 14, 1, 1, 55), t(2, 26, 2, 2, 12)], 'Regain {v} hit points per hit with this weapon', 'At most 2 per hit.'],
+    ['unbroken', 'of the Unbroken', 'suffix', 'critGuard', ['head', 'armour', 'shield'], [t(1, 3, 1, 2, 260), t(2, 11, 3, 4, 170), t(3, 19, 5, 6, 80)], 'Critical hits against you deal {v} less damage', 'Never less than 1 damage. At most 8 from all items.'],
+    ['mending', 'of Mending', 'suffix', 'healPlus', ['jewellery', 'hands', 'belt'], [t(1, 3, 1, 1, 260), t(2, 13, 2, 3, 150), t(3, 23, 4, 5, 60)], 'Potions and healing spells give you {v} more hit points', 'At most 6 from all items.'],
+    ['kindling', 'of Kindling', 'suffix', 'shieldRegen', ['arcane', 'jewellery'], [t(1, 10, 1, 1, 90), t(2, 20, 2, 2, 30)], 'Your Energy Shield regains {v} at the start of your turn in a fight', 'Only for a shield that has been damaged. At most 3.'],
+    ['clear-thought', 'of Clear Thought', 'suffix', 'focus', ['jewellery', 'head', 'arcane'], [t(1, 5, 1, 1, 170), t(2, 14, 2, 2, 80), t(3, 25, 3, 3, 25)], '+{v} to saving throws that keep concentration', 'At most 3 from all items.'],
+  ] as Array<[string, string, 'prefix' | 'suffix', ModPower, ModTag[], ModTier[], string, string]>).map(([id, name, affix, power, tags, tiers, text, description]): ModDef => ({ id, name, affix, family: `power-${power}`, tags, tiers, effect: { type: 'power', power }, text, description, ...(tags.includes('weapon') ? { local: true } : {}) })),
   // ---------- APEX 0.7 flavour: low impact, common – more variety, fewer "perfect" rares
   {
     id: 'trailworn',
@@ -424,5 +447,13 @@ export function eligibleMods(tags: ModTag[], itemLevel: number): Array<{ def: Mo
   }
   return out;
 }
+
+/** APEX 3.6 – where a roll stands: T1 is the best tier of a modifier, `min`–`max` the range it was rolled in. */
+export function rollInfo(def: ModDef, m: { tier: number; value: number }): { rank: number; of: number; min: number; max: number; /** 0–1 within the range */ luck: number } {
+  const own = def.tiers.find((x) => x.tier === m.tier && m.value >= x.min && m.value <= x.max), i = own ? def.tiers.indexOf(own) : Math.max(0, def.tiers.reduce((b, x, n) => (m.value >= x.min ? n : b), 0)), x = def.tiers[i];
+  return { rank: def.tiers.length - i, of: def.tiers.length, min: x.min, max: Math.max(x.max, m.value), luck: x.max > x.min ? Math.min(1, (m.value - x.min) / (x.max - x.min)) : 1 };
+}
+/** Rank of a tier for display (T1 = best). */
+export const tierRank = (def: ModDef, tier: number) => def.tiers.length + 1 - tier;
 
 export const modText = (def: ModDef, value: number) => def.text.replace('{v}', String(value));

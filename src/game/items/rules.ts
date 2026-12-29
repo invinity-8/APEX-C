@@ -9,8 +9,9 @@ export const GENERATABLE_RARITIES: Rarity[] = ['normal', 'magic', 'rare'];
 /** 2: weapon suffixes (of Ruin, of Alacrity on weapons) so rare weapons can reach 3–4 modifiers. */
 /** 3 (APEX 0.7): low-impact situational and cosmetic flavour modifiers. */
 /** 5 (APEX 3.4): Energy Shield (Warded). */
+/** 6 (APEX 3.6): finer tiers, T1 = best; modifiers the fight applies by itself. */
 /** 4 (APEX 1.0): attribute bonuses on all worn slots (+1 at ilvl 10, +2 at ilvl 24), Hale tier 4, March tier 2. */
-export const MODIFIER_VERSION = 5;
+export const MODIFIER_VERSION = 6;
 export const MAX_ITEM_LEVEL = 30;
 
 export interface AffixRule {
@@ -58,6 +59,8 @@ export interface ItemRules {
   /** Carrying: 0 = SRD standard (capacity STR × 15 lb, no slowdown), 1 = SRD variant (×5 / ×10 lb: −10 / −20 ft),
    *  2 = APEX (default since 1.0): above 50 % / 75 % of capacity speed −25 % / −50 %. */
   encumbranceVariant: number;
+  /** APEX 3.6 – enemies wear things: 0 = no, 1 = as intended, 2 = generous. */
+  enemyGear: number;
 }
 
 export const DEFAULT_ITEM_RULES: ItemRules = {
@@ -80,6 +83,7 @@ export const DEFAULT_ITEM_RULES: ItemRules = {
   transmuteWeightAugment: 30,
   transmuteWeightAscension: 5,
   encumbranceVariant: 2,
+  enemyGear: 1,
 };
 
 /** Hard limits the GM's overrides must stay within (validation). */
@@ -103,6 +107,7 @@ export const ITEM_RULE_LIMITS: Record<keyof ItemRules, [number, number]> = {
   transmuteWeightAugment: [0, 1000],
   transmuteWeightAscension: [0, 1000],
   encumbranceVariant: [0, 2],
+  enemyGear: [0, 2],
 };
 
 export function itemRulesOf(state: { itemRules?: Partial<ItemRules> }): ItemRules {
