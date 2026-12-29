@@ -22,7 +22,9 @@ import { PersonalityPanel } from './PersonalityPanel';
 import type { Command } from '../game/commands';
 import type { GameState } from '../game/types';
 import type { DispatchResult } from '../state/gameApi';
-import { ABILITY_KEYS, BUILTIN_BESTIARY, bestiary, displayName, mod, saveBonus, type NpcArea, type NpcAttack, type StatBlock } from '../game/bestiary';
+import { ClassPicker, TalentFields, mayHaveClass } from './ClassPicker';
+import { classedId } from '../game/npcClasses';
+import { ABILITY_KEYS, BUILTIN_BESTIARY, bestiary, findBlock, partyLevel, displayName, mod, saveBonus, type NpcArea, type NpcAttack, type StatBlock } from '../game/bestiary';
 import { EnemyBadge } from './EnemyBadge';
 
 const FigurePreview = lazy(() => import('./FigurePreview'));
@@ -125,6 +127,7 @@ function Editor({ start, onSave, onCancel, busy }: { start: StatBlock; onSave: (
         ))}
         <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => set({ areas: [...(b.areas ?? []), { name: 'Breath', shape: 'cone', sizeFt: 15, rangeFt: 0, save: 'dex', dc: 12, damage: '2d6', damageType: 'fire', uses: 1 }] })}>+ Area ability</button>
       </fieldset>
+      <TalentFields b={b} set={set} />
       <fieldset className="space-y-1"><legend className="text-marble-300">Traits</legend>
         {b.traits.map((t, i) => (
           <div key={i} className="flex gap-1">
@@ -160,13 +163,15 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
   const own = (id: string) => (state.enemyLibrary ?? []).some((b) => b.id === id);
   const fams = useMemo(() => new Map(all.map((b) => [b.id, familyOf(b)])), [all]), groups = allGroups(state.enemyGroups);
   const term = q.trim().toLowerCase();
-  const list = (term ? all.filter((b) => `${displayName(b)} ${b.type} cr ${b.cr}`.toLowerCase().includes(term)) : family === 'own' ? all.filter((b) => own(b.id)) : all.filter((b) => fams.get(b.id) === family)).sort(byCr);
-  const sel = all.find((b) => b.id === shown) ?? list[0] ?? null;
+  // of the classed ones the shelf shows the follower; leader, boss and level are chosen on its page
+  const shelf = all.filter((b) => !/--[a-z]+-[lb]$/.test(b.id));
+  const list = (term ? shelf.filter((b) => `${displayName(b)} ${b.type} cr ${b.cr}`.toLowerCase().includes(term)) : family === 'own' ? shelf.filter((b) => own(b.id)) : shelf.filter((b) => fams.get(b.id) === family)).sort(byCr);
+  const sel = (shown ? findBlock(all, shown) : undefined) ?? list[0] ?? null;
   const tokens = useMemo(() => list.slice(0, 60).map(asToken), [list.map((b) => b.id).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   const pics = useFigurePictures(tokens, undefined, true);
   useEffect(() => { if (live) setWithMap(true); }, [live?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (b: StatBlock) => { if ((await run({ type: 'enemyLibrarySave', block: b })).ok) { setEditing(null); setShown(b.id || null); } };
-  const change = async (f: (b: StatBlock) => void) => { if (!sel) return false; const next: StatBlock = { ...structuredClone(sel), source: 'custom' }; f(next); return (await run({ type: 'enemyLibrarySave', block: next })).ok; };
+  const change = async (f: (b: StatBlock) => void) => { if (!sel) return false; const next: StatBlock = { ...structuredClone(sel), ...(classedId(sel.id) ? { id: `${sel.id.replace('--', '-')}-${sel.talent?.level ?? 1}`.slice(0, 40) } : {}), source: 'custom' }; f(next); return (await run({ type: 'enemyLibrarySave', block: next })).ok; };
   // APEX 2.1 / 2.2: the 3D figure or creature model, saved on the campaign's copy of the stat block
   const saveLook = async (look: FigureLook | null) => { await change((n) => { if (look) { n.look = look; delete n.creature; } else delete n.look; }); };
   const saveCreature = async (creature: CreatureChoice | null) => { await change((n) => { if (creature) { n.creature = creature; delete n.look; } else delete n.creature; }); };
@@ -176,7 +181,7 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
   const choose = (id: string) => { setShown(id); setEditing(null); setGroupPick(null); setPlacing(true); };
   const isAnimal = sel ? !!(sel.creature ?? (isPerson(`${sel.name} ${sel.type}`) ? null : creatureFor(`${sel.name} ${sel.type}`))) : false;
   const mine = sel ? groups.filter((g) => g.members.some((m) => m.templateId === sel.id)) : [];
-  const groupLine = (g: EnemyGroup) => g.members.map((m) => `${m.count > 1 ? `${m.count}× ` : ''}${all.find((b) => b.id === m.templateId)?.name ?? m.templateId}`).join(', ');
+  const groupLine = (g: EnemyGroup) => g.members.map((m) => `${m.count > 1 ? `${m.count}× ` : ''}${findBlock(all, m.templateId)?.name ?? m.templateId}`).join(', ');
   const groupCard = (g: EnemyGroup) => (
     <li key={g.id} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${groupPick?.id === g.id ? 'border-gold-400 bg-gold-400/10' : 'border-ink-700'}`}>
       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full" style={{ background: g.color }} aria-hidden>{g.icon}</span>
@@ -190,10 +195,10 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
     <div className={`enemy-library${live && withMap ? ' with-map' : ''}`} aria-label="Enemy library" data-testid="enemy-library">
       <nav className="library-families" aria-label="Families">
         <h2>Enemy Library</h2>
-        <input className={`${input} w-full`} type="search" placeholder={`Search ${all.length} creatures…`} aria-label="Search creatures" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className={`${input} w-full`} type="search" placeholder={`Search ${shelf.length} creatures…`} aria-label="Search creatures" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" aria-current={!term && family === 'groups'} onClick={() => { setQ(''); setFamily('groups'); }} data-testid="library-tab-groups">⚔ Groups <small>{groups.length}</small></button>
         <button type="button" aria-current={!term && family === 'own'} onClick={() => { setQ(''); setFamily('own'); }}>✦ This campaign <small>{(state.enemyLibrary ?? []).length}</small></button>
-        {realms.map((r) => <div key={r}><h3>{r}</h3>{FAMILIES.filter((f) => f.realm === r).map((f) => { const n = all.filter((b) => fams.get(b.id) === f.id).length; return n ? <button key={f.id} type="button" aria-current={!term && family === f.id} onClick={() => { setQ(''); setFamily(f.id); setShown(null); setEditing(null); }}>{f.icon} {f.label} <small>{n}</small></button> : null; })}</div>)}
+        {realms.map((r) => <div key={r}><h3>{r}</h3>{FAMILIES.filter((f) => f.realm === r).map((f) => { const n = shelf.filter((b) => fams.get(b.id) === f.id).length; return n ? <button key={f.id} type="button" aria-current={!term && family === f.id} onClick={() => { setQ(''); setFamily(f.id); setShown(null); setEditing(null); }}>{f.icon} {f.label} <small>{n}</small></button> : null; })}</div>)}
         <button type="button" className="btn btn-gold" onClick={() => { setEditing(blank()); if (family === 'groups') setFamily('own'); }}>+ New creature</button>
       </nav>
       {live && withMap && (
@@ -218,7 +223,7 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
         {live && !withMap && <button type="button" className="btn btn-ghost" onClick={() => setWithMap(true)}>🔴 Show the live scene “{live.name}”</button>}
         <ul>
           {list.map((b) => (
-            <li key={b.id}><button type="button" aria-pressed={sel?.id === b.id} onClick={() => choose(b.id)} data-testid="creature-card">
+            <li key={b.id}><button type="button" aria-pressed={!!sel && (sel.id === b.id || (b.id.endsWith('-p') && sel.id.startsWith(b.id.slice(0, -1))))} onClick={() => choose(b.id)} data-testid="creature-card">
               {pics[`lib-${b.id}`] ? <img src={pics[`lib-${b.id}`]} alt="" loading="lazy" /> : <EnemyBadge icon={b.icon} color={b.color} elite={b.elite} size={52} />}
               <b>{displayName(b)}</b><small>CR {b.cr} · {b.size}{own(b.id) ? ' · ✦' : ''}</small>
             </button></li>
@@ -239,12 +244,13 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
                 <p className="text-marble-200">AC {sel.ac} · HP {sel.hp} · {sel.speedFt} ft{sel.flyFt ? ` · fly ${sel.flyFt} ft` : ''}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {live && withMap && !placing && <button type="button" className="btn btn-gold px-2 py-0.5" onClick={() => { setGroupPick(null); setPlacing(true); }}>Place on the map</button>}
-                  <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setEditing(own(sel.id) ? sel : { ...structuredClone(sel), source: 'custom' })}>{own(sel.id) ? 'Edit' : 'Adjust for this campaign'}</button>
-                  <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setEditing({ ...structuredClone(sel), id: `${sel.id}-elite`.slice(0, 40), elite: true, title: 'the Elite', hp: Math.round(sel.hp * 2), source: 'custom' })}>Make an elite</button>
+                  <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setEditing(own(sel.id) ? sel : { ...structuredClone(sel), ...(classedId(sel.id) ? { id: `${sel.id.replace('--', '-')}-${sel.talent?.level ?? 1}`.slice(0, 40) } : {}), source: 'custom' })}>{own(sel.id) ? 'Edit' : 'Adjust for this campaign'}</button>
+                  <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setEditing({ ...structuredClone(sel), id: `${sel.id.replace('--', '-')}-elite`.slice(0, 40), elite: true, title: 'the Elite', hp: Math.round(sel.hp * 2), source: 'custom' })}>Make an elite</button>
                   {own(sel.id) && <button type="button" className="btn btn-ghost px-2 py-0.5 hover:text-blood-400" onClick={() => void run({ type: 'enemyLibraryRemove', id: sel.id })}>{BUILTIN_BESTIARY.some((x) => x.id === sel.id) ? 'Restore the original' : 'Delete'}</button>}
                 </div>
               </div>
             </div>
+            {(classedId(sel.id) || mayHaveClass(sel)) && !own(sel.id) && <ClassPicker id={sel.id} party={partyLevel(state)} onPick={(id) => { setShown(id); setPlacing(true); }} />}
             <div className="library-pages" role="tablist" aria-label="About this creature">{([['stats', 'Stat block'], ['mind', `Personality${sel.personality ? ' ✓' : ''}`], ['look', `Look${sel.look || sel.creature ? ' ✓' : ''}`], ['groups', `Groups${mine.length ? ` · ${mine.length}` : ''}`]] as Array<[Page, string]>).map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={page === id} onClick={() => setPage(id)} data-testid={`creature-${id}`}>{l}</button>)}</div>
             {page === 'stats' && <StatBlockView b={sel} />}
             {page === 'mind' && <PersonalityPanel key={`p-${sel.id}-${JSON.stringify(sel.personality ?? {})}`} block={sel} busy={busy} onSave={savePersonality} />}

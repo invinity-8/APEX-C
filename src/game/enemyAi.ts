@@ -20,6 +20,7 @@ import { sightRules } from '../campaign/hexVision.js';
 import type { NpcArea, NpcAttack, NpcBuff } from './bestiary.js';
 import { distance, hexKey, parseKey, type Axial, type HexKey } from './hex.js';
 import type { Trait } from './morale.js';
+import type { NpcSpellKind } from './npcSpells.js';
 
 export const TACTICS = ['pack', 'brute', 'skirmisher', 'caster', 'ambusher', 'guardian', 'support', 'soldier', 'mindless'] as const;
 export type Tactic = (typeof TACTICS)[number];
@@ -30,7 +31,9 @@ export const TACTIC_LABEL: Record<Tactic, string> = { pack: '🐺 Pack – gang 
 export const MOOD_LABEL: Record<Mood, string> = { aggressive: 'Aggressive', cautious: 'Cautious', curious: 'Curious', cowardly: 'Cowardly', defensive: 'Defensive' };
 
 /** The behaviour a creature has out of the box, from its type, name, traits and attacks. */
-export function defaultProfile(b: { id?: string; name: string; type: string; attacks: NpcAttack[]; areas?: NpcArea[]; buffs?: NpcBuff[]; traits?: Array<{ name: string }>; abilities?: { int: number } }): AiProfile {
+export function defaultProfile(b: { id?: string; name: string; type: string; attacks: NpcAttack[]; areas?: NpcArea[]; buffs?: NpcBuff[]; traits?: Array<{ name: string }>; abilities?: { int: number }; talent?: { cls: string } }): AiProfile {
+  const byClass: Record<string, AiProfile> = { fighter: { tactic: 'soldier', mood: 'aggressive' }, barbarian: { tactic: 'brute', mood: 'aggressive' }, paladin: { tactic: 'guardian', mood: 'aggressive' }, ranger: { tactic: 'skirmisher', mood: 'cautious' }, rogue: { tactic: 'ambusher', mood: 'cautious' }, monk: { tactic: 'ambusher', mood: 'aggressive' }, cleric: { tactic: 'caster', mood: 'defensive' }, druid: { tactic: 'caster', mood: 'cautious' }, bard: { tactic: 'caster', mood: 'cautious' }, sorcerer: { tactic: 'caster', mood: 'aggressive' }, warlock: { tactic: 'caster', mood: 'aggressive' }, wizard: { tactic: 'caster', mood: 'cautious' } };
+  if (b.talent && byClass[b.talent.cls] && (!b.buffs?.length || b.talent.cls === 'bard')) return byClass[b.talent.cls];
   const t = `${b.id ?? ''} ${b.name} ${b.type}`.toLowerCase();
   const has = (re: RegExp) => re.test(t);
   const packTrait = !!b.traits?.some((x) => /pack tactics/i.test(x.name));
@@ -76,9 +79,13 @@ export interface AiFigure {
   down?: boolean;
   /** Hidden from the acting creature (its passive Perception does not reach the Stealth). */
   unseen?: boolean;
+  /** APEX 3.8 – holds a spell with its mind; conditions and effects on it (keys). */
+  focus?: boolean; fx?: string[];
   /** APEX 2.9 – carries a torch or lantern (light-shy animals keep away). */
   light?: boolean;
 }
+/** A spell in the hand of the planner. */
+export interface AiSpell { id: string; name: string; level: number; slot: number; kind: NpcSpellKind; cost: 'action' | 'bonus' | 'reaction'; rangeFt: number; /** average damage or healing of one bolt / one target */ dmg: number; shots: number; shape?: NpcArea['shape']; sizeFt?: number; fromSelf?: boolean; condition?: string; key?: string; conc?: boolean; targets?: number; none?: boolean }
 export interface AiSelf extends AiFigure {
   profile: AiProfile;
   attacks: NpcAttack[];
@@ -105,15 +112,24 @@ export interface AiSelf extends AiFigure {
   rallyable?: number;
   /** APEX 3.4 – a way out of here (the extraction obelisk of a trial): who flees runs there. */
   escape?: { x: number; y: number };
+  /** APEX 3.8 – a class: spells it can cast now (slot chosen, dice known), features left, the save DC and attack bonus. */
+  spells?: AiSpell[];
+  dc?: number; toHit?: number;
+  /** Concentrates on something already; round of the fight; bonus-action spells with a slot rule out others. */
+  concentrating?: boolean; round?: number; slotCast?: boolean;
+  can?: { rage?: boolean; raging?: boolean; reckless?: boolean; surge?: boolean; secondWind?: boolean; layOnHands?: number; flurry?: boolean; hide?: boolean; hidden?: boolean; readied?: boolean };
   /** Broken and cornered, it would lay down its arms. */
   canSurrender?: boolean;
 }
 export type AiStep =
   | { kind: 'move'; x: number; y: number; alt?: number; /** APEX 3.7 – by the stairs to this floor */ storey?: number; why: string }
-  | { kind: 'attack'; target: string; attackIndex: number; why: string }
+  | { kind: 'attack'; target: string; attackIndex: number; viaBonus?: boolean; why: string }
+  | { kind: 'cast'; spell: string; slot: number; targets?: string[]; x?: number; y?: number; why: string }
+  | { kind: 'feature'; feature: 'rage' | 'reckless' | 'surge' | 'secondWind' | 'layOnHands'; target?: string; why: string }
+  | { kind: 'ready'; attackIndex: number; why: string }
   | { kind: 'area'; area: number; x: number; y: number; why: string }
   | { kind: 'buff'; buff: number; why: string }
-  | { kind: 'standard'; act: 'dash' | 'dodge' | 'disengage'; viaBonus?: boolean; why: string }
+  | { kind: 'standard'; act: 'dash' | 'dodge' | 'disengage' | 'hide'; viaBonus?: boolean; why: string }
   | { kind: 'rally'; why: string }
   | { kind: 'surrender'; why: string }
   | { kind: 'escape'; why: string }
@@ -130,7 +146,7 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
   const feet = (a: Axial, aAlt: number, b: Axial, bAlt: number) => Math.max(distance(a, b) * unit, Math.abs(aAlt - bAlt));
   const foes = others.filter((f) => f.side !== me.side && !f.down && !f.unseen);
   const friends = others.filter((f) => f.side === me.side && !f.down);
-  const { tactic, mood } = me.profile;
+  const { tactic, mood } = me.profile, can = me.can ?? {}, book = (me.spells ?? []).filter((s) => (s.cost === 'bonus' ? me.bonusFree : me.actionFree) && !(s.level && me.slotCast) && !(s.conc && me.concentrating));
   if (me.morale === 'surrendered') return { kind: 'end', why: 'has surrendered' };
   const tr = (k: Trait) => me.traits?.[k] ?? 0;
   // a leader steadies its troops first (bonus action)
@@ -154,6 +170,22 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
     if (d <= 20 || me.moveLeft <= 0) return { kind: 'end', why: `watches ${nearest.name}` };
     const spot = approach(nearest, 15, false);
     return spot ? { kind: 'move', ...spot, why: `comes closer to look at ${nearest.name}` } : { kind: 'end', why: `watches ${nearest.name}` };
+  }
+
+  // ---- APEX 3.8: what keeps it and its friends alive comes first
+  if (can.secondWind && me.bonusFree && me.hp <= 0.5) return { kind: 'feature', feature: 'secondWind', why: 'catches its breath' };
+  if (me.morale !== 'broken') {
+    const hurt = [me as AiFigure, ...friends].filter((f) => f.hp <= 0.4 && f.hp > 0).sort((a, b) => a.hp - b.hp);
+    if (hurt.length) {
+      const inRange = (s: AiSpell, f: AiFigure) => f.id === me.id || (dToMe(f) <= Math.max(5, s.rangeFt) && sees(here, me.alt, f));
+      const heals = book.filter((s) => s.kind === 'heal').sort((a, b) => Number(a.cost !== 'bonus') - Number(b.cost !== 'bonus') || a.level - b.level);
+      for (const s of heals) {
+        const who = hurt.filter((f) => inRange(s, f)); if (!who.length || ((s.targets ?? 1) > 2 && who.length < 2) || (s.cost === 'action' && who[0].hp > 0.25)) continue;
+        return { kind: 'cast', spell: s.id, slot: s.slot, targets: who.slice(0, s.targets ?? 1).map((f) => f.id), why: `heals ${who[0].id === me.id ? 'itself' : who[0].name}` };
+      }
+      const touch = (can.layOnHands ?? 0) > 0 && me.actionFree ? hurt.find((f) => f.hp <= 0.3 && (f.id === me.id || dToMe(f) <= 5)) : undefined;
+      if (touch) return { kind: 'feature', feature: 'layOnHands', target: touch.id, why: `lays hands on ${touch.id === me.id ? 'itself' : touch.name}` };
+    }
   }
 
   // ---- morale: run when it is time to run
@@ -203,6 +235,8 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
     if (tr('savagery') >= 7) w += (1 - f.hp) * 0.4;
     if (tr('honor') >= 7) w += f.hp * 0.5 - (1 - f.hp) * 0.4;
     if (fearsLight && f.light) w *= 0.35;
+    // who holds a spell with the mind is worth a blow
+    if (f.focus) w += 0.4;
     if (tactic === 'pack' || tactic === 'soldier') w += 0.35 * friends.filter((a) => feet(pos(a), a.alt, fp, f.alt) <= 5).length;
     if (tactic === 'ambusher') w += (1 - f.hp) * 0.6 + (foes.some((o) => o !== f && feet(pos(o), o.alt, fp, f.alt) <= 10) ? 0 : 0.5);
     if (tactic === 'soldier') w += (1 - f.hp) * 0.4;
@@ -225,6 +259,15 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
     const v = strike(a, here, me.alt, f, adjacentFoes.length > 0);
     if (v > 0 && (!bestNow || v > bestNow.v)) bestNow = { v, target: f, index: i };
   }
+
+  // ---- APEX 3.8: spells and features of its class
+  const magic = me.spells?.length ? pickSpell() : null;
+  if (magic) return magic;
+  const closeBy = bestNow && me.attacks[bestNow.index].kind === 'melee';
+  if (can.rage && !can.raging && me.bonusFree && dToMe(nearest) <= Math.max(10, me.moveLeft + 5)) return { kind: 'feature', feature: 'rage', why: 'flies into a rage' };
+  if (can.reckless && closeBy && canAttack && me.hp > 0.35 && me.actionFree) return { kind: 'feature', feature: 'reckless', why: 'throws caution to the wind' };
+  if (can.surge && !me.actionFree && !canAttack && foes.some((f) => me.attacks.some((a) => strike(a, here, me.alt, f, adjacentFoes.length > 0) > 0))) return { kind: 'feature', feature: 'surge', why: 'strikes again without a pause' };
+  if (can.flurry && !me.actionFree && !canAttack && me.bonusFree && adjacentFoes.length) { const f = adjacentFoes.reduce((a, b) => (weight(a) >= weight(b) ? a : b)), i = me.attacks.findIndex((a) => a.kind === 'melee'); if (i >= 0) return { kind: 'attack', target: f.id, attackIndex: i, viaBonus: true, why: `Flurry of Blows → ${f.name}` }; }
 
   // ---- area abilities: on a group, or when they beat a round of attacks
   if (me.actionFree && canAttack) {
@@ -280,6 +323,12 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
 
   // ---- nothing to hit this turn
   if (canAttack) {
+    // APEX 3.8 – the disciplined ready an attack for whoever comes into reach instead of standing about
+    const waits = me.actionFree && !can.readied && me.morale !== 'shaken' && (me.round ?? 0) > 0;
+    if (waits && (mood === 'defensive' || tactic === 'guardian' || (me.moveLeft <= 0 && (tactic === 'soldier' || tactic === 'skirmisher' || tactic === 'caster' || tactic === 'ambusher')))) {
+      const far = me.attacks.findIndex((a) => a.kind !== 'melee'), i = far >= 0 && (tactic === 'skirmisher' || tactic === 'caster') ? far : me.attacks.findIndex((a) => a.kind === 'melee');
+      if (i >= 0 && (me.can || tactic === 'guardian' || tactic === 'soldier') && dToMe(nearest) <= (me.attacks[i].kind === 'melee' ? 45 : 200)) return { kind: 'ready', attackIndex: i, why: `waits with ${me.attacks[i].name}` };
+    }
     if (mood === 'defensive' || tactic === 'guardian') return me.actionFree ? { kind: 'standard', act: 'dodge', why: 'holds its ground' } : { kind: 'end', why: 'holds its ground' };
     if (me.moveLeft > 0) {
       const ranged = me.attacks.find((a) => a.kind !== 'melee');
@@ -291,6 +340,15 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
     return { kind: 'end', why: 'cannot reach anyone' };
   }
 
+  // ---- APEX 3.8: strike, slip away, vanish – and strike out of hiding next time
+  if (can.hide && me.bonusFree && !can.hidden && !adjacentFoes.length && mood !== 'defensive') {
+    const watched = (h: Axial) => foes.some((f) => sees(h, me.alt, f));
+    if (!watched(here)) return { kind: 'standard', act: 'hide', viaBonus: true, why: 'melts into the shadows' };
+    if (me.moveLeft >= 5) {
+      const near = [...reach].filter(([k, r]) => r.cost > 0 && standable(k)).sort((a, b) => a[1].cost - b[1].cost).slice(0, 70);
+      for (const [k] of near) { const h = parseKey(k); if (foes.every((f) => feet(h, me.alt, pos(f), f.alt) > 5) && !watched(h)) return { kind: 'move', ...hexCentre(map, h), why: 'slips behind cover' }; }
+    }
+  }
   // ---- after the attacks: shooters and the wary step back when nobody holds them
   if ((tactic === 'skirmisher' || tactic === 'caster' || (tactic === 'ambusher' && mood === 'cautious')) && me.moveLeft > 0 && dToMe(nearest) <= 15) {
     if (adjacentFoes.length && me.nimble && me.bonusFree) return { kind: 'standard', act: 'disengage', viaBonus: true, why: 'slips away' };
@@ -298,6 +356,78 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
   }
   return { kind: 'end', why: 'done' };
 
+  /** The spell worth casting now, or none: areas wait for a crowd, great slots for a great moment. */
+  function pickSpell(): AiStep | null {
+    const dist = (f: AiFigure) => dToMe(f), clear = (f: AiFigure) => sees(here, me.alt, f), hitChance = Math.max(0.35, Math.min(0.9, 0.35 + (me.toHit ?? 5) * 0.045)), failChance = Math.max(0.35, Math.min(0.75, 0.25 + ((me.dc ?? 13) - 10) * 0.05));
+    const desperate = me.hp <= 0.45, late = (me.round ?? 1) >= 4, alive = foes.length, pressed = adjacentFoes.length > 0;
+    // out of a melee: a caster steps through the mist
+    const step = book.find((s) => s.kind === 'step');
+    if (step && pressed && tactic === 'caster') {
+      const spots = [...hexesNear(here, Math.floor(step.rangeFt / unit))].filter((h) => standable(hexKey(h))).map((h) => ({ h, d: Math.min(...foes.map((f) => feet(h, 0, pos(f), f.alt))) })).filter((x) => x.d >= 15).sort((a, b) => b.d - a.d)[0];
+      if (spots) return { kind: 'cast', spell: step.id, slot: step.slot, ...hexCentre(map, spots.h), why: 'steps out of the melee' };
+    }
+    // marks and wards with the bonus action, before the blows
+    const reachable = foes.filter((f) => dist(f) <= 90 && clear(f)).sort((a, b) => weight(b) - weight(a));
+    for (const s of book) {
+      if (s.cost !== 'bonus' || s.kind !== 'buff') continue;
+      if (s.key === 'hunters-mark' || s.key === 'hex') { const f = bestNow?.target ?? reachable[0]; if (f && canAttack) return { kind: 'cast', spell: s.id, slot: s.slot, targets: [f.id], why: `marks ${f.name}` }; }
+      else if (dToMe(nearest) <= 60) return { kind: 'cast', spell: s.id, slot: s.slot, targets: [me.id], why: s.name };
+    }
+    const options: Array<{ v: number; step: AiStep }> = [], cost = (s: AiSpell) => 1 - 0.05 * s.slot;
+    for (const s of book) {
+      if (s.kind === 'heal' || s.kind === 'step' || (s.cost === 'bonus' && s.kind !== 'bolt')) continue;
+      if (s.kind === 'area') {
+        const a = bestAim(s); if (!a) continue;
+        const each = s.dmg ? s.dmg * (failChance + (s.none ? 0 : (1 - failChance) / 2)) : 0, bind = s.condition || s.key ? failChance * (s.condition === 'incapacitated' ? 14 : s.condition === 'restrained' || s.condition === 'frightened' ? 9 : 5) : 0;
+        let v = (each + bind) * (a.n - a.own * 1.5);
+        // patience: one lone foe is not worth a Fireball while the others still stand apart – they will bunch up around its friends
+        if (a.n === 1 && alive > 1 && s.level >= 2 && !desperate && !late) v *= 0.4; else if (a.n === 1 && s.level >= 3 && !desperate) v *= 0.7;
+        options.push({ v: v * cost(s), step: { kind: 'cast', spell: s.id, slot: s.slot, x: a.x, y: a.y, why: `${s.name} on ${a.n}` } });
+      } else if (s.kind === 'bolt' || s.kind === 'missiles' || s.kind === 'curse') {
+        for (const f of foes) {
+          if (dist(f) > Math.max(5, s.rangeFt) || !clear(f)) continue;
+          const chance = s.kind === 'missiles' ? 1 : s.kind === 'curse' ? failChance + (s.none ? 0 : (1 - failChance) / 2) : hitChance * (pressed && s.rangeFt > 5 ? 0.6 : 1), has = s.condition && f.fx?.includes(s.condition);
+          let v = s.dmg * s.shots * chance * (0.8 + weight(f) * 0.2);
+          // binding one of them pays when friends can make use of it
+          if (s.condition === 'paralyzed') v += has ? -99 : failChance * (12 + 5 * friends.filter((a) => feet(pos(a), a.alt, pos(f), f.alt) <= 35).length) * (0.5 + f.hp / 2); else if (s.condition) v += has ? -99 : 4 * failChance;
+          if (s.key && !s.dmg) v += f.fx?.includes(s.key) ? -99 : 5;
+          if (f.focus && s.kind === 'missiles') v *= 1.25;
+          const many = s.targets ?? 1, others2 = many > 1 ? foes.filter((o) => o !== f && dist(o) <= s.rangeFt && clear(o)).slice(0, many - 1) : [];
+          options.push({ v: (v + others2.length * 4) * cost(s), step: { kind: 'cast', spell: s.id, slot: s.slot, targets: [f.id, ...others2.map((o) => o.id)], why: `${s.name} → ${f.name}` } });
+        }
+      } else if (s.kind === 'buff') {
+        const inR = friends.filter((f) => dist(f) <= Math.max(5, s.rangeFt) && !f.fx?.includes(s.key ?? '') && clear(f)); if (me.fx?.includes(s.key ?? '')) continue;
+        const war = dToMe(nearest) <= 70, early = (me.round ?? 1) <= 2;
+        if (s.key === 'bless') { const on = [...inR, me as AiFigure].slice(0, 3); if (war && on.length >= 2) options.push({ v: (early ? 5 : 2.5) * on.length, step: { kind: 'cast', spell: s.id, slot: s.slot, targets: on.map((f) => f.id), why: `blesses ${on.length} of its side` } }); }
+        else if (s.key === 'haste') { const f = inR.sort((a, b) => b.hp - a.hp)[0]; if (f && war) options.push({ v: early ? 17 : 8, step: { kind: 'cast', spell: s.id, slot: s.slot, targets: [f.id], why: `hastens ${f.name}` } }); }
+        else if (war && dToMe(nearest) <= 40) options.push({ v: pressed ? 13 : 8, step: { kind: 'cast', spell: s.id, slot: s.slot, targets: [me.id], why: s.name } });
+      }
+    }
+    const best = options.sort((a, b) => b.v - a.v)[0]; if (!best || best.v <= 0) return null;
+    const bonus = book.find((s) => best.step.kind === 'cast' && s.id === best.step.spell)?.cost === 'bonus';
+    // weapons first when they are the better choice (a paladin's hammer against its little spells)
+    if (!bonus && bestNow && best.v < bestNow.v * hitChance * Math.max(1, me.attacksLeft)) { const b2 = options.find((o) => book.find((s) => o.step.kind === 'cast' && s.id === o.step.spell)?.cost === 'bonus'); return b2?.step ?? null; }
+    // a fighter closes in rather than throwing a trifle from afar
+    if (!bonus && !bestNow && meleeMinded && best.v < 6 && me.moveLeft > 0) return null;
+    return best.step;
+  }
+  function* hexesNear(c: Axial, n: number): Generator<Axial> { for (let dq = -n; dq <= n; dq++) for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) yield { q: c.q + dq, r: c.r + dr }; }
+  /** Where an area catches the most foes and the fewest friends. */
+  function bestAim(s: AiSpell): { x: number; y: number; n: number; own: number } | null {
+    const range = s.fromSelf ? 0 : s.rangeFt, r = Math.max(1, Math.round((s.sizeFt ?? 5) / unit / (s.shape === 'cube' ? 2 : 1)));
+    const score = (at: { x: number; y: number }) => { const hs = new Set(areaHexes(map, me, at, { shape: s.shape!, sizeFt: s.sizeFt!, ...(s.fromSelf && s.shape === 'sphere' ? { fromSelf: true } : {}) } as Parameters<typeof areaHexes>[3])), on = (f: AiFigure) => hs.has(hexKey(pos(f))) && Math.abs(f.alt - (s.fromSelf ? me.alt : 0)) <= (s.sizeFt ?? 5); return { n: foes.filter(on).length, own: s.id === 'spirit-guardians' ? 0 : friends.filter(on).length + (!s.fromSelf && hs.has(hexKey(here)) ? 2 : 0) }; };
+    if (s.fromSelf && s.shape === 'sphere') { const c = hexCentre(map, here), x = score(c); return x.n ? { ...c, ...x } : null; }
+    let spots: Axial[] = foes.map(pos);
+    if (!s.fromSelf) {
+      // rough count by distance first, the exact shape only for the best few
+      const seen = new Map<HexKey, { h: Axial; v: number }>();
+      for (const f of foes) for (const h of hexesNear(pos(f), Math.min(4, r))) { const k = hexKey(h); if (seen.has(k) || distance(h, here) * unit > range || !look(k)) continue; seen.set(k, { h, v: foes.filter((o) => distance(pos(o), h) <= r).length - 1.5 * friends.filter((o) => distance(pos(o), h) <= r).length - (distance(here, h) <= r ? 3 : 0) }); }
+      spots = [...seen.values()].sort((a, b) => b.v - a.v).slice(0, 6).filter((x) => x.v > 0 && rules.line(here, x.h, { a: me.alt / 5 + 1, b: 1 })).map((x) => x.h);
+    }
+    let best: { x: number; y: number; n: number; own: number } | null = null;
+    for (const h of spots) { const c = hexCentre(map, h), x = score(c); if (x.n && (!best || x.n - 1.5 * x.own > best.n - 1.5 * best.own)) best = { ...c, ...x }; }
+    return best;
+  }
   /** A free hex within `within` feet of the target on the cheapest path – as far along it as the movement goes. */
   function approach(target: AiFigure, within: number, partial: boolean): { x: number; y: number; alt?: number } | null {
     const tp = pos(target);

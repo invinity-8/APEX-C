@@ -61,5 +61,12 @@ export async function attackExtras(ctx: CtxLike, map: SceneMap, attacker: Side, 
       dice.push({ dice: smiteDice(smite, /undead|fiend/i.test(type)), label: 'Divine Smite (radiant)' });
     }
   }
+  // APEX 3.8 – enemies with a class: Sneak Attack and Divine Smite by the same rules
+  const npc = attacker.kind === 'npc' ? enemiesOf(state, sceneId).find((x) => x.id === attacker.id) : undefined, t = npc?.talent, enc = activeEncounter(state, sceneId);
+  if (npc && t?.sneak && mods.mode !== 'dis' && !budgetOf(enc, me).sneak) {
+    const tf = figures.find((f) => (target.kind === 'pc' ? f.kind === 'pc' && f.id === target.tokenId : f.kind === 'npc' && f.id === target.id)), mine = figures.find((f) => f.kind === 'npc' && f.id === npc.id);
+    if (mods.mode === 'adv' || (tf && figures.some((f) => f !== mine && f.side === mine?.side && !f.down && distance(hexAt(map, f), hexAt(map, tf)) <= 1))) { dice.push({ dice: `${t.sneak}d6`, label: 'Sneak Attack' }); steps.push((st) => { if (activeEncounter(st, sceneId)) spend(st.sceneEncounters![sceneId], me, { sneak: true }); }); }
+  }
+  if (npc && t?.smite && melee) { const slot = t.slots.findIndex((n, i) => n > (npc.spent?.[`slot${i + 1}`] ?? 0)) + 1, serial = (enc?.turnSerial ?? 0) + 1; if (slot && npc.spent?.smiteSerial !== serial) { dice.push({ dice: smiteDice(slot, false), label: 'Divine Smite (radiant)' }); steps.push((st) => { const x = enemiesOf(st, sceneId).find((y) => y.id === npc.id); if (x) x.spent = { ...(x.spent ?? {}), [`slot${slot}`]: (x.spent?.[`slot${slot}`] ?? 0) + 1, smiteSerial: serial }; }); } }
   return { dice, flat, after: (st) => steps.forEach((f) => f(st)), ...(smite ? { smiteSlot: smite } : {}) };
 }

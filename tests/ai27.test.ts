@@ -69,7 +69,7 @@ describe('planner', () => {
     expect(hunt).toMatchObject({ kind: 'attack', target: 'pc-b' });
   });
   it('areas on a group, war cries first, the cowardly run, the curious watch', () => {
-    const mage = planAiStep(map, self('mage', 0, 0), [pc('a', 6, 0), pc('b', 7, 0), pc('c', 6, 1)]);
+    const mage = planAiStep(map, self('mage', 0, 0, { areas: [{ name: 'Fireball', shape: 'sphere', sizeFt: 20, rangeFt: 150, save: 'dex', dc: 14, damage: '8d6', damageType: 'fire', uses: 1, index: 0, left: 1 }] }), [pc('a', 6, 0), pc('b', 7, 0), pc('c', 6, 1)]);
     expect(mage).toMatchObject({ kind: 'area' });
     const cry = planAiStep(map, self('orc-bloodcaller', 0, 0), [pc('a', 8, 0), friend('o1', 1, 0), friend('o2', 0, 1)]);
     expect(cry).toMatchObject({ kind: 'buff' });

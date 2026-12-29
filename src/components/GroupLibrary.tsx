@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import type { Command } from '../game/commands';
 import type { DispatchResult } from '../state/gameApi';
-import type { StatBlock } from '../game/bestiary';
+import { findBlock, type StatBlock } from '../game/bestiary';
 import { allGroups, groupSize, groupXp, type EnemyGroup } from '../game/groups';
 
 const input = 'rounded border border-ink-600 bg-ink-900 px-1.5 py-1 text-xs text-marble-50 focus:border-gold-400 focus:outline-none';
@@ -17,7 +17,8 @@ export function GroupLibrary({ custom, blocks, run, busy, only, onDone, onAgain 
   const [editing, setEditing] = useState<EnemyGroup | null>(only ?? null);
   const [given, setGiven] = useState(only); if (only && only !== given) { setGiven(only); setEditing(only); }
   const sel = groups.find((g) => g.id === shown);
-  const name = (id: string) => blocks.find((b) => b.id === id)?.name ?? id;
+  const RANK: Record<string, string> = { l: ', leader', b: ', boss' };
+  const name = (id: string) => findBlock(blocks, id)?.name ?? id;
   const save = async (g: EnemyGroup) => { if ((await run({ type: 'enemyGroupSave', group: g })).ok) { setEditing(null); setShown(g.id); onDone?.(); } };
   const own = (id: string) => custom.some((g) => g.id === id);
   return (
@@ -48,7 +49,7 @@ export function GroupLibrary({ custom, blocks, run, busy, only, onDone, onAgain 
                 <input type="number" min={1} max={12} className={`${input} w-14`} aria-label="Count" value={m.count} onChange={(e) => setEditing({ ...editing, members: editing.members.map((x, j) => (j === i ? { ...x, count: Math.max(1, Math.min(12, Number(e.target.value) || 1)) } : x)) })} />
                 <span>×</span>
                 <select className={`${input} flex-1`} aria-label="Creature" value={m.templateId} onChange={(e) => setEditing({ ...editing, members: editing.members.map((x, j) => (j === i ? { ...x, templateId: e.target.value } : x)) })}>
-                  {blocks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.title ? ` ${b.title}` : ''} (CR {b.cr})</option>)}
+                  {blocks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.title ? ` ${b.title}` : ''}{RANK[/--[a-z]+-([lb])$/.exec(b.id)?.[1] ?? ''] ?? ''} (CR {b.cr})</option>)}
                 </select>
                 <button type="button" className="btn btn-ghost px-1.5 py-0.5" disabled={editing.members.length <= 1} onClick={() => setEditing({ ...editing, members: editing.members.filter((_, j) => j !== i) })} aria-label="Remove">✕</button>
               </div>

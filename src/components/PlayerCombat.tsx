@@ -311,6 +311,13 @@ export function PlayerCombat(given: Props) {
           <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Take the hit</button>
         </div>
       ))}
+      {reactions.filter((r) => r.kind === 'counter').map((r) => (
+        <div key={r.id} role="alertdialog" aria-label="Counterspell" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-arcane-400/80 px-2 py-1.5 text-arcane-200" data-testid="counter-prompt">
+          <span className="flex-1">🚫 <b>{r.target.name}</b> is casting <b>{r.what}</b>. Break it with <b>Counterspell</b> (reaction and a slot of level 3 or higher)?</span>
+          <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>Counter it</button>
+          <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Let it happen</button>
+        </div>
+      ))}
       {reactions.filter((r) => r.kind === 'ready').map((r) => (
         <div key={r.id} role="alertdialog" aria-label="Readied action" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-gold-100" data-testid="ready-prompt">
           {r.to ? <span className="flex-1">⏳ Waiting for the GM to confirm your readied move …</span> : <>

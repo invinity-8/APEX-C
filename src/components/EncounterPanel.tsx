@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import { api } from '../online/api';
-import { BUILTIN_BESTIARY, type StatBlock } from '../game/bestiary';
+import { bestiary, type StatBlock } from '../game/bestiary';
 import { crXp, rate, SITUATIONS, THEMES, type Difficulty, type EncounterEntry, type EncounterPlan, type Situation } from '../game/encounters';
 
 /**
@@ -52,7 +52,7 @@ export function EncounterPanel({ sceneId, partySizeDefault, library, busy, onPla
   const [entries, setEntries] = useState<EncounterEntry[]>([]);
   const [add, setAdd] = useState('');
   const [error, setError] = useState('');
-  const blocks = [...BUILTIN_BESTIARY, ...library];
+  const blocks = bestiary({ enemyLibrary: library.filter((b) => b.source === 'custom'), party: { level } });
   const roll = async (s = seed) => {
     setError('');
     try {

@@ -12,7 +12,8 @@
 import type { FigureLook } from './figure.js';
 import { countedName, describeLook } from './individual.js';
 import type { GameState } from './types.js';
-import { BUILTIN_BESTIARY, displayName, initBonus, statBlock, type AbilityKey, type NpcArea, type NpcAttack, type StatBlock } from './bestiary.js';
+import { BUILTIN_BESTIARY, displayName, initBonus, statBlock, type AbilityKey, type NpcArea, type NpcAttack, type StatBlock, partyLevel } from './bestiary.js';
+import { concreteId } from './npcClasses.js';
 import { activeEncounter } from './sceneTurns.js';
 import { orderParticipants } from './sceneOperations.js';
 
@@ -43,6 +44,9 @@ export interface SceneEnemy {
   saves?: Partial<Record<AbilityKey, number>>;
   areas?: NpcArea[];
   buffs?: import('./bestiary.js').NpcBuff[];
+  /** APEX 3.8 – class and level (npcClasses.ts), and what it has spent of it in this fight (slot1 …, surge, rage …). */
+  talent?: import('./npcClasses.js').NpcTalent;
+  spent?: Record<string, number>;
   /** Area ability name → uses spent this encounter. */
   areaUsed?: Record<string, number>;
   elite?: boolean;
@@ -128,6 +132,8 @@ export type FoeStrength = keyof typeof FOE_STRENGTH;
 const toughOf = (s: Pick<GameState, 'foeStrength'>, side: 'enemy' | 'ally') => FOE_STRENGTH[side === 'ally' ? 'normal' : s.foeStrength ?? 'hardy'];
 
 export function addEnemy(prev: GameState, sceneId: string, id: string, templateId: string, at: { x: number; y: number }, name: string | undefined, roll: number | null, side: 'enemy' | 'ally' = 'enemy', /** APEX 2.9 – the land's colour (coats that blend in) */ tone?: string): Result {
+  // APEX 3.8 – “follows the party” becomes the level of this moment: it stays what it was when it stepped onto the map
+  templateId = concreteId(templateId, partyLevel(prev));
   const b = statBlock(prev, templateId);
   if (!b) return { ok: false, error: 'Unknown enemy.' };
   if (enemiesOf(prev, sceneId).length >= 60) return { ok: false, error: 'Too many enemies on this map.' };
@@ -136,7 +142,7 @@ export function addEnemy(prev: GameState, sceneId: string, id: string, templateI
   const own = countedName(b.elite ? displayName(b) : b.name, enemiesOf(prev, sceneId).map((e) => e.name)), looks = describeLook(b, id, { ...(tone ? { tone } : {}), colour: side === 'ally' ? '#3f7fbf' : b.color, ...(b.sex && b.sex !== 'mixed' ? { sex: b.sex } : {}) });
   const enemy: SceneEnemy = {
     id, templateId, name: (name?.trim() || own.name).slice(0, 60), seed: id, ...(looks ? { looks } : {}), x: at.x, y: at.y, hp, maxHp: hp, ac: b.ac, speedFt: b.speedFt, ...(b.flyFt ? { flyFt: b.flyFt } : {}), ...(b.climbFt ? { climbFt: b.climbFt } : {}), init: t.init, attack: t.attack,
-    attacks: structuredClone(b.attacks).map((a) => ({ ...a, bonus: a.bonus + tough.toHit })), multiattack: b.multiattack, abilities: { ...b.abilities }, ...(b.saves ? { saves: { ...b.saves } } : {}), ...(b.areas ? { areas: structuredClone(b.areas) } : {}), ...(b.buffs ? { buffs: structuredClone(b.buffs) } : {}), ...(b.elite ? { elite: true } : {}),
+    attacks: structuredClone(b.attacks).map((a) => ({ ...a, bonus: a.bonus + tough.toHit })), multiattack: b.multiattack, abilities: { ...b.abilities }, ...(b.saves ? { saves: { ...b.saves } } : {}), ...(b.areas ? { areas: structuredClone(b.areas) } : {}), ...(b.buffs ? { buffs: structuredClone(b.buffs) } : {}), ...(b.elite ? { elite: true } : {}), ...(b.talent ? { talent: structuredClone(b.talent) } : {}),
     color: side === 'ally' ? '#3f7fbf' : b.color, icon: b.icon, darkvisionFt: b.darkvisionFt, ...(side === 'ally' ? { side } : {}),
   };
   const state = structuredClone(prev);

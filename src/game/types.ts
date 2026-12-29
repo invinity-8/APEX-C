@@ -473,6 +473,8 @@ export interface GameState {
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;
+  /** APEX 3.8 – the party's level as the GM set it (enemies with a class follow it; levelling up is allowed up to it). */
+  party?: { level: number };
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */
   sceneUpper?: Record<string, string[]>;
   /** APEX 1.9 – altitude above the ground per scene and creature (flying). */
@@ -488,6 +490,8 @@ export interface GameState {
   /** APEX 1.3: concentration per scene and participant id. */
   sceneConcentration?: Record<string, Record<string, import('./combatEffects.js').Concentration>>;
   /** APEX 1.3: attacks waiting for a defensive reaction (Shield) per scene. */
+  /** APEX 3.8 – enemy spells that wait for a Counterspell. */
+  scenePendingCasts?: Record<string, import('../server/npcCast.js').PendingCast[]>;
   scenePendingHits?: Record<string, import('./sceneActions.js').PendingHit[]>;
   /** APEX 1.3: readied actions per scene and participant id. */
   sceneReadied?: Record<string, Record<string, import('./sceneActions.js').ReadiedAction>>;

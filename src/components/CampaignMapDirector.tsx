@@ -21,7 +21,7 @@ import { altFor, approachHex, dashOptions, moveMenu, pcInteraction, type SpellTa
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import { VisionChip } from './VisionChip';
-import { NpcBar } from './NpcBar';
+import { NpcBar, aimedSpell } from './NpcBar';
 import { EncounterPanel, SpawnMarkers } from './EncounterPanel';
 import { RandomEncounterWizard } from './RandomEncounterWizard';
 import { sceneTone } from '../game/individual';
@@ -64,7 +64,7 @@ import { GmLootRolls } from './LootRolls';
 import { SceneLiveControls } from './SceneLiveControls';
 import { WorldTravel } from './WorldTravel';
 import { FOE_STRENGTH, npcAttacks, type FoeStrength } from '../game/sceneCombat';
-import { bestiary } from '../game/bestiary';
+import { bestiary, findBlock } from '../game/bestiary';
 import { TimeDial } from './TimeDial';
 
 /** Kept for existing callers/tests: a short location label relative to a focused scene. */
@@ -868,7 +868,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const initiativeFigures: SceneFigure[] = gmEnemies.map((e) => {
     const seen = snapshot?.figures?.find((f) => f.kind === 'enemy' && f.id === e.id);
     if (seen) return seen;
-    const block = enemyLibrary.find((b) => b.id === e.templateId);
+    const block = findBlock(enemyLibrary, e.templateId);
     const t = `${block?.type ?? ''} ${block?.name ?? e.name}`;
     const build = /undead/i.test(t) ? 'undead' : e.flyFt ? 'flyer' : /spider|insect|vermin/i.test(t) ? 'spider' : /beast|monstrosity/i.test(t) ? 'beast' : 'humanoid';
     return { id: e.id, kind: 'enemy', name: e.name, color: e.color, icon: e.icon, x: e.x, y: e.y, condition: 'healthy', ...(e.elite ? { elite: true } : {}), ...(block ? { size: block.size, build, ...(e.look ?? block.look ? { look: e.look ?? block.look } : { breed: `${block.name} ${block.type}`.slice(0, 60), ...(block.creature ? { creature: block.creature } : {}) }) } : {}), ...((e.sex ?? block?.sex) ? { sex: e.sex ?? block?.sex } : {}), ...(e.seed ? { seed: e.seed } : {}) } as SceneFigure;
@@ -935,7 +935,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     const left = npc && gmEncounter ? Math.max(0, speedWith((fig.effects ?? []).map((x) => ({ mods: x.mods ?? {} })), npc.speedFt) * (b.dash ? 2 : 1) - (b.moved ?? 0)) : null;
     const attack = npc ? npcAttacks(npc)[npcAttack] : undefined;
     const range = attack ? (attack.kind === 'melee' ? attack.reachFt : attack.rangeFt ?? attack.reachFt) : null;
-    const area = npc && areaMode !== null ? npc.areas?.[areaMode] : undefined;
+    const area = npc && areaMode !== null ? (() => { const s = aimedSpell(npc, areaMode); return s ? { name: s.name, shape: s.shape ?? 'sphere', sizeFt: s.sizeFt ?? 5, rangeFt: s.fromSelf ? 0 : s.rangeFt, fromSelf: s.fromSelf } : npc.areas?.[areaMode]; })() : undefined;
     // APEX 2.5 – the same pointer hints, path colours and Dash choice as for characters
     const baseSpeed = npc ? speedWith((fig.effects ?? []).map((x) => ({ mods: x.mods ?? {} })), npc.speedFt) : 0;
     const npcDash = npc && gmEncounter && active && !b.dash && !b.action ? { action: true, bonus: false, speedFt: baseSpeed } : null;
@@ -987,7 +987,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       focus: gmEncounter && active ? { key: `${turnKey}:${actor}`, x: fig.x, y: fig.y } : null,
       onHexContext: (_k, p) => {
         if (!active) return setNotice(`It is not ${fig.name}'s turn – only the creature whose turn it is acts.`);
-        if (area && npc && areaMode !== null) { setAreaMode(null); return sceneTurn({ action: 'npcArea', id: npc.id, area: areaMode, point: p }); }
+        if (area && npc && areaMode !== null) { setAreaMode(null); const s = aimedSpell(npc, areaMode); return sceneTurn(s ? { action: 'npcCast', id: npc.id, spell: s.id, point: p } : { action: 'npcArea', id: npc.id, area: areaMode, point: p }); }
         battleMove(p.x, p.y, (p as { alt?: number }).alt);
       },
       onTokenContext: (id) => {

@@ -174,7 +174,8 @@ export function takeStandardAction(prev: GameState, sceneId: string, actor: stri
 export interface ReactionOffer {
   id: string;
   /** opportunity attack, Shield against a hit (pending hit id in `hitId`), or a readied action whose trigger happened. */
-  kind: 'opportunity' | 'shield' | 'ready';
+  /** APEX 3.8 – `counter`: an enemy casts, Counterspell could break it (pending cast in `hitId`). */
+  kind: 'opportunity' | 'shield' | 'ready' | 'counter';
   /** Readied action: what would be done. */
   what?: string;
   trigger?: string;

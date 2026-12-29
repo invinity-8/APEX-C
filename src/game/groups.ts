@@ -13,7 +13,7 @@ import type { SceneMap } from '../campaign/maps.js';
 import { decodeTiles, hexAt, hexCentre } from '../campaign/hexScene.js';
 import { ORIGIN, distance, hexKey, hexesInRange, type Axial, type HexKey } from './hex.js';
 import { crXp } from './encounters.js';
-import type { StatBlock } from './bestiary.js';
+import { findBlock, type StatBlock } from './bestiary.js';
 
 export interface EnemyGroup {
   id: string;
@@ -29,16 +29,16 @@ export interface EnemyGroup {
 
 const g = (id: string, name: string, icon: string, color: string, members: Array<[string, number]>, note: string): EnemyGroup => ({ id, name, icon, color, members: members.map(([templateId, count]) => ({ templateId, count })), note, source: 'APEX' });
 export const BUILTIN_GROUPS: EnemyGroup[] = [
-  g('g-cult-cell', 'Cultist cell', '🕯', '#5a1515', [['thug', 1], ['cultist', 3]], 'A thug guards three cultists. They fight to the last for their leader.'),
-  g('g-cult-ritual', 'Cult ritual', '⛧', '#3a0d0d', [['cultist', 5], ['giant-bat', 2]], 'Cultists around a ritual site; summoned bats circle above.'),
-  g('g-bandit-gang', 'Bandit gang', '🗡', '#6b4a2b', [['thug', 1], ['bandit', 3], ['archer', 1]], 'The boss and his crew; the archer keeps her distance.'),
-  g('g-bandit-ambush', 'Bandit ambush', '🏹', '#5c7a2a', [['archer', 2], ['bandit', 2]], 'Archers in cover, two blades to hold the road.'),
+  g('g-cult-cell', 'Cultist cell', '🕯', '#5a1515', [['cultist--cleric-p', 1], ['thug', 1], ['cultist', 3]], 'A cult priest mends and curses behind a thug and three cultists.'),
+  g('g-cult-ritual', 'Cult ritual', '⛧', '#3a0d0d', [['cultist--warlock-l', 1], ['cultist', 5], ['giant-bat', 2]], 'A warlock leads the chant; break the concentration and the circle falls apart.'),
+  g('g-bandit-gang', 'Bandit gang', '🗡', '#6b4a2b', [['bandit--rogue-l', 1], ['bandit', 3], ['archer', 1]], 'The boss strikes from hiding; the archer keeps her distance.'),
+  g('g-bandit-ambush', 'Bandit ambush', '🏹', '#5c7a2a', [['bandit--ranger-p', 1], ['archer', 1], ['bandit', 2]], 'Archers in cover, two blades to hold the road.'),
   g('g-highwaymen', 'Highwaymen', '💰', '#8a6a3a', [['bandit', 3]], 'Three robbers who would rather take the purse than fight.'),
   g('g-thugs', 'Enforcers', '👊', '#3a2a1a', [['thug', 3]], 'Hired muscle from the city.'),
-  g('g-orc-warband', 'Orc war band', '🪓', '#4f6b3a', [['orc-bloodcaller', 1], ['orc', 3], ['wolf', 1]], 'The Bloodcaller drives the orcs forward with war cries.'),
-  g('g-orc-scouts', 'Orc scouts', '🐺', '#6f8f4e', [['orc', 2], ['wolf', 2]], 'Fast raiders with their wolves.'),
-  g('g-goblin-raid', 'Goblin raiders', '👺', '#9fb37a', [['goblin', 4], ['wolf', 1]], 'They hit, hide and run.'),
-  g('g-goblin-boss', 'Goblins and their ogre', '👹', '#b9a06a', [['ogre', 1], ['goblin', 3]], 'The goblins hide behind the ogre.'),
+  g('g-orc-warband', 'Orc war band', '🪓', '#4f6b3a', [['orc-bloodcaller', 1], ['orc--barbarian-p', 1], ['orc', 3]], 'The Bloodcaller drives them on; the berserker rages in front.'),
+  g('g-orc-scouts', 'Orc scouts', '🐺', '#6f8f4e', [['orc--ranger-p', 1], ['orc', 1], ['wolf', 2]], 'Fast raiders with their wolves.'),
+  g('g-goblin-raid', 'Goblin raiders', '👺', '#9fb37a', [['goblin--ranger-p', 1], ['goblin', 4], ['wolf', 1]], 'A ranger marks the prey, the others hit, hide and run.'),
+  g('g-goblin-boss', 'Goblins and their ogre', '👹', '#b9a06a', [['ogre', 1], ['goblin--druid-p', 1], ['goblin', 3]], 'The shaman keeps the ogre on its feet; the goblins hide behind it.'),
   g('g-restless-dead', 'Restless dead', '💀', '#c9c1b0', [['zombie', 2], ['skeleton', 3]], 'Slow, relentless, never afraid.'),
   g('g-skeleton-guard', 'Skeleton guard', '⚔', '#6a6458', [['skeleton', 4]], 'Crypt guardians in formation.'),
   g('g-wolf-pack', 'Wolf pack', '🐺', '#7d8fa3', [['wolf', 4]], 'Pack tactics: they surround one target.'),
@@ -55,13 +55,13 @@ export const BUILTIN_GROUPS: EnemyGroup[] = [
   g('g-merchant', 'Merchant with guards', '💰', '#8a6a2a', [['merchant', 1], ['guard', 2]], 'Pays well, talks more.'),
   g('g-smith', 'Smith and helper', '⚒', '#5a4a3a', [['blacksmith', 1], ['commoner', 1]], 'Strong arms, short temper.'),
   g('g-rats', 'Rats in the cellar', '🐀', '#5a5048', [['giant-rat', 4], ['swarm-rats', 1]], 'It is always rats.'),
-  g('g-guards', 'Watch patrol', '🛡', '#4a5a7a', [['watch-captain', 1], ['guard', 3], ['crossbowman', 1]], 'They ask questions first and call for more second.'),
+  g('g-guards', 'Watch patrol', '🛡', '#4a5a7a', [['watch-captain', 1], ['guard--cleric-p', 1], ['guard', 3], ['crossbowman', 1]], 'They ask questions first and call for more second.'),
   g('g-guardians', 'Treasure guardians', '🗿', '#6a6a72', [['animated-armor', 2], ['flying-sword', 2], ['mimic', 1]], 'Nothing in this room is what it looks like.'),
-  g('g-goblin-camp', 'Goblin camp', '👺', '#7f9a5a', [['goblin-boss', 1], ['goblin-shaman', 1], ['goblin', 4]], 'The boss hides behind the others.'),
-  g('g-orc-horde', 'Orc war chief', '🪓', '#4a5a2a', [['orc-chief', 1], ['orc', 4], ['worg', 1]], 'They came to conquer, not to steal.'),
-  g('g-hobgoblins', 'Hobgoblin squad', '⚔', '#8a4a2a', [['hobgoblin-captain', 1], ['hobgoblin', 4]], 'Disciplined: shields in front, bows behind.'),
-  g('g-gnolls', 'Gnoll pack', '🐾', '#a08a4a', [['gnoll-packlord', 1], ['gnoll', 3], ['hyena', 2]], 'Hungry and in no mood to talk.'),
-  g('g-drow', 'Drow patrol', '🕸', '#3a2a5a', [['drow', 4], ['spider', 1]], 'Silent steps, poisoned bolts.'),
+  g('g-goblin-camp', 'Goblin camp', '👺', '#7f9a5a', [['goblin-boss', 1], ['goblin--druid-p', 1], ['goblin--rogue-p', 1], ['goblin', 4]], 'The boss hides behind the others, the rogue behind you.'),
+  g('g-orc-horde', 'Orc war chief', '🪓', '#4a5a2a', [['orc-chief', 1], ['orc--cleric-p', 1], ['orc', 4], ['worg', 1]], 'They came to conquer, not to steal.'),
+  g('g-hobgoblins', 'Hobgoblin squad', '⚔', '#8a4a2a', [['hobgoblin-captain', 1], ['hobgoblin--wizard-p', 1], ['hobgoblin', 4]], 'Shields in front, a war mage behind: it waits until you stand together.'),
+  g('g-gnolls', 'Gnoll pack', '🐾', '#a08a4a', [['gnoll-packlord', 1], ['gnoll--ranger-p', 1], ['gnoll', 2], ['hyena', 2]], 'Hungry and in no mood to talk.'),
+  g('g-drow', 'Drow patrol', '🕸', '#3a2a5a', [['drow--wizard-l', 1], ['drow--rogue-p', 1], ['drow', 3], ['spider', 1]], 'Silent steps, poisoned bolts – and a mage who counters yours.'),
   g('g-werewolves', 'Werewolves', '🌕', '#5a4a4a', [['werewolf', 2], ['wolf', 3]], 'Silver would help.'),
   g('g-vampire', 'Vampire’s court', '🩸', '#5a1a2a', [['vampire', 1], ['vampire-spawn', 2], ['swarm-bats', 2]], 'Polite until midnight.'),
   g('g-devils', 'Devils', '🔱', '#8a2a1a', [['bearded-devil', 2], ['barbed-devil', 1], ['imp', 2]], 'They would rather sign a contract.'),
@@ -83,6 +83,16 @@ export const BUILTIN_GROUPS: EnemyGroup[] = [
   g('g-clockwork', 'Clockwork patrol', '⚙', '#a8823f', [['clockwork-knight', 2], ['clockwork-spider', 4]], 'They arrest whoever makes a noise at the wrong time.'),
   g('g-heavenly', 'Guardians of the light', '😇', '#d8b860', [['deva', 1], ['pegasus', 2]], 'They test before they strike.'),
   g('g-dinosaurs', 'Raptor pack', '🦖', '#6a7a3a', [['velociraptor', 5]], 'Clever, quick and never alone.'),
+  // APEX 3.8 – bands led by somebody with a class; the rank and file have none
+  g('g-goblin-warren', 'Goblin warren', '👺', '#6f8a4a', [['goblin--warlock-b', 1], ['goblin--druid-p', 1], ['goblin--ranger-p', 2], ['goblin', 6]], 'The hexer made a bargain. The goblins do not know what it cost.'),
+  g('g-kobold-den', 'Kobold trappers', '🦎', '#a8582a', [['kobold--sorcerer-l', 1], ['kobold--rogue-p', 1], ['kobold', 6]], 'The little sorcerer claims dragon blood – and has the fire to prove it.'),
+  g('g-lizard-tribe', 'Lizardfolk hunters', '🐊', '#4a7a5a', [['lizardfolk--druid-l', 1], ['lizardfolk--ranger-p', 1], ['lizardfolk', 3]], 'The shaman’s roots hold what the spears then find.'),
+  g('g-bugbears', 'Bugbear bullies', '🐻', '#7a5a3a', [['bugbear--barbarian-l', 1], ['bugbear--rogue-p', 1], ['goblin', 4]], 'The goblins go first, because they have to.'),
+  g('g-hob-legion', 'Hobgoblin legion', '⚔', '#7a3a2a', [['hobgoblin--fighter-b', 1], ['hobgoblin--wizard-l', 1], ['hobgoblin--cleric-p', 1], ['hobgoblin', 6]], 'A warlord with a staff: fire from behind, shields in front, healing in between.'),
+  g('g-company', 'Mercenary company', '🛡', '#5a5a6a', [['guard--fighter-l', 1], ['guard--cleric-p', 1], ['guard--wizard-p', 1], ['guard', 4], ['crossbowman', 1]], 'They fight like an adventuring party – because they were one.'),
+  g('g-thieves', 'Thieves’ guild', '🗝', '#3a3a4a', [['bandit--rogue-b', 1], ['bandit--bard-p', 1], ['thug--monk-p', 1], ['bandit', 4]], 'The master talks. The others are already behind you.'),
+  g('g-fire-cult', 'Cult of the flame', '🔥', '#a83a1a', [['cultist--sorcerer-b', 1], ['cultist--cleric-p', 1], ['cultist', 6]], 'The leader waits for everybody to stand together. Do not.'),
+  g('g-dead-captain', 'The captain’s last watch', '💀', '#6a6a72', [['skeleton--fighter-b', 1], ['skeleton--wizard-p', 1], ['skeleton--ranger-p', 1], ['skeleton', 5]], 'Dead for a century, still in formation.'),
   g('g-farm', 'Farm animals', '🐄', '#8a7a5a', [['cow', 2], ['sheep', 3], ['pig', 2], ['goat', 1]], 'Harmless – unless someone opens the gate.'),
   g('g-lions', 'Pride of lions', '🦁', '#b08a4a', [['lion', 1], ['lioness', 3], ['lion-cub', 2]], 'The lionesses hunt, the lion guards.'),
   g('g-swamp', 'Swamp ambush', '🐊', '#4a5a3a', [['crocodile', 2], ['giant-frog', 2], ['lizardfolk', 2]], 'They wait under water.'),
@@ -90,7 +100,7 @@ export const BUILTIN_GROUPS: EnemyGroup[] = [
 
 export const groupSize = (gr: EnemyGroup) => gr.members.reduce((n, m) => n + m.count, 0);
 export const groupTemplates = (gr: EnemyGroup) => gr.members.flatMap((m) => Array.from({ length: m.count }, () => m.templateId));
-export const groupXp = (gr: EnemyGroup, blocks: StatBlock[]) => groupTemplates(gr).reduce((n, id) => n + crXp(blocks.find((b) => b.id === id)?.cr ?? '0'), 0);
+export const groupXp = (gr: EnemyGroup, blocks: StatBlock[]) => groupTemplates(gr).reduce((n, id) => n + crXp(findBlock(blocks, id)?.cr ?? '0'), 0);
 /** APEX 3.3 – one kind of creature as a “group” of its own: marker groups named one-<stat block>, count in the marker. */
 export const singleGroup = (id: string, blocks: ReadonlyArray<Pick<StatBlock, 'id' | 'name' | 'color'>>, count = 1): EnemyGroup | null => { const b = id.startsWith('one-') ? blocks.find((x) => x.id === id.slice(4)) : undefined; return b ? { id, name: count > 1 ? `${count} × ${b.name}` : b.name, icon: '•', color: b.color, members: [{ templateId: b.id, count: Math.max(1, Math.min(12, count)) }], source: 'APEX' } : null; };
 export const allGroups = (custom: EnemyGroup[] | undefined) => [...BUILTIN_GROUPS.filter((b) => !(custom ?? []).some((c) => c.id === b.id)), ...(custom ?? [])];
@@ -104,7 +114,7 @@ export function parseGroup(v: unknown, blocks: StatBlock[]): EnemyGroup | null {
   if (!Array.isArray(o.members) || !o.members.length || o.members.length > 8) return null;
   const members: EnemyGroup['members'] = [];
   for (const m of o.members as Array<Record<string, unknown>>) {
-    if (!m || typeof m.templateId !== 'string' || !blocks.some((b) => b.id === m.templateId) || !Number.isSafeInteger(m.count) || (m.count as number) < 1 || (m.count as number) > 12) return null;
+    if (!m || typeof m.templateId !== 'string' || !findBlock(blocks, m.templateId) || !Number.isSafeInteger(m.count) || (m.count as number) < 1 || (m.count as number) > 12) return null;
     members.push({ templateId: m.templateId, count: m.count as number });
   }
   if (members.reduce((n, m) => n + m.count, 0) > 12) return null;

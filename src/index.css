@@ -1169,3 +1169,19 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 .editor-panel-side { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 3; touch-action: none; } .editor-panel-side.is-right { left: -6px; } .editor-panel-side.is-left { right: -6px; } .editor-panel-side:hover, .editor-panel-side:focus-visible { background: rgba(var(--apex-accent-rgb), .5); outline: none; border-radius: 4px; }
 
 .floor-pick { display: inline-flex; align-items: center; gap: .2rem; } .floor-pick button { width: 1.55rem; height: 1.55rem; border-radius: .35rem; border: 1px solid #54483a; font-weight: 700; color: #d9ccb0; } .floor-pick button[aria-checked=true] { background: rgba(var(--apex-accent-rgb), .38); border-color: var(--color-gold-300); color: #fff1cc; } .editor-panel-tools .shelf-tabs { display: flex; flex-wrap: wrap; gap: .25rem; } .editor-panel-tools .shelf-tabs button { font-size: .78rem; padding: .28rem .55rem; }
+
+/* APEX 3.8 – class and level of enemies */
+.class-picker { display: grid; gap: 6px; margin: 8px 0; padding: 8px; border: 1px solid #5a4726; border-radius: 10px; background: linear-gradient(#1d1710, #15110c); font-size: 12px; }
+.class-picker > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.class-picker button { padding: 2px 8px; border: 1px solid #3d3324; border-radius: 999px; color: #c9bfae; text-transform: capitalize; }
+.class-picker button i { margin-right: 4px; font-style: normal; }
+.class-picker button:hover { border-color: #a5813c; }
+.class-picker button[aria-checked='true'] { border-color: #e0b354; background: #e0b35426; color: #ffe9b8; }
+.class-picker input { width: 3.6rem; margin-left: 4px; padding: 1px 6px; border: 1px solid #3d3324; border-radius: 6px; background: #0f0c08; color: #f3ead8; }
+.class-picker small { color: #93886f; }
+.npc-book { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border: 1px solid #5b4a86; border-radius: 10px; background: #14101cee; }
+.npc-book small { flex-basis: 100%; color: #b8a8d8; }
+.npc-book button { display: grid; padding: 3px 9px; border: 1px solid #43375f; border-radius: 8px; text-align: left; color: #ece4f7; }
+.npc-book button i { font-style: normal; font-size: 10px; color: #a495c4; }
+.npc-book button:hover:not(:disabled), .npc-book button[aria-pressed='true'] { border-color: #c9a7ff; background: #2a2040; }
+.npc-book button:disabled { opacity: .45; }

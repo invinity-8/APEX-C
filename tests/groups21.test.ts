@@ -112,7 +112,7 @@ describe('API: own groups and spawning a marker', () => {
     const r = await request('gm', 'scene-turn', { sceneId: scene.id, action: 'encounter', op: 'spawnGroup', nodeId: 'm-cult' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const placed = enemiesOf(st(), scene.id);
-    expect(placed.map((e) => e.templateId).sort()).toEqual(['cultist', 'cultist', 'cultist', 'thug']);
+    expect(placed.map((e) => e.templateId).sort()).toEqual(['cultist', 'cultist', 'cultist', expect.stringMatching(/^cultist--cleric-\d+$/), 'thug']);
     expect(new Set(placed.map((e) => `${Math.round(e.x)},${Math.round(e.y)}`)).size).toBe(4);
     const map = parseMap(scene.metadata)!;
     for (const e of placed) expect(distance(hexAt(map, e), { q: 3, r: -3 })).toBeLessThanOrEqual(1);
