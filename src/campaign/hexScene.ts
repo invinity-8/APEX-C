@@ -13,6 +13,7 @@
 import { LAYOUTS32, layout32, type Layout32 } from './layouts32.js';
 import { TILES32, code32 } from './tiles32.js';
 import { TILES35 } from './tiles35.js';
+import { TILES36 } from './tiles36.js';
 import { LAYOUTS35, layout35, type Layout35 } from './layouts35.js';
 import { REGROUP, TILES33 } from './tiles33.js';
 import { climbDc, sized, vaultable, type PathCheck } from './climbing.js';
@@ -225,7 +226,7 @@ const BATTLE_TILES: TileDef[] = [
     ['ladder', 'ú', 'Ladder', 1, false, '#8a8580', 'Structures', 'stairs', '#7a5230', undefined, 'Climb up or down one level at no extra cost.'],
   ] as Def[]).map(make),
   // APEX 3.2 – 72 more (tiles32.ts); APEX 3.3 – 130 more (tiles33.ts)
-  ...[...TILES32, ...TILES33, ...TILES35].map((d, i) => make([d[0], code32(i), d[1], d[2], d[3], d[4], d[5], d[6] as TileStyle, d[7], d[8], d[9]])),
+  ...[...TILES32, ...TILES33, ...TILES35, ...TILES36].map((d, i) => make([d[0], code32(i), d[1], d[2], d[3], d[4], d[5], d[6] as TileStyle, d[7], d[8], d[9]])),
 ].map((t) => (REGROUP[t.id] ? { ...t, group: REGROUP[t.id] } : t));
 export const TILESETS: Record<TileSet, TileDef[]> = { region: REGION_TILES, battle: BATTLE_TILES };
 const BY_CODE: Record<TileSet, Map<string, TileDef>> = { region: new Map(REGION_TILES.map((t) => [t.code, t])), battle: new Map(BATTLE_TILES.map((t) => [t.code, t])) };
@@ -1335,7 +1336,7 @@ export function pathDrops(map: Pick<SceneMap, 'hex'>, path: Axial[], from?: Axia
 /** How a creature moves: flying (in the air) or with a climbing speed; `athletics` – may climb cliffs and jump hazards with a check (APEX 2.6). */
 export interface MoveMode { fly?: boolean; climb?: boolean; athletics?: boolean; /** APEX 3.3 – climb up onto this hex (a tree, a wall, a roof), `rise` feet high */ into?: HexKey; rise?: number }
 /** APEX 2.6 – tiles a walker can jump over (lava, pits, chasms, deep water) and that a climbing speed climbs (trees, walls). */
-export const HAZARD = /^(lava|lavafield|pit|deep|chasm)$/;
+export const HAZARD = /^(lava|lavafield|pit|deep|chasm|styx|sky)$/;
 export const CLIMBABLE = /^(tree|pine|birch|deadtree|fruittree|orchard|oldtree|palm|giantoak|giantpine|wall|cavewall|rockwall|boulder|palisade)$/;
 /** Feet a hazard tile does to a creature that falls in (APEX: lava 4d10 fire; a pit 2d6 falling, SRD 1d6 per 10 ft). */
 export const HAZARD_HARM: Record<string, { dice: string; type: string; prone?: boolean; text: string }> = {

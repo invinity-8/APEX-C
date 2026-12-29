@@ -28,7 +28,7 @@ const FLOWERS = ['Flower_1_Group', 'Flower_2_Group', 'Flower_3_Group', 'Flower_4
 const TALL = ['Grass_Common_Tall', 'Grass_Wispy_Tall'];
 /** Tiles whose old prop is replaced by plants and rocks. */
 export const GROWS = new Set(['tree', 'youngtree', 'youngpine', 'giantoak', 'giantpine', 'pine', 'birch', 'orchard', 'deadtree', 'bush', 'boulder', 'rocks', 'rubble', 'undergrowth', 'tallgrass', 'wheat', 'flowers', 'swampwater', 'lilies', 'oldtree', 'fernery', 'reeds', 'mossrock', 'gravelpath', 'sand', 'snow']);
-export const rockLook = (b: Biome): RockLook => (b === 'desert' ? 'sand' : b === 'snow' ? 'snow' : b === 'cave' || b === 'town' ? 'bare' : 'moss');
+export const rockLook = (b: Biome): RockLook => (b === 'desert' ? 'sand' : b === 'snow' ? 'snow' : b === 'cave' || b === 'town' || b === 'hell' || b === 'ember' || b === 'underdark' || b === 'shadow' || b === 'clockwork' ? 'bare' : 'moss');
 const isWet = (id: string) => /water|deep|shallow|lilies/.test(id);
 const isTree = (id: string) => id in TREES;
 const soft = (id: string) => /grass|undergrowth|flowers|tree$|^tree|pine|birch|orchard|bush|oak/.test(id);
@@ -36,10 +36,13 @@ const soft = (id: string) => /grass|undergrowth|flowers|tree$|^tree|pine|birch|o
 export interface Spot { id: string; look: Look; k: HexKey; rnd: (i: number) => number; x: number; z: number; /** ground at a point of the hex */ y: (dx: number, dz: number) => number; biome: Biome;
   /** Season / scheme applied to a leaf colour. */ tint: (c: THREE.Color) => THREE.Color; /** 0 … 1: how much small stuff */ dense: number; /** only the lightest trees (weak devices) */ light?: boolean }
 
+const BARREN = new Set<Biome>(['hell', 'ember', 'underdark', 'shadow', 'volcanic', 'sea', 'clockwork', 'redrock', 'cave', 'desert', 'snow', 'fungal', 'heaven']);
 export function growOn(p: Planter, s: Spot): void {
   const { id, rnd } = s;
   const leaf = (hex: string, spread = 0.05, i = 0) => { const c = new THREE.Color(hex); c.offsetHSL((rnd(200 + i) - 0.5) * spread, (rnd(210 + i) - 0.5) * 0.12, (rnd(220 + i) - 0.5) * 0.1); return s.tint(c); };
-  const put = (name: string, dx: number, dz: number, size: number, c: THREE.Color, i: number, squash = 1, sink = 0) => p.add(name, s.x + dx, s.y(dx, dz) - sink, s.z + dz, rnd(300 + i) * 6.283, size, c, 0.86 + rnd(310 + i) * 0.28, squash);
+  // APEX 3.6 – no grass at the foot of things where no grass grows
+  const barren = BARREN.has(s.biome) && !/grass|wheat|flowers|reeds|fern|undergrowth|bush|lilies|tree|pine|birch|dream|moss/.test(id);
+  const put = (name: string, dx: number, dz: number, size: number, c: THREE.Color, i: number, squash = 1, sink = 0) => barren && /^(Grass|Clover|Fern|Plant|Flower|Bush)/.test(name) ? undefined : p.add(name, s.x + dx, s.y(dx, dz) - sink, s.z + dz, rnd(300 + i) * 6.283, size, c, 0.86 + rnd(310 + i) * 0.28, squash);
   const ring = (i: number, r0: number, r1: number) => { const a = rnd(400 + i) * 6.283, r = r0 + rnd(420 + i) * (r1 - r0); return [Math.cos(a) * r, Math.sin(a) * r] as const; };
   const dry = s.biome === 'desert', cold = s.biome === 'snow';
   const GREEN = dry ? '#a8a04a' : cold ? '#6f8f62' : s.biome === 'swamp' ? '#6f8a3a' : '#7aa83e', DARK = cold ? '#4f7a5a' : '#4f8a3a';

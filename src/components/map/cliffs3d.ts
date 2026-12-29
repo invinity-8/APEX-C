@@ -10,10 +10,11 @@ import { neighbors, parseKey, hexKey } from '../../game/hex';
 import type { TileDef } from '../../campaign/hexScene';
 import type { Biome } from './environment3d';
 
-export type CliffStyle = 'rock' | 'earth' | 'sand' | 'ice' | 'masonry' | 'timber' | 'cave' | 'basalt' | 'red';
-export const CLIFF_STYLES: CliffStyle[] = ['rock', 'earth', 'sand', 'ice', 'masonry', 'timber', 'cave', 'basalt', 'red'];
+export type CliffStyle = 'rock' | 'earth' | 'sand' | 'ice' | 'masonry' | 'timber' | 'cave' | 'basalt' | 'red' | 'hell' | 'dusk' | 'brass';
+export const CLIFF_STYLES: CliffStyle[] = ['rock', 'earth', 'sand', 'ice', 'masonry', 'timber', 'cave', 'basalt', 'red', 'hell', 'dusk', 'brass'];
 
 const VOTES: Array<[RegExp, CliffStyle, number]> = [
+  [/^hell|^styx|soulcage|ironspire/, 'hell', 2.4], [/^dusk|webspire|crystalfloor|shadesoil/, 'dusk', 2.4], [/brass|greatgear|piston/, 'brass', 2.2], [/^sunmarble/, 'masonry', 2], [/^cloud$|^sky$/, 'rock', 0.4], [/^magmarock/, 'basalt', 2.4], [/^seafloor|reefrock/, 'rock', 2],
   [/lava|obsidian|ash|basalt|volcan|ember/, 'basalt', 2.5],
   [/redsand|hoodoo|rockarch/, 'red', 2.4],
   [/snow|ice|frost|glacier/, 'ice', 2], [/sand|dune|desert|cactus|salt|mesa/, 'sand', 2],
@@ -24,7 +25,7 @@ const VOTES: Array<[RegExp, CliffStyle, number]> = [
   [/dirt|mud|field|farm|garden|grass|flower|bush|tree|pine|birch|hedge|undergrowth|swamp|reed|path|jungle|fern/, 'earth', 1],
 ];
 const vote = (id: string): [CliffStyle, number] | null => { for (const [re, s, w] of VOTES) if (re.test(id)) return [s, w]; return null; };
-const LAND: Record<Biome, CliffStyle> = { plains: 'earth', forest: 'earth', swamp: 'earth', desert: 'sand', snow: 'ice', cave: 'cave', town: 'masonry', coast: 'rock', highland: 'rock', volcanic: 'basalt', redrock: 'red', jungle: 'rock', fungal: 'cave' };
+const LAND: Record<Biome, CliffStyle> = { plains: 'earth', forest: 'earth', swamp: 'earth', desert: 'sand', snow: 'ice', cave: 'cave', town: 'masonry', coast: 'rock', highland: 'rock', volcanic: 'basalt', redrock: 'red', jungle: 'rock', fungal: 'cave', hell: 'hell', sky: 'rock', sea: 'rock', ember: 'basalt', underdark: 'dusk', shadow: 'dusk', fey: 'earth', heaven: 'rock', clockwork: 'brass' };
 
 /** What a drop at hex `k` is made of: the hex itself counts most, then its neighbours, then the land. High drops in green country show the rock under the soil. */
 export function cliffStyle(k: HexKey, look: (k: HexKey) => TileDef | undefined, biome: Biome, levels: number): CliffStyle {
@@ -45,6 +46,9 @@ export const CLIFF: Record<CliffStyle, Look> = {
   masonry: { step: 2.6, out: 0.035, rough: 0.012, tones: ['#a69d8e', '#978e80', '#7f786d'], w: 0.34, h: 0.19, square: true },
   timber: { step: 2.2, out: 0.05, rough: 0.012, tones: ['#8b6238', '#79542f', '#614326'], w: 0.5, h: 0.22, square: true },
   cave: { step: 1.2, out: 0.2, rough: 0.16, tones: ['#6b625a', '#574f48', '#413b36'], w: 0.24, h: 0.26 },
+  hell: { step: 0.9, out: 0.18, rough: 0.16, tones: ['#8a4030', '#5f2a22', '#3a1a18'], w: 0.24, h: 0.28 },
+  dusk: { step: 1.1, out: 0.18, rough: 0.15, tones: ['#6d6580', '#504a62', '#383346'], w: 0.24, h: 0.27 },
+  brass: { step: 1.2, out: 0.05, rough: 0.012, tones: ['#b89048', '#8f6d34', '#6a5028'], w: 0.42, h: 0.42, square: true },
   basalt: { step: 0.5, out: 0.1, rough: 0.05, tones: ['#4d4a4c', '#3b393c', '#4a2a22'], w: 0.2, h: 0.5, column: true },
 };
 
@@ -62,7 +66,7 @@ export function bulge(l: Look, x: number, y: number, z: number): number {
   return ledge * l.out + joint * (l.column ? l.out : l.rough * 1.5);
 }
 
-export interface Face { a: P2; b: P2; aTop: number; bTop: number; aLow: number; bLow: number; style: CliffStyle; /** turf and its colour */ cap: THREE.Color; soft: boolean; /** outward direction at both ends (averaged around the corner) */ na: P2; nb: P2; /** the wall leaves the zigzag of the hexes: corners that stick out recede, niches fill up */ pa?: number; pb?: number }
+export interface Face { a: P2; b: P2; aTop: number; bTop: number; aLow: number; bLow: number; style: CliffStyle; /** turf and its colour */ cap: THREE.Color; soft: boolean; /** outward direction at both ends (averaged around the corner) */ na: P2; nb: P2; /** the wall leaves the zigzag of the hexes: corners that stick out recede, niches fill up */ pa?: number; pb?: number; /** APEX 3.6 – hangs in the air: narrows downwards */ hang?: boolean }
 type P2 = { x: number; z: number };
 type Buf = { pos: number[]; col: number[] };
 
@@ -78,7 +82,7 @@ export function buildCliffs(faces: Face[], fine: boolean): Map<string, THREE.Buf
       const u = i / nx, v = j / ny, top = f.aTop + (f.bTop - f.aTop) * u, low = f.aLow + (f.bLow - f.aLow) * u - 0.05, y = top + (low - top) * v, x = f.a.x + (f.b.x - f.a.x) * u, z = f.a.z + (f.b.z - f.a.z) * u;
       let nX = f.na.x + (f.nb.x - f.na.x) * u, nZ = f.na.z + (f.nb.z - f.na.z) * u; const nl = Math.hypot(nX, nZ) || 1; nX /= nl; nZ /= nl;
       // nothing moves at the rim; the foot stands a little forward
-      const d = j === 0 ? 0 : bulge(l, x, y, z) * Math.min(1, (top - y) * 3) + (l.square ? 0 : v * v * Math.min(0.16, tall * 0.05) + ((f.pa ?? 0) * (1 - u) ** 2 + (f.pb ?? 0) * u ** 2) * Math.min(1, (top - y) * 0.9));
+      const d = f.hang ? (j === 0 ? 0 : bulge(l, x, y, z) * Math.min(1, (top - y) * 3) - Math.min(1.05, Math.max(0, top - y - 0.3) * (0.16 + noise(x * 0.9, 3, z * 0.9) * 0.14))) : j === 0 ? 0 : bulge(l, x, y, z) * Math.min(1, (top - y) * 3) + (l.square ? 0 : v * v * Math.min(0.16, tall * 0.05) + ((f.pa ?? 0) * (1 - u) ** 2 + (f.pb ?? 0) * u ** 2) * Math.min(1, (top - y) * 0.9));
       const depth = Math.min(1, (top - y) / 1.6), c = depth < 0.35 ? tones[0].clone().lerp(tones[1], depth / 0.35) : tones[1].clone().lerp(tones[2], (depth - 0.35) / 0.65);
       c.multiplyScalar(0.8 + noise(x * 2.1 + 5, y * 3.3, z * 2.1) * 0.42);
       if (f.soft && !l.square && noise(x * 1.7, y * 1.3 + 9, z * 1.7) > 0.62) c.lerp(f.cap, 0.45); // moss, snow, drifted sand
@@ -117,7 +121,7 @@ export function buildCliffs(faces: Face[], fine: boolean): Map<string, THREE.Buf
       }
     }
     // stones that came down
-    if (!l.square && tall > 1) for (let i = 0; i < (fine ? 3 : 1); i++) {
+    if (!l.square && !f.hang && tall > 1) for (let i = 0; i < (fine ? 3 : 1); i++) {
       const s = hash(f.a.x * 3 + i, i, f.a.z * 5), u = 0.15 + s * 0.7, r = 0.07 + hash(i, f.b.x, s) * 0.13, d = 0.24 + hash(s, i, 3) * 0.2, x = f.a.x + (f.b.x - f.a.x) * u + (f.na.x + f.nb.x) / 2 * d, z = f.a.z + (f.b.z - f.a.z) * u + (f.na.z + f.nb.z) / 2 * d, y = f.aLow + (f.bLow - f.aLow) * u + r * 0.35;
       const g = new THREE.IcosahedronGeometry(r, 0), q = g.attributes.position, c = tones[1].clone().multiplyScalar(0.85 + s * 0.3);
       for (let v = 0; v < q.count; v++) { const px = q.getX(v), py = q.getY(v), pz = q.getZ(v), w = 0.75 + hash(Math.round(px * 90), Math.round(py * 90), Math.round(pz * 90)) * 0.5; b.pos.push(x + px * w, y + py * w * 0.75, z + pz * w); b.col.push(c.r, c.g, c.b); }

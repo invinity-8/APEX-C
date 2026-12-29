@@ -45,14 +45,17 @@ import { FILL_THEMES, fillMap, fillTheme, roomAt, type FillTheme } from '../camp
 import { STRUCTURES, encloseArea, placeStructure, planStructure, structure, type Structure } from '../campaign/structures';
 import { MovablePanel } from './MovablePanel';
 import { TileShelf, TilePicture } from './TileShelf';
-import { MOODS, PALETTE_PRESETS, paletteKey, type SceneMood } from '../campaign/palette';
+import { biomeDef, rebiome } from '../campaign/biomes';
+import { buildSituation, situation } from '../campaign/situations';
+import { SceneShelf } from './SceneShelf';
 
 const HexScene3D = lazy(() => import('./map/HexScene3D'));
 
 type Tool = 'brush' | 'height' | 'house' | 'fill' | 'select' | 'spawn' | 'location' | 'label' | 'light' | 'enemies' | 'fauna';
 /** The shelves of the library under the map. */
-type Shelf = 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
+type Shelf = 'scene' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
 const SHELF: Record<Shelf, { label: string; tool: Tool; hint: string }> = {
+  scene: { label: '🎭 Scene', tool: 'select', hint: 'What happens here, in which land, in which light. Everything combines.' },
   tiles: { label: '🧱 Tiles', tool: 'brush', hint: 'Pick a tile and paint it on the map.' }, houses: { label: '🏠 Buildings', tool: 'house', hint: 'Pick a building, turn it and click where it stands.' },
   fill: { label: '🪄 Fill an area', tool: 'fill', hint: 'Click a room – or mark an area first – and it gets furnished.' }, height: { label: '⛰ Height', tool: 'height', hint: 'Raise and lower the ground.' },
   enemies: { label: '⚔ Creatures', tool: 'enemies', hint: 'Groups and single creatures, hidden until you let them appear.' }, fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
@@ -80,8 +83,10 @@ export function HexSceneEditor({
   /** APEX 3.3 – save and publish, at the right end of the top bar. */
   actions?: React.ReactNode;
 }) {
-  const [tool, setTool] = useState<Tool>('brush');
-  const [shelf, setShelf] = useState<Shelf>('tiles');
+  const [tool, setTool] = useState<Tool>('select');
+  // APEX 3.6 – situation × biome × colours × relief (SceneShelf.tsx)
+  const [biome, setBiome] = useState(''), [sit, setSit] = useState<string | null>(null);
+  const [shelf, setShelf] = useState<Shelf>('scene');
   // APEX 3.3 – buildings and furnished areas
   const [house, setHouse] = useState('cottage'), [turn, setTurn] = useState(0), [people, setPeople] = useState(true);
   const [themeId, setThemeId] = useState('witch'), [density, setDensity] = useState(1), [lay, setLay] = useState(true), [variant, setVariant] = useState(1);
@@ -203,12 +208,30 @@ export function HexSceneEditor({
     setSelected(n.id);
     setTool('select');
   }
-  function generate() {
-    const next = replaceTerrain(map, set === 'battle' ? generateBattleScene(preset, radius, seed) : generateHexScene(preset, radius, seed));
+  /** A landscape; moved to another land if one is chosen. */
+  function generate(id: HexPreset = preset, land = biome, n = seed) {
+    let data = set === 'battle' ? generateBattleScene(id, radius, n) : generateHexScene(id, radius, n);
+    if (set === 'battle' && land) data = rebiome(data, land, n);
+    const next = replaceTerrain(map, data);
     // APEX 2.3 – living biomes: the layout's animals replace earlier animal markers
-    const fauna = set === 'battle' && withFauna ? faunaNodes(next, preset, seed) : [];
-    change(set === 'battle' && withFauna ? { ...next, nodes: [...next.nodes.filter((n) => n.kind !== 'fauna'), ...fauna] } : next, true);
-    setMessage(`Generated “${PRESETS[set].find((p) => p.id === preset)?.label}” with seed ${seed}${fauna.length ? ` and ${fauna.map((f) => `${f.count} ${f.label.toLowerCase()}`).join(', ')}` : ''}. Markers were kept. Save the draft to keep it.`);
+    const fauna = set === 'battle' && withFauna && !land ? faunaNodes(next, id, n) : [];
+    change(set === 'battle' && withFauna ? { ...next, land: undefined, nodes: [...next.nodes.filter((x) => x.kind !== 'fauna'), ...fauna] } : { ...next, land: undefined }, true);
+    setPreset(id); setSit(null); setSeed(n);
+    setMessage(`“${PRESETS[set].find((p) => p.id === id)?.label}”${land ? ` – ${biomeDef(land)?.label}` : ''} built with seed ${n}${fauna.length ? ` and ${fauna.map((f) => `${f.count} ${f.label.toLowerCase()}`).join(', ')}` : ''}. Markers were kept. Save the draft to keep it.`);
+  }
+  function situate(id: string, land = biome || 'meadow', n = seed) {
+    const plan = buildSituation(id, land, radius, n), s0 = situation(id); if (!plan || !s0) return;
+    const next = replaceTerrain(map, plan.hex), gr = people && !player && battleScene ? groups.find((g) => g.id === s0.group) : undefined;
+    const mark = (h: { q: number; r: number }, o: Partial<MapNode>): MapNode => ({ id: crypto.randomUUID(), ...hexCentre(next, h), label: '', kind: 'location', visible: false, width: 50, height: 50, description: '', targetScene: null, ...o });
+    const spawn = map.nodes.find((x) => x.kind === 'spawn'), keep = map.nodes.filter((x) => x.kind !== 'spawn' && x.kind !== 'enemies' && x.kind !== 'fauna' && x.kind !== 'light');
+    const foes = gr ? plan.foes.slice(0, 1).map((h) => mark(h, { kind: 'enemies', group: gr.id, label: gr.name, description: s0.note })) : [];
+    change({ ...next, land: undefined, nodes: [...keep, { ...(spawn ?? mark(plan.start, { kind: 'spawn', label: 'Arrival' })), ...hexCentre(next, plan.start) }, ...foes] }, true);
+    setSit(id); setSeed(n); setMessage(`${s0.label} – ${biomeDef(land)?.label}. ${s0.note}${foes.length ? ` ${foes[0].label} wait there (hidden).` : ''} Undo takes it back.`);
+  }
+  /** Moves the map that is there to another land; buildings, markers and paths stay where they are. */
+  function moveTo(id: string) {
+    setBiome(id); if (!id || !map.hex) return setMessage('New maps now come in the land they were designed for.');
+    change({ hex: rebiome(map.hex, id, seed), land: undefined }); setMessage(`The map now stands in: ${biomeDef(id)?.label}. Everything built stayed; new maps are made for this land too.`);
   }
   async function importPicture(file?: File) {
     if (!file) return;
@@ -226,7 +249,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'tiles' || x === 'markers') && !(player && x === 'enemies'));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'scene' || x === 'tiles' || x === 'markers') && !(player && x === 'enemies'));
   const go = (x: Shelf) => { setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
@@ -269,7 +292,11 @@ export function HexSceneEditor({
           )}
           <p className="editor-hint">{SHELF[shelf].hint}{view3d && set === 'battle' ? paints ? ' Left button paints, right button moves the map, middle button turns it.' : ' Drag moves the map, middle button turns it, wheel zooms.' : ''}</p>
       </div>
-      <MovablePanel id="library" title="Library" start={{ dock: 'bottom', h: 260 }} extra={<span className="shelf-tabs" role="tablist" aria-label="Library shelves">{shelves.map((x) => <button key={x} type="button" role="tab" aria-selected={shelf === x} disabled={busy} onClick={() => go(x)} data-testid={`shelf-${x}`}>{SHELF[x].label}</button>)}</span>}>
+      <MovablePanel id="library" title="Library" start={{ dock: 'bottom', h: 300 }} extra={<span className="shelf-tabs" role="tablist" aria-label="Library shelves">{shelves.map((x) => <button key={x} type="button" role="tab" aria-selected={shelf === x} disabled={busy} onClick={() => go(x)} data-testid={`shelf-${x}`}>{SHELF[x].label}</button>)}</span>}>
+        {shelf === 'scene' && <SceneShelf map={map} set={set} busy={!!busy || importing} player={player} biome={biome} onBiome={moveTo} onSituation={(id) => situate(id)} onLayout={(id) => generate(id)} again={() => { const n = (seed + 1) >>> 0; if (sit) situate(sit, biome || 'meadow', n); else generate(preset, biome, n); }}
+          preset={preset} situation={sit} seed={seed} setSeed={setSeed} people={people} setPeople={setPeople} animals={withFauna} setAnimals={setWithFauna} change={(x) => change(x)}
+          relief={relief} setRelief={setRelief} strength={reliefStrength} setStrength={setReliefStrength} onRelief={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((x) => x.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }}
+          onSmooth={map.hex?.heights ? () => { if (!map.hex) return; change({ hex: smoothHeights(map.hex) }); setMessage('Slopes smoothed in 1-ft steps. Undo restores the previous heights.'); } : null} />}
         {shelf === 'tiles' && <TileShelf set={set} value={terrain} onPick={(id) => { setTerrain(id); setTool('brush'); }} />}
         {shelf === 'houses' && (
           <div className="shelf-page" data-testid="structure-library">
@@ -394,48 +421,8 @@ export function HexSceneEditor({
           </div>
         )}
       </MovablePanel>
-      <MovablePanel id="scene" title="Scene" start={{ dock: 'right' }}>
+      <MovablePanel id="scene" title="Groups, import & notes" start={{ dock: 'right' }}>
         <div className="scene-editor-inspector" aria-label="Hex map settings">
-        <fieldset disabled={busy || importing} className="scene-generator-panel">
-          <legend>Generate terrain</legend>
-          <label>
-            Style{' '}
-            <select value={preset} onChange={(e) => setPreset(e.target.value as HexPreset)}>
-              {PRESETS[set].map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Seed <input type="number" min="0" max="4294967295" value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
-          </label>
-          <div className="scene-editor-actions">
-            {set === 'battle' && <label><input type="checkbox" checked={withFauna} onChange={(e) => setWithFauna(e.target.checked)} /> Add the layout's animals (sheep on the farm, crows in the graveyard …)</label>}
-            <button type="button" className="btn btn-gold" onClick={generate}>
-              Generate
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setSeed((s) => (s + 1) >>> 0)}>
-              Next seed
-            </button>
-          </div>
-        </fieldset>
-        {set === 'battle' && (
-          <fieldset disabled={busy} className="scene-generator-panel" data-testid="relief-panel">
-            <legend>Relief (heights)</legend>
-            <p>Hills, terraces, valleys and plateaus for this map. Water settles in the hollows, houses stay level, slopes stay walkable (terraces and crags make cliffs). Uses the generator's seed.</p>
-            <label>
-              Style{' '}
-              <select value={relief} onChange={(e) => setRelief(e.target.value as ReliefStyle)} data-testid="relief-style">{RELIEF_STYLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
-            </label>
-            <label>
-              Strength · {reliefStrength} <input type="range" min={1} max={5} value={reliefStrength} onChange={(e) => setReliefStrength(Number(e.target.value))} />
-            </label>
-            <button type="button" className="btn btn-ghost" onClick={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((r) => r.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }} data-testid="apply-relief">⛰ Apply relief</button>
-            {map.hex?.heights && <button type="button" className="btn btn-ghost" title="Turns 5-ft stairs into gentle ramps of 1-ft steps; cliffs stay cliffs, water and houses stay level" onClick={() => { if (!map.hex) return; change({ hex: smoothHeights(map.hex) }); setMessage('Slopes smoothed in 1-ft steps. Undo restores the previous heights.'); }} data-testid="smooth-relief">〰 Smooth slopes (1-ft steps)</button>}
-          </fieldset>
-        )}
         {battleScene && set === 'battle' && !player && (
           <fieldset disabled={busy} className="scene-generator-panel" data-testid="group-composer">
             <legend>Enemy groups for this layout</legend>
@@ -447,51 +434,6 @@ export function HexSceneEditor({
             {map.nodes.some((n) => n.kind === 'enemies') && <button type="button" className="btn btn-ghost" onClick={() => change({ nodes: map.nodes.filter((n) => n.kind !== 'enemies') })}>Remove all enemy markers</button>}
           </fieldset>
         )}
-        <fieldset disabled={busy} className="scene-generator-panel" data-testid="colour-scheme">
-          <legend>Colour scheme</legend>
-          <p>Recolours all tiles of this map (remembered fog stays grey).</p>
-          <label>
-            Preset{' '}
-            <select value={PALETTE_PRESETS.find((p) => paletteKey(p.palette) === paletteKey(map.palette))?.id ?? (map.palette ? 'custom' : '')} onChange={(e) => change({ palette: e.target.value ? PALETTE_PRESETS.find((p) => p.id === e.target.value)?.palette ?? map.palette : undefined })}>
-              <option value="">Original colours</option>
-              {PALETTE_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-              {map.palette && !PALETTE_PRESETS.some((p) => paletteKey(p.palette) === paletteKey(map.palette)) && <option value="custom">Custom</option>}
-            </select>
-          </label>
-          {set === 'battle' && (
-            <label>
-              3D mood{' '}
-              <select value={map.mood ?? ''} onChange={(e) => change({ mood: (e.target.value || undefined) as SceneMood | undefined })} data-testid="mood-select">
-                <option value="">Follows the time of day</option>
-                {MOODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
-            </label>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(map.palette?.colors ?? []).map((c, i) => (
-              <span key={i} className="inline-flex items-center gap-0.5">
-                <input type="color" aria-label={`Scheme colour ${i + 1}`} value={c} onChange={(e) => change({ palette: { ...map.palette!, colors: map.palette!.colors.map((x, j) => (j === i ? e.target.value : x)) } })} />
-                {map.palette!.colors.length > 2 && (
-                  <button type="button" className="ws-icon" aria-label={`Remove colour ${i + 1}`} onClick={() => change({ palette: { ...map.palette!, colors: map.palette!.colors.filter((_, j) => j !== i) } })}>
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
-            <button type="button" className="btn btn-ghost" disabled={(map.palette?.colors.length ?? 0) >= 6} onClick={() => change({ palette: { colors: [...(map.palette?.colors ?? ['#3a2a1a']), '#d8b060'], strength: map.palette?.strength ?? 0.6 } })}>
-              + Colour
-            </button>
-          </div>
-          {map.palette && (
-            <label>
-              Strength · {Math.round(map.palette.strength * 100)}% <input type="range" min="0" max="100" value={Math.round(map.palette.strength * 100)} onChange={(e) => change({ palette: { ...map.palette!, strength: Number(e.target.value) / 100 } })} />
-            </label>
-          )}
-        </fieldset>
         {!player && <fieldset disabled={busy || importing} className="scene-generator-panel">
           <legend>Import picture or PDF</legend>
           <p>A map picture (PNG, JPG, WebP) or the first page of a PDF is sampled into hex terrain by colour. Nothing is uploaded.</p>

@@ -43,13 +43,14 @@ import { growOn, GROWS, rockLook } from './flora3d';
 import { mergeByMaterial } from './merge3d';
 import { CHECK_ICON, climbFt, modeFor, riskOf, vaultable } from '../../campaign/climbing';
 import { buildMist } from './mist3d';
+import { roleOf } from '../../campaign/biomes';
 import { buildHouse, buildRoof, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
 import { dirAngle, facing, isWall, isWallish, linksOf, standsOn } from '../../campaign/smartTiles';
 import { cliffStyle } from './cliffs3d';
 import { BOARD_LIFT, buildFrame, disposeFrame } from './frame3d';
-import { biomeHasSky, biomeOf, buildBackdrop, landColour, buildSky, buildWeather, lightFor, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
+import { biomeHasSky, biomeOf, buildBackdrop, landColour, buildSky, buildWeather, lightFor, planeLight, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
 import { rimEdges, waryText, type HeardView, type Wary } from '../../game/alertness';
@@ -66,7 +67,7 @@ const BASE = 0.35;
 const toWorld = (px: { x: number; y: number }) => ({ x: px.x / HEX_SIZE, z: px.y / HEX_SIZE });
 
 interface Props {
-  map: Pick<SceneMap, 'roofs' | 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'mood'> & { nodes: MapNode[] };
+  map: Pick<SceneMap, 'roofs' | 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'mood' | 'land'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
   gm?: boolean;
@@ -293,7 +294,7 @@ export default function HexScene3D(p: Props) {
   }, []);
 
   // --- APEX 2.5: sky, sun and fog from the time of day and the weather (or the map's 3D mood, APEX 2.1)
-  const biome = useMemo(() => biomeOf(tiles), [tiles]);
+  const biome = useMemo(() => p.map.land ?? biomeOf(tiles), [tiles, p.map.land]);
   const envRef = useRef<{ sky?: ReturnType<typeof buildSky>; backdrop?: Backdrop; weather?: WeatherFx; light?: Light; recolorFill?: (l: Light) => void }>({});
   const byHand = p.env?.light, clockHour = p.env?.hour;
   const hourNow = byHand === 'dark' ? 0.5 : byHand === 'dim' ? 19.1 : byHand === 'bright' ? (clockHour !== undefined && clockHour >= 7.5 && clockHour <= 17.5 ? clockHour : 12) : clockHour ?? (p.phase === 'night' ? 0.5 : p.phase === 'dusk' ? 19.2 : 12);
@@ -310,7 +311,7 @@ export default function HexScene3D(p: Props) {
       storybook: { bg: 0x2b3a4a, sky: 0xfff8e8, ground: 0x3a4a2a, hemi: 1.1, sun: 0xfff2d0, sunI: 1.95, pos: [-35, 55, 25], exp: 1.15 },
       gloom: { bg: 0x161c16, sky: 0x8a9a7a, ground: 0x10140e, hemi: 0.5, sun: 0x9ab08a, sunI: 0.55, pos: [-25, 50, 25], fog: [28, 110] },
     };
-    const base = lightFor(hourKey, weather);
+    const base = planeLight(lightFor(hourKey, weather), biome);
     const m = p.map.mood ? M[p.map.mood] : undefined;
     // a designed mood keeps its look; the sky colours still come from the time of day
     const l: Light = m ? { ...base, hemiSky: m.sky, hemiGround: m.ground, hemi: m.hemi, sun: m.sun, sunI: m.sunI * 1.25 * (base.sunI / 2.3), sunPos: m.pos, exposure: m.exp ?? base.exposure, ...(m.fog ? { fogNear: m.fog[0], fogFar: m.fog[1], fog: m.bg, horizon: m.bg } : {}) } : base;
@@ -346,13 +347,14 @@ export default function HexScene3D(p: Props) {
     // the plain starts inside the skirt of hexes around the map (see the terrain effect), so there is no gap
     const plain = e.backdrop.group.children[0] as THREE.Mesh;
     // APEX 3.2 – the land goes on: the same painted ground, and real trees on it
-    if (biome !== 'cave') { const pm = plain.material as THREE.MeshStandardMaterial; pm.map = surfaceTexture(biome === 'desert' || biome === 'snow' ? 'smooth' : 'grass'); groundSurface(pm); pm.needsUpdate = true; }
+    if (biome !== 'cave' && biome !== 'underdark') { const pm = plain.material as THREE.MeshStandardMaterial; pm.map = surfaceTexture(/^(desert|snow|sky|heaven|sea)$/.test(biome) ? 'smooth' : /^(hell|ember|shadow|volcanic|clockwork)$/.test(biome) ? 'earth' : 'grass'); groundSurface(pm); pm.needsUpdate = true; }
     if (natureReady()) {
       const simple = e.backdrop.group.getObjectByName('simple-trees'); if (simple) simple.visible = false;
       const kinds: Partial<Record<Biome, Array<[string, number, string]>>> = {
         forest: [['CommonTree_1', 0.95, '#6a9a3a'], ['CommonTree_2', 0.9, '#74a23c'], ['Pine_1', 1, '#3f7a44'], ['Pine_5', 0.85, '#437c42'], ['Bush_Large', 0.8, '#5f8f38']], plains: [['CommonTree_1', 0.9, '#78a83c'], ['CommonTree_5', 0.9, '#80ad42'], ['Bush_Large', 0.7, '#6b9a3c'], ['Rock_Medium_1', 0.7, '#fff']],
         town: [['CommonTree_2', 0.9, '#78a83c'], ['Bush_Large', 0.7, '#6b9a3c']], swamp: [['DeadTree_2', 0.55, '#fff'], ['Bush_Large', 0.8, '#66803a'], ['TwistedTree_2', 0.36, '#768a40']], snow: [['Pine_1', 1, '#4a765c'], ['Pine_2', 1, '#4f7c60'], ['Rock_Big_2', 0.7, '#fff']],
-        coast: [['CommonTree_5', 0.9, '#80ad42'], ['Rock_Medium_3', 0.8, '#fff']], highland: [['Pine_4', 0.8, '#437c42'], ['Rock_Big_1', 0.9, '#fff'], ['Rock_Big_2', 0.9, '#fff']], desert: [['Rock_Big_2', 1.1, '#fff'], ['DeadTree_1', 0.5, '#fff'], ['Rock_Big_1', 1, '#fff']],
+        coast: [['CommonTree_5', 0.9, '#80ad42'], ['Rock_Medium_3', 0.8, '#fff']], highland: [['Pine_4', 0.8, '#437c42'], ['Rock_Big_1', 0.9, '#fff'], ['Rock_Big_2', 0.9, '#fff']], shadow: [['DeadTree_2', 0.6, '#8a8a92'], ['DeadTree_1', 0.6, '#8a8a92'], ['Rock_Big_2', 0.8, '#fff']], fey: [['CommonTree_1', 0.95, '#c79ae0'], ['CommonTree_5', 0.9, '#9ac0ec'], ['Bush_Large', 0.8, '#e0a0c8']], jungle: [['CommonTree_2', 1.15, '#4f8f36'], ['TwistedTree_2', 0.5, '#5a9a3c'], ['Bush_Large', 1, '#4f8a34']], volcanic: [['DeadTree_1', 0.55, '#6a5a54'], ['Rock_Big_1', 1, '#fff']], redrock: [['Rock_Big_1', 1.2, '#fff'], ['Rock_Big_2', 1.2, '#fff']], hell: [['Rock_Big_1', 1.3, '#fff'], ['DeadTree_1', 0.6, '#4a3030']], ember: [['Rock_Big_2', 1.3, '#fff']],
+        desert: [['Rock_Big_2', 1.1, '#fff'], ['DeadTree_1', 0.5, '#fff'], ['Rock_Big_1', 1, '#fff']],
       };
       const full = kinds[biome] ?? [], list = qcfg.shadow ? full : full.filter(([m]) => /CommonTree_5|Pine_5|Rock/.test(m)), pl = new Planter(), n = !list.length ? 0 : Math.round((biome === 'forest' ? 130 : biome === 'desert' ? 24 : 60) * (qcfg.shadow ? qcfg.bloom ? 1 : 0.6 : 0.3)), r0 = (R + 6) * 1.55; let s = R * 991 + tiles.size;
       const rnd = () => { s = (s * 16807 + 7) % 2147483647; return s / 2147483647; };
@@ -462,8 +464,8 @@ export default function HexScene3D(p: Props) {
     const known = new Set(keys);
     const lookAt = (k: HexKey) => (known.has(k) ? tiles.get(k) : undefined);
     const footing = new Map<HexKey, TileDef>();
-    for (const k of keys) if (isThinWall(tiles.get(k)!.id, lookAt, k) || RUGS.has(tiles.get(k)!.id) || isHouse(tiles.get(k)!.id) || standsOn(tiles.get(k)!.id)) {
-      const floorsNear = (r: number) => hexesInRange(parseKey(k), r).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !standsOn(x.id) && !RUGS.has(x.id) && !isWallish(x.id) && !/door|gate|water|shallow|stairs|table|bed|pier|bridge|boardwalk|rails|stones|minebeam|lilies/.test(x.id));
+    for (const k of keys) if (isThinWall(tiles.get(k)!.id, lookAt, k) || RUGS.has(tiles.get(k)!.id) || isHouse(tiles.get(k)!.id) || standsOn(tiles.get(k)!.id) || adapts(tiles.get(k)!.id)) {
+      const floorsNear = (r: number) => hexesInRange(parseKey(k), r).map((h) => lookAt(hexKey(h))).filter((x): x is TileDef => !!x && x.cost !== null && !standsOn(x.id) && !adapts(x.id) && !RUGS.has(x.id) && !isWallish(x.id) && x.id !== 'sky' && !/door|gate|water|shallow|stairs|table|bed|pier|bridge|boardwalk|rails|stones|minebeam|lilies/.test(x.id));
       let near = floorsNear(1).length ? floorsNear(1) : floorsNear(2);
       // furniture takes the floor of its own room, never the land behind the wall
       if (!isWallish(tiles.get(k)!.id)) {
@@ -496,6 +498,7 @@ export default function HexScene3D(p: Props) {
         const bed = water && !/bridge|pier/.test(tile.id);
         if (bed) { col.set(/deep|canal/.test(tile.id) ? '#3c5a55' : /swamp/.test(tile.id) ? '#4d5030' : '#a5946a'); if (recolor) recolor.color(col); }
         const ground = under ? surfaceOf(under.id) : bed ? 'earth' : fam;
+        if (tile.id === 'sky') { cells.set(k, { top: BASE + 0.03, family: 'smooth', color: new THREE.Color(0xdfeaf4).multiplyScalar(0.96 + (((parseKey(k).q * 5 + parseKey(k).r * 3) % 4 + 4) % 4) * 0.014), wavy: true, kind: 'sky', air: true }); return; }
         cells.set(k, { top: under ? top(k) : bed ? top(k) - (/deep|canal/.test(tile.id) ? 0.62 : 0.34) : h, family: ground, color: col.clone(), apart: (wallTall > 0 && !under) || pit, wavy: !under && !bed && (ground === 'grass' || ground === 'earth'), kind: kindOf(under?.id ?? tile.id), rank: under && isThinWall(tile.id, lookAt, k) ? 0 : rankOf(ground) });
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -548,7 +551,7 @@ export default function HexScene3D(p: Props) {
         const h = parseKey(k), ring = distance(h, ORIGIN) - R;
         const edge = hexesInRange(h, ring).map(hexKey).find((n) => tiles.has(n) && fogOf.get(n) !== '.');
         const c = edge ? new THREE.Color(tiles.get(edge)!.fill) : landColour(biome, undefined, 0);
-        if (edge && /wall|water|deep|shallow|river|lava|pit|chasm/.test(tiles.get(edge)!.id)) c.copy(landColour(biome, undefined, 0));
+        if (edge && /wall|water|deep|shallow|river|lava|pit|chasm|^sky$|styx/.test(tiles.get(edge)!.id)) c.copy(landColour(biome, undefined, 0));
         if (recolor) recolor.color(c);
         // (a factor, not a difference: dark greens must not turn black) – and towards the horizon it takes the land's colour
         c.multiplyScalar(1 + ((((h.q * 5 + h.r * 11) % 5) + 5) % 5 - 2) * 0.03).lerp(landColour(biome, season, snow), Math.min(1, (ring / 7) ** 1.3));
@@ -558,6 +561,9 @@ export default function HexScene3D(p: Props) {
         cells.set(k, { top: ring === 1 ? BASE + (sea ? -0.3 : 0.02) : BASE - BOARD_LIFT + (sea ? -0.4 : ring >= 6 ? -0.1 : rolling * (1 - ring / 7)), apart: false, family: 'skirt', color: c, wavy: true, kind: 'fog' });
         if (edge && ring > 2) beyond.push({ k, ring, edge: tiles.get(edge)! });
       }
+      // APEX 3.6 – clouds drift through the open air between the islands
+      const air = keys.filter((k) => tiles.get(k)!.id === 'sky');
+      if (air.length) { const c = buildMist(air, () => BASE + 0.1, anim.current.time); c.colour(new THREE.Color(0xa9c6e2), new THREE.Color(0xffffff)); t.dynamic.add(c.mesh); }
       envRef.current.recolorFill = (l) => { const u = unknownColour(l); fogMat.color.copy(u).lerp(new THREE.Color(0x39423c), 0.7).multiplyScalar(0.55); mist?.colour(u.clone().multiplyScalar(0.3).lerp(new THREE.Color(0x232a38), 0.45), u.clone().lerp(new THREE.Color(l.fog), 0.35).multiplyScalar(0.8)); };
       if (envRef.current.light) envRef.current.recolorFill(envRef.current.light);
     }
@@ -1603,6 +1609,8 @@ export default function HexScene3D(p: Props) {
  * changes: lighting one torch froze the picture. Torches, fires and lamps are now only places; the same few real lights
  * go to them (carried ones first), unused ones stay dark.
  */
+/** APEX 3.6 – natural things that take the ground they stand on: a stump in the snow has no lawn round it. */
+const adapts = (id: string) => { const r = roleOf(id); return (r !== undefined && r !== 'ground' && r !== 'patch' && r !== 'path' && r !== 'water' && r !== 'shallow' && id !== 'pit' && !/water|lilies|tidepool|hotspring/.test(id)) || /^(gravestone|tomb|bones|remains|web|spikes|trap|campfire|ribcage|dragonskull|fairyring|boneheap|splinters|geode|runemonolith|giantshell)$/.test(id); };
 /** Kinds of ground whose borders are drawn smoothly (terrain3d.ts). */
 const kindOf = (id: string) => (/deep|shallow|water$|river|lilies|pier|boat|steppingstones/.test(id) ? 'water' : /^(dirt|cobbles|mud|cart|signpost|stall|lamppost|bench|well|fountain|planter|banner|grate|gravelpath|fencegate|hedgearch|noticeboard|handcart|sundial|belltower|oven|rails)$/.test(id) ? 'path' : /^(sand|snow|ice|cavefloor|lava|pit|cavewall)$/.test(id) ? id : /^(stone|wood|marble|carpet|table|crates|barrels|bed|altar|brazier|counter|bookshelf|chest|hearth|forge|weaponrack|throne|sarcophagus|cage|urns|pillar|statue|stairs|wartable|feasttable|stools|desk|wardrobe|alchemy|cauldron|winerack|candelabra|rug|harp|globe|loom|bath|brokenpillar|lever|pedestal|coffin|skullpile|treasure|chains|eggs|ritual|portal|obelisk|lionstatue|equestrian)$/.test(id) ? 'floor' : 'green');
 /** Living ground creeps over the edge of what is worn or built. */
