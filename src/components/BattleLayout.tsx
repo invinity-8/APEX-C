@@ -1,6 +1,6 @@
 /**
  * Battle screen layout (APEX 1.9) for players and the GM: the map takes the centre and the full height, the turn
- * order lies over its top edge, the action bar (hotbar) over its bottom edge, and the detail panel (combat details,
+ * order lies over its top edge, the action bar (hotbar) stands below it (APEX 3.7: it covers nothing), and the detail panel (combat details,
  * spellbook, target menu, GM tools, log) docks to the right, the left or below – the viewer's choice, remembered
  * per device. Phones always dock below.
  */
@@ -18,6 +18,7 @@ export function BattleLayout({ top, map, dock, floors, label = 'Battle' }: { /**
   return (
     <div className={`battle-layout dock-${side}${collapsed ? ' dock-collapsed' : ''}`} aria-label={label} data-testid="battle-layout">
       <div className="battle-stage">
+        <div className="battle-map">
         {map}
         {floors}
         <div className="battle-overlay-top">{top}</div>
@@ -26,6 +27,7 @@ export function BattleLayout({ top, map, dock, floors, label = 'Battle' }: { /**
             <button key={s} type="button" aria-pressed={side === s && !collapsed} title={`Panel ${s === 'below' ? 'below the map' : `on the ${s}`}`} onClick={() => setSide(s)} data-testid={`dock-${s}`}>{s === 'left' ? '◧' : s === 'right' ? '◨' : '⬓'}</button>
           ))}
           <button type="button" aria-pressed={collapsed} title={collapsed ? 'Show the panel' : 'Hide the panel (map only)'} onClick={() => setCollapsed((c) => !c)} data-testid="dock-hide">{collapsed ? '▣' : '□'}</button>
+        </div>
         </div>
         <div className="battle-overlay-bottom" ref={setBar} data-testid="battle-hotbar-slot" />
       </div>

@@ -685,8 +685,8 @@
 .battle-layout.dock-below { grid-template-rows: minmax(520px, 78vh) auto; height: auto; }
 .battle-layout.dock-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(520px, 1fr); }
 .battle-stage { position: relative; min-height: 520px; min-width: 0; border-radius: .6rem; overflow: hidden; border: 1px solid rgba(var(--apex-accent-rgb),.35); background: #13100e; }
-.battle-stage > .hex-scene { position: absolute; inset: 0; padding: 0 !important; margin: 0; display: flex; flex-direction: column; }
-.battle-stage > .hex-scene > .hex-scene-frame { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+.battle-map > .hex-scene { position: absolute; inset: 0; padding: 0 !important; margin: 0; display: flex; flex-direction: column; }
+.battle-map > .hex-scene > .hex-scene-frame { flex: 1; min-height: 0; border: 0; border-radius: 0; }
 .battle-dock { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .5rem; padding-right: .15rem; }
 .battle-layout.dock-right .battle-dock, .battle-layout.dock-left .battle-dock { max-height: 100%; }
 /* APEX 2.9: between the dock switch (left) and the 2D/3D toggle (right) – never on top of them */
@@ -1170,4 +1170,4 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 .tile-group h4 small { font-weight: 400; letter-spacing: 0; text-transform: none; color: #9a8f7a; }
 .floor-chip { position: absolute; left: .5rem; top: 2.6rem; z-index: 21; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; border-radius: .5rem; border: 1px solid rgba(var(--apex-accent-rgb), .4); background: rgba(21, 17, 14, .86); font-size: .74rem; color: #d9ccb0; } .floor-chip b { padding: .1rem .35rem; color: var(--color-gold-200); } .floor-chip button { min-width: 1.7rem; padding: .16rem .45rem; border-radius: .35rem; font-weight: 700; } .floor-chip button:hover { background: rgba(255, 255, 255, .08); } .floor-chip button[aria-pressed=true] { background: rgba(var(--apex-accent-rgb), .32); color: #f6e8c4; } .floor-chip .is-go { background: #6b4a1e; color: #ffeec4; box-shadow: 0 0 12px -4px var(--color-gold-300); }
 /* APEX 3.7 – the action bar stands under the map instead of on it */
-.battle-stage { display: flex; flex-direction: column; } .battle-stage > .scene-surface, .battle-stage > :first-child { flex: 1 1 auto; min-height: 0; } .battle-overlay-bottom { position: relative; left: auto; bottom: auto; transform: none; width: min(100%, 1160px); margin: .35rem auto 0; flex: none; } .battle-overlay-bottom:empty { display: none; }
+.battle-stage { display: flex; flex-direction: column; } .battle-map { position: relative; flex: 1 1 auto; min-height: 400px; } .battle-overlay-bottom { position: relative; left: auto; bottom: auto; transform: none; width: min(100%, 1160px); margin: .35rem auto 0; flex: none; } .battle-overlay-bottom:empty { display: none; }

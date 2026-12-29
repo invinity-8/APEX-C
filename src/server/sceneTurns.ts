@@ -2485,7 +2485,7 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
         const reach = steps.length && me.moveLeft >= 5 ? hexReach(cut, npc, me.moveLeft) : null, far = steps.length && reach && !steps.some((k) => reach.has(k)) ? hexReach(cut, npc, 400) : null;
         const best = reach ? [...reach.keys()].filter((k) => k !== here && !taken.has(k)).sort((a, b) => { const d = (k: string) => Math.min(...steps.filter((s) => !far || far.has(s)).map((s) => distance(parseKey(k), parseKey(s)))); return d(a) - d(b); })[0] : undefined, close = (k: string) => Math.min(...steps.map((s) => distance(parseKey(k), parseKey(s))));
         if (best && close(best) < close(here)) { const c = hexCentre(map, parseKey(best)); step = { kind: 'move', x: c.x, y: c.y, why: 'makes for the stairs' }; }
-        else step = planAiStep(cut, { ...me, alt: rel(me) }, others.filter((f) => f.side === me.side || near.includes(f)).filter((f) => onFloor(f) <= mineFloor || near.includes(f)).map((f) => ({ ...f, alt: rel(f) })));
+        else step = planAiStep(cut, { ...me, alt: rel(me) }, others.filter((f) => f.side === me.side || near.includes(f)).filter((f) => onFloor(f) <= mineFloor || near.includes(f)).map((f) => ({ ...f, alt: floorUnder(map, hexKeyAt(map, f), mineFloor) > onFloor(f) ? STOREY_FT : rel(f) })));
       }
     }
   }
