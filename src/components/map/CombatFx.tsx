@@ -20,7 +20,7 @@ const STAGGER_MS = 220;
 
 type Live = SceneFx & { delay: number; born: number };
 
-export function CombatFx({ fx, posOf }: { fx: SceneFx[]; posOf: (actor: string) => { x: number; y: number } | null }) {
+export function CombatFx({ fx, posOf, spot }: { spot?: (p: { x: number; y: number }) => { x: number; y: number }; fx: SceneFx[]; posOf: (actor: string) => { x: number; y: number } | null }) {
   const seen = useRef<Set<string> | null>(null);
   const [live, setLive] = useState<Live[]>([]);
   useEffect(() => {
@@ -44,12 +44,15 @@ export function CombatFx({ fx, posOf }: { fx: SceneFx[]; posOf: (actor: string) 
   if (!live.length) return null;
   return (
     <g pointerEvents="none" data-testid="combat-fx">
-      {live.map((f) => <FxItem key={f.id} f={f} posOf={posOf} />)}
+      {live.map((f) => <FxItem key={f.id} f={f} posOf={posOf} spot={spot} />)}
     </g>
   );
 }
 
-function FxItem({ f, posOf }: { f: Live; posOf: (actor: string) => { x: number; y: number } | null }) {
+/** A ping: three rings and the name (SVG animation, five seconds). */
+const Ping = ({ f, at }: { f: Live; at: { x: number; y: number } }) => <g transform={`translate(${at.x},${at.y})`} data-testid="ping">{[0, 0.4, 0.8].map((b) => <circle key={b} r={6} fill="none" stroke={f.color ?? '#ffe39a'} strokeWidth={4}><animate attributeName="r" from="6" to={HEX_SIZE * 2.2} dur="1.2s" begin={`${b}s`} repeatCount="3" /><animate attributeName="opacity" from="1" to="0" dur="1.2s" begin={`${b}s`} repeatCount="3" /></circle>)}<text y={-HEX_SIZE} textAnchor="middle" fontSize={15} fontWeight={700} fill={f.color ?? '#ffe39a'} stroke="#000" strokeWidth={3} paintOrder="stroke">{f.label}</text></g>;
+function FxItem({ f, posOf, spot }: { f: Live; posOf: (actor: string) => { x: number; y: number } | null; spot?: (p: { x: number; y: number }) => { x: number; y: number } }) {
+  if (f.kind === 'ping') return f.point && spot ? <Ping f={f} at={spot(f.point)} /> : null;
   const to = f.to ? posOf(f.to) : f.point && f.hexes?.length ? center(parseKey(f.hexes[Math.floor(f.hexes.length / 2)])) : null;
   const from = f.from ? posOf(f.from) : null;
   const color = FX_COLOR[f.element] ?? '#fff';

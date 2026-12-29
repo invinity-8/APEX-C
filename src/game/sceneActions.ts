@@ -341,6 +341,7 @@ export function planSpell(sheet: CharacterSheet, spellId: string, slotLevel: num
   const spell = withSrdMechanics(found); // imported sheets often list spells without range or text
   if (spell.level > 0 && !spell.prepared) return { error: `${spell.name} is not prepared.` };
   if (spell.level === 0) slotLevel = 0;
+  else if (spellId.startsWith('item-')) slotLevel = spell.level; // APEX 4.1 – a charge of the thing, no slot
   else {
     if (!Number.isInteger(slotLevel) || slotLevel < spell.level || slotLevel > 9) return { error: `${spell.name} needs a slot of level ${spell.level} or higher.` };
     const slot = spellSlots(sheet).find((s) => s.level === slotLevel);

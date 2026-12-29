@@ -3,6 +3,8 @@
  * it shows the action the moment it is clicked (sending), then the server's answer (done / refused).
  * Module store, so the API layer can report without passing callbacks through every component.
  */
+import { blink, spentBy } from './blink';
+
 export type ActionState = 'sending' | 'done' | 'failed' | 'info';
 export interface ActionNote { id: number; label: string; state: ActionState; text?: string; at: number }
 
@@ -35,6 +37,8 @@ export function beginAction(label: string): number {
 export function endAction(id: number, ok: boolean, text?: string) {
   const n = notes.find((x) => x.id === id);
   const label = n?.label ?? '';
+  // APEX 4.1 – nothing left to do it with: the empty sign in the bar blinks, no message
+  const gone = ok ? null : spentBy(text); if (gone) { blink(gone); dismissAction(id); return; }
   put({ id, label, state: ok ? 'done' : 'failed', text, at: Date.now() }, ok ? readable(text ?? '') : 12_000);
 }
 export function noteError(text: string) { put({ id: nextId++, label: 'Not possible', state: 'failed', text, at: Date.now() }, 7000); }
@@ -46,7 +50,7 @@ const nice = (s: string) => s.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.
 /** A plain name for a scene action. null = automatic step, not something the person just did. */
 export function sceneActionLabel(input: Record<string, unknown>): string | null {
   switch (input.action) {
-    case 'aiStep': case 'deathSave': case 'mercy': return null;
+    case 'ping': case 'aiStep': case 'deathSave': case 'mercy': return null;
     case 'thing': return ({ look: 'Take a closer look', open: 'Open', light: 'Set on fire', douse: 'Put out the fire', topple: 'Topple', fell: 'Fell', smash: 'Smash', openDoor: 'Open the door', closeDoor: 'Close the door', barDoor: 'Bar the door', shut: 'Close the shutters', unshut: 'Open the shutters' } as Record<string, string>)[String(input.deed)] ?? 'Use';
     case 'thingsReset': return 'Put the map back';
     case 'extendAsk': return 'Ask for more land';

@@ -25,7 +25,7 @@ import { hexKey, type HexKey } from './game/hex';
 import { explainReach, viewFullReach, viewReach } from './game/viewRules';
 import { visibleFrom, type Fog } from './game/visibility';
 import type { GameApi } from './state/gameApi';
-import { beginAction, commandLabel, endAction, noteError, noteInfo } from './state/actionFeed';
+import { dismissAction, beginAction, commandLabel, endAction, noteError, noteInfo } from './state/actionFeed';
 import { ActionFeed } from './components/ActionFeed';
 import { phaseName } from './game/text';
 import { PlayersPanel } from './components/PlayersPanel';
@@ -55,6 +55,8 @@ type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' 
 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
+/** One sees that it happened – no message for it (APEX 4.1). */
+const QUIET = new Set(['setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'craftTry', 'craftMake', 'setFigureGear']);
 const FOLEY: Partial<Record<string, Sfx>> = { equipItem: 'equip', unequipSlot: 'equip', setWeaponSet: 'equip', setWeaponGrip: 'equip', setFigureGear: 'equip', invMoveItem: 'drop', invRemoveItem: 'drop', invSplitStack: 'drop', invMergeStack: 'drop', merchantBuy: 'coins', merchantSell: 'coins', lootRollChoose: 'coins', lootRollClaimExpired: 'coins' };
 
 export default function App({ game }: { game: GameApi }) {
@@ -97,7 +99,7 @@ export default function App({ game }: { game: GameApi }) {
       // APEX 3.0: shown the moment it is clicked, then confirmed (or refused) by the server
       const note = beginAction(commandLabel(cmd.type));
       const res = await dispatch(cmd);
-      endAction(note, res.ok, res.ok ? undefined : res.error ?? 'The action failed.');
+      if (res.ok && QUIET.has(cmd.type)) dismissAction(note); else endAction(note, res.ok, res.ok ? undefined : res.error ?? 'The action failed.');
       // APEX 2.10: a little Foley for what the hands do (recorded sounds, see audio/sound.ts)
       if (res.ok) { const sfx = FOLEY[cmd.type]; if (sfx) play(sfx); }
       return res;

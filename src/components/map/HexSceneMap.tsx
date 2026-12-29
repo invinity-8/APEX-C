@@ -116,6 +116,8 @@ interface Props {
   pathDash?: number | null;
   /** APEX 2.5 – the hovered hex (for the action shown at the pointer). */
   onHoverHex?: (k: HexKey | null) => void;
+  /** APEX 4.1 – Ctrl + middle button */
+  onPing?: (k: HexKey) => void;
   /** APEX 1.9 – flying / climbing for the path preview. */
   pathMode?: { fly?: boolean; climb?: boolean };
   /** Line of sight / range while hovering: white line within range and in sight, plus the reachable area. */
@@ -138,7 +140,7 @@ interface Props {
 const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
-export function HexSceneMap({ turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
+export function HexSceneMap({ onPing, turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
   const { tokens, moving } = useAnimatedTokens(targetTokens, map, fx);
   const reducedMotion = usePrefersReducedMotion();
   // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
@@ -350,6 +352,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], goodies, marks, 
       data-testid="hex-scene-map"
       onKeyDown={vp.onKeyDown}
       onPointerDown={(e) => {
+        if (e.button === 1 && e.ctrlKey && onPing) { e.preventDefault(); const k = pointKey(e); if (k) onPing(k); return; }
         if (onPaint) {
           const k = pointKey(e);
           if (k) {
@@ -593,7 +596,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], goodies, marks, 
               );
             })}
             {hover && aimAlt > 0 && (() => { const c = center(parseKey(hover)); return <text x={c.x} y={c.y - HEX_SIZE * 0.85} textAnchor="middle" fontSize={10} fontWeight={700} fill="#bfefff" stroke="#000" strokeWidth={3} paintOrder="stroke" pointerEvents="none">⇕ {aimAlt} ft</text>; })()}
-            {fx.length > 0 && <CombatFx fx={fx} posOf={(actor) => { const id = actor.replace(/^(pc|npc)-/, ''); const t = tokens.find((x) => x.tokenId === id); return t ? center(hexAt(map, t)) : null; }} />}
+            {fx.length > 0 && <CombatFx fx={fx} spot={(q) => center(hexAt(map, q))} posOf={(actor) => { const id = actor.replace(/^(pc|npc)-/, ''); const t = tokens.find((x) => x.tokenId === id); return t ? center(hexAt(map, t)) : null; }} />}
             {tokens.filter((t) => moving.has(t.tokenId)).map((t) => {
               const w = toWorld(t);
               return (

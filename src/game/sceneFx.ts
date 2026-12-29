@@ -11,7 +11,10 @@ export interface SceneFx {
   id: string;
   /** Epoch milliseconds. */
   at: number;
-  kind: 'hit' | 'crit' | 'miss' | 'heal' | 'buff' | 'debuff' | 'resist' | 'area' | 'move' | 'act';
+  kind: 'hit' | 'crit' | 'miss' | 'heal' | 'buff' | 'debuff' | 'resist' | 'area' | 'move' | 'act'
+    /** APEX 4.1 – somebody points at a hex (Ctrl + middle mouse button); `label` = who, `color` = theirs */
+    | 'ping';
+  color?: string;
   /** APEX 3.1 – move: the way the creature really took (start first), so clients can walk the figure along it. */
   path?: Array<{ x: number; y: number }>;
   /** Move: the hidden creature is not drawn for this viewer beyond the path. */

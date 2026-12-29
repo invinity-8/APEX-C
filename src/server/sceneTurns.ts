@@ -32,6 +32,7 @@ import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hidden
 export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
+import { artifactDef } from '../game/items/artifacts.js';
 import { baseByName, baseItem } from '../game/items/bases.js';
 import { createItem } from '../game/items/instance.js';
 import { partyOf, runOf } from '../game/obelisk.js';
@@ -580,6 +581,13 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (user.role !== 'gm') return { status: 403, body: { error: 'Only the GM changes NPC figures.' } };
     if (typeof v.enemyId !== 'string' || !(v.sex === null || v.sex === 'male' || v.sex === 'female')) return { status: 400, body: { error: 'Invalid figure.' } };
     return mutate(user, repo, (s) => setEnemySex(s, sceneId, v.enemyId as string, v.sex as 'male' | 'female' | null));
+  }
+  if (v.action === 'ping') {
+    // APEX 4.1 – pointing at a hex; everybody in the scene sees it. Costs nothing.
+    const map = parseMap(scene.published_metadata), at = typeof v.hex === 'string' && /^-?\d{1,3},-?\d{1,3}$/.test(v.hex) ? parseKey(v.hex) : null;
+    if (!map?.hex || !at || distance(at, { q: 0, r: 0 }) > map.hex.radius) return { status: 400, body: { error: 'Invalid spot.' } };
+    if (user.role !== 'gm' && !(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
+    return mutate(user, repo, (s) => { const who = user.role === 'gm' ? null : s.tokens[user.tokenIds[0]]; const st = { ...s }; pushFx(st, sceneId, [{ kind: 'ping', point: hexCentre(map, at), label: who?.name ?? 'Game Master', color: who?.accent ?? who?.color ?? '#ffe39a', element: 'none' as never }]); return { ok: true, state: st }; });
   }
   if (v.action === 'torch') {
     // Players switch their own light on or off (no item check – the GM rules it by hand).
@@ -2711,6 +2719,17 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
   const map = parseMap(scene.published_metadata), ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id }, token = ctx.state?.tokens[me.tokenId], item = token?.inventory.find((x) => x.id === itemId), use = item && useOf(item);
   if (!ctx.state || !token || !map?.hex) return { status: 404, body: { error: 'Character unavailable.' } };
+  // APEX 4.1 – Pearl of Power: a spent slot comes back
+  const pearl = item && artifactDef(item.uniqueId)?.slotBack;
+  if (item && pearl) {
+    if (!castsOf(token).some((x) => x.item.id === item.id && x.left)) return { status: 422, body: { error: `${item.name} is empty until the next long rest, or not in an artifact slot.` } };
+    const row = await repo.loadSheet(user.campaignId, me.tokenId), sheet = await sheetOf(ctx, me.tokenId), back = spellSlots(sheet).filter((x) => x.level <= pearl && x.max !== null && x.current < x.max).at(-1);
+    if (!back) return { status: 422, body: { error: `No spell slot of up to level ${pearl} is spent.` } };
+    const no = useEconomy(activeEncounter(structuredClone(ctx.state), scene.id), actor, 'action', { gm: user.role === 'gm' }); if (no) return { status: 409, body: { error: no } };
+    if ((await repo.saveSheet(user.campaignId, me.tokenId, { ...sheet, resources: sheet.resources.map((r) => (r.id === back.id ? { ...r, current: r.current + 1 } : r)) }, row?.version ?? 0, user.id)) === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } };
+    const text = `${token.name} closes a hand around the ${item.name}: a level ${back.level} spell slot returns.`;
+    return mutate(user, repo, (s) => { const st = structuredClone(s), live = activeEncounter(st, scene.id) ? st.sceneEncounters![scene.id] : null; useEconomy(live, actor, 'action', { gm: user.role === 'gm' }); if (live) live.version++; const i = st.tokens[me.tokenId].inventory.find((x) => x.id === itemId); if (i) i.used = 1; logCombat(st, scene.id, text); return { ok: true, state: st, message: text }; });
+  }
   if (!item || !use) return { status: 422, body: { error: 'That cannot be used up.' } };
   if (incapacitated(ctx.state, scene.id, actor)) return { status: 409, body: { error: `${token.name} is incapacitated.` } };
   const target = sideOf(v.target) ?? (use.kind === 'throw' ? null : me);

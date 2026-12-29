@@ -15,6 +15,8 @@ import type { CharacterSheet, SheetSkill } from './sheet.js';
 import { activeEncounter } from './sceneTurns.js';
 import type { GameState, Item, Token } from './types.js';
 import { newEntryId } from './sheet.js';
+import { itemSpell } from './sceneActions.js';
+import { withSrdMechanics } from './srdSpellMechanics.js';
 
 export type GearToken = Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'>;
 const SKILL_ABILITY: Record<string, Ability> = { athletics: 'str', acrobatics: 'dex', 'sleight of hand': 'dex', stealth: 'dex', arcana: 'int', history: 'int', investigation: 'int', nature: 'int', religion: 'int', 'animal handling': 'wis', insight: 'wis', medicine: 'wis', perception: 'wis', survival: 'wis', deception: 'cha', intimidation: 'cha', performance: 'cha', persuasion: 'cha' };
@@ -125,4 +127,8 @@ export function manaSlots(token: (Pick<Token, 'inventory' | 'equipment'> & { man
 export function castsOf(token: Pick<Token, 'inventory' | 'equipment'> | undefined): Array<{ item: Item; def: ArtifactDef; left: number; max: number }> {
   if (!token?.equipment) return []; const eq = equipmentOf(token), on = new Set(activeSlots(eq).map((s) => eq.slots[s]));
   return token.inventory.flatMap((item) => { const def = on.has(item.id) && item.identified !== false ? artifactDef(item.uniqueId) : undefined, max = def?.casts?.charges ?? (def?.slotBack ? 1 : 0); return def && max ? [{ item, def, max, left: Math.max(0, max - (item.used ?? 0)) }] : []; });
+}
+/** The sheet with the spells of worn artifacts, for the bar and the map. NEVER save it. */
+export function withItemSpells(sheet: CharacterSheet, token: Pick<Token, 'inventory' | 'equipment'> | undefined): CharacterSheet {
+  const own = castsOf(token).flatMap(({ item, def, left }) => (def.casts ? [{ ...withSrdMechanics(itemSpell(`item-${item.id}`, def.casts.spell, def.casts.level)), prepared: left > 0, notes: `From ${item.name}: ${left} charge${left === 1 ? '' : 's'} left.` }] : [])); return own.length ? { ...sheet, spells: [...sheet.spells, ...own] } : sheet;
 }
