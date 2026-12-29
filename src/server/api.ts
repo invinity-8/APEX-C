@@ -710,7 +710,7 @@ async function runCommand(user: AuthUser, body: unknown, repo: Repo): Promise<Ca
   const cmd = parsed.command;
   // Server-side randomness: generation and rerolls get a crypto seed here – never from the client. It is set once,
   // before the optimistic-locking retry loop, so a re-validation after a write conflict yields the same roll.
-  if (SEEDED_COMMANDS.has(cmd.type) || PARTY_LOOT_SEEDED.has(cmd.type)) (cmd as { seed?: number }).seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  if (SEEDED_COMMANDS.has(cmd.type) || cmd.type === 'merchantSpawn' || PARTY_LOOT_SEEDED.has(cmd.type)) (cmd as { seed?: number }).seed = crypto.getRandomValues(new Uint32Array(1))[0];
   // Server clock for deadlines (loot rolls) – never from the client.
   if (PARTY_LOOT_TIMED.has(cmd.type)) (cmd as { now?: number }).now = Date.now();
   // Loot drafts default to the party's median character level, read from the stored sheets.

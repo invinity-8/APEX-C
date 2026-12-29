@@ -2,6 +2,7 @@
  * GM Merchant UI (APEX 0.7). Rules and every check live on the server (src/game/items/merchant.ts); offers shown
  * here are previews of the same pure functions.
  */
+import { TRADE_IDS, TRADES } from '../game/items/traders';
 import { useState } from 'react';
 import type { Command } from '../game/commands';
 import { CURRENCIES, CURRENCY_IDS, type CurrencyId } from '../game/items/currency';
@@ -29,6 +30,7 @@ export function MerchantAdmin({ merchant, staged, run }: { merchant: Merchant; s
   const suggested = chosen ? (itemValue(chosen) ?? 1) : 1;
   return (
     <section className="panel space-y-2 p-3" aria-label="Merchant settings">
+      <TraderPicker merchant={merchant} run={run} />
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="panel-title flex-1">Merchant</h3>
         <label className="inline-flex items-center gap-1.5 text-xs text-marble-300">
@@ -88,7 +90,7 @@ export function MerchantAdmin({ merchant, staged, run }: { merchant: Merchant; s
             <li key={s.id} data-stock={s.id} className="flex flex-wrap items-center gap-2 rounded border border-ink-700 bg-ink-900/50 px-2 py-1 text-xs">
               <span className="min-w-0 flex-1">
                 <ItemBadges item={s.item} />
-                {s.item.quantity > 1 && <span className="ml-1 text-marble-500">× {s.item.quantity}</span>}
+                {s.item.quantity > 1 && <span className="ml-1 text-marble-500">× {s.item.quantity}</span>}{s.lot && s.lot > 1 ? <span className="ml-1 text-marble-500">(price for {s.lot})</span> : null}
               </span>
               <input className={`${input} w-20`} type="number" min={1} aria-label={`Price of ${s.item.name}`} value={price[s.id] ?? String(s.price)} onChange={(e) => setPrice({ ...price, [s.id]: e.target.value })} />
               <CurrencySelect value={cur[s.id] ?? s.currency} onChange={(c) => setCur({ ...cur, [s.id]: c })} label={`Currency of ${s.item.name}`} />
@@ -116,6 +118,21 @@ function CurrencySelect({ value, onChange, label }: { value: CurrencyId; onChang
         </option>
       ))}
     </select>
+  );
+}
+
+/** APEX 4.2 – one click and somebody comes: the wares, the prices and the purse fit the party. */
+function TraderPicker({ merchant, run }: { merchant: Merchant; run: Run }) {
+  const [busy, setBusy] = useState(false), go = async (c: Parameters<Run>[0]) => { setBusy(true); try { await run(c); } finally { setBusy(false); } }, here = merchant.active && merchant.kind ? TRADES[merchant.kind] : null;
+  return (
+    <div className="space-y-2" data-testid="trader-picker">
+      <h3 className="panel-title">Send a merchant</h3>
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(9.5rem, 1fr))' }}>
+        {TRADE_IDS.map((k) => <button key={k} type="button" disabled={busy} aria-pressed={merchant.active && merchant.kind === k} title={TRADES[k].text} className={`rounded-lg border p-2 text-left ${merchant.active && merchant.kind === k ? 'border-gold-300 bg-gold-400/15' : 'border-ink-600 bg-ink-900/60 hover:border-gold-500'}`} onClick={() => void go({ type: 'merchantSpawn', kind: k })} data-testid={`trader-${k}`}><b className="block text-[13px] text-marble-50"><span aria-hidden>{TRADES[k].icon}</span> {TRADES[k].label}</b><small className="block text-[11px] leading-snug text-marble-300">{TRADES[k].text}</small></button>)}
+      </div>
+      {here && <div className="flex flex-wrap items-center gap-1.5 text-xs text-marble-200"><span className="flex-1"><b>{merchant.name}</b> · {merchant.stock.length} offers · {merchant.gold} gold · pays {merchant.buyRate} %</span><button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} onClick={() => void go({ type: 'merchantSpawn', kind: merchant.kind!, wares: true })} data-testid="trader-wares">🎲 New wares</button><button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} onClick={() => void go({ type: 'merchantSetup', active: false })} data-testid="trader-leave">👋 Send away</button></div>}
+      <p className="text-[11px] text-marble-500">Wares, prices and purse follow the level of the party and what the heroes wear. In the Group Hideout they walk in and put up their tents. What you lay out yourself below stays.</p>
+    </div>
   );
 }
 

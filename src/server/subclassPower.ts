@@ -18,7 +18,7 @@ import { setTempHp } from '../game/abilities.js';
 import type { GameState } from '../game/types.js';
 import { callUp, drag } from './spellHelp.js';
 
-const die = (n: number) => 1 + Math.floor(Math.random() * n), fid = () => `fx-${crypto.randomUUID().slice(0, 8)}`;
+const die = (n: number) => 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % Math.max(1, n)), fid = () => `fx-${crypto.randomUUID().slice(0, 8)}`;
 const roll = (d: string): number => { const x = parseDamage(d); return x ? Math.max(0, Array.from({ length: x.count }, () => die(x.sides)).reduce((a, b) => a + b, 0) + x.mod) : Number(d) || 0; };
 const no = (status: number, error: string): SceneResult => ({ status, body: { error } }) as SceneResult;
 

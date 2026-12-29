@@ -112,7 +112,7 @@ interface Props {
   /** APEX 2.5 – the hovered hex (for the action shown at the pointer). */
   onHoverHex?: (k: HexKey | null) => void;
   /** APEX 4.1 – the travelling merchant is a guest here (null: nobody; undefined: not that kind of place) */
-  trader?: { spot: { q: number; r: number } } | null;
+  trader?: { spot: { q: number; r: number }; /** APEX 4.2 – which trade, and the how-manieth visit */ kind?: string; visit?: number } | null;
   /** APEX 4.1 – Ctrl + middle button: point at a hex; the spell somebody holds ready (a flame in the hand) */
   onPing?: (k: HexKey) => void;
   holding?: { tokenId: string; name: string; element: FxElement; level?: number; cls?: string; /** APEX 4.2 – the target that waits for the go-ahead */ aim?: string | { x: number; y: number } | null } | null;
@@ -1449,7 +1449,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
-      const animate = cfg.fps > 0, guest = traderRef.current; if (guest) { if (guest.step(now)) dirty.current = true; if (guest.gone) { t.effects.remove(guest.group); guest.dispose(); traderRef.current = null; dirty.current = true; } }
+      const animate = cfg.fps > 0, guest = traderRef.current; for (const x of [...leavingRef.current]) { if (x.step(now)) dirty.current = true; if (x.gone) { t.effects.remove(x.group); x.dispose(); leavingRef.current = leavingRef.current.filter((y) => y !== x); dirty.current = true; } } if (guest) { if (guest.step(now)) dirty.current = true; if (guest.gone) { t.effects.remove(guest.group); guest.dispose(); traderRef.current = null; dirty.current = true; } }
       if (!dirty.current && !busy && !animate) return;
       if (!dirty.current && !busy && now - last < 1000 / cfg.fps) return;
       last = now;
@@ -1612,18 +1612,19 @@ function Scene3D(given: Props & { onLost: () => void }) {
   const aimKey = p.holding?.aim ? JSON.stringify(p.holding.aim) : '';
   useEffect(() => { const h = p.holding; director.current.aim(h ? `pc-${h.tokenId}` : '', h?.aim ?? null, h ? ELEMENT_COLORS[h.element] : undefined); redraw(); return () => { director.current.aim('', null); redraw(); }; }, [aimKey, p.holding?.element, quality]); // eslint-disable-line react-hooks/exhaustive-deps
   // APEX 4.1 – the merchant with the llamas: walks in when the shop opens, leaves when it closes
-  const traderRef = useRef<Trader | null>(null), sawNone = useRef(false), traderKey = p.trader ? `${p.trader.spot.q},${p.trader.spot.r}` : p.trader === null ? 'none' : '';
+  const traderRef = useRef<Trader | null>(null), sawNone = useRef(false), leavingRef = useRef<Trader[]>([]), lastTrader = useRef(''), traderKey = p.trader ? `${p.trader.spot.q},${p.trader.spot.r}|${p.trader.kind ?? 'wanderer'}|${p.trader.visit ?? 0}` : p.trader === null ? 'none' : '';
   useEffect(() => {
     const t = three.current; if (!t || !traderKey) return;
     if (traderKey === 'none') { sawNone.current = true; traderRef.current?.leave(performance.now()); redraw(); return; }
-    if (traderRef.current) { t.effects.remove(traderRef.current.group); traderRef.current.dispose(); traderRef.current = null; }
-    const spot = parseKey(traderKey as HexKey), R = p.map.hex!.radius, to = hexCentre(p.map, spot);
+    // another one comes: the old one packs up and leaves while the new one walks in
+    const other = !!traderRef.current && lastTrader.current !== traderKey; if (traderRef.current) { if (other) { traderRef.current.leave(performance.now()); leavingRef.current.push(traderRef.current); } else { t.effects.remove(traderRef.current.group); traderRef.current.dispose(); } traderRef.current = null; } if (other) sawNone.current = true; lastTrader.current = traderKey;
+    const spot = parseKey(traderKey.split('|')[0] as HexKey), R = p.map.hex!.radius, to = hexCentre(p.map, spot);
     // the shortest free way in from the edge of the land
     const rim = hexesInRange({ q: 0, r: 0 }, R - 1).filter((h) => distance(h, { q: 0, r: 0 }) === R - 1).sort((a, b) => distance(a, spot) - distance(b, spot)), way = rim.slice(0, 40).filter((_, i) => i % 2 === 0).flatMap((h) => { const m = hexMovementCost(p.map, hexCentre(p.map, h), to); return m.ok ? [{ cost: m.cost, hexes: [h, ...m.steps.map((s) => hexAt(p.map, s))] }] : []; }).sort((a, b) => a.cost - b.cost)[0];
     const path = (way?.hexes ?? hexLine(rim[0], spot)).map((h) => { const w = toWorld(center(h)); return new THREE.Vector3(w.x, top(hexKey(h)), w.z); });
-    const guest = buildTrader(path.length > 1 ? path : [path[0], path[0].clone()], !sawNone.current, performance.now(), new THREE.Vector3(toWorld(center({ q: 0, r: 0 })).x, 0, toWorld(center({ q: 0, r: 0 })).z)); traderRef.current = guest; t.effects.add(guest.group); redraw();
+    const guest = buildTrader(path.length > 1 ? path : [path[0], path[0].clone()], !sawNone.current, performance.now(), new THREE.Vector3(toWorld(center({ q: 0, r: 0 })).x, 0, toWorld(center({ q: 0, r: 0 })).z), traderKey.split('|')[1]); traderRef.current = guest; t.effects.add(guest.group); redraw();
   }, [traderKey, quality, height]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { traderRef.current?.dispose(); traderRef.current = null; }, []);
+  useEffect(() => () => { traderRef.current?.dispose(); traderRef.current = null; for (const x of leavingRef.current) x.dispose(); leavingRef.current = []; }, []);
 
   // --- picking
   const ray = useRef(new THREE.Raycaster());

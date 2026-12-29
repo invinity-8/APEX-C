@@ -21,6 +21,7 @@ import { baseItem } from './bases.js';
 import { balanceOf, currencyLabel, MAX_CURRENCY, type CurrencyId } from './currency.js';
 import { bagItemCount, isBagOfHolding } from './holding.js';
 import { addHistory, addToInventory, audit, MAX_STAGED, setBalance } from './loot.js';
+import { rollTrader, TRADES, type TradeId } from './traders.js';
 
 export interface MerchantStock {
   id: string;
@@ -28,10 +29,19 @@ export interface MerchantStock {
   /** Price per unit. */
   price: number;
   currency: CurrencyId;
+  /** APEX 4.2 – rolled with the trader (goes with it); bought from a hero */
+  rolled?: boolean;
+  /** Sold by the bundle: `price` is for so many pieces (twenty arrows). */
+  lot?: number;
+  sold?: boolean;
 }
 
 export interface Merchant {
   active: boolean;
+  /** APEX 4.2 – the kind of trader (traders.ts): its look, its animals, its wares */
+  kind?: TradeId;
+  /** counts the arrivals: a new one walks in */
+  visit?: number;
   name: string;
   /** Gold the merchant can pay out when buying from players (grows when players pay in gold). */
   gold: number;
@@ -49,13 +59,14 @@ export const RARITY_VALUE: Record<string, number> = { normal: 1, magic: 3, rare:
 
 export type MerchantCommand =
   | { type: 'merchantSetup'; active?: boolean; name?: string; gold?: number; buyRate?: number }
+  | { type: 'merchantSpawn'; kind: TradeId; /** only new wares, the same person */ wares?: boolean; seed?: number }
   | { type: 'merchantStockAdd'; stagedId: string; price: number; currency: CurrencyId }
   | { type: 'merchantStockUpdate'; stockId: string; price: number; currency: CurrencyId }
   | { type: 'merchantStockRemove'; stockId: string }
   | { type: 'merchantBuy'; tokenId: string; stockId: string; quantity: number; merchantRev: number; currencyRev: number }
   | { type: 'merchantSell'; tokenId: string; itemId: string; quantity: number; rev: number; merchantRev: number };
 
-export const MERCHANT_GM_COMMANDS = new Set<string>(['merchantSetup', 'merchantStockAdd', 'merchantStockUpdate', 'merchantStockRemove']);
+export const MERCHANT_GM_COMMANDS = new Set<string>(['merchantSetup', 'merchantSpawn', 'merchantStockAdd', 'merchantStockUpdate', 'merchantStockRemove']);
 export const MERCHANT_PLAYER_COMMANDS = new Set<string>(['merchantBuy', 'merchantSell']);
 export const MERCHANT_COMMANDS = new Set<string>([...MERCHANT_GM_COMMANDS, ...MERCHANT_PLAYER_COMMANDS]);
 
@@ -122,6 +133,15 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       bump(state);
       return { ok: true, state };
     }
+    case 'merchantSpawn': {
+      if (cmd.seed === undefined) return fail(prev, 'The dice are missing.');
+      const state = cloneMerchant(prev), m = state.merchant!, t = rollTrader(prev, cmd.kind, cmd.seed), own = m.stock.filter((s) => !s.rolled && !s.sold); // what the GM laid out stays
+      m.stock = [...own, ...t.stock].slice(0, MERCHANT_LIMITS.stock);
+      if (!cmd.wares || m.kind !== cmd.kind) { m.name = t.name; m.gold = t.gold; m.buyRate = t.buyRate; m.kind = cmd.kind; m.visit = (m.visit ?? 0) + 1; }
+      if (!m.active || !cmd.wares) addLog(state, 'event', `${TRADES[cmd.kind].icon} ${m.name} (${TRADES[cmd.kind].label.toLowerCase()}) has arrived.`);
+      m.active = true; bump(state); audit(state, { by: 'GM', action: 'trade', itemId: m.stock[0]?.id ?? 'merchant', itemName: m.name, detail: `${TRADES[cmd.kind].label}: ${t.stock.length} offers, ${m.gold} gold` });
+      return { ok: true, state, message: `${m.name} is here with ${t.stock.length} offers.` };
+    }
     case 'merchantStockAdd': {
       const item = prev.arsenal?.staged.find((i) => i.id === cmd.stagedId);
       if (!item) return fail(prev, 'This item is no longer in the Arsenal tray.');
@@ -162,7 +182,8 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       const entry = m0.stock.find((s) => s.id === cmd.stockId);
       if (!entry) return fail(prev, 'This offer is gone – someone else bought it.');
       const qty = Math.floor(cmd.quantity);
-      if (qty < 1 || qty > entry.item.quantity) return fail(prev, `The merchant has ${entry.item.quantity} of these.`);
+      const lot = Math.max(1, Math.min(entry.lot ?? 1, entry.item.quantity)), units = qty * lot;
+      if (qty < 1 || units > entry.item.quantity) return fail(prev, `The merchant has ${entry.item.quantity} of these.`);
       const total = entry.price * qty;
       if (balanceOf(t0, entry.currency) < total) return fail(prev, `You need ${unitLabel(total, entry.currency)}.`);
       if (entry.currency === 'gold' && m0.gold + total > MERCHANT_LIMITS.gold) return fail(prev, 'The merchant’s coffers are full.');
@@ -170,9 +191,9 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       state.tokens = { ...state.tokens, [cmd.tokenId]: structuredClone(t0) };
       const t = state.tokens[cmd.tokenId];
       const m = state.merchant!;
-      const rest = entry.item.quantity - qty;
+      const rest = entry.item.quantity - units;
       const bought: Item = structuredClone(entry.item);
-      bought.quantity = qty;
+      bought.quantity = units;
       if (rest > 0) bought.id = `${entry.id}-${m.rev}`; // a part of the stack becomes a new item; the offer keeps the rest
       delete bought.container;
       addHistory(state, bought, `Bought from ${m.name} for ${unitLabel(total, entry.currency)}`);
@@ -183,8 +204,8 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       if (entry.currency === 'gold') m.gold += total;
       m.stock = rest > 0 ? m.stock.map((s) => (s.id === entry.id ? { ...s, item: { ...s.item, quantity: rest } } : s)) : m.stock.filter((s) => s.id !== entry.id);
       bump(state);
-      audit(state, { by: t.name, action: 'trade', tokenId: t.id, itemId: bought.id, itemName: bought.name, detail: `Bought ${qty} × for ${unitLabel(total, entry.currency)} from ${m.name}` });
-      return { ok: true, state, message: `Bought ${qty > 1 ? `${qty} × ` : ''}${bought.name} for ${unitLabel(total, entry.currency)}.` };
+      audit(state, { by: t.name, action: 'trade', tokenId: t.id, itemId: bought.id, itemName: bought.name, detail: `Bought ${units} × for ${unitLabel(total, entry.currency)} from ${m.name}` });
+      return { ok: true, state, message: `Bought ${units > 1 ? `${units} × ` : ''}${bought.name} for ${unitLabel(total, entry.currency)}.` };
     }
     case 'merchantSell': {
       if (!m0.active) return fail(prev, 'The merchant is not open.');
@@ -216,7 +237,7 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       setBalance(t, 'gold', balanceOf(t, 'gold') + offer.gold);
       m.gold -= offer.gold;
       // resale price: the reference value (the GM can change it)
-      m.stock.push({ id: m.stock.some((s) => s.id === sold.id) ? `${sold.id}-${m.rev}` : sold.id, item: sold, price: itemValue(sold) ?? 1, currency: 'gold' });
+      m.stock.push({ id: m.stock.some((s) => s.id === sold.id) ? `${sold.id}-${m.rev}` : sold.id, item: sold, price: itemValue(sold) ?? 1, currency: 'gold', sold: true });
       bump(state);
       audit(state, { by: t.name, action: 'trade', tokenId: t.id, itemId: sold.id, itemName: sold.name, detail: `Sold ${qty} × to ${m.name} for ${offer.gold} gold` });
       return { ok: true, state, message: `Sold ${qty > 1 ? `${qty} × ` : ''}${sold.name} for ${offer.gold} gold.` };
