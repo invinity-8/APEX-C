@@ -6,21 +6,23 @@ import { spellDamage } from './sceneActions.js';
 import type { CharacterSheet, SheetSpell } from './sheet.js';
 import { spellEffectOf, spellHealing } from './spellEffects.js';
 import { withSrdMechanics } from './srdSpellMechanics.js';
+import { MORE_MECHANICS, spellKey } from './spellBook.js';
+import { BOOK_MECHANICS } from './bookEffects.js';
 
 /** Works by itself on the map · marks who it is on · the GM tells what happens. */
 export type SpellPlay = 'full' | 'mark' | 'story';
-export interface RuleSpell { slug: string; name: string; level: number; school: string; castingTime: string; range: string; duration: string; components: string[]; ritual: boolean; concentration: boolean; classes: string[]; subclasses: string[]; play: SpellPlay; own?: boolean }
-export interface RuleSpellFull extends RuleSpell { material: string | null; description: string; higher: string | null }
+export interface RuleSpell { slug: string; name: string; level: number; school: string; castingTime: string; range: string; duration: string; components: string[]; ritual: boolean; concentration: boolean; classes: string[]; subclasses: string[]; play: SpellPlay; own?: boolean; /** APEX 4.2 – the book, if not the SRD */ source?: string }
+export interface RuleSpellFull extends RuleSpell { material: string | null; description: string; higher: string | null; /** what it does on the map, in our numbers (when the book's text is not here) */ map?: string }
 export interface RuleClass { slug: string; name: string; hitDie: number; spellAbility: string | null; saves: string[]; proficiencies: string[]; skills: { choose: number; from: string[] } | null; /** level at which the subclass is chosen */ subclassAt: number }
-export interface RuleSubclass { slug: string; classSlug: string; name: string; source: 'SRD' | 'XGtE' | 'TCoE' | 'Own'; flavor?: string; description?: string; featureLevels?: number[]; own?: boolean }
+export interface RuleSubclass { slug: string; classSlug: string; name: string; source: 'SRD' | 'XGtE' | 'TCoE' | 'EGtW' | 'PHB' | 'Own'; flavor?: string; description?: string; featureLevels?: number[]; own?: boolean }
 export interface RuleBonus { ability: string; bonus: number }
-export interface RuleRace { slug: string; name: string; speed: number; size: string; bonuses: RuleBonus[]; choose?: number; languages: string[]; about: string }
-export interface RuleSubrace { slug: string; raceSlug: string; name: string; description: string; bonuses: RuleBonus[] }
+export interface RuleRace { slug: string; name: string; speed: number; size: string; bonuses: RuleBonus[]; choose?: number; languages: string[]; about: string; source?: string }
+export interface RuleSubrace { slug: string; raceSlug: string; name: string; description: string; bonuses: RuleBonus[]; source?: string }
 export interface RuleTrait { slug: string; name: string; races: string[]; subraces: string[]; description: string }
 export interface RuleFeature { slug: string; name: string; level: number; description: string; subclassSlug: string | null; parent: string | null; own?: boolean }
 export interface RuleLevel { level: number; pb: number; cantrips: number | null; known: number | null; slots: number[]; specific: Record<string, unknown> }
 export interface RuleMonster { slug: string; name: string; size: string; type: string; cr: number; xp: number | null; hp: number; alignment: string | null }
-export interface RuleThing { slug: string; name: string; category: string; /** rarity of magic items, price of gear */ note?: string }
+export interface RuleThing { slug: string; name: string; category: string; /** rarity of magic items, price of gear */ note?: string; source?: string }
 export interface RuleRef { category: string; slug: string; name: string }
 export type CustomKind = 'subclass' | 'spell' | 'feature';
 export interface CustomData { note?: string; dice?: string; action?: string; range?: string; uses?: string; book?: string; page?: string; school?: string; /** a subclass: its feature levels */ levels?: number[] }
@@ -30,11 +32,18 @@ export interface ClassBook { slug: string; levels: RuleLevel[]; subclassLevels: 
 
 /** SRD names without the wizards they were named after → the names our spell tables know. */
 const SRD_ALIAS: Record<string, string> = { 'Hideous Laughter': 'Tasha’s Hideous Laughter', 'Acid Arrow': 'Melf’s Acid Arrow', 'Irresistible Dance': 'Otto’s Irresistible Dance', 'Black Tentacles': 'Evard’s Black Tentacles', 'Freezing Sphere': 'Otiluke’s Freezing Sphere', 'Resilient Sphere': 'Otiluke’s Resilient Sphere', 'Arcane Hand': 'Bigby’s Hand', 'Arcane Sword': 'Mordenkainen’s Sword', 'Tiny Hut': 'Leomund’s Tiny Hut', 'Floating Disk': 'Tenser’s Floating Disk', 'Faithful Hound': 'Mordenkainen’s Faithful Hound', 'Telepathic Bond': 'Rary’s Telepathic Bond' };
+const numbersOf = (name: string) => MORE_MECHANICS[spellKey(name)] ?? BOOK_MECHANICS[spellKey(name)];
+/** “Dexterity save · 5d10 force · 20-ft sphere · drawn in 20 ft …”: what the app does with a spell, in its own words. */
+export function onTheMap(s: SheetSpell): string {
+  const x = withSrdMechanics(s), d = spellEffectOf(x), text = x.description.replace(/^\[APEX: SRD 5\.1 mechanics\]\s*/, ''), bits = [text];
+  if (d?.effect) bits.push(`${d.targeting === 'ally' ? 'On the target' : d.targeting === 'self' ? 'On you' : d.save ? 'On a failed save' : 'On a hit'}: ${d.effect.name}.`); if (d?.pull) bits.push(d.pull > 0 ? `Whoever fails is drawn ${d.pull} ft to the middle.` : `Whoever fails is thrown back ${-d.pull} ft.`); if (d?.summon) bits.push(`${d.summon.count && d.summon.count > 1 ? `${d.summon.count} × ` : ''}${d.summon.name} fights along${d.summon.hp ? ` (${d.summon.hp} HP, more with a higher slot)` : ''}.`); if (d?.teleport) bits.push(`You appear up to ${d.teleport} ft away.`); if (d?.repeat) bits.push('While it runs, using it again costs no slot.'); if (d?.transfer) bits.push(`You lose ${d.transfer.dice} hit points, a friend regains twice as many.`); if (d?.tempHp) bits.push(`${d.tempHp.amount} temporary hit points.`);
+  return bits.filter(Boolean).join(' ');
+}
 /** The name under which the app plays a spell. */
 export function playedName(name: string): string { const a = SRD_ALIAS[name]; return a && spellEffectOf({ name: a }) ? a : name; }
 
 export const toSheetSpell = (r: Pick<RuleSpellFull, 'slug' | 'name' | 'level' | 'school' | 'castingTime' | 'range' | 'duration' | 'components' | 'ritual' | 'concentration' | 'description' | 'higher' | 'material'>, source: string, prepared = false): SheetSpell => ({
-  id: `srd-${r.slug}`.slice(0, 40), name: playedName(r.name), level: r.level, prepared: r.level === 0 || prepared, source, notes: '', school: r.school, castingTime: r.castingTime, range: r.range,
+  id: `srd-${r.slug}`.slice(0, 40), name: playedName(r.name), level: r.level, prepared: r.level === 0 || prepared, source, notes: '', school: r.school, castingTime: r.castingTime, range: (r as { source?: string }).source ? numbersOf(r.name)?.range ?? r.range : r.range,
   components: `${r.components.join(', ')}${r.material ? ` (${r.material})` : ''}`.slice(0, 160), duration: r.duration, concentration: r.concentration, ritual: r.ritual, description: `${r.description}${r.higher ? `\n\nAt Higher Levels. ${r.higher}` : ''}`,
 });
 /** How far the app plays a spell on the map by itself. */
@@ -51,7 +60,7 @@ export const PLAY_LABEL: Record<SpellPlay, { icon: string; label: string; text: 
 };
 /** What is behind an own entry without a note. */
 export const seeBook = (d: CustomData, source?: string): string => { const b = d.book || source; return d.note?.trim() || (b ? `See book: ${b}${d.page ? `, p. ${d.page}` : ''}` : 'See book'); };
-export const SOURCE_BOOK: Record<string, string> = { XGtE: 'Xanathar’s Guide to Everything', TCoE: 'Tasha’s Cauldron of Everything', SRD: 'SRD 5.1' };
+export const SOURCE_BOOK: Record<string, string> = { XGtE: 'Xanathar’s Guide to Everything', TCoE: 'Tasha’s Cauldron of Everything', SRD: 'SRD 5.1', EGtW: 'Explorer’s Guide to Wildemount', VGtM: 'Volo’s Guide to Monsters', PHB: 'Player’s Handbook' };
 export const crLabel = (cr: number) => (cr === 0.125 ? '1/8' : cr === 0.25 ? '1/4' : cr === 0.5 ? '1/2' : String(cr));
 
 /** Checks an own entry from the client: known fields, short texts. */

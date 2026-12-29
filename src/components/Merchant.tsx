@@ -88,7 +88,7 @@ export function MerchantAdmin({ merchant, staged, run }: { merchant: Merchant; s
         <ul className="space-y-1" aria-label="Merchant stock">
           {merchant.stock.map((s) => (
             <li key={s.id} data-stock={s.id} className="flex flex-wrap items-center gap-2 rounded border border-ink-700 bg-ink-900/50 px-2 py-1 text-xs">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 basis-full">
                 <ItemBadges item={s.item} />
                 {s.item.quantity > 1 && <span className="ml-1 text-marble-500">× {s.item.quantity}</span>}{s.lot && s.lot > 1 ? <span className="ml-1 text-marble-500">(price for {s.lot})</span> : null}
               </span>

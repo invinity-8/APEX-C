@@ -17,7 +17,7 @@ beforeEach(() => { repo = new MemoryRepo(); forgetRules(); });
 
 describe('reading the library', () => {
   it('319 spells, 106 of them for druids; lists carry no texts, details do', async () => {
-    const { spells } = (await get({ part: 'spells' })).body as { spells: RuleSpell[] }; expect(spells).toHaveLength(319); expect(spells.filter((s) => s.classes.includes('druid'))).toHaveLength(106); expect('description' in spells[0]).toBe(false);
+    const { spells } = (await get({ part: 'spells' })).body as { spells: RuleSpell[] }; const srd = spells.filter((s) => !s.source); expect(srd).toHaveLength(319); expect(srd.filter((s) => s.classes.includes('druid'))).toHaveLength(106); expect('description' in spells[0]).toBe(false);
     expect(spells.find((s) => s.slug === 'fireball')!.play).toBe('full'); expect(spells.find((s) => s.slug === 'hideous-laughter')!.play).toBe('full'); expect(spells.find((s) => s.slug === 'scrying')!.play).toBe('story');
     const one = (await get({ part: 'spell', slugs: 'fireball,wish' })).body as { spells: RuleSpellFull[] }; expect(one.spells.map((s) => s.slug)).toEqual(['fireball', 'wish']); expect(one.spells[0].description).toContain('8d6 fire');
   });
