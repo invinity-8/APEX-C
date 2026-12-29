@@ -221,7 +221,7 @@ export interface Token {
   cosmetics?: CharacterCosmetics;
   /** APEX 0.7: Sneak mode – each step costs double movement points. Not invisibility: being unseen still needs a Stealth check. */
   sneaking?: boolean;
-  /** APEX 2.9 – the 3D figure shows the equipped gear (true) instead of the Appearance tab's look (gearLook.ts). */
+  /** APEX 2.9 – the 3D figure shows the equipped gear (true; by default as soon as something is worn) or the Appearance tab's look (false; gearLook.ts). */
   figureGear?: boolean;
   /** APEX 2.9 – when this character wants to be asked for reactions (reactionPrefs.ts). */
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;

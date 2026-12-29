@@ -4,12 +4,14 @@
  * from the equipped items of the active weapon set instead. Pure: used by the server (the figure others see on the
  * map) and the inventory's 3D view.
  */
-import { DEFAULT_LOOK, type FigureLook } from './figure.js';
-import type { EquipSlot, ItemEquip } from './equipment.js';
+import { civil, DEFAULT_LOOK, type FigureLook } from './figure.js';
+import { wornItems, type EquipSlot, type ItemEquip } from './equipment.js';
+import type { Token } from './types.js';
+import { outfitPart, type Outfit } from './outfit.js';
 
-type Worn = { slot: EquipSlot; item: { name: string; baseId?: string; equip?: ItemEquip }; active?: boolean };
-const CLOTHES: ReadonlyArray<FigureLook['torso']> = ['tunic', 'shirt', 'vest', 'robe', 'cultrobe', 'coat', 'dress', 'rags', 'apron', 'bare'];
-const text = (w: Worn) => `${w.item.name} ${w.item.baseId ?? ''}`.toLowerCase().replace(/[-_]/g, ' ');
+type Worn = { slot: EquipSlot; item: { id?: string; name: string; baseId?: string; uniqueId?: string; rarity?: string; equip?: ItemEquip }; active?: boolean };
+// a found thing is what its base says – “Shadow Clasp” may be a pair of plate gauntlets
+const text = (w: Worn) => (w.item.baseId ?? w.item.name).toLowerCase().replace(/[-_]/g, ' ');
 
 const WEAPONS: Array<[RegExp, FigureLook['main']]> = [
   [/greatsword|zweihänder|claymore/, 'greatsword'], [/longsword|bastard/, 'longsword'], [/scimitar|sabre|saber|falchion|cutlass/, 'scimitar'], [/rapier|shortsword|short sword|\bsword/, 'sword'],
@@ -23,53 +25,59 @@ const OFF: Array<[RegExp, FigureLook['off']]> = [
   [/orb|crystal|sphere/, 'orb'], [/holy symbol|reliquary|amulet of faith|emblem/, 'holy'], [/book|tome|grimoire|spellbook/, 'book'], [/lantern/, 'lantern'], [/torch/, 'torch'], [/handaxe|hand axe/, 'handaxe'], [/dagger|knife/, 'dagger'], [/potion/, 'potion'], [/skull/, 'skull'],
 ];
 
+/** APEX 3.8 – what somebody wears shows on the figure, unless they chose their own clothes (figureGear false). Nothing worn: the look as it is. */
+export const showsGear = (t: Pick<Token, 'figureGear' | 'inventory' | 'equipment'>): boolean => t.figureGear ?? (!!t.inventory?.length && wornItems(t).some((w) => w.active));
+
 /** The look with the worn gear (active slots only). `worn`: wornItems(token). */
 export function gearLook(base: FigureLook | undefined, worn: Worn[]): FigureLook {
   const look: FigureLook = { ...DEFAULT_LOOK, ...(base ?? {}) };
   const active = worn.filter((w) => w.active !== false);
   const at = (s: EquipSlot | EquipSlot[]) => active.find((w) => (Array.isArray(s) ? s : [s]).includes(w.slot));
   // clothes stay, armour and weapons come from the equipment
-  if (!CLOTHES.includes(look.torso)) look.torso = 'tunic';
-  if (look.legs === 'greaves') look.legs = 'trousers';
-  if (look.boots === 'armored') look.boots = 'boots';
-  if (['helmet', 'greathelm', 'horned'].includes(look.hat)) look.hat = 'none';
-  if (look.shoulders === 'plate' || look.shoulders === 'pads' || look.shoulders === 'spiked') look.shoulders = 'none';
+  Object.assign(look, civil(look));
   look.main = 'none'; look.off = 'none';
   if (look.back === 'quiver' || look.back === 'scabbard') look.back = 'none';
 
-  const chest = at('chest');
+  // APEX 3.8 – every slot dresses only its own part: a breastplate has no pauldrons, no gauntlets and no sabatons
+  const outfit: Outfit = {}, note = (slot: keyof Outfit, w: Worn | undefined) => { if (w) outfit[slot] = outfitPart(w.item); };
+  const chest = at('chest'); note('chest', chest);
   if (chest) {
-    const t = text(chest), type = chest.item.equip?.armorType;
-    const set = (torso: FigureLook['torso'], shoulders: FigureLook['shoulders'] = look.shoulders, heavy = false) => { look.torso = torso; look.shoulders = shoulders; if (heavy) { look.legs = 'greaves'; look.boots = 'armored'; } };
-    if (/full plate|half plate|\bplate/.test(t)) set('plate', 'plate', true);
-    else if (/splint|banded/.test(t)) set('plate', 'pads', true);
-    else if (/breastplate|cuirass/.test(t)) set('plate');
-    else if (/chain mail|ring mail|hauberk|ringed/.test(t)) set('chain', 'pads', true);
-    else if (/chain shirt|mail shirt/.test(t)) set('chain');
-    else if (/scale|lamellar|brigandine/.test(t)) set('scale', 'pads');
+    const t = text(chest), type = chest.item.equip?.armorType, set = (torso: FigureLook['torso'], heavy = false) => { look.torso = torso; if (heavy) look.legs = 'greaves'; };
+    if (/full plate|half plate|\bplate/.test(t)) set('plate', !/half/.test(t));
+    else if (/splint|banded|segmentata/.test(t)) set('plate', true);
+    else if (/breastplate|cuirass/.test(t) && !/lamell/.test(t)) set('plate');
+    else if (/chain|mail|hauberk|ringed/.test(t) && !/scale/.test(t)) set('chain');
+    else if (/scale|squamata|lamell|brigandine/.test(t)) set('scale');
     else if (/studded/.test(t)) set('studded');
-    else if (/hide|fur|pelt/.test(t)) set('furs', 'fur');
+    else if (/hide|fur|pelt/.test(t)) set('furs');
     else if (/robe|vestment/.test(t)) { look.torso = 'robe'; look.legs = 'robe'; }
-    else if (/leather|jerkin/.test(t)) set('leather');
+    else if (/coat/.test(t)) set('coat');
+    else if (/leather|jerkin/.test(t) && !/quilt/.test(t)) set('leather');
     else if (/padded|quilted|gambeson/.test(t)) set('vest');
-    else if (type === 'heavy') set('plate', 'plate', true);
-    else if (type === 'medium') set('scale', 'pads');
+    else if (type === 'heavy') set('plate', true);
+    else if (type === 'medium') set('scale');
     else if (type === 'light') set('leather');
+    if (['robe', 'vest', 'coat'].includes(look.torso)) { look.primary = outfit.chest!.cloth; look.secondary = outfit.chest!.trim; }
   }
+  const shoulders = at('shoulders'); note('shoulders', shoulders);
+  if (shoulders) { const t = text(shoulders); look.shoulders = /spike/.test(t) ? 'spiked' : /pelt|fur|bear/.test(t) ? 'fur' : /leather|mantle|stole|epaulet|scout/.test(t) ? 'pads' : 'plate'; }
   const head = at('head');
   if (head) {
     const t = text(head);
-    look.hat = /great ?helm|full helm|closed helm/.test(t) ? 'greathelm' : /horn/.test(t) ? 'horned' : /hood|cowl/.test(t) ? 'hood' : /crown/.test(t) ? 'crown' : /circlet|tiara|diadem/.test(t) ? 'circlet' : /mask/.test(t) ? 'mask' : /bandana|headband/.test(t) ? 'headband' : /hat/.test(t) ? 'feathercap' : /cap/.test(t) ? 'cap' : 'helmet';
+    look.hat = /great ?helm|full helm|closed helm/.test(t) ? 'greathelm' : /horn/.test(t) ? 'horned' : /visor/.test(t) ? 'bascinet' : /lamell/.test(t) ? 'kabuto' : /hood|cowl/.test(t) ? 'hood' : /crown/.test(t) ? 'crown' : /circlet|tiara|diadem/.test(t) ? 'circlet' : /mask/.test(t) ? 'mask' : /bandana|headband/.test(t) ? 'headband' : /hat/.test(t) ? 'feathercap' : /cap/.test(t) ? 'cap' : 'helmet';
   }
-  const boots = at('boots');
+  note('head', head); note('gloves', at('gloves')); note('belt', at('belt')); note('amulet', at('amulet'));
+  if (outfit.amulet) look.extra = 'amulet'; if (outfit.belt && look.belt === 'none') look.belt = 'belt';
+  const boots = at('boots'); note('boots', boots);
   if (boots) look.boots = /sabaton|greave|plate|iron|steel/.test(text(boots)) || boots.item.equip?.armorType === 'heavy' ? 'armored' : /sandal/.test(text(boots)) ? 'sandals' : 'tall';
-  const cloak = at('cloak');
+  const cloak = at('cloak'); note('cloak', cloak);
   if (cloak) { const t = text(cloak); look.cloak = /cape/.test(t) ? 'cape' : /fur/.test(t) ? 'fur' : /mantle/.test(t) ? 'mantle' : /tatter|rag/.test(t) ? 'tattered' : /short/.test(t) ? 'short' : 'long'; }
-  const main = at(['main1', 'main2']);
+  const main = at(['main1', 'main2']); note('main', main);
   if (main) { const t = text(main); look.main = WEAPONS.find(([re]) => re.test(t))?.[1] ?? (main.item.equip?.properties?.includes('ranged') ? 'bow' : 'sword'); }
-  const off = at(['off1', 'off2']);
+  const off = at(['off1', 'off2']); note('off', off);
   if (off) { const t = text(off); look.off = OFF.find(([re]) => re.test(t))?.[1] ?? (off.item.equip?.kind === 'shield' ? 'roundshield' : 'dagger'); }
   if (main && main.item.equip?.properties?.includes('two-handed')) look.off = 'none';
   if ((look.main === 'bow' || look.main === 'crossbow') && look.back === 'none') look.back = 'quiver';
+  look.outfit = outfit;
   return look;
 }

@@ -50,7 +50,7 @@ export type ShapeKey = (typeof SHAPE_KEYS)[number];
 export type FigureShape = Partial<Record<ShapeKey, number>>;
 export const SHAPE_LABELS: Record<ShapeKey, string> = { height: 'Height', legs: 'Leg length', shoulders: 'Shoulders', head: 'Head size', mass: 'Bulk' };
 
-export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape; /** APEX 3.3 – which face (1–60): the fine differences between two people. */ faceNo?: number; /** APEX 3.3 – an animal's head on the shoulders (werewolves, gnolls …). */ beast?: BeastHead };
+export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape; /** APEX 3.8 – what the worn items look like (gearLook only) */ outfit?: import('./outfit.js').Outfit; /** APEX 3.3 – which face (1–60): the fine differences between two people. */ faceNo?: number; /** APEX 3.3 – an animal's head on the shoulders (werewolves, gnolls …). */ beast?: BeastHead };
 export const BEAST_HEADS = ['wolf', 'hyena', 'rat', 'boar', 'tiger', 'bear', 'bull', 'goat', 'lizard', 'stag'] as const;
 export type BeastHead = (typeof BEAST_HEADS)[number];
 export const FACES = 60;
@@ -70,6 +70,18 @@ export const DEFAULT_LOOK: FigureLook = {
   cloak: 'none', back: 'none', main: 'sword', off: 'none', mount: 'none', extra: 'none', face: 'plain',
   skin: '#eebf94', hairColor: '#6b4224', primary: '#2d4f8f', secondary: '#e8d4a6', leather: '#6b4a2b', metal: '#c8ccd2', eyeColor: '#141210',
 };
+
+/** APEX 3.8 – what belongs to a person's clothes; armour, helmets and weapons come from the equipment alone. */
+export const HARD_HATS: readonly string[] = ['helmet', 'greathelm', 'horned', 'bascinet', 'winged', 'kabuto', 'skullhelm'];
+export const CIVIL_PARTS: Partial<Record<keyof typeof FIGURE_PARTS, readonly string[]>> = {
+  hat: FIGURE_PARTS.hat.filter((x) => !HARD_HATS.includes(x)), torso: ['tunic', 'shirt', 'vest', 'robe', 'cultrobe', 'coat', 'dress', 'rags', 'apron', 'bare'],
+  legs: FIGURE_PARTS.legs.filter((x) => x !== 'greaves'), boots: FIGURE_PARTS.boots.filter((x) => x !== 'armored'), back: FIGURE_PARTS.back.filter((x) => x !== 'quiver' && x !== 'scabbard'), shoulders: ['none'],
+};
+/** The same person without armour. */
+export function civil(look: FigureLook): FigureLook {
+  const off = (k: 'hat' | 'torso' | 'legs' | 'boots', plain: string) => (CIVIL_PARTS[k]!.includes(look[k]) ? look[k] : plain);
+  return { ...look, hat: off('hat', 'none'), torso: off('torso', 'tunic'), legs: off('legs', 'trousers'), boots: off('boots', 'boots'), shoulders: 'none' } as FigureLook;
+}
 
 const HEX = /^#[0-9a-f]{6}$/i;
 

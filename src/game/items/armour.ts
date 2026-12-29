@@ -1,5 +1,5 @@
 /**
- * APEX 3.4 armour: every worn piece (body, head, hands, feet) carries exactly ONE defence –
+ * APEX 3.4 armour: every worn piece (body, head, shoulders, hands, feet) carries exactly ONE defence –
  *  - ARMOUR (heavy and medium pieces): high numbers, no Dexterity;
  *  - EVASION (light pieces): low numbers, your Dexterity modifier counts in full;
  *  - ENERGY SHIELD (arcane cloth): no Armor Class, but a buffer of extra hit points that is lost first and comes back
@@ -9,22 +9,24 @@
  * so a mixed outfit wastes pieces and a consistent one pays off. Shields, rings and other bonuses come on top of
  * either. APEX 3.7: a light body piece counts in full (leather +1, studded +2 – the SRD numbers), hood, gloves and boots
  * +½ each, rounded down together: what a tooltip says is what counts. A full set lands on 16 · 17 · 18 for armour, on 15 · 16 · 18 for evasion with Dexterity +3 · +4 · +5.
+ * APEX 3.8: shoulders are a piece of their own (armour +1, evasion +½). Body armour no longer brings them along, nobody loses a
+ * point without them, and they only drop from item level 4 on – a complete outfit is one point better than before.
  *
  * Older items keep working: their defence follows from the base item, else from the SRD armour class.
  */
 import type { ArmorType } from '../equipment.js';
 
-export type PieceSlot = 'body' | 'head' | 'hands' | 'feet';
-export const PIECE_SLOTS: PieceSlot[] = ['body', 'head', 'hands', 'feet'];
+export type PieceSlot = 'body' | 'head' | 'shoulders' | 'hands' | 'feet';
+export const PIECE_SLOTS: PieceSlot[] = ['body', 'head', 'shoulders', 'hands', 'feet'];
 export type DefenceKind = 'armour' | 'evasion' | 'es';
 export const DEFENCE_LABEL: Record<DefenceKind, string> = { armour: 'Armour', evasion: 'Evasion', es: 'Energy Shield' };
 export interface Defence { kind: DefenceKind; value: number }
 
 /** Value of a piece per tier (drops from item level 1 · 8 · 16). */
 export const PIECE_VALUES: Record<DefenceKind, Record<PieceSlot, [number, number, number]>> = {
-  armour: { body: [3, 4, 5], head: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
-  evasion: { body: [1, 1, 2], head: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
-  es: { body: [4, 9, 16], head: [2, 4, 7], hands: [1, 3, 5], feet: [1, 3, 5] },
+  armour: { body: [3, 4, 5], head: [1, 1, 1], shoulders: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
+  evasion: { body: [1, 1, 2], head: [1, 1, 1], shoulders: [1, 1, 1], hands: [1, 1, 1], feet: [1, 1, 1] },
+  es: { body: [4, 9, 16], head: [2, 4, 7], shoulders: [2, 4, 6], hands: [1, 3, 5], feet: [1, 3, 5] },
 };
 export const tierOfDrop = (dropLevel = 1): 0 | 1 | 2 => (dropLevel >= 16 ? 2 : dropLevel >= 8 ? 1 : 0);
 export const kindOfType = (t: ArmorType | undefined): DefenceKind => (t === 'heavy' || t === 'medium' ? 'armour' : 'evasion');

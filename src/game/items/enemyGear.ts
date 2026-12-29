@@ -30,7 +30,7 @@ const TABLE: Record<Encounter, { pieces: [number, number]; rarity: [number, numb
 };
 /** Chance that a piece breaks in the fight. */
 export const BREAK: Record<DraftRarity, number> = { normal: 0.65, magic: 0.5, rare: 0.3 };
-const PIECES: Array<{ cats: BaseItem['category'][]; weight: number }> = [{ cats: ['armor'], weight: 5 }, { cats: ['head'], weight: 4 }, { cats: ['gloves'], weight: 4 }, { cats: ['boots'], weight: 4 }, { cats: ['shield'], weight: 3 }, { cats: ['cloak', 'belt'], weight: 3 }, { cats: ['ring', 'amulet'], weight: 3 }];
+const PIECES: Array<{ cats: BaseItem['category'][]; weight: number }> = [{ cats: ['armor'], weight: 5 }, { cats: ['head'], weight: 4 }, { cats: ['shoulders'], weight: 3 }, { cats: ['gloves'], weight: 4 }, { cats: ['boots'], weight: 4 }, { cats: ['shield'], weight: 3 }, { cats: ['cloak', 'belt'], weight: 3 }, { cats: ['ring', 'amulet'], weight: 3 }];
 const between = (rng: Rng, a: number, b: number) => a + Math.floor(rng() * (b - a + 1)), one = <T>(rng: Rng, l: T[]): T => l[Math.floor(rng() * l.length) % l.length];
 
 /** What a creature wears (pure; seeded by the server). `generous` 0 = nothing, 1 = as intended, 2 = more. */

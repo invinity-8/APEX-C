@@ -53,7 +53,7 @@ export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor
 
 const ACCESSORY: BaseCategory[] = ['ring', 'amulet', 'cloak', 'belt'];
 /** APEX 1.0: helmets, gloves and boots are armour pieces now (armour / evasion), so they drop as armour. */
-const ARMOUR: BaseCategory[] = ['armor', 'shield', 'head', 'gloves', 'boots'];
+const ARMOUR: BaseCategory[] = ['armor', 'shield', 'head', 'shoulders', 'gloves', 'boots'];
 export const CONSUMABLE_BASES = ['srd-torch', 'srd-rations-1-day', 'apex-arcane-dust', 'apex-iron-ingot'];
 export const POTION_BASE = 'srd-potion-of-healing';
 export const QUEST_BASE = 'apex-quest-token';

@@ -6,7 +6,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import {
-  BODY_TYPES_3D, SHAPE_KEYS, SHAPE_LABELS, CLOTH_COLOURS, COLOUR_LABELS, DEFAULT_LOOK, EYE_COLOURS, FIGURE_PARTS, FIGURE_PRESETS, HAIR_COLOURS, lookFromPreset, METAL_COLOURS, PART_LABELS, partLabel, randomLook, SKIN_TONES,
+  BODY_TYPES_3D, CIVIL_PARTS, civil, SHAPE_KEYS, SHAPE_LABELS, CLOTH_COLOURS, COLOUR_LABELS, DEFAULT_LOOK, EYE_COLOURS, FIGURE_PARTS, FIGURE_PRESETS, HAIR_COLOURS, lookFromPreset, METAL_COLOURS, PART_LABELS, partLabel, randomLook, SKIN_TONES,
   type FigureColourKey, type FigureLook, type FigurePartKey, type FigurePreset,
   FACES, faceOf,
 } from '../game/figure';
@@ -21,6 +21,8 @@ const TABS: Array<{ id: string; label: string; parts: FigurePartKey[]; colours: 
   { id: 'gear', label: 'Gear', parts: ['main', 'off', 'back'], colours: ['metal'] },
   { id: 'mount', label: 'Mount', parts: ['mount'], colours: [] },
 ];
+/** A player character's Appearance (APEX 3.8): the person and their clothes. Armour, helmets and weapons come from the equipment. */
+const HERO_TABS: typeof TABS = [...TABS.slice(0, 3), { id: 'clothes', label: 'Clothes', parts: ['hat', 'torso', 'belt', 'legs', 'boots', 'cloak', 'back'], colours: ['primary', 'secondary', 'leather'] }, TABS[5]];
 const SWATCHES: Record<FigureColourKey, readonly string[]> = { skin: SKIN_TONES, hairColor: HAIR_COLOURS, primary: CLOTH_COLOURS, secondary: CLOTH_COLOURS, leather: ['#6b4a2b', '#4a3220', '#8a6a45', '#3a2a1a', '#2a2a2a', '#a07850', '#5a2a1a'], metal: METAL_COLOURS, eyeColor: EYE_COLOURS };
 
 export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false, title = '3D figure', ring }: {
@@ -34,18 +36,21 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
   // APEX 2.8 – every preset as a man or a woman: the last preset and its seed, so switching re-dresses it
   const [presetSex, setPresetSex] = useState<'male' | 'female' | null>(null);
   const [lastPreset, setLastPreset] = useState<{ preset: FigurePreset; seed: number } | null>(null);
-  const usePreset = (preset: FigurePreset, seed: number, sex: 'male' | 'female' | null) => { setLastPreset({ preset, seed }); setLook(lookFromPreset(preset, seed, sex ?? undefined)); };
+  // a hero's preset brings the person and the clothes, never armour
+  const dressed = (l: FigureLook) => (gm ? l : civil(l));
+  const usePreset = (preset: FigurePreset, seed: number, sex: 'male' | 'female' | null) => { setLastPreset({ preset, seed }); setLook(dressed(lookFromPreset(preset, seed, sex ?? undefined))); };
   const chooseSex = (sex: 'male' | 'female' | null) => { setPresetSex(sex); if (lastPreset) usePreset(lastPreset.preset, lastPreset.seed, sex); };
   const dirty = useMemo(() => JSON.stringify(look) !== JSON.stringify({ ...DEFAULT_LOOK, ...(value ?? {}) }), [look, value]);
   const set = <K extends keyof FigureLook>(k: K, v: FigureLook[K]) => setLook((l) => ({ ...l, [k]: v }));
-  const flip = (k: FigurePartKey, dir: 1 | -1) => { const list = FIGURE_PARTS[k] as readonly string[]; const i = list.indexOf(look[k] as string); set(k, list[(i + dir + list.length) % list.length] as never); };
-  const current = TABS.find((t) => t.id === tab)!;
-  const total = Object.values(FIGURE_PARTS).reduce((n, l) => n + l.length, 0);
+  const options = (k: FigurePartKey): readonly string[] => (gm ? undefined : CIVIL_PARTS[k]) ?? FIGURE_PARTS[k];
+  const flip = (k: FigurePartKey, dir: 1 | -1) => { const list = options(k); const i = list.indexOf(look[k] as string); set(k, list[(i + dir + list.length) % list.length] as never); };
+  const tabs = gm ? TABS : HERO_TABS, current = tabs.find((t) => t.id === tab) ?? tabs[0];
+  const total = tabs.flatMap((t) => t.parts).reduce((n, k) => n + options(k).length, 0);
   return (
     <section className="space-y-2 rounded-xl border border-gold-400/30 bg-ink-950/80 p-3 text-xs" aria-label={title} data-testid="figure-editor">
       <div className="flex flex-wrap items-center gap-2">
         <b className="font-display text-sm text-gold-200">🧍 {title}</b>
-        <span className="text-marble-500">{total} parts · low-poly miniature for the 3D battle map</span>
+        <span className="text-marble-500">{gm ? `${total} parts · miniature for the 3D battle map` : 'The person and their clothes. Armour and weapons come from what is equipped.'}</span>
       </div>
       <div className="flex flex-col gap-3 md:flex-row">
         <div className="flex shrink-0 flex-col items-center gap-2">
@@ -53,7 +58,7 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
             <FigurePreview look={look} ring={ring} size={260} />
           </Suspense>
           <div className="flex flex-wrap justify-center gap-1">
-            <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLook(randomLook(Math.floor(Math.random() * 1e9), !gm))} data-testid="figure-random">🎲 Random</button>
+            <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLook(dressed(randomLook(Math.floor(Math.random() * 1e9), !gm)))} data-testid="figure-random">🎲 Random</button>
             <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLook({ ...DEFAULT_LOOK, ...(value ?? {}) })} disabled={!dirty} title="Back to the saved figure">↺ Reset</button>
             <HistoryButtons history={history} />
           </div>
@@ -62,7 +67,7 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
         <div className="min-w-0 flex-1 space-y-2">
           <div className="space-y-1">
             <div className="flex items-center gap-1">
-              <span className="text-marble-400">Presets</span>
+              <span className="text-marble-400">{gm ? 'Presets' : 'Start from'}</span>
               {gm && (['hero', 'npc', 'monster'] as const).map((g) => <button key={g} type="button" aria-pressed={group === g} className={`rounded px-1.5 ${group === g ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => setGroup(g)}>{g === 'hero' ? 'Heroes' : g === 'npc' ? 'NPCs' : 'Monsters'}</button>)}
               <span className="ml-auto flex items-center gap-0.5 rounded-md border border-ink-700 p-px" role="radiogroup" aria-label="Presets as" data-testid="preset-sex">
                 {([[null, 'As preset'], ['male', '♂ Man'], ['female', '♀ Woman']] as const).map(([v, l]) => <button key={l} type="button" role="radio" aria-checked={presetSex === v} className={`rounded px-1.5 ${presetSex === v ? 'bg-gold-500/25 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => chooseSex(v)} data-testid={`preset-sex-${v ?? 'auto'}`}>{l}</button>)}
@@ -75,7 +80,7 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
             </div>
           </div>
           <div className="flex gap-1 border-b border-ink-700" role="tablist">
-            {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`rounded-t-md px-2 py-1 ${tab === t.id ? 'bg-ink-800 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => setTab(t.id)} data-testid={`figure-tab-${t.id}`}>{t.label}</button>)}
+            {tabs.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`rounded-t-md px-2 py-1 ${tab === t.id ? 'bg-ink-800 text-gold-100' : 'text-marble-400 hover:text-gold-200'}`} onClick={() => setTab(t.id)} data-testid={`figure-tab-${t.id}`}>{t.label}</button>)}
           </div>
           <div className="max-h-[22rem] space-y-2 overflow-y-auto pr-1">
             {tab === 'body' && (
@@ -113,7 +118,7 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
                   {k === 'body' && <label className="ml-2 flex items-center gap-1 text-marble-400"><input type="checkbox" checked={!!look.tail} onChange={(e) => set('tail', e.target.checked)} />tail</label>}
                 </div>
                 <div className="flex flex-wrap gap-0.5">
-                  {(FIGURE_PARTS[k] as readonly string[]).map((v) => (
+                  {options(k).map((v) => (
                     <button key={v} type="button" aria-pressed={look[k] === v} className={`rounded border px-1 py-px text-[11px] ${look[k] === v ? 'border-gold-400 bg-gold-500/20 text-gold-100' : 'border-ink-700 bg-ink-900/70 text-marble-300 hover:border-gold-400/50'}`} onClick={() => set(k, v as never)}>{partLabel(v)}</button>
                   ))}
                 </div>

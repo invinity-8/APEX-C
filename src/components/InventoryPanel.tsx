@@ -506,7 +506,7 @@ function ArmourLine({ item }: { item: Item }) {
   if (!e) return null;
   const base = baseItem(item.baseId);
   const bits: string[] = [];
-  { const d = defenceOf(({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as const)[e.kind as 'armor'] ?? 'body', e); if (d) bits.push(`${DEFENCE_LABEL[d.kind]} +${d.value}`); }
+  { const d = defenceOf(({ armor: 'body', head: 'head', shoulders: 'shoulders', gloves: 'hands', boots: 'feet' } as const)[e.kind as 'armor'] ?? 'body', e); if (d) bits.push(`${DEFENCE_LABEL[d.kind]} +${d.value}`); }
   if (e.acBonus) bits.push(`+${e.acBonus} AC`);
   if (e.damage) bits.push(`${e.damage}${e.versatileDamage ? ` / ${e.versatileDamage}` : ''} ${e.damageType ?? ''}`.trim());
   if (base?.requirements?.str) bits.push(`STR ${base.requirements.str}`);

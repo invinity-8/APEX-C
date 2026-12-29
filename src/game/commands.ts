@@ -523,7 +523,7 @@ export function executeCommand(prev: GameState, actor: Actor, cmd: Command): Com
     case 'setFigureGear': {
       const t = state.tokens[cmd.tokenId];
       if (!t) return fail(prev, 'Character unavailable.');
-      if (cmd.on) t.figureGear = true; else delete t.figureGear;
+      t.figureGear = !!cmd.on;
       return { ok: true, state };
     }
     case 'setReactionPref': {

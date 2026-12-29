@@ -32,7 +32,7 @@ import { OrbCase } from './items/OrbCase';
 import { orbOf, orbProblem, haveOrbs, type NewOrb } from '../game/items/orbs';
 import { itemSortKeys, RARITY_STYLE } from './itemPresentation';
 import { ItemRow } from './InventoryPanel';
-import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet, type Worn } from './EquipmentPanel';
+import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet } from './EquipmentPanel';
 
 
 type Run = (cmd: Command) => Promise<DispatchResult>;
@@ -71,7 +71,7 @@ function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropIt
 }
 
 const DOLL: Array<{ slot: EquipSlot; area: string }> = [
-  { slot: 'head', area: 'head' }, { slot: 'amulet', area: 'amulet' }, { slot: 'cloak', area: 'cloak' }, { slot: 'chest', area: 'chest' }, { slot: 'gloves', area: 'gloves' },
+  { slot: 'shoulders', area: 'shoulders' }, { slot: 'head', area: 'head' }, { slot: 'amulet', area: 'amulet' }, { slot: 'cloak', area: 'cloak' }, { slot: 'chest', area: 'chest' }, { slot: 'gloves', area: 'gloves' },
   { slot: 'belt', area: 'belt' }, { slot: 'boots', area: 'boots' }, { slot: 'ring1', area: 'ring1' }, { slot: 'ring2', area: 'ring2' },
 ];
 type Side = 'chest' | 'shop' | 'salvage' | null;
@@ -99,7 +99,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   useEffect(() => { if (!orb) return; const off = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOrb(null); } }; window.addEventListener('keydown', off, true); return () => window.removeEventListener('keydown', off, true); }, [orb]);
   const side: Side = (side0 === 'chest' && !atHome) || (side0 === 'shop' && !merchant) ? null : side0;
   useEffect(() => { setAsk(null); setSaid(''); setPick(null); if (side) setOrb(null); }, [side]);
-  const look = useMemo(() => { const own = d?.appearanceFigure ?? token.figure; return d?.figureGear ? gearLook(own, wornItems({ inventory: items, equipment: d?.equipment })) : { ...DEFAULT_LOOK, ...(own ?? {}) }; }, [d?.appearanceFigure, d?.figureGear, d?.equipment, token.figure, items]);
+  const look = useMemo(() => { const own = d?.figureGear ? d.appearanceFigure : token.figure; return d?.figureGear ? gearLook(own, wornItems({ inventory: items, equipment: d?.equipment })) : { ...DEFAULT_LOOK, ...(own ?? {}) }; }, [d?.appearanceFigure, d?.figureGear, d?.equipment, token.figure, items]);
   if (!d) return <p className="p-4 text-sm text-marble-500">This inventory is not visible.</p>;
   const purse = { currency: d.currency, inventory: items }, me = { equipment: d.equipment }, actor = isGm ? ({ role: 'gm' } as const) : ({ role: 'player', tokenId: token.id } as const);
   const keep = (next: Record<string, Cell>) => { setAt(next); try { localStorage.setItem(KEY(token.id), JSON.stringify(next)); } catch { /* private mode */ } };
@@ -180,8 +180,6 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       </button>
     );
   };
-  const has = (s: EquipSlot) => active.has(s) && !!eq.slots[s], set = eq.activeSet, off = byId.get(eq.slots[set === 1 ? 'off1' : 'off2'] ?? '')?.equip?.kind;
-  const worn: Worn = { head: has('head'), cloak: has('cloak'), chest: has('chest'), gloves: has('gloves'), boots: has('boots'), amulet: has('amulet'), rings: has('ring1') || has('ring2'), main: has(set === 1 ? 'main1' : 'main2'), shield: off === 'shield', offWeapon: !!off && off !== 'shield' };
   const cls = ((sheet && classesOf(sheet)[0]) || classIn(token.title)) as ClassId | null;
   const tab = (id: Exclude<Side, null>, label: string, title: string) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id} title={title} onClick={() => setSide(side === id ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
@@ -194,7 +192,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         </HeroBoard>
         <section className="bag-doll-side" aria-label={`Equipment of ${token.name}`}>
           <div className="bag-doll">
-            <div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={worn} body={d.bodyType} cls={cls} /></div>
+            {/* the drawing stays bare: what is worn shows in the slots and on the big figure, not twice */}<div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={{}} body={d.bodyType} cls={cls} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
           </div>
           <div className="bag-sets">

@@ -10,7 +10,7 @@ export interface Cell { x: number; y: number }
 export interface Placed { item: Item; x: number; y: number; h: 1 | 2 }
 
 /** 2 fields for what you wear or wield, 1 for jewellery, belts, potions, currency, papers. */
-export const heightOf = (i: Pick<Item, 'equip' | 'kind'>): 1 | 2 => (i.equip && !['ring', 'amulet', 'belt', 'ammunition', 'other'].includes(i.equip.kind) ? 2 : 1);
+export const heightOf = (i: Pick<Item, 'equip' | 'kind'>): 1 | 2 => (i.equip && !['ring', 'amulet', 'belt', 'shoulders', 'ammunition', 'other'].includes(i.equip.kind) ? 2 : 1);
 
 /**
  * Places every item: first where it was put (`at`), then the rest in order, column by column from the left like a

@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import type { BeastHead, FigureLook } from '../../game/figure';
+import type { OutfitPart } from '../../game/outfit';
 import { beastsReady, borrow, type BaseId } from './beastRig';
 import { BONES, Mover, boneIndex, rigData, type BoneName, type RigBody } from './figureRig';
 import { heroParts, type HeroParts, type LowPolyFigure } from './hero3d';
@@ -67,10 +68,30 @@ function movesFor(look: FigureLook, seed: number): RigFigure['moves'] {
     strike: none ? ['Punch_Cross'] : heavy ? ['Sword_Heavy_A', 'Sword_Attack'] : ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack'], shoot: archer ? 'Bow_Shoot' : magic ? 'Spell_Simple_Shoot' : 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
 }
 
+type Mats = Record<'metal' | 'metalD' | 'trim' | 'leather' | 'leatherD' | 'cloth' | 'glow', THREE.Material>;
+/** APEX 3.8 – one shoulder of a pair: bowls, lames, spikes, scales, pelts, mantles – cut and size by the item. */
+function shoulderPiece(g: THREE.Group, side: number, kind: FigureLook['shoulders'], s: OutfitPart, m: Mats, k: number, shell: (m: THREE.Material, r: number, dy: number, dx: number, flat?: number) => void) {
+  const rim = (r: number, dy: number, dx: number) => { const o = new THREE.Mesh(new THREE.TorusGeometry(r * 1.05, 0.0075, 6, 26), m.trim); o.rotation.order = 'ZYX'; o.rotation.set(Math.PI / 2, 0, -side * 0.55); o.position.set(side * dx, dy, 0); g.add(o); };
+  if (s.make === 'fur' || kind === 'fur') { const f = skin(tone(s.cloth, 0.8), { surface: 'fur', rough: 0.95 }); shell(f, 0.135 * k, -0.015, 0, 0.8); for (let i = 0; i < 7; i++) { const a = (i / 6 - 0.5) * 2.6; claw(g, [side * (0.09 + Math.cos(a) * 0.03) * k, -0.03, Math.sin(a) * 0.11 * k], [side * 0.7, -0.9, Math.sin(a) * 0.4], 0.075 * k, 0.026, f, 0.2); } if (s.fine) rim(0.05, 0.075, 0.01); return; }
+  if (s.make === 'cloth') { shell(m.cloth, 0.122 * k, 0, 0.0, 0.62); shell(m.cloth, 0.132 * k, -0.035, 0.02, 0.5); rim(0.128 * k, -0.034, 0.02); if (s.fine) { const o = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), m.glow); o.position.set(side * 0.05, 0.09 * k, 0.03); g.add(o); } return; }
+  if (s.make === 'leather') { shell(m.leather, 0.112 * k, 0, 0.01); shell(m.leatherD, 0.112 * k, -0.035, 0.035); if (s.cut % 2) shell(m.leather, 0.108 * k, -0.068, 0.058); for (let i = 0; i < 4; i++) blob(g, [0.009, 0.009, 0.009], m.trim, [side * 0.075 * k, 0.045 * k, (i - 1.5) * 0.045]); return; }
+  if (s.make === 'scale') { for (let r = 0; r < 4; r++) shell(r % 2 ? m.metalD : m.metal, (0.118 - r * 0.004) * k, -r * 0.027, r * 0.02, 0.72); rim(0.112 * k, -0.082, 0.062); return; }
+  const lames = 1 + (s.cut % 3); shell(m.metal, 0.12 * k, 0, 0, s.cut > 2 ? 0.95 : 0.78); for (let i = 1; i <= lames; i++) shell(i % 2 ? m.metalD : m.metal, (0.12 - i * 0.008) * k, -i * 0.034, i * 0.028); rim((0.119 - lames * 0.008) * k, -lames * 0.034 - 0.004, lames * 0.028); if (s.fine || s.cut === 1) rim(0.119 * k, -0.002, 0);
+  if (kind === 'spiked') for (let i = 0; i < 1 + (s.cut % 3); i++) claw(g, [side * (0.03 + i * 0.045) * k, (0.095 - i * 0.025) * k, 0], [side * (0.35 + i * 0.35), 1, 0], (0.15 - i * 0.03) * k, 0.024, m.trim, 0.1);
+  if (s.cut === 4 || s.fine === 2) { const o = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.014, 16), m.glow); o.rotation.set(Math.PI / 2 - 0.35, 0, -side * 0.4); o.position.set(side * 0.055 * k, 0.045 * k, 0.092 * k); g.add(o); }
+  if (s.cut === 5) { const o = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.085, 18, 1, true, side > 0 ? -0.4 : 2.3, 1.7), m.metal); (o.material as THREE.Material).side = THREE.DoubleSide; o.position.set(-side * 0.02, 0.1 * k, 0); g.add(o); }
+}
 function sew(look: FigureLook): Pattern {
   const rig = rigData()!, H = heroParts(look), src: RigBody = rig.bodies[H.fem ? 'female' : 'male'];
-  const { anc, build, mats } = H, shp = look.shape ?? {}, armoured = ['chain', 'scale', 'plate'].includes(look.torso);
+  const { anc, build } = H, fit = look.outfit, mats = { ...H.mats }, shp = look.shape ?? {}, armoured = ['chain', 'scale', 'plate'].includes(look.torso);
   const at0 = (n: BoneName) => new THREE.Vector3().setFromMatrixPosition(src.bind[boneIndex(n)]);
+
+  // APEX 3.8 – every worn item in its own metal, leather and trim (game/outfit.ts)
+  const ore = (c: string, fine = 0) => skin(c, { surface: 'metal', metal: 0.72, rough: 0.52 - fine * 0.12 }), hide = (c: string) => skin(c, { surface: 'leather', rough: 0.72 }), weave = (c: string) => skin(c, { surface: 'cloth', rough: 0.85 });
+  const own = (o: OutfitPart) => ({ metal: ore(o.metal, o.fine), metalD: ore(tone(o.metal, 0.62), o.fine), trim: ore(o.fine ? o.trim : tone(o.trim, 0.7), o.fine), leather: hide(o.make === 'leather' ? o.cloth : tone(o.cloth, 0.7)), leatherD: hide(tone(o.cloth, 0.55)), cloth: weave(o.cloth), glow: o.fine === 2 ? skin(o.trim, { glow: 1.1 }) : ore(o.trim, 1) });
+  const suit = fit?.chest && own(fit.chest), pads = fit?.shoulders && own(fit.shoulders), hands = fit?.gloves && own(fit.gloves), feet = fit?.boots && own(fit.boots), girdle = fit?.belt && own(fit.belt), cape = fit?.cloak && own(fit.cloak);
+  if (suit) { mats.metal = suit.metal; mats.metalD = suit.metalD; mats.leather = suit.leather; mats.leatherD = suit.leatherD; if (fit!.chest!.make === 'mail') mats.chain = skin(fit!.chest!.metal, { surface: 'chain', metal: 0.6, rough: 0.55 }); if (fit!.chest!.make === 'scale') mats.scale = skin(fit!.chest!.metal, { surface: 'scales', metal: 0.6, rough: 0.5 }); }
+  if (feet && look.boots !== 'armored') mats.boot = feet.leather;
 
   // ---------------------------------------------------------------- the body's shape
   const wide = anc.w * build.w * (1 + (shp.mass ?? 0) * 0.12), deep = 1 + (wide - 1) * 0.75 + build.belly * 1.6, legK = anc.leg * build.leg * (1 + (shp.legs ?? 0) * 0.07);
@@ -130,6 +151,15 @@ function sew(look: FigureLook): Pattern {
     o.traverse((x) => { const m = x as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; if (!g.attributes.normal) g.computeVertexNormals(); const a = acc(m.material), P = g.attributes.position, N = g.attributes.normal; nm.getNormalMatrix(m.matrixWorld); const flip = m.matrixWorld.determinant() < 0, order = flip ? [0, 2, 1] : [0, 1, 2]; for (let i = 0; i < P.count; i += 3) for (const k of order) { v.fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld); a.pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i + k).applyMatrix3(nm).normalize(); a.nor.push(v.x, v.y, v.z); a.uv.push(0, 0); a.ji.push(b, 0, 0, 0); a.jw.push(1, 0, 0, 0); } m.geometry.dispose(); });
   };
 
+  /** Six cuts of a breastplate: smooth, ridged, banded, muscled, quilted with plates, with a crest – half plates with bare hips. */
+  const breastplate = () => {
+    const c = fit!.chest!, low = look.legs === 'greaves' ? hem + 0.02 : waist - 0.04, on = all(collar(neckline - 0.02), body, down(low), cuff(0.05)), m = suit!, mid = (v: V) => Math.abs(v.p.x), y01 = (v: V) => (v.y - waist) / (neckline - waist);
+    layer(m.metal, (v) => { const f = v.p.z > 0 ? 1 : 0.4; switch (c.cut) { case 1: return 0.027 + Math.max(0, 1 - mid(v) / 0.05) * 0.022 * f; case 2: return 0.026 + ((((v.y - waist) / 0.062) % 1) + 1) % 1 * 0.013; case 3: return 0.026 + (Math.exp(-(((mid(v) - 0.075) / 0.05) ** 2) - (((y01(v) - 0.62) / 0.16) ** 2)) * 0.02 + (y01(v) < 0.4 ? Math.max(0, Math.cos(v.y * 90)) * Math.max(0, 1 - mid(v) / 0.09) * 0.006 : 0)) * f; case 4: return 0.026 + (Math.abs(((v.p.x * 14) % 1 + 1) % 1 - 0.5) < 0.42 ? 0.008 : 0); case 5: return 0.027 + Math.max(0, 1 - Math.abs(mid(v) - 0.05 - y01(v) * 0.07) / 0.02) * 0.012 * f; default: return 0.028; } }, on);
+    layer(m.metalD, 0.034, all(collar(neckline + 0.02), down(neckline - 0.03), (v) => (v.arm >= 0 ? -1 : 1)));
+    if (c.cut !== 2) layer(c.fine ? m.trim : m.metalD, 0.036, (v) => (v.arm >= 0 ? -1 : 0.012 - Math.abs(v.y - low - 0.012)));
+    if (c.fine || c.cut === 5) crest = m.glow;
+  };
+  let crest: THREE.Material | null = null;
   // ---------------------------------------------------------------- clothes
   const neckZ = neck.z;
   const waist = at0('spine_01').y + 0.03, neckline = neck.y - 0.01, hem = hip - 0.02, cuff = (c: number) => (v: V) => (v.arm < 0 ? 1 : c - v.arm), down = (y: number) => (v: V) => v.y - y, 
@@ -145,29 +175,40 @@ function sew(look: FigureLook): Pattern {
   const bareLegs = mats.leg === mats.skin;
   if (!bareLegs) layer(mats.leg, 0.007, (v) => (v.arm >= 0 ? -1 : Math.min(waist + 0.02 - v.y, 2.05 - v.leg)));
   else layer(mats.leather, 0.006, (v) => (v.arm >= 0 ? -1 : Math.min(waist - v.y, 0.28 - v.leg)));
-  if (look.legs === 'greaves') layer(mats.metal, 0.02, (v) => Math.min(v.leg - 1.08, 1.93 - v.leg));
+  if (look.legs === 'greaves' && !fit) layer(mats.metal, 0.02, (v) => Math.min(v.leg - 1.08, 1.93 - v.leg));
+  // a suit of plate guards the thighs; the shins are the boots' business
+  if (look.legs === 'greaves' && fit) { layer(mats.metal, 0.018, (v) => (v.arm >= 0 ? -1 : Math.min(v.leg - 0.24, 0.86 - v.leg))); layer(suit!.trim, 0.023, (v) => (v.arm >= 0 ? -1 : 0.025 - Math.abs(v.leg - 0.84))); }
   // feet
   if (look.boots !== 'bare') {
-    const top = { boots: 1.52, tall: 1.12, armored: 1.1, sandals: 2.25, wraps: 1.45, bare: 9 }[look.boots];
-    layer(look.boots === 'wraps' ? mats.boot : look.boots === 'sandals' ? mats.leatherD : mats.boot, (v) => (v.leg > 2 ? 0.012 : 0.016 + smooth(top + 0.16, top, v.leg) * 0.012), (v) => v.leg - top);
+    const top = { boots: 1.52, tall: 1.12 + (fit?.boots ? (fit.boots.cut % 3) * 0.12 : 0), armored: 1.1, sandals: 2.25, wraps: 1.45, bare: 9 }[look.boots];
+    if (feet && look.boots === 'armored') { const bands = fit!.boots!.cut % 2; layer(feet.metal, (v) => 0.032 + (bands ? (((v.leg * 9) % 1) + 1) % 1 * 0.008 : v.p.z > 0.02 && Math.abs(v.leg - 1.5) < 0.4 ? 0.006 : 0), (v) => Math.min(v.leg - 1.08, 1.95 - v.leg)); layer(feet.metalD, 0.02, (v) => v.leg - 2.02); layer(feet.trim, 0.042, (v) => 0.03 - Math.abs(v.leg - 1.12)); }
+    else if (feet && look.boots === 'tall') { layer(feet.leatherD, 0.036, (v) => 0.05 - Math.abs(v.leg - top - 0.05)); if (fit!.boots!.make !== 'cloth') layer(fit!.boots!.fine ? feet.trim : feet.leatherD, 0.033, (v) => 0.02 - Math.abs(v.leg - 1.72)); }
+    layer(look.boots === 'armored' && feet ? feet.leatherD : look.boots === 'wraps' ? mats.boot : look.boots === 'sandals' ? mats.leatherD : mats.boot, (v) => (v.leg > 2 ? 0.012 : 0.016 + smooth(top + 0.16, top, v.leg) * 0.012), (v) => v.leg - top);
   }
   // upper body
   if (!bare) {
-    const sleeves = mats.sleeve === mats.skin ? 0.12 : robe || look.torso === 'coat' ? 1.92 : mats.fore === mats.skin ? 0.72 : 1.9;
+    const sleeves = mats.sleeve === mats.skin ? 0.12 : robe || look.torso === 'coat' ? 1.92 : mats.fore === mats.skin ? 0.72 : 1.9, guard = fit?.gloves && fit.gloves.make !== 'cloth' ? (fit.gloves.make === 'leather' ? 1.6 : 1.42) : 9;
     const loose = robe ? 0.022 : look.torso === 'coat' ? 0.018 : 0.011;
-    layer(mats.torso, (v) => loose + (v.arm > 1 && (robe || look.torso === 'coat') ? (v.arm - 1) * 0.022 : 0), all(collar(look.torso === 'vest' || look.torso === 'dress' ? neckline - 0.05 : neckline), body, down(hem), cuff(sleeves)));
+    layer(mats.torso, (v) => loose + (v.arm > 1 && (robe || look.torso === 'coat') ? (v.arm - 1) * 0.022 : 0), all(collar(look.torso === 'vest' || look.torso === 'dress' ? neckline - 0.05 : neckline), body, down(hem), cuff(Math.min(sleeves, guard))));
     if (look.torso === 'chain') layer(mats.chain, 0.022, all(collar(neckline + 0.01), body, down(hip - 0.06), cuff(0.62)));
     if (look.torso === 'scale') layer(mats.scale, 0.024, all(collar(neckline), body, down(hip - 0.05), cuff(0.4)));
     if (look.torso === 'leather' || look.torso === 'studded') { layer(mats.leather, 0.02, all(collar(neckline - 0.03), body, down(waist - 0.05), cuff(0.02))); layer(mats.leatherD, 0.026, all(collar(waist + 0.06), down(waist + 0.035), (v) => (v.arm >= 0 ? -1 : 1))); }
-    if (plate) { const ring = (v: V) => 0.026 + ((((v.y - waist) / 0.062) % 1) + 1) % 1 * 0.012; layer(mats.metal, ring, all(collar(neckline - 0.02), body, down(waist - 0.06), cuff(0.05))); layer(mats.metalD, 0.03, all(collar(neckline + 0.02), down(neckline - 0.035), (v) => (v.arm >= 0 ? -1 : 1))); }
+    if (plate && fit) breastplate();
+    else if (plate) { const ring = (v: V) => 0.026 + ((((v.y - waist) / 0.062) % 1) + 1) % 1 * 0.012; layer(mats.metal, ring, all(collar(neckline - 0.02), body, down(waist - 0.06), cuff(0.05))); layer(mats.metalD, 0.03, all(collar(neckline + 0.02), down(neckline - 0.035), (v) => (v.arm >= 0 ? -1 : 1))); }
     if (look.torso === 'vest') layer(mats.prim, 0.02, (v) => Math.min(neckline - 0.02 - v.y, v.y - waist + 0.06, 0.06 - v.arm, v.arm >= 0.06 ? -1 : v.p.z > 0.02 ? Math.abs(v.p.x) - 0.045 : 1));
     if (look.torso === 'furs') layer(mats.fur, (v) => 0.034 + Math.sin(v.p.x * 90) * Math.sin(v.y * 80) * 0.008, all(collar(neckline + 0.03), down(chest.y - 0.02 + 0), cuff(0.28)));
     if (look.torso === 'apron') layer(mats.leather, 0.02, (v) => Math.min(chest.y + 0.1 - v.y, v.y - hip, v.arm >= 0 ? -1 : 1, v.p.z - 0.01));
   }
-  if (['plate', 'leather', 'studded', 'chain', 'scale'].includes(look.torso)) layer(plate ? mats.metal : mats.leatherD, 0.013, (v) => Math.min(v.arm - 1.3, 1.92 - v.arm)); // bracers
-  if (plate && look.boots === 'armored') layer(mats.metalD, 0.007, (v) => v.arm - 1.95);
+  if (!fit && ['plate', 'leather', 'studded', 'chain', 'scale'].includes(look.torso)) layer(plate ? mats.metal : mats.leatherD, 0.013, (v) => Math.min(v.arm - 1.3, 1.92 - v.arm)); // bracers
+  if (!fit && plate && look.boots === 'armored') layer(mats.metalD, 0.007, (v) => v.arm - 1.95);
+  if (hands) {
+    // gloves and arm guards: the reach up the arm, the make and the cut are the item's own
+    const g = fit!.gloves!, heavy = g.make === 'plate' || g.make === 'scale' || g.make === 'mail', up = heavy ? 1.22 + (g.cut % 3) * 0.08 : g.make === 'cloth' ? 1.45 : 1.55 - (g.cut % 3) * 0.16, m = heavy ? hands.metal : g.make === 'cloth' ? hands.cloth : hands.leather;
+    layer(heavy ? hands.leatherD : m, 0.007, (v) => v.arm - 1.94); layer(m, (v) => (heavy ? 0.022 + smooth(1.5, up, v.arm) * 0.014 + (g.cut % 2 ? (((v.arm * 7) % 1) + 1) % 1 * 0.007 : 0) : 0.013 + smooth(1.7, up, v.arm) * 0.012), (v) => Math.min(v.arm - up, 2.0 - v.arm));
+    layer(hands.trim, heavy ? 0.041 : 0.028, (v) => 0.026 - Math.abs(v.arm - up - 0.02)); if (heavy) layer(hands.metal, 0.014, (v) => Math.min(v.arm - 2.02, 2.42 - v.arm)); else if (g.cut > 2) for (const a of [1.7, 1.84]) layer(hands.leatherD, 0.024, (v) => 0.014 - Math.abs(v.arm - a));
+  }
   // belt
-  const beltM = look.belt === 'sash' ? mats.sec : look.belt === 'rope' ? skin('#b8a37a', { surface: 'cloth', rough: 0.9 }) : mats.leatherD, bodyUp = plate ? 0.044 : armoured ? 0.034 : 0.03;
+  const beltM = girdle ? girdle.leather : look.belt === 'sash' ? mats.sec : look.belt === 'rope' ? skin('#b8a37a', { surface: 'cloth', rough: 0.9 }) : mats.leatherD, bodyUp = plate ? 0.044 : armoured ? 0.034 : 0.03;
   if (look.belt !== 'none' || armoured) { const w = look.belt === 'rope' ? 0.014 : look.belt === 'sash' ? 0.034 : 0.022; layer(beltM, bodyUp, (v) => (v.arm >= 0 ? -1 : w - Math.abs(v.y - (waist - 0.03)))); }
 
   // ---------------------------------------------------------------- cloth hanging from the bones
@@ -204,12 +245,13 @@ function sew(look: FigureLook): Pattern {
   if (look.torso === 'apron') cloth(mats.leather, WAIST, KNEE - 0.05, [wx, wz + 0.01], [hx * 1.2, hz * 1.45], { ...z, arc: 2.0, folds: 3, depth: 0.03 });
   // strips of leather over a soldier's hips
   if (armoured || look.torso === 'leather' || look.torso === 'studded') for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283, x = Math.sin(a), c = Math.cos(a), s = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.2, 0.012), mats.leatherD); s.position.set(x * (hx + 0.028), HIP - 0.05, cz + c * (hz + 0.032)); s.rotation.set(-c * 0.1, a, x * 0.1, 'YXZ'); const o = new THREE.Group(); o.add(s); fix(o, Math.abs(x) > 0.35 ? (x > 0 ? 'thigh_l' : 'thigh_r') : 'pelvis'); }
-  const cloakM = look.cloak === 'cape' ? mats.sec : look.cloak === 'fur' ? mats.fur : mats.primD;
+  const cloakM = cape ? (look.cloak === 'fur' ? mats.fur : cape.cloth) : look.cloak === 'cape' ? mats.sec : look.cloak === 'fur' ? mats.fur : mats.primD;
   if (look.cloak !== 'none') {
     const sy = pos('upperarm_l').y + 0.07, sx = Math.abs(pos('upperarm_l').x) + 0.05, short = look.cloak === 'short' || look.cloak === 'mantle';
     cloth(cloakM, sy, short ? HIP - 0.02 : 0.1, [sx * 0.95, 0.15], [sx * (short ? 1.35 : 1.75), short ? 0.22 : 0.34], { z0: -0.02, z1: short ? -0.06 : -0.14, arc: look.cloak === 'mantle' ? 5.2 : 3.5, centre: Math.PI, folds: 10, depth: 0.1, back: true, hem: look.cloak === 'tattered' ? 0.14 : 0 });
     layer(look.cloak === 'fur' ? mats.fur : cloakM, look.cloak === 'fur' ? 0.05 : 0.032, all(collar(neckline + 0.02), down(neck.y - 0.12), cuff(0.18)));
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 14), mats.gold); pin.rotation.x = Math.PI / 2; pin.position.set(0.09, legs(neck.y - 0.08), front(legs(neck.y - 0.08), 1) + 0.045); fix(pin, 'spine_03');
+
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, cape ? [14, 4, 6, 3, 8, 5][fit!.cloak!.cut] : 14), cape ? cape.trim : mats.gold); pin.rotation.x = Math.PI / 2; pin.position.set(0.09, legs(neck.y - 0.08), front(legs(neck.y - 0.08), 1) + 0.045); fix(pin, 'spine_03');
   }
   if (look.hat === 'hood' || look.hat === 'cowl' || look.torso === 'cultrobe') layer(mats.hood, 0.036, all(collar(neckline + 0.05), down(neck.y - 0.13), cuff(0.3)));
   // shoulders
@@ -217,15 +259,17 @@ function sew(look: FigureLook): Pattern {
     const bone = side > 0 ? 'upperarm_l' : 'upperarm_r', p = pos(bone), g = new THREE.Group(); g.position.set(p.x, p.y + 0.015, p.z);
     const shell = (m: THREE.Material, r: number, dy: number, dx: number, flat = 0.75) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 8, 0, 6.283, 0, 1.5), m); o.scale.set(1.05, flat, 1.05); o.position.set(side * dx, dy, 0); o.rotation.z = -side * 0.55; g.add(o); };
     const k = armK;
-    if (look.shoulders === 'plate' || look.shoulders === 'spiked') { shell(mats.metal, 0.118 * k, 0.0, 0.0); shell(mats.metalD, 0.108 * k, -0.035, 0.03); shell(mats.metal, 0.098 * k, -0.07, 0.055); }
-    if (look.shoulders === 'spiked') { const s = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.15, 8), mats.metalD); s.position.set(side * 0.06, 0.12, 0); s.rotation.z = -side * 0.5; g.add(s); }
-    if (look.shoulders === 'pads') shell(mats.leather, 0.108 * k, 0, 0.01);
-    if (look.shoulders === 'fur') shell(mats.fur, 0.14 * k, -0.02, 0, 0.8);
+    if (pads) { const s = fit!.shoulders!, big = 1 + (s.cut % 3) * 0.08; shoulderPiece(g, side, look.shoulders, s, pads, k * big, shell); }
+    else if (look.shoulders === 'plate' || look.shoulders === 'spiked') { shell(mats.metal, 0.118 * k, 0.0, 0.0); shell(mats.metalD, 0.108 * k, -0.035, 0.03); shell(mats.metal, 0.098 * k, -0.07, 0.055); }
+    if (!pads && look.shoulders === 'spiked') { const s = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.15, 8), mats.metalD); s.position.set(side * 0.06, 0.12, 0); s.rotation.z = -side * 0.5; g.add(s); }
+    if (!pads && look.shoulders === 'pads') shell(mats.leather, 0.108 * k, 0, 0.01);
+    if (!pads && look.shoulders === 'fur') shell(mats.fur, 0.14 * k, -0.02, 0, 0.8);
     if (g.children.length) fix(g, side > 0 ? 'clavicle_l' : 'clavicle_r');
   }
   // small things on belt and back
   const thing = (geo: THREE.BufferGeometry, m: THREE.Material, p: [number, number, number], bone: BoneName, r: [number, number, number] = [0, 0, 0], s: [number, number, number] = [1, 1, 1]) => { const o = new THREE.Mesh(geo, m); o.position.set(...p); o.rotation.set(...r); o.scale.set(...s); fix(o, bone); };
-  if (look.belt === 'belt' || armoured) thing(new THREE.BoxGeometry(0.05, 0.045, 0.014), mats.gold, [0, legs(waist - 0.03), front(legs(waist - 0.03), 1) + bodyUp + 0.006], 'spine_01');
+  if (crest) { const y = legs(chest.y + 0.045), z0 = front(y, 1) + 0.046, c = fit!.chest!; thing(c.cut % 3 === 0 ? new THREE.OctahedronGeometry(0.034, 0) : c.cut % 3 === 1 ? new THREE.CylinderGeometry(0.036, 0.036, 0.012, 20) : new THREE.TorusGeometry(0.032, 0.008, 6, 20), crest, [0, y, z0], 'spine_03', c.cut % 3 === 1 ? [Math.PI / 2, 0, 0] : [0, 0, 0], [1, 1, c.cut % 3 ? 1 : 0.5]); }
+  if (look.belt === 'belt' || armoured) thing(girdle ? [new THREE.BoxGeometry(0.05, 0.045, 0.014), new THREE.CylinderGeometry(0.032, 0.032, 0.014, 18).rotateX(Math.PI / 2), new THREE.CylinderGeometry(0.036, 0.036, 0.014, 6).rotateX(Math.PI / 2), new THREE.BoxGeometry(0.075, 0.035, 0.014), new THREE.TorusGeometry(0.026, 0.008, 6, 18), new THREE.OctahedronGeometry(0.032, 0)][fit!.belt!.cut] : new THREE.BoxGeometry(0.05, 0.045, 0.014), girdle ? girdle.trim : mats.gold, [0, legs(waist - 0.03), front(legs(waist - 0.03), 1) + bodyUp + 0.006], 'spine_01');
   if (look.belt === 'pouches') for (const s of [-1, 1]) thing(new THREE.SphereGeometry(0.05, 10, 8), mats.leather, [s * wx * 0.85, HIP + 0.05, wc + wz * 0.6], 'pelvis', [0, 0, 0], [1, 1.1, 0.7]);
   const by = legs(chest.y + 0.05), bz = front(by, -1) - 0.04;
   if (look.back === 'backpack') { thing(new THREE.BoxGeometry(0.28, 0.34, 0.16), mats.leather, [0, by - 0.03, bz - 0.07], 'spine_03'); thing(new THREE.CylinderGeometry(0.055, 0.055, 0.36, 10), mats.sec, [0, by + 0.18, bz - 0.07], 'spine_03', [0, 0, Math.PI / 2]); }
@@ -235,7 +279,7 @@ function sew(look: FigureLook): Pattern {
   if (look.back === 'banner') { thing(new THREE.CylinderGeometry(0.012, 0.012, 1.3, 6), mats.leatherD, [0.13, by + 0.55, bz], 'spine_03'); thing(new THREE.BoxGeometry(0.36, 0.5, 0.008), mats.prim, [0.31, by + 0.9, bz], 'spine_03'); }
   if (/wings$/.test(look.back)) { const kind = look.back === 'wings' ? 'feather' : look.back === 'fairywings' ? 'insect' : 'membrane', c1 = look.back === 'wings' ? '#e8e2d4' : look.back === 'dragonwings' ? look.primary : tone(look.primary, 0.5), c2 = look.back === 'wings' ? '#d8ccb4' : look.back === 'fairywings' ? '#c8e8ff' : look.back === 'dragonwings' ? look.secondary : tone(look.primary, 0.7); for (const s of [-1, 1]) { const w = wing([s * 0.07, by + 0.06, bz], s, look.back === 'fairywings' ? 0.75 : 1.05, kind, c1, c2); w.rotation.y = s * 0.55; w.rotation.z = s * 0.35; const o = new THREE.Group(); o.add(w); fix(o, 'spine_03'); } }
   if (look.extra === 'scarf') layer(mats.sec, 0.04, all(collar(neck.y + 0.045), down(neck.y - 0.02)));
-  if (look.extra === 'necklace' || look.extra === 'amulet') thing(new THREE.OctahedronGeometry(0.026, 0), mats.gold, [0, legs(chest.y + 0.04), front(legs(chest.y + 0.04), 1) + 0.03], 'spine_03');
+  if (look.extra === 'necklace' || look.extra === 'amulet') thing([new THREE.OctahedronGeometry(0.026, 0), new THREE.SphereGeometry(0.022, 12, 8), new THREE.TorusGeometry(0.02, 0.006, 6, 16), new THREE.ConeGeometry(0.02, 0.045, 5).rotateX(Math.PI), new THREE.BoxGeometry(0.03, 0.04, 0.012), new THREE.IcosahedronGeometry(0.024, 0)][fit?.amulet?.cut ?? 0], fit?.amulet ? own(fit.amulet).glow : mats.gold, [0, legs(chest.y + 0.06), front(legs(chest.y + 0.06), 1) + (plate ? 0.055 : 0.034)], 'spine_03');
   if (look.tail || ['tiefling', 'dragonborn', 'lizardfolk'].includes(look.body)) { const thick = look.body !== 'tiefling', y = HIP + 0.02, b = front(HIP, -1); const c = new THREE.CatmullRomCurve3([new THREE.Vector3(0, y, b + 0.03), new THREE.Vector3(0, y - 0.22, b - 0.2), new THREE.Vector3(0.06, thick ? 0.14 : y - 0.42, b - 0.5), new THREE.Vector3(-0.03, thick ? 0.06 : y - 0.3, b - 0.8)]), n = 14, r0 = thick ? 0.085 : 0.024; for (let i = 0; i < n; i++) { const p = c.getPoint(i / n), q = c.getPoint((i + 1) / n), l = p.distanceTo(q), m = new THREE.Mesh(new THREE.CylinderGeometry(r0 * (1 - (i + 1) / n * 0.85), r0 * (1 - (i / n) * 0.85), l * 1.08, 9), mats.skin); m.position.copy(p).lerp(q, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize()); fix(m, 'pelvis'); } }
 
   // ---------------------------------------------------------------- head and hands

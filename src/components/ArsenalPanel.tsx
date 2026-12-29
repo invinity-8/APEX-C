@@ -37,6 +37,7 @@ const CATEGORY_LABEL: Partial<Record<BaseCategory, string>> = {
   amulet: 'Amulets',
   cloak: 'Cloaks',
   head: 'Helmets',
+  shoulders: 'Shoulders',
   gloves: 'Gloves',
   boots: 'Boots',
   belt: 'Belts',
@@ -550,7 +551,7 @@ type AddKind = 'quest' | 'custom' | 'potion' | 'consumable' | 'seal' | 'orb' | '
 const ADDABLE: AddKind[] = ['quest', 'custom', 'potion', 'consumable', 'seal', 'orb', 'fragment', 'currency', 'weapon', 'armor', 'accessory'];
 const EQUIP_BASES: Record<'weapon' | 'armor' | 'accessory', (b: BaseItem) => boolean> = {
   weapon: (b) => b.category === 'weapon',
-  armor: (b) => ['armor', 'shield', 'head', 'gloves', 'boots'].includes(b.category),
+  armor: (b) => ['armor', 'shield', 'head', 'shoulders', 'gloves', 'boots'].includes(b.category),
   accessory: (b) => ['ring', 'amulet', 'cloak', 'belt'].includes(b.category) && canRollMods(b),
 };
 

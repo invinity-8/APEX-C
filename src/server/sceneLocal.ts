@@ -5,7 +5,7 @@
 import { gearSheet } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { npcPassivePerception } from '../game/perception.js';
-import { gearLook } from '../game/gearLook.js';
+import { gearLook, showsGear } from '../game/gearLook.js';
 import { wornItems } from '../game/equipment.js';
 import { sheetSenses } from '../game/senses.js';
 import { effectiveClock } from '../game/worldTime.js';
@@ -79,7 +79,7 @@ export function figuresFor(state: GameState, sceneId: string, map: SceneMap, pcs
     const t = state.tokens[p.tokenId];
     if (!t || exclude.includes(p.tokenId) || !seen(p, `pc-${p.tokenId}`) || !noticed(`pc-${p.tokenId}`, 'party')) continue;
     // APEX 2.12 – the character's public 3D look travels with the figure (other players' clients do not hold its token)
-    const look = t.figureGear ? gearLook(t.figure, wornItems(t)) : t.figure;
+    const look = showsGear(t) ? gearLook(t.figure, wornItems(t)) : t.figure;
     out.push({ id: `pc-${p.tokenId}`, kind: 'pc', tokenId: p.tokenId, name: t.name, color: t.color, x: p.x, y: p.y, condition: 'healthy', torch: torches.has(p.tokenId), ...(look ? { look } : {}), ...fx(`pc-${p.tokenId}`, p) });
   }
   for (const e of enemiesOf(state, sceneId)) {

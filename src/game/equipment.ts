@@ -21,10 +21,10 @@ import { combinePieces, halves, defenceOf, type Defence, type PieceInput, type P
 import { baseItem } from './items/bases.js';
 import { featsOf, trainedWeapon } from './feats.js';
 
-export type EquipSlot = 'head' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2';
-export const EQUIP_SLOTS: EquipSlot[] = ['head', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2'];
-export type ItemKind = 'head' | 'armor' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring' | 'weapon' | 'shield' | 'focus';
-export const ITEM_KINDS: ItemKind[] = ['weapon', 'shield', 'armor', 'head', 'gloves', 'boots', 'cloak', 'amulet', 'belt', 'ring', 'focus'];
+export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2';
+export const EQUIP_SLOTS: EquipSlot[] = ['head', 'shoulders', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2'];
+export type ItemKind = 'head' | 'shoulders' | 'armor' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring' | 'weapon' | 'shield' | 'focus';
+export const ITEM_KINDS: ItemKind[] = ['weapon', 'shield', 'armor', 'head', 'shoulders', 'gloves', 'boots', 'cloak', 'amulet', 'belt', 'ring', 'focus'];
 export type ArmorType = 'light' | 'medium' | 'heavy';
 export type WeaponProperty = 'finesse' | 'light' | 'heavy' | 'two-handed' | 'versatile' | 'reach' | 'thrown' | 'ranged' | 'loading' | 'ammunition';
 export const WEAPON_PROPERTIES: WeaponProperty[] = ['finesse', 'light', 'heavy', 'two-handed', 'versatile', 'reach', 'thrown', 'ranged', 'loading', 'ammunition'];
@@ -76,8 +76,9 @@ export const equipmentOf = (t: Pick<Token, 'equipment'>): Equipment => t.equipme
 
 export const SLOT_LABEL: Record<EquipSlot, string> = {
   head: 'Head',
+  shoulders: 'Shoulders',
   chest: 'Armor',
-  gloves: 'Gloves',
+  gloves: 'Gloves and arm guards',
   boots: 'Boots',
   cloak: 'Cloak',
   amulet: 'Amulet',
@@ -92,6 +93,7 @@ export const SLOT_LABEL: Record<EquipSlot, string> = {
 
 const SLOT_KINDS: Record<EquipSlot, ItemKind[]> = {
   head: ['head'],
+  shoulders: ['shoulders'],
   chest: ['armor'],
   gloves: ['gloves'],
   boots: ['boots'],
@@ -416,7 +418,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     .map((s) => ({ slot: s, item: eq.slots[s] ? items.get(eq.slots[s]!) : undefined }))
     .filter((x): x is { slot: EquipSlot; item: Item } => !!x.item?.equip);
   const pieceOf = (slot: EquipSlot, kind: ItemKind) => worn.find((w) => w.slot === slot && w.item.equip!.kind === kind)?.item;
-  const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
+  const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['shoulders', pieceOf('shoulders', 'shoulders')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
     .map(([slot, item]) => ({ slot, name: item?.name, defence: item ? defenceOf(slot, item.equip, baseItem(item.baseId)?.equip) : null }));
   // arcane cloth is no armour: Mage Armor lasts under it
   const armor = !!pieces[0].name && pieces[0].defence?.kind !== 'es';

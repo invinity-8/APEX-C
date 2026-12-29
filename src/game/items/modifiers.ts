@@ -79,7 +79,7 @@ export interface ModDef {
 }
 
 const t = (tier: number, ilvl: number, min: number, max: number, weight: number): ModTier => ({ tier, ilvl, min, max, weight });
-const DEFENSIVE_SLOTS: ModTag[] = ['armour', 'shield', 'jewellery', 'cloak', 'head', 'hands', 'feet', 'belt'];
+const DEFENSIVE_SLOTS: ModTag[] = ['armour', 'shield', 'jewellery', 'cloak', 'head', 'shoulders', 'hands', 'feet', 'belt'];
 const RES_NAMES: Record<Element, string> = { fire: 'of Ash', cold: 'of the North Wind', lightning: 'of Grounding', poison: 'of the Antidote', necrotic: 'of the Living', radiant: 'of Shade' };
 const resistance = (e: Element): ModDef => ({
   id: `res-${e}`,
@@ -208,7 +208,7 @@ export const MODIFIERS: ModDef[] = [
       name,
       affix: 'suffix',
       family: 'skill',
-      tags: ['jewellery', 'head', 'hands', 'feet', 'cloak', 'belt'],
+      tags: ['jewellery', 'head', 'shoulders', 'hands', 'feet', 'cloak', 'belt'],
       tiers: [t(1, 1, 1, 1, 110), t(2, 15, 2, 2, 45)],
       effect: { type: 'skill', skill },
       text: `+{v} to ${skill}`,
@@ -279,7 +279,7 @@ export const MODIFIERS: ModDef[] = [
       affix: 'suffix',
       family: 'attribute',
       // APEX 1.0: attribute bonuses on every worn slot; +1 from item level 10, +2 from item level 24
-      tags: ['jewellery', 'belt', 'head', 'hands', 'feet', 'cloak', 'armour'],
+      tags: ['jewellery', 'belt', 'head', 'shoulders', 'hands', 'feet', 'cloak', 'armour'],
       tiers: [t(1, 10, 1, 1, 60), t(2, 24, 2, 2, 15)],
       effect: { type: 'ability', ability: a },
       text: `+{v} ${label}`,

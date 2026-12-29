@@ -1,6 +1,6 @@
 import type { FigureLook } from './figure.js';
 import { wornItems, type Equipment } from './equipment.js';
-import { gearLook } from './gearLook.js';
+import { gearLook, showsGear } from './gearLook.js';
 /**
  * Fog of War, player knowledge and filtered views.
  *
@@ -286,7 +286,7 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.sneaking ? { sneaking: true } : {}),
   ...(withInventory && t.reactionPrefs ? { reactionPrefs: { ...t.reactionPrefs } } : {}),
   ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
-  ...(withInventory && t.figureGear ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
+  ...(withInventory && showsGear(t) ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && t.chronicle?.length ? { chronicle: t.chronicle } : {}),
   ...(withInventory && t.chronicleVoice ? { chronicleVoice: t.chronicleVoice } : {}),
@@ -308,8 +308,8 @@ const tokenView = (t: Token, withDetails: boolean, withInventory = true, redact 
   ...(t.accent ? { accent: t.accent } : {}),
   ...(t.marker ? { marker: t.marker } : {}),
   ...(t.portrait ? { portraitV: t.portrait.v } : {}),
-  // APEX 2.9: in the equipped gear when the character chose so (everyone sees what it wears on the map)
-  ...(t.figureGear ? { figure: gearLook(t.figure, wornItems(t)) } : t.figure ? { figure: t.figure } : {}),
+  // APEX 2.9: in the equipped gear, unless the character chose its own clothes (everyone sees what it wears on the map)
+  ...(showsGear(t) ? { figure: gearLook(t.figure, wornItems(t)) } : t.figure ? { figure: t.figure } : {}),
   details: withDetails ? detailsOf(t, withInventory, redact) : undefined,
 });
 

@@ -15,6 +15,7 @@ const KIND_OF: Record<BaseItem['category'], Item['kind']> = {
   amulet: 'misc',
   cloak: 'misc',
   head: 'armor',
+  shoulders: 'armor',
   gloves: 'armor',
   boots: 'armor',
   belt: 'misc',

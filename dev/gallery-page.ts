@@ -20,6 +20,11 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
       const pl = new N.Planter(), m = N.natureModel(n)!; pl.add(n, 0, 0, 0, 0.4, 2 / Math.max(0.6, m.height), new THREE.Color(/Pine|Thick/.test(n) ? '#3f7a3c' : /Birch/.test(n) ? '#c7a23a' : /Cherry/.test(n) ? '#f2a9c0' : '#6fa03c'));
       const g = new THREE.Group(); for (const x of pl.build({ time: { value: 0 }, rock: 'moss', leaves: 1, sway: false, shadow: true, own: (q) => q })) g.add(x); g.userData.h = 2; items.push({ name: `${n} ${m.height.toFixed(1)}`, obj: g });
     }
+  } else if (what === 'outfits') {
+    // the same person in other gear: “outfits <out> name+name,name …” (bases by name, * = splendid)
+    const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'), G = await import('../src/game/gearLook'), E = await import('../src/game/equipment'), I = await import('../src/game/items/bases'); await new Promise<void>((ok) => { R.loadRig(ok); });
+    for (const id of ids) { const worn = id.split('+').map((n) => { const fine = n.startsWith('*'), b = I.BASE_ITEMS.find((x) => x.name.toLowerCase() === n.replace('*', '').toLowerCase()); if (!b?.equip) { console.log('no', n); return null as never; } const slot = E.EQUIP_SLOTS.find((q) => E.slotAccepts(q, b.equip))!; return { slot, active: true, item: { name: b.name, baseId: b.id, equip: b.equip, rarity: fine ? 'rare' : 'normal' } }; }).filter(Boolean);
+      const f = buildLowPoly(G.gearLook({ ...F.DEFAULT_LOOK }, worn as never)); items.push({ name: id.slice(0, 40), obj: f.group }); }
   } else if (what === 'heads') {
     // faces close up: “heads <out> villager,noble 8” – eight faces per figure
     const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); });
@@ -52,7 +57,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const list = FIGURE_PRESETS.filter((p) => !ids.length || ids.includes(p.id));
     for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); if (move && f.mover) { f.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(at ?? 1) / 20); } items.push({ name: p.id, obj: f.group }); }
   }
-  if (turn) for (const it of items) { const g = new THREE.Group(); if (it.obj) g.add(it.obj); g.rotation.y = turn * Math.PI / 180; it.obj = g; }
+  if (turn) for (const it of items) { const g = new THREE.Group(); if (it.obj) g.add(it.obj); g.rotation.y = turn * Math.PI / 180; g.userData = { ...it.obj?.userData }; it.obj = g; }
   const cols = columns || Math.ceil(Math.sqrt(items.length * 1.5)), rows = Math.ceil(items.length / cols);
   const step = 2.9, W = 1500, H = Math.max(300, Math.round((W / cols) * rows * (what === 'tiles' ? 1.12 : 1.15)));
   const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;

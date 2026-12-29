@@ -37,7 +37,7 @@ export function baseStatLines(item: Item): string[] {
   const base = baseItem(item.baseId);
   const out: string[] = [];
   if (e?.kind === 'weapon') out.push(`${e.damage ?? '?'} ${e.damageType ?? ''}`.trim() + (e.properties?.length ? ` · ${e.properties.join(', ')}` : ''));
-  const slot = e && ({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as Partial<Record<string, 'body' | 'head' | 'hands' | 'feet'>>)[e.kind], own = slot && e ? defenceOf(slot, e, base?.equip) : null;
+  const slot = e && ({ armor: 'body', head: 'head', shoulders: 'shoulders', gloves: 'hands', boots: 'feet' } as Partial<Record<string, 'body' | 'head' | 'shoulders' | 'hands' | 'feet'>>)[e.kind], own = slot && e ? defenceOf(slot, e, base?.equip) : null;
   if (own) out.push(own.kind === 'armour' ? `${own.value} Armour (no Dexterity)` : own.kind === 'evasion' ? `${own.value} Evasion (with your Dexterity)` : `${own.value} Energy Shield`);
   if (e?.acBonus) out.push(`AC ${fmt(e.acBonus)}`);
   if (e?.attackBonus) out.push(`${fmt(e.attackBonus)} to attack and damage`);
