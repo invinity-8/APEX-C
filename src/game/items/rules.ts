@@ -59,6 +59,8 @@ export interface ItemRules {
   /** Carrying: 0 = SRD standard (capacity STR × 15 lb, no slowdown), 1 = SRD variant (×5 / ×10 lb: −10 / −20 ft),
    *  2 = APEX (default since 1.0): above 50 % / 75 % of capacity speed −25 % / −50 %. */
   encumbranceVariant: number;
+  /** APEX 3.6 – enemies wear things: 0 = no, 1 = as intended, 2 = generous. */
+  enemyGear: number;
 }
 
 export const DEFAULT_ITEM_RULES: ItemRules = {
@@ -81,6 +83,7 @@ export const DEFAULT_ITEM_RULES: ItemRules = {
   transmuteWeightAugment: 30,
   transmuteWeightAscension: 5,
   encumbranceVariant: 2,
+  enemyGear: 1,
 };
 
 /** Hard limits the GM's overrides must stay within (validation). */
@@ -104,6 +107,7 @@ export const ITEM_RULE_LIMITS: Record<keyof ItemRules, [number, number]> = {
   transmuteWeightAugment: [0, 1000],
   transmuteWeightAscension: [0, 1000],
   encumbranceVariant: [0, 2],
+  enemyGear: [0, 2],
 };
 
 export function itemRulesOf(state: { itemRules?: Partial<ItemRules> }): ItemRules {

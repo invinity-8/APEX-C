@@ -42,6 +42,7 @@ import { modifier } from '../game/items/modifiers.js';
 import { reconcileEquipment } from '../game/equipment.js';
 import { useOf } from '../game/potions.js';
 import { spellKey } from '../game/spellBook.js';
+import { dressEnemy, gearRules, rollEnemyGear, shareSpoils } from '../game/items/enemyGear.js';
 import { hpBonusOf, hurtShield, powersOf, resisted, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { climbFt } from '../campaign/climbing.js';
 import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene.js';
@@ -73,6 +74,15 @@ import type { SceneResult } from './scenes.js';
 const uuid = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x);
 const d20 = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 20) + 1;
 
+/** Trials in the Obelisk have their own rewards. */
+const obeliskScene = (s: GameState, sceneId: string) => Object.values(s.obelisk?.runs ?? {}).some((r) => r.sceneId === sceneId);
+/** APEX 3.6 – a creature that has just come onto the map puts on what it owns. Mutates the state. */
+function dress(st: GameState, sceneId: string, id: string, seed: number) {
+  const e = enemiesOf(st, sceneId).find((x) => x.id === id), b = e && statBlock(st, e.templateId); if (!e || !b || e.side === 'ally' || obeliskScene(st, sceneId)) return;
+  dressEnemy(e, rollEnemyGear(b, id, seed, st.day, gearRules(st)));
+}
+const seed32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
 type Mutation = (state: GameState) => { ok: true; state: GameState; message?: string } | { ok: false; error: string };
 
 /** APEX 3.4 – the last enemy is down (or gave up, or got away): initiative ends by itself. Mutates the new state. */
@@ -90,6 +100,8 @@ function endWhenWon(st: GameState, was: GameState): string {
     Object.assign(st, r.state);
     logCombat(st, sceneId, '✔ No enemy stands any more – initiative ends.');
     said = 'No enemy stands any more – initiative ends.';
+    // APEX 3.6 – what the beaten wore: broken pieces become fragments, the rest is rolled for
+    if (!obeliskScene(st, sceneId)) { const spoils = shareSpoils(st, sceneId, [...order].filter((id) => id.startsWith('pc-')).map((id) => id.slice(3)), Date.now()); if (spoils) { logCombat(st, sceneId, `⚒ ${spoils}`); said += ` ${spoils}`; } }
   }
   return said;
 }
@@ -218,6 +230,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
         const r = addEnemy(st, scene.id, newId, item.templateId, item.at, undefined, d20(), direct && v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette));
         if (!r.ok) return r;
         st = r.state;
+        dress(st, scene.id, newId, seed32());
         names.push(enemiesOf(st, scene.id).find((x) => x.id === newId)!.name);
       }
       const label = markers.map((m) => m.label).join(', ');
@@ -257,6 +270,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const r = addEnemy(st, scene.id, newId, item.templateId, item.at, item.name, d20(), item.side, sceneTone(map.palette));
       if (!r.ok) return r;
       st = r.state;
+      dress(st, scene.id, newId, seed32());
       const e = enemiesOf(st, scene.id).find((x) => x.id === newId)!;
       names.push(item.side === 'ally' ? `${e.name} (with the party)` : e.name);
       if (item.at.hidden) addEffect(st, scene.id, npcActor(newId), hiddenEffect(die(20) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));
@@ -632,8 +646,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (pcs.some((p) => hexKeyAt(map, p) === key && altOf(pcActor(p.tokenId)) === moverAlt) || (ctx.state ? enemiesOf(ctx.state, sceneId) : []).some((e) => !e.defeated && e.id !== v.id && hexKeyAt(map, e) === key && altOf(npcActor(e.id)) === moverAlt)) return { status: 409, body: { error: 'Another figure is at that spot.' } };
     if (v.action === 'enemyAdd') {
       if (typeof v.templateId !== 'string' || !statBlock(ctx.state ?? {}, v.templateId)) return { status: 400, body: { error: 'Unknown enemy.' } };
-      const id = `en-${crypto.randomUUID().slice(0, 8)}`, roll = d20();
-      return mutate(user, repo, (s) => addEnemy(s, sceneId, id, v.templateId as string, at, typeof v.name === 'string' ? v.name : undefined, roll, v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette)));
+      const id = `en-${crypto.randomUUID().slice(0, 8)}`, roll = d20(), seed = seed32();
+      return mutate(user, repo, (s) => { const r = addEnemy(s, sceneId, id, v.templateId as string, at, typeof v.name === 'string' ? v.name : undefined, roll, v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette)); if (r.ok) dress(r.state, sceneId, id, seed); return r; });
     }
     if (typeof v.id !== 'string') return { status: 400, body: { error: 'Invalid enemy.' } };
     return moveNpc(user, repo, scene, map, v.id, at, [], typeof v.alt === 'number' ? v.alt : undefined, v.careful === true);

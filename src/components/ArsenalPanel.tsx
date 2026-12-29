@@ -837,6 +837,7 @@ function Balance({ state, run }: { state: GameState; run: Run }) {
     ['transmuteWeightAugment', 'Transmutation weight: Augmentation'],
     ['transmuteWeightAscension', 'Transmutation weight: Ascension'],
     ['encumbranceVariant', 'Encumbrance (0 = SRD standard, 1 = SRD variant −10/−20 ft, 2 = APEX −25 %/−50 %)'],
+    ['enemyGear', 'Enemies wear gear (0 = no, 1 = yes, 2 = generous)'],
     ['resistanceCap', 'Resistance cap (points)'],
     ['toHitCap', 'To-hit cap per weapon'],
     ['acCap', 'AC cap'],

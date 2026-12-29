@@ -51,6 +51,8 @@ export interface SceneEnemy {
   defeated?: boolean;
   /** APEX 3.4 – it got away (nothing lies on the map). */
   escaped?: boolean;
+  /** APEX 3.6 – what it wears (GM only until the fight is won, items/enemyGear.ts). */
+  gear?: import('./items/enemyGear.js').WornByEnemy[];
   /** The journal has told of its end. */
   told?: boolean;
   /** APEX: 'ally' = a GM-controlled companion fighting with the party (default 'enemy'). */

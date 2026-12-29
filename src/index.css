@@ -1113,3 +1113,5 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .orb-dent:hover { background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--orb) 35%, #0f0b08) 30%, #2a2017 74%); } .orb-dent[aria-pressed=true] { outline: 2px solid var(--orb); box-shadow: 0 0 16px color-mix(in srgb, var(--orb) 60%, transparent); } .orb-dent.is-empty { opacity: .38; }
 .orb-forge { font-size: .68rem; color: #b8a988; display: grid; gap: .35rem; border-top: 1px solid #4a3d29; padding-top: .45rem; } .orb-forge input { width: 3.6rem; padding: .1rem .3rem; }
 .orb-hand { border-color: #c79a3a; }
+
+.enemy-worn-breaks { position: relative; opacity: .7; } .enemy-worn-breaks::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top right, transparent 47%, #ff7a5a 48% 52%, transparent 53%); pointer-events: none; }

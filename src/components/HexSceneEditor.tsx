@@ -46,7 +46,7 @@ import { STRUCTURES, encloseArea, placeStructure, planStructure, structure, type
 import { MovablePanel } from './MovablePanel';
 import { TileShelf, TilePicture } from './TileShelf';
 import { biomeDef, rebiome } from '../campaign/biomes';
-import { buildSituation, situation } from '../campaign/situations';
+import { LAND_GROUPS, buildSituation, situation } from '../campaign/situations';
 import { SceneShelf } from './SceneShelf';
 
 const HexScene3D = lazy(() => import('./map/HexScene3D'));
@@ -221,7 +221,7 @@ export function HexSceneEditor({
   }
   function situate(id: string, land = biome || 'meadow', n = seed) {
     const plan = buildSituation(id, land, radius, n), s0 = situation(id); if (!plan || !s0) return;
-    const next = replaceTerrain(map, plan.hex), gr = people && !player && battleScene ? groups.find((g) => g.id === s0.group) : undefined;
+    const next = replaceTerrain(map, plan.hex), local = LAND_GROUPS[land], who = local && (n % 3 || ['hell', 'fire', 'air', 'sea', 'shadow', 'fey', 'clockwork', 'heaven'].includes(land)) ? local[n % local.length] : s0.group, gr = people && !player && battleScene ? groups.find((g) => g.id === who) ?? groups.find((g) => g.id === s0.group) : undefined;
     const mark = (h: { q: number; r: number }, o: Partial<MapNode>): MapNode => ({ id: crypto.randomUUID(), ...hexCentre(next, h), label: '', kind: 'location', visible: false, width: 50, height: 50, description: '', targetScene: null, ...o });
     const spawn = map.nodes.find((x) => x.kind === 'spawn'), keep = map.nodes.filter((x) => x.kind !== 'spawn' && x.kind !== 'enemies' && x.kind !== 'fauna' && x.kind !== 'light');
     const foes = gr ? plan.foes.slice(0, 1).map((h) => mark(h, { kind: 'enemies', group: gr.id, label: gr.name, description: s0.note })) : [];

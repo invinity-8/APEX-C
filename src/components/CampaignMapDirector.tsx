@@ -8,6 +8,7 @@
  * separate state (src/game/sceneDirector.ts) and never reset each other; every transfer carries the
  * player revisions the GM saw, and stale revisions are reported instead of being overwritten.
  */
+import { EnemyWorn } from './EnemyWorn';
 import { loadStandard, previewEdge } from './attackChoice';
 import { BattleCommand, refKey, toSide, type BattleMode, type FigureRef } from './BattleCommand';
 import { activeActors, budgetOf, isActiveActor } from '../game/sceneActions';
@@ -780,7 +781,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
                     <span className="text-marble-400">
                       AC {e.ac} · HP {e.hp}/{e.maxHp}
                       {e.defeated ? ' · defeated' : ''} · {npcAttacks(e).map((a) => `${a.name} +${a.bonus}`).join(', ')}
-                    </span>
+                    </span>{' '}<EnemyWorn gear={e.gear} size={22} />
                     {selectedEnemy === e.id && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         {[-10, -5, -1, 1, 5].map((d) => (
