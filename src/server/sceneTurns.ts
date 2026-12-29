@@ -72,6 +72,8 @@ import { findBeast } from '../game/beastCatalog.js';
 import { elementOf, fxIds, pushFx, wrapCast, type SceneFx } from '../game/sceneFx.js';
 import { casterClass } from '../game/spellStyle.js';
 import { callUp, drag } from './spellHelp.js';
+import { auraTicks, powerRequest } from './subclassPower.js';
+import { POWERS } from '../game/subclassPowers.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
 import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiSpell, type AiStep } from '../game/enemyAi.js';
@@ -555,7 +557,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     const controls = (tokenId: string) => user.role === 'gm' || user.tokenIds.includes(tokenId);
     // the GM's "Next turn" ends the whole turn (block); ending one figure's turn ends only its part
     const only = typeof v.actor === 'string' ? v.actor : undefined;
-    let newRound = false;
+    let newRound = false; const e0 = activeEncounter((await repo.loadState(user.campaignId))?.state ?? ({} as GameState), sceneId), ended = e0 ? activeActors(e0) : [];
     // APEX 3.8 – a dying hero whose turn ends without the death save rolls it now
     { const st0 = (await repo.loadState(user.campaignId))?.state; if (st0?.sceneDying?.[sceneId] && (activeEncounter(st0, sceneId)?.turnSerial ?? 0) === v.turnSerial) for (const id of mustRoll(st0, sceneId)) if (controls(id) && (!only || only === pcActor(id))) await deathSave(user, repo, scene, id); }
     const res = await mutate(user, repo, (s) => {
@@ -565,6 +567,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
       return r;
     });
     if (res.status === 200) await turnStartSheets(user, repo, sceneId, v.turnSerial as number);
+    // APEX 4.2 – the turn ended inside a friend's aura
+    if (res.status === 200 && ended.length) { const e1 = activeEncounter((await repo.loadState(user.campaignId))?.state ?? ({} as GameState), sceneId), still = e1 && (e1.turnSerial ?? 0) === v.turnSerial ? activeActors(e1) : []; await auraTicks(user, repo, scene, ended.filter((a) => !still.includes(a))); }
     // APEX 3.8 – nobody waits for the turn of the stable and the dead
     if (res.status === 200) { const now = (await repo.loadState(user.campaignId))?.state, e2 = now && activeEncounter(now, sceneId); if (now && e2 && (e2.turnSerial ?? 0) !== v.turnSerial && idleTurn(now, sceneId)) { const gm = { ...user, role: 'gm' as const }; await sceneTurnRequest(gm, 'POST', { sceneId, action: 'endTurn', encounterId: e2.id, turnSerial: e2.turnSerial ?? 0 }, repo); } }
     // APEX 3.6 – a new round: fire spreads and burns
@@ -597,8 +601,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (user.role !== 'gm' && !user.tokenIds.includes(v.tokenId)) return { status: 403, body: { error: 'This is not your character.' } };
     if (!(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
     const row = v.spellId ? await repo.loadSheet(user.campaignId, v.tokenId) : null, sheet = row ? parseStoredSheet(row.data) : null, spell = sheet?.spells.find((x) => x.id === v.spellId), actor = pcActor(v.tokenId);
-    if (v.spellId && !spell && !v.spellId.startsWith('item-')) return { status: 404, body: { error: 'This spell is not on the sheet.' } };
-    const name = spell?.name ?? (v.spellId ? 'Magic' : '');
+    if (v.spellId && !spell && !/^(item|power)-/.test(v.spellId)) return { status: 404, body: { error: 'This spell is not on the sheet.' } };
+    const power = typeof v.spellId === 'string' && v.spellId.startsWith('power-') ? POWERS.find((x) => x.id === (v.spellId as string).slice(6)) : undefined, name = spell?.name ?? (power ? power.like ?? power.name : v.spellId ? 'Magic' : '');
     return mutate(user, repo, (s) => { const st = { ...s }; pushFx(st, sceneId, [{ kind: 'hold', from: actor, label: name, element: elementOf(name, true), ...(name ? { spell: { name, level: spell?.level, cls: casterClass(sheet) } } : {}) }]); return { ok: true, state: st }; });
   }
   if (v.action === 'torch') {
@@ -1106,6 +1110,7 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
     const alert = aiControls(state, sceneId, e) && roll.hit, shielded = alert && roll.d20 !== 20 && !roll.crit && roll.total < acNow + 5 && npcShield(state, sceneId, e), dodged = alert && !shielded && !!e.talent?.uncanny && roll.damage >= Math.min(12, e.hp / 3) && !reactionUsed(activeEncounter(state, sceneId), targetActor) && !incapacitated(state, sceneId, targetActor);
     if (shielded) { roll.hit = false; roll.damage = 0; roll.text += ` – ${e.name} casts Shield (AC ${acNow} → ${acNow + 5}): the blow glances off.`; }
     if (dodged) { const n = Math.floor(roll.damage / 2); roll.text += ` – ${e.name} rolls with it (Uncanny Dodge): ${n} instead of ${roll.damage}.`; roll.damage = n; }
+    const grave = roll.hit ? effectsOf(state, sceneId, targetActor).find((x) => x.mods.vulnerable) : undefined; if (grave) { roll.damage *= 2; roll.text += ` ×2 (${grave.name}): ${roll.damage}.`; }
     const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
     const text = roll.text + extraText + (conc?.text ?? '');
     return {
@@ -1115,7 +1120,7 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
         const r = roll.hit ? updateEnemy(s, sceneId, e.id, { hpDelta: -roll.damage }) : { ok: true as const, state: structuredClone(s) };
         const st = r.ok ? r.state : structuredClone(s);
         if (shielded) { spendOn(st, sceneId, e.id, `slot${slotFor(e, npcSpell('shield')!) ?? 1}`); addEffect(st, sceneId, targetActor, shieldEffect(targetActor, e.name)); pushFx(st, sceneId, [{ kind: 'buff', to: targetActor, label: 'Shield!', element: 'force' }]); }
-        if (shielded || dodged) useReaction(st, sceneId, e.id);
+        if (shielded || dodged) useReaction(st, sceneId, e.id); if (grave) removeEffect(st, sceneId, targetActor, grave.id);
         pushFx(st, sceneId, [strikeFx(named(strike, o.extraDice, roll.hit), o.attacker, targetActor, roll)]);
         const after = enemiesOf(st, sceneId).find((x) => x.id === e.id);
         if (conc?.broken || after?.defeated) endConcentration(st, sceneId, targetActor);
@@ -2108,6 +2113,7 @@ async function shieldDecision(user: AuthUser, repo: Repo, ctx: Ctx, scene: Scene
 
 /** Class features in battle: Action Surge, Second Wind, Rage, Wild Shape / revert, Lay on Hands, Bardic Inspiration. */
 async function featureRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
+  if (typeof v.feature === 'string' && v.feature.startsWith('power:')) return powerRequest(user, repo, scene, v);
   if (typeof v.tokenId !== 'string' || typeof v.feature !== 'string') return { status: 400, body: { error: 'Invalid feature.' } };
   const me: Side = { kind: 'pc', tokenId: v.tokenId };
   const actor = actorOf(me);

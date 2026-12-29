@@ -16,6 +16,7 @@ import { withSrdMechanics } from '../game/srdSpellMechanics';
 import { stancesOf } from './FightBar';
 import { ammoPile } from './fightChoices';
 import { withItemSpells } from '../game/gearSheet';
+import { powerOf, withPowers } from '../game/subclassPowers';
 import type { OrbSource } from '../game/sheet';
 import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
@@ -82,7 +83,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // … and the last thing done, for “Again”
   const [last, setLast] = useState<LastAct | null>(null);
   useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
-  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withItemSpells(withSrdSpells(r.sheet.sheet), myDetails)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
+  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withPowers(withItemSpells(withSrdSpells(r.sheet.sheet), myDetails))); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
   // APEX 3.1 – a hex picked for something else than the own move (readied move)
   const [pick, setPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
   const pickSpot = (done: (to: { x: number; y: number }) => void) => { setMoveMode(false); setPick({ done }); };
@@ -96,7 +97,8 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // APEX 4.2 – the target of the spell in hand, waiting for the go-ahead
   const [aimed, setAimed] = useState<{ input: Record<string, unknown>; label: string; key: string } | null>(null), [atOnce, setAtOnce] = useState(() => { try { return localStorage.getItem('apex.castAtOnce') === '1'; } catch { return false; } }), justAimed = useRef(false), confirmRef = useRef<((yes: boolean) => void) | null>(null);
   const heldId = ready?.kind === 'spell' ? ready.spellId : null, told = useRef<string | null>(null);
-  useEffect(() => { if (!heldId) setAimed(null); }, [heldId]);
+  const aimAtSelf = useRef<(() => void) | null>(null);
+  useEffect(() => { if (!heldId) setAimed(null); else aimAtSelf.current?.(); }, [heldId]);
   useEffect(() => { if (!aimed) return; const on = (e: KeyboardEvent) => { if ((e.target as HTMLElement | null)?.closest?.('input,textarea,select')) return; if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); confirmRef.current?.(true); } else if (e.key === 'Escape') { e.stopPropagation(); confirmRef.current?.(false); } }; window.addEventListener('keydown', on, true); return () => window.removeEventListener('keydown', on, true); }, [aimed]);
   // the others see it burning in the hand, too
   const holdScene = scene?.scene?.id, holdMe = me?.id;
@@ -169,6 +171,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     if (!scene?.scene) return false;
     if (!sneakOn && (input.action === 'strike' || input.action === 'attack') && input.sneak === undefined) input = { ...input, sneak: false };
     if (me && input.action === 'strike' && myDetails) { const pile = ammoPile(me.id, myDetails.inventory); if (pile) input = { ...input, ammo: pile }; }
+    if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('power-')) input = { action: 'feature', tokenId: input.tokenId, feature: `power:${input.spellId.slice(6)}`, ...((input.targets as unknown[] | undefined)?.[0] ? { target: (input.targets as unknown[])[0] } : {}), ...(input.point ? { point: input.point } : {}) };
     if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('item-')) input = { ...input, itemId: input.spellId.slice(5) };
     const key = JSON.stringify(input);
     if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
@@ -202,6 +205,8 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const spotOf = (input: Record<string, unknown>) => { const t = (input.targets as Array<{ kind: string; id?: string; tokenId?: string }> | undefined)?.[0]; return t ? (t.kind === 'pc' ? `pc-${t.tokenId}` : `npc-${t.id}`) : (input.point as { x: number; y: number } | undefined) ?? null; };
   const takeAim = (input: Record<string, unknown>): Promise<boolean> => { const at = spotOf(input), was = aimed ? spotOf(aimed.input) : null, near = at && was && (typeof at === 'string' || typeof was === 'string' ? at === was : Math.hypot(at.x - was.x, at.y - was.y) < 40); if (!at || near) { letGo(near ? aimed!.input : input); return Promise.resolve(true); } const id = typeof at === 'string' ? at.slice(at.indexOf('-') + 1) : ''; setAimed({ input, key: `${String(input.spellId)}`, label: id === me?.id ? 'yourself' : id ? (scene.figures ?? []).find((f) => f.id === id || f.tokenId === id)?.name ?? 'the target' : 'this spot' }); justAimed.current = true; queueMicrotask(() => { justAimed.current = false; }); return Promise.resolve(true); };
   const keepReady: typeof setReady = (r) => { if (r === null && justAimed.current) return; setAimed(null); setReady(r); };
+  // a power around oneself needs no target: it is aimed as soon as it is in hand
+  const around = powerOf(ready?.kind === 'spell' ? ready.spellId : undefined); aimAtSelf.current = around && me && (around.aim === 'self' || around.aim === 'around') ? () => setAimed({ input: { action: 'cast', tokenId: me.id, spellId: `power-${around.id}`, slotLevel: 0, targets: [{ kind: 'pc', tokenId: me.id }] }, label: around.aim === 'around' ? `everybody ${around.who === 'allies' ? 'on your side ' : around.who === 'enemies' ? 'hostile ' : ''}within ${around.area} ft` : 'yourself', key: around.id }) : null;
   confirmRef.current = aimed ? (yes) => (yes ? letGo(aimed.input) : setAimed(null)) : null;
   const base: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
@@ -216,7 +221,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const swap = !me || !gear ? undefined : { name: otherMain, run: () => { const b = liveEncounter && budgetOf(liveEncounter, pcActor(me.id)); if (b && myTurn && !interactionsLeft(b)) { blink('interact'); return; } setReady(null); void game.dispatch({ type: 'setWeaponSet', tokenId: me.id, set: gear.activeSet === 1 ? 2 : 1 }); } };
   const setOrb = async (source: OrbSource | null) => { if (!me) return; const r = await game.sheets.load(me.id); if (r.ok) await game.sheets.save(me.id, { ...r.sheet.sheet, orbs: { primary: source, secondary: null } }, r.sheet.version); };
   const readySpell = ready?.kind === 'spell' ? mySheet?.spells.find((x) => x.id === ready.spellId) : undefined;
-  if (me && readySpell) base.holding = { tokenId: me.id, name: readySpell.name, level: readySpell.level, cls: casterClass(mySheet), element: elementOf(`${withSrdMechanics(readySpell).description.match(/\d+d\d+ (\w+) damage/)?.[1] ?? ''} ${readySpell.name}`, true) , ...(aimed ? { aim: spotOf(aimed.input) } : {}) };
+  if (me && readySpell) base.holding = { tokenId: me.id, name: powerOf(readySpell.id)?.like ?? readySpell.name, level: readySpell.level, cls: casterClass(mySheet), element: elementOf(`${withSrdMechanics(readySpell).description.match(/\d+d\d+ (\w+) damage/)?.[1] ?? ''} ${readySpell.name}`, true) , ...(aimed ? { aim: spotOf(aimed.input) } : {}) };
   if (aimed && base.areaAt && aimed.input.point) { const spot = base.areaAt(aimed.input.point as { x: number; y: number }); base.areaAt = () => spot; }
   // APEX 3.4 – the chest and the Obelisk of camp and hideout open with a click
   const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;

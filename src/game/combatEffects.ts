@@ -62,6 +62,10 @@ export interface EffectMods {
   fly?: number;
   /** APEX 1.6 – temporary hit points at the start of each of its turns (Heroism; -1 in a spell table = the caster's spellcasting modifier). */
   tempHpTurn?: number;
+  /** APEX 4.2 – on the TARGET: its source attacks it with advantage (Vow of Enmity); the next attack roll has neither advantage nor disadvantage (Restore Balance); the next hit counts double (Path to the Grave). */
+  enmity?: boolean;
+  straight?: boolean;
+  vulnerable?: boolean;
   /** Hit point maximum raised by this much while the effect lasts (Aid) – applied to the sheet / NPC once. */
   maxHp?: number;
   /** Extra damage dice on this creature's weapon hits (Divine Favor 1d4 radiant). */
@@ -82,6 +86,8 @@ export interface SceneEffect {
   /** Ends after this many turns of the affected creature (Rage: 10). */
   turns?: number;
   note?: string;
+  /** APEX 4.2 – it spreads around its bearer: friends who end their turn within `ft` gain these temporary hit points, or lose one of `clears`. */
+  aura?: { ft: number; temp: string; clears?: string[] };
   /** Hidden: the Dexterity (Stealth) total opponents must beat with their (passive) Wisdom (Perception). */
   value?: number;
 }
@@ -219,6 +225,7 @@ export function attackMods(state: Pick<GameState, 'sceneEffects' | 'sceneEncount
   const mine = effectsOf(state, sceneId, ctx.attacker), theirs = effectsOf(state, sceneId, ctx.target);
   for (const e of mine) { if (e.mods.attack === 'adv') adv.push(e.name); if (e.mods.attack === 'dis') dis.push(e.name); }
   for (const e of theirs) {
+    if (e.mods.enmity && e.source?.actor === ctx.attacker) adv.push(e.name);
     const a = e.mods.attacked;
     if (a === 'adv') adv.push(`target ${e.name.toLowerCase()}`);
     else if (a === 'dis') dis.push(`target ${e.name.toLowerCase()}`);
@@ -230,12 +237,12 @@ export function attackMods(state: Pick<GameState, 'sceneEffects' | 'sceneEncount
   if (!ctx.melee && ctx.hostileAdjacent) dis.push('ranged attack with a hostile within 5 ft');
   if (ctx.manual === 'adv') adv.push('GM / situational');
   if (ctx.manual === 'dis') dis.push('GM / situational');
-  const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
+  const even = mine.find((e) => e.mods.straight), mode = even ? 'normal' : adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
   const reasons = [...adv.map((r) => `+ ${r}`), ...dis.map((r) => `− ${r}`)];
-  if (adv.length && dis.length) reasons.push('advantage and disadvantage cancel');
+  if (even) reasons.push(even.name); else if (adv.length && dis.length) reasons.push('advantage and disadvantage cancel');
   const toHit = mine.reduce((s, e) => s + (e.mods.toHit ?? 0), 0);
   const toHitDice = mine.filter((e) => e.mods.toHitDie).map((e) => e.mods.toHitDie!);
-  const onceUsed = mine.filter((e) => e.mods.toHitDie && e.mods.once).map((e) => e.id);
+  const onceUsed = mine.filter((e) => e.mods.once && (e.mods.toHitDie || e.mods.toHit || e.mods.attack || e.mods.straight)).map((e) => e.id);
   const autoCrit = ctx.melee && ctx.distanceFt <= 5 && theirs.some((e) => e.mods.autoCritMelee);
   return { mode, reasons, toHit, toHitDice, autoCrit, onceUsed };
 }

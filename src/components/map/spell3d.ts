@@ -220,4 +220,12 @@ export function castShow(c: Cast, seed = Math.random() * 1000): Show {
 
 /** A spell held ready, until it is let go: call `step` every frame. */
 export function holdShow(style: SpellStyle, cls: string | undefined, hand: () => V, foot: () => V, facing: () => number, px?: number): Stage { const st = new Stage(Math.random() * 1000, px); handLight(st, style, holdStyle(cls), hand, foot, facing, (ms) => 0.2 + 0.8 * smooth(ms / 700)); st.step(0); return st; }
+/** Something that goes with its bearer for as long as it lasts: a dusk with stars, a golden circle, embers of rage, a constellation. */
+export type AuraKind = 'twilight' | 'gold' | 'rage' | 'stars' | 'unicorn';
+export function auraShow(kind: AuraKind, foot: () => V, radius: number, ground: (x: number, z: number) => number, px?: number): Stage {
+  const st = new Stage(7, px), c: [string, string] = kind === 'twilight' ? ['#fff0d8', '#8f7cff'] : kind === 'gold' ? ['#fff2c0', '#ffc94a'] : kind === 'unicorn' ? ['#eaffea', '#5fe09a'] : kind === 'stars' ? ['#ffffff', '#8fc0ff'] : ['#ffc27a', '#ff4a1a'], C = c.map((x) => new THREE.Color(x)), wide = kind === 'twilight' || kind === 'gold' || kind === 'unicorn';
+  if (wide) { const rim = st.ring(c[1], 0.02), rim2 = st.ring(c[0], 0.008), f = st.floor(c[1], v3(), sigil(kind === 'unicorn' ? 'leaves' : 'halo')), dome = st.mesh(new THREE.SphereGeometry(1, 40, 14, 0, TAU, 0, Math.PI / 2), st.mat(c[1], { side: THREE.BackSide })); st.on((ms) => { const p = foot(), k = smooth(ms / 1200); for (const o of [rim.o, rim2.o, f.o, dome]) o.position.copy(p); rim.o.position.y += 0.12; rim2.o.position.y += 0.13; f.o.position.y += 0.07; rim.set(radius * k, 0.75 + Math.sin(ms * 0.0016) * 0.15); rim2.set(radius * k * 0.985, 0.8); f.set(radius * k * 0.97, 0.16, ms * 0.00009); dome.scale.set(radius * k, radius * k * 0.62, radius * k); (dome.material as THREE.MeshBasicMaterial).opacity = kind === 'twilight' ? 0.075 : 0.04; }); }
+  st.dots(wide ? 90 : 26, (i, ms, d) => { const p = foot(), t = (ms * (wide ? 0.00012 : 0.0007) + st.r(i)) % 1, a = st.r(i + 100) * TAU + ms * 0.00012 * (i % 2 ? 1 : -1), q = Math.sqrt(st.r(i + 200)) * (wide ? radius * 0.97 : 0.62), x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q; d.p.set(x, (wide ? ground(x, z) : p.y) + 0.1 + t * (wide ? 2.6 : 2), z); d.s = (wide ? 0.085 : 0.08) * (0.7 + 0.5 * Math.sin(ms * 0.004 + i * 5)); d.a = smooth(ms / 900) * hump(t, 0.2, 0.7) * (wide ? 0.85 : 0.75); d.c.copy(C[i % 3 ? 1 : 0]); });
+  st.step(0); return st;
+}
 export { ELEMENT_COLORS };

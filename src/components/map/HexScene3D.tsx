@@ -12,7 +12,7 @@ import { letGo } from './slim3d';
 import { veilTexture } from './turnLight';
 import { Director, type StageHost } from './castStage';
 import { ELEMENT_COLORS, waitFor } from '../../game/spellStyle';
-import { CAMERA } from './spell3d';
+import { CAMERA, type AuraKind } from './spell3d';
 import { pebbles } from './stones3d';
 import { batchFire, fireTime, flameCard } from './fire3d';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1607,6 +1607,8 @@ function Scene3D(given: Props & { onLost: () => void }) {
     return () => { window.setTimeout(() => { if (holdingNow.current !== h) { if (!holdingNow.current) director.current.drop(actor); redraw(); } }, 700); };
   }, [p.holding?.tokenId, p.holding?.name, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const auraKey = JSON.stringify((p.tokens ?? []).flatMap((tk) => (tk.auras ?? []).map((a) => [tk.enemy ? `npc-${tk.tokenId}` : `pc-${tk.tokenId}`, ...a])));
+  useEffect(() => { director.current.auras((JSON.parse(auraKey) as Array<[string, AuraKind, number]>).map(([actor, kind, ft]) => ({ actor, kind, ft }))); redraw(); }, [auraKey, tokenKey, quality, people]); // eslint-disable-line react-hooks/exhaustive-deps
   const aimKey = p.holding?.aim ? JSON.stringify(p.holding.aim) : '';
   useEffect(() => { const h = p.holding; director.current.aim(h ? `pc-${h.tokenId}` : '', h?.aim ?? null, h ? ELEMENT_COLORS[h.element] : undefined); redraw(); return () => { director.current.aim('', null); redraw(); }; }, [aimKey, p.holding?.element, quality]); // eslint-disable-line react-hooks/exhaustive-deps
   // APEX 4.1 – the merchant with the llamas: walks in when the shop opens, leaves when it closes

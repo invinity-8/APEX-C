@@ -15,9 +15,10 @@
  */
 import { wildShapeLevel, classLevel } from './abilities.js';
 import type { CharacterSheet } from './sheet.js';
+import { num, powersFor } from './subclassPowers.js';
 
-export type FeatureId = 'actionSurge' | 'secondWind' | 'rage' | 'wildShape' | 'revertShape' | 'layOnHands' | 'bardicInspiration';
-export interface FeatureInfo { id: FeatureId; name: string; cost: 'free' | 'action' | 'bonus'; resource: string | null; max: number | null; current: number | null; text: string; target?: 'ally' | 'self'; rangeFt?: number }
+export type FeatureId = `power:${string}` | 'actionSurge' | 'secondWind' | 'rage' | 'wildShape' | 'revertShape' | 'layOnHands' | 'bardicInspiration';
+export interface FeatureInfo { id: FeatureId; name: string; cost: 'free' | 'action' | 'bonus' | 'reaction'; resource: string | null; max: number | null; current: number | null; text: string; target?: 'ally' | 'self'; rangeFt?: number; /** APEX 4.2 – a power of the subclass (subclassPowers.ts) */ icon?: string; book?: string }
 
 const has = (sheet: CharacterSheet, re: RegExp) => sheet.abilities.some((a) => re.test(a.name));
 const res = (sheet: CharacterSheet, name: string) => sheet.resources.find((r) => r.name.trim().toLowerCase() === name.toLowerCase());
@@ -44,6 +45,8 @@ export function battleFeatures(sheet: CharacterSheet): FeatureInfo[] {
   }
   if (paladin || has(sheet, /lay on hands/i)) f('layOnHands', 'Lay on Hands', 'action', 'Lay on Hands', 5 * (paladin ?? 1), 'Touch: restore hit points from the pool.', { target: 'ally', rangeFt: 5 });
   if (bard || has(sheet, /bardic inspiration/i)) f('bardicInspiration', 'Bardic Inspiration', 'bonus', 'Bardic Inspiration', Math.max(1, chaMod(sheet)), `An ally within 60 ft adds a ${inspirationDie(bard ?? 1)} to its next attack roll.`, { target: 'ally', rangeFt: 60 });
+  // APEX 4.2 – Channel Divinity, auras, runes, manoeuvres … of the subclass
+  for (const { power: p, ctx } of powersFor(sheet)) { const r = p.uses ? res(sheet, p.uses.resource) : undefined, max = num(p.uses?.max, ctx) ?? null, left = p.uses ? r?.current ?? max : null; out.push({ id: `power:${p.id}`, name: p.name, cost: p.cost, resource: p.uses?.resource ?? null, max, current: left === null ? null : Math.floor(left / (p.uses?.cost ?? 1)), text: `${p.text}\n${p.book === 'SRD' ? 'SRD 5.1' : `See book: ${p.book}`}`, icon: p.icon, book: p.book }); }
   return out;
 }
 

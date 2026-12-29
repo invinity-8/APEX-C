@@ -9,6 +9,7 @@ import type { AbilityKey } from './bestiary.js';
 import type { SheetSpell } from './sheet.js';
 import { MORE_EFFECTS, spellKey } from './spellBook.js';
 import { BOOK_EFFECTS } from './bookEffects.js';
+import { POWER_AIMS } from './subclassPowers.js';
 
 export type Targeting = 'enemy' | 'ally' | 'self' | 'point' | 'none';
 
@@ -90,7 +91,7 @@ export const SPELL_EFFECTS: Record<string, SpellEffectDef> = {
   'eldritch blast': T({ targeting: 'enemy', projectiles: { base: 1, byLevel: [[5, 2], [11, 3], [17, 4]], damage: '1d10', label: 'beam' } }),
 };
 
-export const spellEffectOf = (spell: Pick<SheetSpell, 'name'>): SpellEffectDef | undefined => SPELL_EFFECTS[spell.name.trim().toLowerCase().replace(/'/g, '’').replace('hunter’s', "hunter's")] ?? SPELL_EFFECTS[spell.name.trim().toLowerCase()] ?? MORE_EFFECTS[spellKey(spell.name)] ?? BOOK_EFFECTS[spellKey(spell.name)];
+export const spellEffectOf = (spell: Pick<SheetSpell, 'name'>): SpellEffectDef | undefined => SPELL_EFFECTS[spell.name.trim().toLowerCase().replace(/'/g, '’').replace('hunter’s', "hunter's")] ?? SPELL_EFFECTS[spell.name.trim().toLowerCase()] ?? MORE_EFFECTS[spellKey(spell.name)] ?? BOOK_EFFECTS[spellKey(spell.name)] ?? POWER_AIMS[spell.name.trim().toLowerCase()];
 
 /** Number of targets / projectiles at a slot level. */
 export function spellCount(def: SpellEffectDef, spellLevel: number, slotLevel: number, characterLevel: number): number {

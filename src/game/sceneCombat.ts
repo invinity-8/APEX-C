@@ -271,7 +271,8 @@ export function resolveAttack(attacker: string, target: string, weapon: string, 
   const extras: string[] = [];
   if (hit) {
     for (const x of o.extraDice ?? []) {
-      const m = /^(\d{1,2})d(\d{1,3})/.exec(x.dice);
+      const flat = /^(?:\d{1,2}d\d{1,3}\+)?(\d{1,3})$/.exec(x.dice), m = /^(\d{1,2})d(\d{1,3})/.exec(x.dice);
+      if (flat) { dmg += Number(flat[1]); extras.push(`+${flat[1]} ${x.label}`); }
       if (!m) continue;
       const r = Array.from({ length: Number(m[1]) * mult }, () => die(Number(m[2])));
       const v = r.reduce((a, b) => a + b, 0);

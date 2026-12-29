@@ -78,6 +78,9 @@ function memoLast<A extends unknown[], R>(key: (...a: A) => string, fn: (...a: A
 const placeHint = (m: { x: number; y: number }, width: number, own: number) => `translate(${Math.max(6, Math.min(m.x + 18, width - Math.min(own, 380) - 8))}px, ${m.y + 16}px)`;
 const mapSig = (m: { hex?: { terrain: string; heights?: string; fine?: string; tall?: string; turns?: string } }) => `${m.hex?.terrain.length}:${m.hex?.terrain}:${m.hex?.heights ?? ''}:${m.hex?.tall ?? ''}:${m.hex?.turns ?? ''}:${m.hex?.fine ?? ''}`;
 const memoReach = memoLast((m: Parameters<typeof hexReach>[0], o: { x: number; y: number }, b: number, mode?: { fly?: boolean; climb?: boolean }) => `${mapSig(m as never)}|${o.x},${o.y}|${b}|${mode?.fly ? 1 : 0}${mode?.climb ? 1 : 0}`, hexReach);
+/** APEX 4.2 – effects that surround their bearer and are drawn around the figure. */
+const AURAS: Record<string, [import('./map/spell3d').AuraKind, number]> = { 'twilight-sanctuary': ['twilight', 30], 'unicorn-totem': ['unicorn', 30], 'again-spirit guardians': ['gold', 15], rage: ['rage', 5], 'starry-form': ['stars', 5], 'crusaders-mantle': ['gold', 30] };
+const aurasOf = (list?: Array<{ key: string }>) => { const l = (list ?? []).flatMap((e) => (AURAS[e.key] ? [AURAS[e.key]] : [])); return l.length ? l : undefined; };
 const memoField = memoLast((m: Pick<SceneMap, 'hex' | 'width' | 'height' | 'unitsPerCell'>, f: StealthFigure[], l: Lighting, lit: boolean, fog: string) => `${mapSig(m as never)}|${l}|${lit}|${fog.length}:${fog.split('.').length}|${JSON.stringify(f.map((x) => [x.id, x.x, x.y, x.alt, x.condition, x.perception, (x.effects ?? []).map((e) => e.key)]))}`, (m, f, l, lit, fog) => { const w = watchersOf(m, f, l, lit), keys = m.hex ? new Set(hexesInRange({ q: 0, r: 0 }, m.hex.radius).map(hexKey).filter((_, i) => !fog || fog[i] !== '.')) : new Set<string>(); return { watchers: w, field: watchField(m, w, (k) => keys.has(k)) }; });
 const memoWatch = memoLast((m: Parameters<typeof stealthWatch>[0], f: Parameters<typeof stealthWatch>[1], l: Parameters<typeof stealthWatch>[2]) => `${mapSig(m as never)}|${l}|${JSON.stringify(f.map((x) => [x.id, x.x, x.y, x.alt, x.condition, x.perception, (x.effects ?? []).filter((e) => e.key === 'hidden').map((e) => e.value ?? e.name)]))}`, stealthWatch);
 
@@ -202,6 +205,7 @@ export function SceneSurface({ merchantHere = false, cutOpen, snapshot: real, to
       ...(stage.walks[actorOfFigure(f)] ? { walk: stage.walks[actorOfFigure(f)] } : {}),
       target: !!targets?.includes(f.kind === 'pc' ? f.tokenId! : f.id) || !!stage.focus?.to.includes(actorOfFigure(f)),
       ...((f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) ?? []).some((e) => e.key === 'hidden') ? { sneaking: true } : {}),
+      ...(aurasOf(f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined)) ? { auras: aurasOf(f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined)) } : {}),
       badges: [f.concentration ? `◎ ${f.concentration}` : '', ...(f.effects ?? []).map((e) => (e.key === 'hidden' ? `🥷 ${e.name}` : e.name))].filter(Boolean).join(' · ') || undefined,
       icons: [...figureIcons(f.effects, f.concentration), ...moraleIcons(f.morale)],
       ...(f.alt ? { alt: f.alt } : {}),
@@ -211,7 +215,7 @@ export function SceneSurface({ merchantHere = false, cutOpen, snapshot: real, to
     const tokens: SceneToken[] = [...own, ...figures.map(figureToken)].map((t) => {
       // the viewer's own characters: effects from `self`, hit points from `vitals`
       const mine = snapshot.self?.[t.tokenId], lies = (figures.find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === t.tokenId)?.effects ?? mine?.effects ?? []).some((e) => e.key === 'prone' || e.key === 'unconscious');
-      return { ...t, ...(lies ? { prone: true } : {}), ...(!t.enemy && (snapshot.dying?.[t.tokenId] || (snapshot.vitals?.[t.tokenId] && snapshot.vitals[t.tokenId].hp <= 0 && !snapshot.vitals[t.tokenId].form)) ? { down: true } : {}), ...(snapshot.rise?.includes(t.tokenId) ? { rise: true } : {}), ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
+      return { ...t, ...(aurasOf(mine?.effects) ? { auras: aurasOf(mine?.effects) } : {}), ...(lies ? { prone: true } : {}), ...(!t.enemy && (snapshot.dying?.[t.tokenId] || (snapshot.vitals?.[t.tokenId] && snapshot.vitals[t.tokenId].hp <= 0 && !snapshot.vitals[t.tokenId].form)) ? { down: true } : {}), ...(snapshot.rise?.includes(t.tokenId) ? { rise: true } : {}), ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
     });
     // APEX 2.4 – sneaking: awareness rings of the opponents (everyone), spotted / heard marks (GM only)
     const watch = category === 'battle' && snapshot.clock ? memoWatch(map, figures.map((f) => ({ ...f, effects: f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) })), snapshot.clock.lighting) : null;
