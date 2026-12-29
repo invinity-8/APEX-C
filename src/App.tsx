@@ -45,9 +45,10 @@ import { DEFAULT_THEME, applyTheme, normaliseTheme, saveTheme } from './ui/theme
 const ArsenalPanel = lazy(() => import('./components/ArsenalPanel').then((m) => ({ default: m.ArsenalPanel })));
 const EnemyLibrary = lazy(() => import('./components/EnemyLibrary').then((m) => ({ default: m.EnemyLibrary })));
 const SceneDirector = lazy(() => import('./components/SceneDirector').then((m) => ({ default: m.SceneDirector })));
+const RulesScreen = lazy(() => import('./components/RulesScreen').then((m) => ({ default: m.RulesScreen })));
 const CharacterPanel = lazy(() => import('./components/CharacterPanel').then((m) => ({ default: m.CharacterPanel })));
 
-type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk';
+type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk' | 'rules';
 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
@@ -420,7 +421,7 @@ export default function App({ game }: { game: GameApi }) {
     ...(isGm && game.online ? [{ id: 'scenes' as View, label: '🧭 Scenes' }] : []),
     ...(isGm && state ? [{ id: 'enemies' as View, label: '🐉 Enemy Library' }] : []),
     { id: 'character', label: '📜 Character' },
-    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }] : []),
+    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }, { id: 'rules' as View, label: '📚 Rules' }] : []),
     ...(game.online ? [{ id: 'obelisk' as View, label: isGm && state?.obelisk?.alerts?.length ? `🏕 Downtime · ☠ ${state.obelisk.alerts.length}` : '🏕 Downtime' }] : []),
     ...(!isGm && view.merchant ? [{ id: 'merchant' as View, label: '🏛 Merchant' }] : []),
     ...(isGm && state ? [{ id: 'arsenal' as View, label: '⚔ Arsenal' }] : []),
@@ -513,6 +514,8 @@ export default function App({ game }: { game: GameApi }) {
             ) : (
               <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => setPlayerWindow('chest')} /><ObeliskPanel ob={obelisk} onEntered={() => setScreen('map')} /></div>
             )
+          ) : screen === 'rules' && game.online ? (
+            <RulesScreen isGm={isGm} />
           ) : screen === 'journal' && game.online ? (
             <JournalScreen token={isGm ? sheetToken : myToken} run={run} day={view.day} notes={<PlayerJournal sceneReference={game.scene?.scene ? { id: game.scene.scene.id, name: game.scene.scene.name } : undefined} />} />
           ) : screen === 'feedback' && isGm && game.online ? (

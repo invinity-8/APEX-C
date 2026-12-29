@@ -71,6 +71,8 @@ export function ownNumbers(sheet: CharacterSheet): CharacterSheet {
     if (!line) spellcasting = [{ id: 'own-cast-ability', label: 'Spellcasting ability', value: ABILITY_LABEL[ability] }, ...spellcasting];
     spellcasting = put(spellcasting, /spell attack/i, 'Spell attack bonus', signed(mod(ability) + pb));
     spellcasting = put(spellcasting, /save dc/i, 'Spell save DC', String(8 + mod(ability) + pb));
+    // who prepares: level + ability modifier (Paladin and Artificer half of the level); several classes keep their own lines
+    if (classes.length === 1 && level !== null && /^(cleric|druid|wizard|paladin|artificer)$/.test(classes[0])) spellcasting = put(spellcasting, /^spells to prepare/i, 'Spells to prepare', String(Math.max(1, (/paladin|artificer/.test(classes[0]) ? Math.floor(level / 2) : level) + mod(ability))));
   }
   return { ...sheet, attributes: sheet.attributes.map((a) => { const id = abilityOf(a.name); return id && score[id] !== undefined ? { ...a, modifier: signed(mod(id)) } : a; }), combat, saves, skills, spellcasting };
 }

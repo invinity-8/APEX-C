@@ -133,6 +133,9 @@ export const api = {
   sceneTravelState: (sceneId: string) => request<import('../server/sceneTravel').TravelSnapshot>('GET', 'scene-travel', { sceneId }),
   sceneTravelAction: (input: Record<string, unknown>) => request<{ ok: boolean; error?: string }>('POST', 'scene-travel', {}, input),
   /** Scene time and initiative: endTurn (players: own turn), startInitiative / endInitiative / clock (GM). */
+  /** APEX 3.7 – the rules library (cached by online/rules.ts). */
+  rules: <T>(query: Record<string, string | undefined>) => request<T>('GET', 'rules', query),
+  rulesWrite: <T>(body: unknown) => request<T>('POST', 'rules', {}, body),
   sceneTurn: (input: Record<string, unknown>) => sceneCall('scene-turn', input),
   sceneMove: (input: Record<string, unknown>) => sceneCall('scene-motion', input),
   playerScenePreview: (player: string) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { player }),

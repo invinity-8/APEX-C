@@ -18,6 +18,7 @@
  *  - Commands are re-validated by executeCommand() against the latest stored state and written
  *    with optimistic locking (version check) – concurrent writes cannot overwrite each other.
  */
+import { rulesRequest } from './rules.js';
 import { forgetThings } from './sceneThings.js';
 import { witness } from '../game/chronicle.js';
 import { itemRulesOf } from '../game/items/rules.js';
@@ -243,6 +244,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     const user = await authenticate(req, repo);
     if (req.op === 'kenney-preview') return await kenneyPreviewRequest(user, req.method, req.query, repo);
     if (req.op === 'scenes') { const done = await sceneRequest(user, req.method, req.query, req.body, repo.sceneCatalog, repo.sceneAssets), b = req.body as { action?: unknown; id?: unknown } | null; if (done.status === 200 && b?.action === 'publish' && typeof b.id === 'string') await forgetThings(user, repo, b.id); return done; }
+    if (req.op === 'rules') return await rulesRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'journal') return await journalRequest(user, req.method, req.query, req.body, repo.journalStore, repo);
     if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);

@@ -311,6 +311,31 @@ export class SupabaseRepo implements Repo {
       return data.length === 1;
     },
   };
+  /** APEX 3.7 – rules library. The dnd_* tables are only ever read; PostgREST hands out 1000 rows at most, so pages. */
+  readonly rules: import('./rules.js').RulesStore = {
+    all: async (table, columns, order) => {
+      const out: Array<Record<string, unknown>> = [], PAGE = 1000;
+      for (let from = 0; from < 20_000; from += PAGE) {
+        const rows = check(await this.db.from(table).select(columns).order(order).range(from, from + PAGE - 1), `read ${table}`) as unknown as Array<Record<string, unknown>>;
+        out.push(...rows); if (rows.length < PAGE) break;
+      }
+      return out;
+    },
+    one: async (table, match) => { const { data, error } = await this.db.from(table).select('*').match(match).maybeSingle(); if (error) throw new Error(`read ${table}: ${error.message}`); return data as Record<string, unknown> | null; },
+    search: async (q, max) => check(await this.db.rpc('dnd_search', { q, max_results: max }), 'search the rules') as Array<{ kind: string; slug: string; name: string; excerpt: string }>,
+    customs: async (campaignId) => {
+      const { data, error } = await this.db.from('apex_custom_rules').select('id,author_id,author_key,kind,name,class_slug,subclass_slug,level,data,updated_at').eq('campaign_id', campaignId).order('name').limit(700);
+      if (error) { if (/^(42P01|PGRST205)$/.test(error.code ?? '') || /does not exist|schema cache/i.test(error.message)) return null; throw new Error(`own rules: ${error.message}`); }
+      return data as import('./rules.js').CustomRow[];
+    },
+    saveCustom: async (campaignId, id, row) => {
+      const cols = 'id,author_id,author_key,kind,name,class_slug,subclass_slug,level,data,updated_at', body = { ...row, updated_at: new Date().toISOString() };
+      const rows = check(id ? await this.db.from('apex_custom_rules').update(body).eq('campaign_id', campaignId).eq('id', id).select(cols) : await this.db.from('apex_custom_rules').insert({ ...body, campaign_id: campaignId }).select(cols), 'save own rule') as import('./rules.js').CustomRow[];
+      return rows[0] ?? null;
+    },
+    removeCustom: async (campaignId, id) => { check(await this.db.from('apex_custom_rules').delete().eq('campaign_id', campaignId).eq('id', id).select('id'), 'remove own rule'); return true; },
+  };
+
   readonly sceneCatalog: import('./scenes.js').SceneCatalog = {
     list: async (campaignId, offset, filters={}) => {
       let query = this.db.from('apex_scenes')

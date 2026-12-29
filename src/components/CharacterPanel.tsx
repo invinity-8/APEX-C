@@ -21,10 +21,12 @@ import { OrbConfigEditor, useVitals } from './ResourceOrbs';
 import { IdentityEditor } from './IdentityEditor';
 import { CharacterHistory } from './CharacterHistory';
 import { Backpack } from './Backpack';
+import { classesOf } from '../game/ownNumbers';
 import { ClassAbilities } from './ClassAbilities';
 import { CosmeticsPicker } from './Cosmetics';
 import { Bar } from './ui';
 
+const HeroMaker = lazy(() => import('./LevelUp').then((m) => ({ default: m.HeroMaker }))), LevelUp = lazy(() => import('./LevelUp').then((m) => ({ default: m.LevelUp }))), SpellsFromBook = lazy(() => import('./LevelUp').then((m) => ({ default: m.SpellsFromBook }))), BookBeside = lazy(() => import('./LevelUp').then((m) => ({ default: m.BookBeside })));
 const SheetImport = lazy(() => import('./SheetImport').then((m) => ({ default: m.SheetImport })));
 const SpellImport = lazy(() => import('./SpellImport').then((m) => ({ default: m.SpellImport })));
 
@@ -86,6 +88,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
   const [, forceSpellExpiryRefresh] = useState(0);
   const [importing, setImporting] = useState(false);
   const [importingSpells, setImportingSpells] = useState(false);
+  const [building, setBuilding] = useState<'new' | 'level' | 'spells' | null>(null);
   const details = token.details;
 
   const load = useCallback(async () => {
@@ -126,7 +129,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
       }
       setDraft(null);
       setConflict(null);
-      if (!quiet) notify(reason === 'edit' ? 'Character sheet saved.' : 'Imported character sheet saved.', 'info');
+      if (!quiet) notify(reason === 'edit' ? 'Character saved.' : reason === 'import-levelup' ? 'A new level! Hit points, slots and features are on the sheet.' : 'The new character is ready.', 'info');
       return true;
     }
     if (r.conflict) {
@@ -206,6 +209,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
         <span />
         {!editing ? (
           <>
+            {game.mode === 'online' && data && (sheetEmpty(sheet) || !classesOf(sheet).length ? <button className="btn btn-gold" onClick={() => setBuilding('new')} data-testid="hero-new">✦ Create character</button> : <button className="btn btn-gold" onClick={() => setBuilding('level')} data-testid="level-up">▲ Level up</button>)}
             <button className="btn btn-ghost" onClick={() => setImporting(true)} disabled={!data} title="A quick start from a PDF. From then on the app keeps all numbers itself.">⤒ Import character sheet</button>
             <button className="btn btn-ghost" onClick={() => void exportPdf()} disabled={!data} title="A PDF with everything as it is now, worn gear and backpack included" data-testid="sheet-export">⤓ Export character sheet</button>
             {canEditSheet && <button className="btn btn-gold" onClick={startEdit} disabled={!data}>✎ Edit</button>}
@@ -387,6 +391,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
               <Empty>No attacks recorded.</Empty>
             )}
           </section>
+          {!editing && data && game.mode === 'online' && <div className="lg:col-span-2"><Suspense fallback={null}><BookBeside data={data} onSave={async (s) => save(s, data.version, 'edit', true)} /></Suspense></div>}
           <EntrySection title="Spellcasting" editing={editing} empty="Spellcasting ability, attack bonus, save DC …" rows={sheet.spellcasting} onChange={(spellcasting) => set({ spellcasting })} />
           <section className="panel p-3 lg:col-span-2">
             <h3 className="panel-title mb-2">Features &amp; traits</h3>
@@ -425,6 +430,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
           <section className="panel p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black text-gold-200">Spellbook</h2>
+              {!editing && game.mode === 'online' && <button className="btn btn-gold" onClick={() => setBuilding('spells')} disabled={!data} data-testid="spells-book">✦ Add from the library</button>}
               {!editing && (
                 <button className="btn btn-ghost" onClick={() => setImportingSpells(true)} disabled={!data}>
                   ⤒ Import Spells
@@ -514,6 +520,13 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
         </Suspense>
       )}
 
+      {building && data && (
+        <Suspense fallback={null}>
+          {building === 'new' ? <HeroMaker data={data} token={token} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'import-replace')} />
+            : building === 'level' ? <LevelUp data={data} token={token} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'import-levelup')} />
+              : <SpellsFromBook data={data} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'edit')} />}
+        </Suspense>
+      )}
       {importing && data && (
         <Suspense fallback={null}>
           <SheetImport

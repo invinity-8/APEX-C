@@ -196,6 +196,8 @@ export interface CommandLogEntry {
 export interface Repo {
   /** Separate, bounded GM preparation API; never included in shared game state. */
   sceneCatalog?: import('./scenes.js').SceneCatalog;
+  /** APEX 3.7 – the rules library (dnd_* read-only) and the group's own entries. */
+  rules?: import('./rules.js').RulesStore;
   journalStore?: import('./journals.js').JournalStore;
   sceneRuntime?: import('./sceneRuntime.js').SceneRuntime;
   sceneAssets?: import('./sceneAssets.js').SceneAssetStore;
