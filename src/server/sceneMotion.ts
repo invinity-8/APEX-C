@@ -97,6 +97,8 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   if (typeof leap === 'string') return { status: 422, body: { error: `${token.name} ${leap}` } };
   if (leap && air && typeof air !== 'string') { air.mode = { fly: true }; air.verticalFt = 0; air.to = 0; }
   if (typeof air === 'string') return { status: 422, body: { error: `${token.name} ${air}` } };
+  // APEX 4.1 – whoever lies on the ground crawls: twice the way
+  if (air && typeof air !== 'string' && v.action === 'move' && !leap && effectsOf(state!.state, scene.id, actor).some((e) => e.key === 'prone')) air.mode = { ...air.mode, fly: undefined, crawl: true };
   const endAltWanted = air?.to ?? 0, absAlt = (p: { x: number; y: number }, a: number) => floor ? floor.abs(p, a) : a;
   // Two figures never share a spot (battle and region hex maps) – flyers may be above or below another creature.
   if (map.hex) {

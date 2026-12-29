@@ -14,7 +14,7 @@
 import { extendRequest } from './sceneExtend.js';
 import { remember, witness } from '../game/chronicle.js';
 import { coverBetween, NO_COVER, type Cover } from '../campaign/cover.js';
-import { ammoLeft, ammoOf, recoverAmmo, shoot } from '../game/ammunition.js';
+import { ammoLeft, ammoOf, recoverAmmo, shoot, recoverable, ammoPiles } from '../game/ammunition.js';
 import { heavyForSmall, reachOf, weaponProblem, weaponUse } from '../game/weaponRules.js';
 import { combatAttacks, effectiveStats, targetAc, type AttackExtra } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
@@ -26,7 +26,7 @@ import type { GameState } from '../game/types.js';
 import type { AuthUser, Repo } from './repo.js';
 import { sceneContext } from './sceneRuntime.js';
 import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, partyEyes, sheetOf, gearOf, visionFor, type SceneViewContext } from './sceneLocal.js';
-import { spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction } from '../game/sceneActions.js';
+import { spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction, interactionsLeft, useInteraction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
 import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
 export { incapacitated, passable };
@@ -112,6 +112,8 @@ function endWhenWon(st: GameState, was: GameState): string {
     Object.assign(st, r.state);
     logCombat(st, sceneId, '✔ No enemy stands any more – initiative ends.');
     said = 'No enemy stands any more – initiative ends.';
+    // APEX 4.1 – arrows and bolts are gathered at once; about half of them are still whole
+    for (const id of [...order].filter((x) => x.startsWith('pc-')).map((x) => x.slice(3))) { if (!st.tokens[id] || !recoverable(st, sceneId, id)) continue; const got = recoverAmmo(st, sceneId, id, () => `it-${crypto.randomUUID().slice(0, 8)}`); logCombat(st, sceneId, `🏹 ${st.tokens[id].name} gathers ${got.length ? `${got.join(', ')} – the rest is broken or lost` : 'only broken shafts'}.`); }
     // APEX 3.6 – what the beaten wore: broken pieces become fragments, the rest is rolled for
     if (!obeliskScene(st, sceneId)) { const spoils = shareSpoils(st, sceneId, [...order].filter((id) => id.startsWith('pc-')).map((id) => id.slice(3)), Date.now()); if (spoils) { logCombat(st, sceneId, `⚒ ${spoils}`); said += ` ${spoils}`; } }
   }
@@ -589,7 +591,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'strike') {
     const attacker = sideOf(v.attacker), target = sideOf(v.target);
     if (!attacker || !target || (v.attackIndex !== undefined && !Number.isSafeInteger(v.attackIndex))) return { status: 400, body: { error: 'Invalid attack.' } };
-    return strikeRequest(user, repo, scene, attacker, target, v.attackIndex as number | undefined, v.bonus === true, v.adv, Number.isSafeInteger(v.smite) ? (v.smite as number) : undefined, false, v.sneak === false ? false : undefined);
+    return strikeRequest(user, repo, scene, attacker, target, v.attackIndex as number | undefined, v.bonus === true, v.adv, Number.isSafeInteger(v.smite) ? (v.smite as number) : undefined, false, v.sneak === false ? false : undefined, typeof v.ammo === 'string' ? v.ammo : undefined);
   }
   if (v.action === 'standard') return standardRequest(user, repo, scene, v);
   if (v.action === 'cast') return castRequest(user, repo, scene, v);
@@ -1146,7 +1148,7 @@ export async function playerInScene(user: AuthUser, repo: Repo, sceneId: string)
  * An attack on the battle map: a character (player on its turn, or the GM) or an NPC (GM) attacks a target.
  * Uses the Attack action (Extra Attack allows several) or, with `bonus`, the bonus action.
  */
-export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker: Side, target: Side, attackIndex: number | undefined, viaBonus: boolean, adv?: unknown, smite?: number, asReaction = false, sneakWanted?: boolean): Promise<SceneResult> {
+export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, attacker: Side, target: Side, attackIndex: number | undefined, viaBonus: boolean, adv?: unknown, smite?: number, asReaction = false, sneakWanted?: boolean, ammoPile?: string): Promise<SceneResult> {
   const econ = asReaction ? 'reaction' : viaBonus ? 'bonus' : 'attack';
   const map = parseMap(scene.published_metadata);
   if (!map?.hex || scene.category !== 'battle') return { status: 400, body: { error: 'Attacks happen on battle maps.' } };
@@ -1170,7 +1172,7 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     const enc = activeEncounter(ctx.state, scene.id), eq = token.equipment;
     const problem = weaponProblem(use, econ, enc ? budgetOf(enc, actorOf(attacker)) : null, sheet, weaponUse(token, eq?.slots[eq.activeSet === 2 ? 'main2' : 'main1'], ''));
     if (problem) return { status: 422, body: { error: problem } };
-    if (ammo && ammoLeft(token, ammo) === 0) return { status: 422, body: { error: `No ${ammo.label} left. Gather some after the fight or add them to the inventory.` } };
+    if (ammo && ammoLeft(token, ammo, !!strike.itemId) === 0) return { status: 422, body: { error: `No ${ammo.label} left. Gather some after the fight or add them to the inventory.` } };
   }
   const figures = await battleFigures(ctx, scene.id, map);
   const from = positionOf(figures, attacker), to = positionOf(figures, target);
@@ -1201,6 +1203,8 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     if (eff?.type === 'bane' && new RegExp(eff.creature.replace(/s$/, ''), 'i').test(foeType)) extras.flat.push({ value: m.value, label: `bane of ${eff.creature}` });
   }
   for (const h of powers.hitDice ?? []) extras.dice.push(h);
+  // APEX 4.1 – a special arrow or bolt
+  if (ammo && token) { const piles = ammoPiles(token, ammo), pile = piles.find((x) => x.id === ammoPile) ?? piles[0], more = baseItem(pile?.baseId)?.ammoDice; if (more) extras.dice.push({ dice: more.dice, label: pile.name, type: more.type } as never); }
   if (powers.firstStrike && activeEncounter(ctx.state, scene.id)?.round === 1) extras.flat.push({ value: powers.firstStrike, label: 'first round' });
   if (powers.executioner && foe && foe.hp * 2 < foe.maxHp) extras.flat.push({ value: powers.executioner, label: 'merciless' });
   if (powers.fury && armed && sheet?.hitPoints && sheet.hitPoints.current * 2 <= sheet.hitPoints.max && mods.mode !== 'adv') { mods.mode = mods.mode === 'dis' ? 'normal' : 'adv'; mods.reasons.push(`+ fury (${powers.names.join(', ')})`); }
@@ -1243,19 +1247,20 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     // drawing the other weapon set is part of the attack (free object interaction)
     if (strike.switchSet && attacker.kind === 'pc') {
       const t = st.tokens[attacker.tokenId];
+      const live = activeEncounter(st, scene.id) ? st.sceneEncounters![scene.id] : null; if (live && user.role !== 'gm' && !useInteraction(live, actorOf(attacker))) return { ok: false, error: 'Both quick interactions of this turn are used – no hand is free to change weapons.' };
       if (t?.equipment) { t.equipment = { ...t.equipment, activeSet: t.equipment.activeSet === 1 ? 2 : 1 }; logCombat(st, scene.id, `${t.name} switches to weapon set ${t.equipment.activeSet === 1 ? 'I' : 'II'}.`); }
     }
     // APEX 3.0: a thrown weapon lies where the target stands until someone picks it up
     let thrown = '';
     if (use?.properties.includes('loading') && econ === 'attack' && activeEncounter(st, scene.id)) spend(st.sceneEncounters![scene.id], actorOf(attacker), { loaded: true });
-    const shot = ammo && attacker.kind === 'pc' ? shoot(st, scene.id, attacker.tokenId, ammo) : null;
+    const shot = ammo && attacker.kind === 'pc' ? shoot(st, scene.id, attacker.tokenId, ammo, ammoPile) : null;
     if (shot && shot.left <= 5) thrown = shot.left ? ` ${shot.left} ${ammo!.label} left.` : ` That was the last of the ${ammo!.label}.`;
     if (strike.thrownItem && attacker.kind === 'pc') {
       const enc = activeEncounter(st, scene.id), mine = actorOf(attacker);
       const what = st.tokens[attacker.tokenId]?.inventory.find((i) => i.id === strike.thrownItem)?.name;
       if (what) {
-        const { drew } = throwItem(st, scene.id, attacker.tokenId, strike.thrownItem, { x: to.x, y: to.y }, () => `gi-${crypto.randomUUID().slice(0, 8)}`, !enc || !budgetOf(enc, mine).interact);
-        if (drew && enc) spend(st.sceneEncounters![scene.id], mine, { interact: true });
+        const { drew } = throwItem(st, scene.id, attacker.tokenId, strike.thrownItem, { x: to.x, y: to.y }, () => `gi-${crypto.randomUUID().slice(0, 8)}`, !enc || interactionsLeft(budgetOf(enc, mine)) > 0);
+        if (drew && enc) useInteraction(st.sceneEncounters![scene.id], mine);
         thrown = ` The ${what} lies next to ${to.name}${drew ? ` – ${from.name} draws another one` : ''}.`;
         logCombat(st, scene.id, thrown.trim());
       }
@@ -2281,10 +2286,10 @@ async function handOverRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
     if (incapacitated(st, scene.id, actor)) return { ok: false, error: `${me.name} is incapacitated.` };
     if (enc) {
       if (!isActiveActor(enc, actor)) return { ok: false, error: 'Wait for your turn – only the creature whose turn it is can act.' };
-      if (give && budgetOf(enc, actor).interact) {
+      if (give && !useInteraction(enc, actor)) {
         const err = useEconomy(enc, actor, 'action', { gm: user.role === 'gm', haste: hasted(st, scene.id, actor) });
-        if (err) return { ok: false, error: 'The free interaction of this turn is used; handing something over now needs your action, which is used too.' };
-      } else if (give) spend(enc, actor, { interact: true });
+        if (err) return { ok: false, error: 'Both quick interactions of this turn are used; handing something over now needs your action, which is used too.' };
+      }
       enc.version++;
     }
     const r = give ? giveItem(st, who.tokenId, v.to as string, v.itemId as string, quantity, newId) : dropItem(st, scene.id, who.tokenId, v.itemId as string, quantity, { x: me.x, y: me.y }, newId);
@@ -2316,10 +2321,10 @@ async function pickupRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record
     if (v.all === true) {
       if (e) return { ok: false, error: 'During initiative you pick up one weapon at a time, from a neighbouring hex.' };
       const mine = groundItems(st, scene.id).filter((g) => g.owner === who.tokenId);
-      const ammo = recoverAmmo(st, scene.id, who.tokenId as string, () => `it-${crypto.randomUUID().slice(0, 8)}`);
-      if (!mine.length && !ammo.length) return { ok: false, error: 'None of your weapons lies on this map.' };
+      const shot = recoverable(st, scene.id, who.tokenId as string), ammo = recoverAmmo(st, scene.id, who.tokenId as string, () => `it-${crypto.randomUUID().slice(0, 8)}`);
+      if (!mine.length && !ammo.length && !shot) return { ok: false, error: 'None of your weapons lies on this map.' };
       const names = [...mine.map((g) => takeGroundItem(st, scene.id, g.id, t)!.name), ...ammo];
-      const text = `${me.name} gathers ${names.join(', ')}.`;
+      const text = names.length ? `${me.name} gathers ${names.join(', ')}${shot && ammo.length ? ' – the rest is broken or lost' : ''}.` : `${me.name} finds only broken shafts.`;
       logCombat(st, scene.id, text);
       return { ok: true, state: st, message: text };
     }
@@ -2330,11 +2335,10 @@ async function pickupRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record
     if (e) {
       const enc = st.sceneEncounters![scene.id];
       if (!isActiveActor(enc, actor)) return { ok: false, error: 'Wait for your turn – only the creature whose turn it is can act.' };
-      if (!budgetOf(enc, actor).interact) spend(enc, actor, { interact: true });
-      else {
+      if (!useInteraction(enc, actor)) {
         const err = useEconomy(enc, actor, 'action', { gm: user.role === 'gm', haste: hasted(st, scene.id, actor) });
-        if (err) return { ok: false, error: 'You already picked up something this turn; a second item needs your action, which is used.' };
-        cost = ' (action – the free interaction was used)';
+        if (err) return { ok: false, error: 'Both quick interactions of this turn are used; one more needs your action, which is used, too.' };
+        cost = ' (action – both quick interactions were used)';
       }
       enc.version++;
     }
@@ -2689,7 +2693,8 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   const thrown = v.thrown === true && use.kind === 'heal' && actorOf(target) !== actor, far = feetBetween(map)(mine, at), limit = use.kind === 'throw' || thrown ? 20 : 5;
   if (far > limit) return { status: 422, body: { error: `${at.name} is ${far} ft away – ${item.name} reaches ${limit} ft.` } };
   // healing goes to friends; a drink is quick for those with Fast Hands
-  const quick = !!(await sheetOf(ctx, me.tokenId)).abilities.some((x) => /fast hands/i.test(x.name)), kind = quick && !budgetOf(activeEncounter(ctx.state, scene.id), actor).bonus ? 'bonus' as const : 'action' as const;
+  // APEX 4.1 (house rule): drinking, giving and throwing are a bonus action; once that is spent, the action does it, too
+  const quick = use.kind !== 'stabilise', kind = quick && !budgetOf(activeEncounter(ctx.state, scene.id), actor).bonus ? 'bonus' as const : 'action' as const;
   const pre = useEconomy(activeEncounter(structuredClone(ctx.state), scene.id), actor, kind, { gm: user.role === 'gm', haste: kind === 'action' && hasted(ctx.state, scene.id, actor) });
   if (pre) return { status: 409, body: { error: pre } };
   const full = use.dice ? rollDice(parseDamage(use.dice)!).total : 0, rolled = thrown ? Math.max(1, Math.ceil(full / 2)) : full;

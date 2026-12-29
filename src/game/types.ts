@@ -412,6 +412,9 @@ export interface SceneClockState { day: number; phase: 'day' | 'night'; lighting
 
 export interface GameState {
   version: number;
+  /** APEX 4.1 – which clean-up of old items this campaign has seen, and what it replaced (for the GM to read) */
+  itemsRev?: number;
+  itemsReport?: Record<string, string[]>;
   world?: WorldMeta;
   config: GameConfig;
   day: number;

@@ -8,6 +8,7 @@
  * In online mode the browser only sends commands to the server, which runs
  * exactly this function. Players therefore cannot cheat.
  */
+import { activeActors, useInteraction } from './sceneActions.js';
 import { remember, type Voice } from './chronicle.js';
 import type { FoeStrength } from './sceneCombat.js';
 import { parseGroup } from './groups.js';
@@ -112,6 +113,7 @@ export type Command =
   // APEX 0.6 inventory usability: reorder / move between containers, split and merge stacks
   | { type: 'invMoveItem'; tokenId: string; itemId: string; rev: number; container: string; beforeItemId?: string | null }
   | { type: 'invSplitStack'; tokenId: string; itemId: string; rev: number; quantity: number; newItemId: string }
+  | { type: 'invTidy'; tokenId: string }
   | { type: 'invMergeStack'; tokenId: string; itemId: string; rev: number; intoItemId: string; intoRev: number }
   | { type: 'setWalkingSpeed'; tokenId: string; speedFt: number }
   // APEX 0.5 – equipment (items stay in the inventory; slots only reference them)
@@ -143,6 +145,7 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'invMoveItem',
   'invSplitStack',
   'invMergeStack',
+  'invTidy',
   'equipItem',
   'setWeaponGrip',
   'unequipSlot',
@@ -655,7 +658,7 @@ function executeNarrativeItemRequest(prev: GameState, cmd: Extract<Command, { ty
   return { ok: true, state };
 }
 
-type InventoryCommand = Extract<Command, { type: 'invAddItem' | 'invUpdateItem' | 'invRemoveItem' | 'invAddContainer' | 'invRenameContainer' | 'invRemoveContainer' | 'invMoveItem' | 'invSplitStack' | 'invMergeStack' }>;
+type InventoryCommand = Extract<Command, { type: 'invAddItem' | 'invUpdateItem' | 'invRemoveItem' | 'invAddContainer' | 'invRenameContainer' | 'invRemoveContainer' | 'invMoveItem' | 'invSplitStack' | 'invMergeStack' | 'invTidy' }>;
 
 /**
  * Inventory changes. They only touch one character's inventory (no knowledge refresh, no log:
@@ -788,6 +791,11 @@ function executeInventory(prev: GameState, actor: Actor, cmd: InventoryCommand):
       t.inventory.splice(t.inventory.indexOf(item) + 1, 0, copy);
       break;
     }
+    case 'invTidy': {
+      // APEX 4.1 – equal things on one pile (what is worn or in another bag stays)
+      const out: Item[] = []; for (const i of t.inventory) { const pile = out.find((x) => canMerge({ ...i, container: x.container }, x, containers) && x.quantity + i.quantity <= L.quantity); if (pile) { pile.quantity += i.quantity; pile.rev = (pile.rev ?? 0) + 1; } else out.push(i); }
+      t.inventory = out; reconcileEquipment(t); break;
+    }
     case 'invMergeStack': {
       const item = findItem(cmd.itemId, cmd.rev);
       if (typeof item === 'string') return fail(prev, item);
@@ -837,6 +845,11 @@ function executeEquipment(prev: GameState, actor: Actor, cmd: EquipmentCommand):
   const state = cloneOneToken(prev, cmd.tokenId);
   const t = state.tokens[cmd.tokenId];
   if (t.kind !== 'player') return fail(prev, T.noSuchToken);
+  // APEX 4.1 – in a fight changing gear is one of the two quick things of the own turn (what counts for show or the GM's hand is free)
+  if (actor.role === 'player' && ['equipItem', 'unequipSlot', 'setWeaponSet'].includes(cmd.type)) {
+    const who = `pc-${t.id}`, scene = Object.keys(state.sceneEncounters ?? {}).find((k) => state.sceneEncounters![k].status === 'active' && activeActors(state.sceneEncounters![k]).concat(state.sceneEncounters![k].participants.map((p) => p.id)).includes(who));
+    if (scene) { state.sceneEncounters = { ...state.sceneEncounters, [scene]: structuredClone(state.sceneEncounters![scene]) }; const e = state.sceneEncounters[scene]; if (!activeActors(e).includes(who)) return fail(prev, 'In a fight you change gear on your own turn.'); if (!useInteraction(e, who)) return fail(prev, 'Both quick interactions of this turn are used.'); e.version++; }
+  }
   const eq = () => (t.equipment ??= emptyEquipment());
   switch (cmd.type) {
     case 'equipItem': {

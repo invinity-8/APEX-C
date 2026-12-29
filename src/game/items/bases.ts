@@ -47,6 +47,9 @@ export interface BaseItem {
   dropLevel?: number;
   /** Stack in one inventory entry (consumables, materials, currency). */
   stackable?: boolean;
+  /** APEX 4.1 – ammunition for this kind of weapon (game/ammunition.ts), and what a special piece adds to a hit */
+  ammo?: 'arrow' | 'bolt' | 'bullet' | 'needle';
+  ammoDice?: { dice: string; type: string };
   description?: string;
   source: ItemSource;
 }
@@ -222,6 +225,22 @@ const OTHER: I[] = [
   ["Healer's Kit", 'gear', 'kit', 3, 5, false, SRD, 'Ten uses: stabilise a creature at 0 hit points without a Medicine check.'],
   ["Thieves' Tools", 'gear', 'tools', 1, 25, false, SRD, ''],
   ['Potion of Healing', 'consumable', 'potion', 0.5, 50, true, SRD, 'Regain 2d4 + 2 hit points when you drink it.'],
+  ['Potion of Greater Healing', 'consumable', 'potion', 0.5, 150, true, SRD, 'Regain 4d4 + 4 hit points when you drink it.'],
+  ['Potion of Superior Healing', 'consumable', 'potion', 0.5, 450, true, SRD, 'Regain 8d4 + 8 hit points when you drink it.'],
+  ['Potion of Supreme Healing', 'consumable', 'potion', 0.5, 1350, true, SRD, 'Regain 10d4 + 20 hit points when you drink it.'],
+  ["Alchemist's Fire (flask)", 'consumable', 'flask', 1, 50, true, SRD, 'Thrown up to 20 ft: 2d4 fire damage.'],
+  ['Acid (vial)', 'consumable', 'flask', 1, 25, true, SRD, 'Thrown up to 20 ft: 2d6 acid damage.'],
+  ['Holy Water (flask)', 'consumable', 'flask', 1, 25, true, SRD, 'Thrown up to 20 ft: 2d6 radiant damage.'],
+  ['Arrow', 'consumable', 'ammunition', 0.05, 0.05, true, SRD, 'For shortbow and longbow. After a fight about half can be found again.'],
+  ['Crossbow Bolt', 'consumable', 'ammunition', 0.075, 0.05, true, SRD, 'For every crossbow. After a fight about half can be found again.'],
+  ['Sling Bullet', 'consumable', 'ammunition', 0.075, 0.002, true, SRD, 'For the sling. After a fight about half can be found again.'],
+  ['Blowgun Needle', 'consumable', 'ammunition', 0.02, 0.02, true, SRD, 'For the blowgun. After a fight about half can be found again.'],
+  ['Fire Arrow', 'consumable', 'ammunition', 0.05, 5, true, APEX, 'An arrow with a burning head: +1d4 fire damage. It burns up.'],
+  ['Frost Bolt', 'consumable', 'ammunition', 0.075, 5, true, APEX, 'A bolt with a tip of ice that never melts – until it hits: +1d4 cold damage. It shatters.'],
+  ['Mess Kit', 'gear', 'adventuring gear', 1, 0.2, false, SRD, ''],
+  ['Tinderbox', 'gear', 'adventuring gear', 1, 0.5, false, SRD, ''],
+  ["Tinker's Tools", 'gear', 'tools', 10, 50, false, SRD, ''],
+  ['Climbing Rope', 'gear', 'adventuring gear', 10, 3, false, APEX, '50 ft, with grappling hook.'],
   [
     'Bag of Holding',
     'gear',
@@ -237,6 +256,7 @@ const OTHER: I[] = [
   ['Quest Token', 'quest', 'quest', 0, undefined, false, APEX, 'A story object – rename it and describe it for your campaign.'],
 ];
 
+const AMMO: Record<string, Pick<BaseItem, 'ammo' | 'ammoDice'>> = { Arrow: { ammo: 'arrow' }, 'Crossbow Bolt': { ammo: 'bolt' }, 'Sling Bullet': { ammo: 'bullet' }, 'Blowgun Needle': { ammo: 'needle' }, 'Fire Arrow': { ammo: 'arrow', ammoDice: { dice: '1d4', type: 'fire' } }, 'Frost Bolt': { ammo: 'bolt', ammoDice: { dice: '1d4', type: 'cold' } } };
 const rating = (d: { kind: 'armour' | 'evasion' | 'es'; value: number }) => ({ [d.kind]: d.value }) as Partial<Record<'armour' | 'evasion' | 'es', number>>;
 
 export const BASE_ITEMS: BaseItem[] = [
@@ -300,6 +320,7 @@ export const BASE_ITEMS: BaseItem[] = [
     price,
     stackable,
     modTags: [],
+    ...(subtype === 'ammunition' ? AMMO[name] ?? {} : {}),
     description: description || undefined,
     source,
   })),

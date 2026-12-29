@@ -58,6 +58,8 @@ export interface TurnBudget {
   hasted?: boolean;
   /** APEX 3.0 – the free object interaction of the turn (pick up or draw one thing). */
   interact?: boolean;
+  /** APEX 4.1 – quick things done this turn (pick up, open, hand over, change weapons or gear): two are free. */
+  interacts?: number;
   /** APEX 3.1 – a weapon with Loading was shot in this Attack action. */
   loaded?: boolean;
   /** APEX 3.0 – feet given back this turn (a move was taken back). */
@@ -117,6 +119,10 @@ export function spend(e: SceneEncounter, actor: string, change: Partial<Omit<Tur
  * Checks (and with `apply` spends) one use of the action economy. `gm` may act out of turn (table authority), but
  * the budget is still recorded so everyone sees what was used.
  */
+export const INTERACTIONS = 2;
+export const interactionsLeft = (b: Pick<TurnBudget, 'interacts' | 'interact'>) => Math.max(0, INTERACTIONS - (b.interacts ?? (b.interact ? 1 : 0)));
+/** One quick thing, if the turn still has one. */
+export function useInteraction(e: SceneEncounter, actor: string): boolean { const b = budgetOf(e, actor); if (!interactionsLeft(b)) return false; spend(e, actor, { interacts: (b.interacts ?? (b.interact ? 1 : 0)) + 1 }); return true; }
 export function useEconomy(e: SceneEncounter | null, actor: string, kind: 'action' | 'bonus' | 'attack' | 'reaction', opts: { gm: boolean; attacksAllowed?: number; /** Hasted and this use is allowed for the Haste action. */ haste?: boolean }): string | null {
   if (!e) return null; // no initiative: free play
   const active = isActiveActor(e, actor);

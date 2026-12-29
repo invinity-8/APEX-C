@@ -18,7 +18,7 @@ import { rollDraft } from '../game/items/lootDraft.js';
 import { addOrbs } from '../game/items/orbs.js';
 import { sheetLevel } from '../game/progression.js';
 import { activeEncounter } from '../game/sceneTurns.js';
-import { activeActors, budgetOf, spend, useEconomy } from '../game/sceneActions.js';
+import { activeActors, budgetOf, useEconomy, interactionsLeft, useInteraction } from '../game/sceneActions.js';
 import { addEnemy, enemiesOf, logCombat, updateEnemy } from '../game/sceneCombat.js';
 import { DEEDS, blast, burnRounds, burnStep, deedsFor, fallsOn, hides, whatYouSee, wreckOf, type Burning, type Deed } from '../game/things.js';
 import { gearOf } from './sceneLocal.js';
@@ -139,7 +139,7 @@ export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   if (/^(closeDoor|barDoor|shut)$/.test(deed) && figures.some((f) => !f.down && hexKey(hexAt(map, f)) === spot && storeyOf(f) === floor)) return err(409, 'Somebody stands in the way.');
   const enc = activeEncounter(state, scene.id), actor = tokenId ? `pc-${tokenId}` : null;
   if (enc && actor && !gm && !activeActors(enc).includes(actor)) return err(409, 'It is not your turn.');
-  const pre = enc && actor && !gm && !(info.free && !budgetOf(enc, actor).interact) ? useEconomy(structuredClone(enc), actor, 'action', { gm }) : null; if (pre) return err(409, pre);
+  const pre = enc && actor && !gm && !(info.free && interactionsLeft(budgetOf(enc, actor)) > 0) ? useEconomy(structuredClone(enc), actor, 'action', { gm }) : null; if (pre) return err(409, pre);
   const sheet = tokenId ? await gearOf(ctx, tokenId) : null, day = state.day;
   const num = (rows: Array<{ name: string; value?: string }> | undefined, re: RegExp) => { const m = /([+-]?\d+)/.exec(rows?.find((r) => re.test(r.name))?.value ?? ''); return m ? Number(m[1]) : null; }, ability = (re: RegExp) => { const a = sheet?.attributes.find((x) => re.test(x.name)); return a ? Math.floor((Number(a.value) - 10) / 2) : 0; };
   // the check
@@ -177,7 +177,7 @@ export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   const found = loot as ReturnType<typeof find> | null; if (found) text += ` 💰 ${found.text}.`;
   const res = await mutate(user, repo, (s) => {
     const st = structuredClone(s), e = activeEncounter(st, scene.id), t = remember(thingsOf(s, scene), map, change);
-    if (e && actor && !gm) { const live = st.sceneEncounters![scene.id]; if (info.free && !budgetOf(e, actor).interact) spend(live, actor, { interact: true }); else { const no = useEconomy(live, actor, 'action', { gm }); if (no) return { ok: false, error: no }; } live.version++; }
+    if (e && actor && !gm) { const live = st.sceneEncounters![scene.id]; if (info.free && useInteraction(live, actor)) { /* one of the two quick things of the turn */ } else { const no = useEconomy(live, actor, 'action', { gm }); if (no) return { ok: false, error: no }; } live.version++; }
     if (seen && thingsOf(s, scene).seen.includes(key)) return { ok: false, error: 'Somebody was faster.' };
     if (found && tokenId) found.give(st, tokenId);
     logCombat(st, scene.id, text); const burning = { ...t.fire, ...fire }; for (const k of quench) delete burning[k];

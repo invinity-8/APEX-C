@@ -14,6 +14,7 @@
  * revision: if another device changed the item in the meantime, the edit is rejected instead
  * of silently overwriting it.
  */
+import { baseItem } from './items/bases.js';
 import type { InventoryContainer, Item, Token } from './types.js';
 
 export const DEFAULT_CONTAINERS: readonly InventoryContainer[] = [
@@ -59,10 +60,14 @@ export function materializeInventory(t: Token): void {
 }
 
 /** Stacks may be split/merged only when nothing makes copies distinguishable (no equipment or item-system data). */
+/** Potions, arrows, ingots: one is like the other, wherever it was found (APEX 4.1). */
+const alike = (i: Item) => !!baseItem(i.baseId)?.stackable && !i.mods?.length;
 export function isStackable(i: Item): boolean {
+  if (alike(i)) return !i.equip && !i.uniqueId && !i.charge && !i.quest && !i.grant;
   return !i.equip && !i.rarity && i.itemLevel === undefined && !(i.mods?.length) && !i.uniqueId && !i.charge && !i.quest && !i.grant;
 }
 export function canMerge(a: Item, b: Item, containers: readonly InventoryContainer[] = DEFAULT_CONTAINERS): boolean {
+  if (alike(a) && alike(b) && a.baseId === b.baseId) return isStackable(a) && isStackable(b) && containerOfItem(a, containers) === containerOfItem(b, containers) && !!a.bound === !!b.bound && !!a.locked === !!b.locked && (a.notes ?? '') === (b.notes ?? '') && a.name === b.name;
   return isStackable(a) && isStackable(b)
     && containerOfItem(a, containers) === containerOfItem(b, containers)
     && a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
