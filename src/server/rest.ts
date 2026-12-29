@@ -11,12 +11,15 @@ import { applyHealing } from '../game/abilities.js';
 import { hpBonusOf } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { parseStoredSheet } from './sceneLocal.js';
-import { settleFallen } from './dying.js';
+import { settleFallen, wakeAll } from './dying.js';
+import { endInitiative } from '../game/sceneTurns.js';
 import { update } from './obelisk.js';
 
 const err = (status: number, error: string): SceneResult => ({ status, body: { error } });
 const done = (message: string): SceneResult => ({ status: 200, body: { ok: true, message } });
 const die = (n: number) => (crypto.getRandomValues(new Uint32Array(1))[0] % n) + 1;
+/** Lies a hero somewhere? Dead counts more than dying. */
+export const fallenOf = (s: Pick<GameState, 'sceneDying'>, id: string): 'dead' | 'dying' | null => { const l = Object.values(s.sceneDying ?? {}).flatMap((x) => (x[id] ? [x[id]] : [])); return l.some((x) => x.dead) ? 'dead' : l.length ? 'dying' : null; };
 export const restOf = (s: Pick<GameState, 'rest'>): RestState => s.rest ?? {};
 
 /** The heroes whose players are part of the campaign; whoever is inside the Obelisk rests there. */
@@ -27,24 +30,32 @@ async function restingHeroes(state: GameState, repo: Repo, cid: string): Promise
   // a hero without a sheet has nothing to recover and does not hold up the vote
   const sheets = await Promise.all(list.map((id) => repo.loadSheet(cid, id).catch(() => null))); return list.filter((_, i) => !!parseStoredSheet(sheets[i]?.data).hitPoints);
 }
-const fighting = (s: GameState, ids: string[]) => Object.values(s.sceneEncounters ?? {}).some((e) => e.status === 'active' && e.participants.some((p) => p.tokenId && ids.includes(p.tokenId)));
+/** Fights that heroes are really in: on the map where they stand now (an initiative left behind elsewhere does not count). */
+async function fightsOf(s: GameState, repo: Repo, cid: string, ids: string[]): Promise<{ on: string[]; stale: string[] }> {
+  const at = new Map((await repo.sceneRuntime?.assignments(cid) ?? []).map((a) => [a.user_id, a.scene_id])), who = (await repo.profiles(cid)).filter((p) => p.role !== 'gm'), on: string[] = [], stale: string[] = [];
+  for (const [id, e] of Object.entries(s.sceneEncounters ?? {})) { if (e.status !== 'active') continue; const here = who.filter((p) => at.get(p.userId) === id); if (!here.length) stale.push(id); else if (e.participants.some((p) => p.tokenId && ids.includes(p.tokenId) && here.some((x) => x.tokenIds.includes(p.tokenId!)))) on.push(id); }
+  return { on, stale };
+}
+/** Closes initiatives. Mutates the state. */
+const closeFights = (s: GameState, ids: string[]) => { for (const id of ids) { const r = endInitiative(s, id); if (r.ok) Object.assign(s, r.state); } };
 
 export async function restRequest(user: AuthUser, method: string, body: unknown, repo: Repo): Promise<SceneResult> {
   const cid = user.campaignId, stored = await repo.loadState(cid); if (!stored) return err(409, 'The campaign has not been initialised yet.');
   const state = stored.state, heroes = await restingHeroes(state, repo, cid), rest = restOf(state), gm = user.role === 'gm';
+  const raiseAll = (id: string) => update(repo, cid, user.id, (s) => { for (const k of ['sceneDying', 'sceneEffects'] as const) if (s[k]) (s as unknown as Record<string, unknown>)[k] = structuredClone(s[k]); wakeAll(s, id); });
   const load = async (id: string) => { const row = await repo.loadSheet(cid, id); return { version: row?.version ?? 0, sheet: parseStoredSheet(row?.data), has: !!row }; };
   if (method === 'GET') {
     const list = await Promise.all(heroes.filter((id) => gm || user.tokenIds.includes(id)).map(async (id) => {
       const { sheet, has } = await load(id), hd = hitDice(sheet, rest.spent?.[id] ?? 0), extra = hpBonusOf(sheet, state.tokens[id], itemRulesOf(state));
-      return { tokenId: id, name: state.tokens[id].name, hp: has && sheet.hitPoints ? { current: sheet.hitPoints.current, max: sheet.hitPoints.max + extra } : null, slots: spellSlotLevels(sheet).map((x) => ({ level: x.level, current: x.resource.current, max: x.resource.max ?? x.resource.current })), hitDice: hd };
+      return { tokenId: id, name: state.tokens[id].name, hp: has && sheet.hitPoints ? { current: sheet.hitPoints.current, max: sheet.hitPoints.max + extra } : null, slots: spellSlotLevels(sheet).map((x) => ({ level: x.level, current: x.resource.current, max: x.resource.max ?? x.resource.current })), hitDice: hd, ...(fallenOf(state, id) ? { fallen: fallenOf(state, id) } : {}) };
     }));
-    return { status: 200, body: { heroes: list } };
+    return { status: 200, body: { heroes: list, ...(gm ? { fight: (await fightsOf(state, repo, cid, heroes)).on.length > 0 } : {}) } };
   }
   const v = body as { action?: unknown; kind?: unknown; tokenId?: unknown; tokenIds?: unknown; dice?: unknown; level?: unknown; amount?: unknown } | null; if (method !== 'POST' || !v) return err(405, 'Method not allowed.');
   const kind: RestKind | null = v.kind === 'short' || v.kind === 'long' ? v.kind : null;
   if (v.action === 'vote' || v.action === 'unvote') {
     const id = String(v.tokenId ?? ''); if (!user.tokenIds.includes(id) || !heroes.includes(id)) return err(403, 'This is not your character.');
-    if (v.action === 'vote' && fighting(state, heroes)) return err(409, 'Nobody rests in the middle of a fight.');
+    if (v.action === 'vote' && (await fightsOf(state, repo, cid, heroes)).on.length) return err(409, 'Nobody rests in the middle of a fight.');
     const dice = Number.isInteger(v.dice) && (v.dice as number) >= 0 && (v.dice as number) <= 20 ? (v.dice as number) : null; let text = '';
     const r = await update(repo, cid, user.id, (s) => {
       const q = restOf(s), open = q.vote;
@@ -58,26 +69,34 @@ export async function restRequest(user: AuthUser, method: string, body: unknown,
   }
   if (!gm) return err(403, 'Only the GM grants a rest.');
   if (v.action === 'cancel') { const r = await update(repo, cid, user.id, (s) => { s.rest = { ...restOf(s), vote: undefined }; }); return r.ok ? done('The vote is closed.') : err(409, r.error); }
+  if (v.action === 'endFight') { const f = await fightsOf(state, repo, cid, heroes), r = await update(repo, cid, user.id, (s) => { closeFights(s, [...f.on, ...f.stale]); }); return r.ok ? done(f.on.length ? 'The fight is over – everybody moves freely.' : 'No fight was running any more.') : err(409, r.error); }
+  if (v.action === 'raise') {
+    const id = String(v.tokenId ?? ''); if (!state.tokens[id]) return err(404, 'Character not found.');
+    for (let i = 0; i < 5; i++) { const { sheet, version, has } = await load(id); if (!has || !sheet.hitPoints || sheet.hitPoints.current > 0) break; const h = applyHealing(sheet, 1, hpBonusOf(sheet, state.tokens[id], itemRulesOf(state))); if (!h.ok) break; if ((await repo.saveSheet(cid, id, h.sheet, version, user.id)) !== null) break; }
+    const r = await raiseAll(id); return r.ok ? done(`${state.tokens[id].name} returns to life.`) : err(409, r.error);
+  }
   if (v.action === 'heal' || v.action === 'slot') {
     const id = String(v.tokenId ?? ''); if (!state.tokens[id]) return err(404, 'Character not found.'); const amount = Number.isInteger(v.amount) ? Math.max(-20, Math.min(1000, v.amount as number)) : 1;
     for (let i = 0; i < 5; i++) {
       const { sheet, version, has } = await load(id); if (!has) return err(409, 'There is no character sheet yet.'); let next = structuredClone(sheet), text = '';
       if (v.action === 'heal') { const h = applyHealing(sheet, Math.max(0, amount), hpBonusOf(sheet, state.tokens[id], itemRulesOf(state))); if (!h.ok) return err(409, h.error); next = h.sheet; text = `${state.tokens[id].name}: +${Math.max(0, amount)} HP.`; }
       else { const s = spellSlotLevels(next).find((x) => x.level === v.level)?.resource; if (!s) return err(404, 'No such spell slot.'); s.current = Math.max(0, Math.min(s.max ?? s.current + amount, s.current + amount)); text = `${state.tokens[id].name}: level ${v.level} slots ${s.current}/${s.max ?? s.current}.`; }
-      if ((await repo.saveSheet(cid, id, next, version, user.id)) !== null) { await settleFallen(user, repo, id).catch(() => undefined); return done(text); }
+      if ((await repo.saveSheet(cid, id, next, version, user.id)) !== null) { if (v.action === 'heal' && amount > 0 && fallenOf(state, id)) await raiseAll(id); else await settleFallen(user, repo, id).catch(() => undefined); return done(text); }
     }
     return err(409, 'The sheet is being changed elsewhere. Please try again.');
   }
   if (v.action === 'grant' && kind) {
     const ids = Array.isArray(v.tokenIds) ? v.tokenIds.filter((x): x is string => typeof x === 'string' && heroes.includes(x)) : heroes; if (!ids.length) return err(409, 'Nobody is there to rest.');
-    if (fighting(state, ids)) return err(409, 'End the fight first.');
+    // APEX 4.0 – the GM's word always counts, whatever initiative is still open somewhere
+    const fights = await fightsOf(state, repo, cid, ids);
     const spent: Record<string, number> = {}, lines: Record<string, string> = {}, votes = rest.vote?.kind === kind ? rest.vote.votes : {};
     for (const id of ids) for (let i = 0; i < 5; i++) {
       const { sheet, version, has } = await load(id); if (!has) break; const extra = hpBonusOf(sheet, state.tokens[id], itemRulesOf(state)), was = rest.spent?.[id] ?? 0;
       const r = kind === 'short' ? shortRest(sheet, was, votes[id] ?? null, die, extra) : longRest(sheet, was, extra);
-      if ((await repo.saveSheet(cid, id, r.sheet, version, user.id)) === null) continue; spent[id] = r.spent; lines[id] = r.text; await settleFallen(user, repo, id).catch(() => undefined); break;
+      if ((await repo.saveSheet(cid, id, r.sheet, version, user.id)) === null) continue; spent[id] = r.spent; lines[id] = r.text; if (kind === 'long' && fallenOf(state, id)) await raiseAll(id); else await settleFallen(user, repo, id).catch(() => undefined); break;
     }
     const r = await update(repo, cid, user.id, (s, _ob, own) => {
+      closeFights(s, [...fights.on, ...fights.stale]);
       const q = restOf(s); s.rest = { spent: { ...(q.spent ?? {}), ...spent }, done: { at: Date.now(), kind, lines } };
       if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].inventory.some((i) => i.charge?.spent)) for (const i of own(id).inventory) if (i.charge?.spent) i.charge = { ...i.charge, spent: false };
     });

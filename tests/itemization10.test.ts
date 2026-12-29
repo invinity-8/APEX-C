@@ -106,7 +106,7 @@ describe('attributes, speed and the numbers used at the table', () => {
   it('scene combat offers the equipped weapon with derived numbers', () => {
     const sword = make('srd-longsword', 'w', [{ modId: 'dmg-fire', tier: 2, value: 2 }], 'magic');
     const list = combatAttacks(sheet(1, 16), wearing([['main1', sword]]));
-    expect(list[0]).toMatchObject({ name: `${sword.name} (equipped)`, bonus: '+5', damage: '1d8+5 slashing', source: 'equipment' });
+    expect(list[0]).toMatchObject({ name: `${sword.name} (equipped)`, bonus: '+5', damage: '1d10+5 slashing', source: 'equipment' });
   });
 });
 

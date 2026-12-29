@@ -91,12 +91,12 @@ export const obeliskFoes = (blocks: StatBlock[]) => blocks.filter((b) => b.cr.tr
 /** APEX 3.8 – the trial as a living place: a land, something that happens there, and the people of it, measured to the tier. */
 export function obeliskLiving(tier: number, members: number, seed: number, all: StatBlock[]): LivingProposal & { budget: number } {
   const p = tierPlan(tier, members), blocks = obeliskFoes(all), mix = (x: number) => { x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); return (x ^ (x >>> 16)) >>> 0; };
-  const found = Array.from({ length: 14 }, (_, i) => proposeLiving({ biome: 'any', sit: 'any', group: 'any', difficulty: p.difficulty, partySize: p.partySize, partyLevel: p.partyLevel, seed: mix((seed >>> 0) + i * 0x9e3779b1) & 0x7fffffff, blocks, radius: 12, bands: 1 }))
+  const found = Array.from({ length: 14 }, (_, i) => proposeLiving({ biome: 'any', sit: 'any', group: 'any', difficulty: p.difficulty, partySize: p.partySize, partyLevel: p.partyLevel, seed: mix((seed >>> 0) + i * 0x9e3779b1) & 0x7fffffff, blocks, radius: 14, bands: 1 }))
     .filter((x) => x.entries.length && !x.entries.some((e) => TAME.test(e.templateId) || e.cr === '0')).map((x) => { const a = x.rating.adjusted / Math.max(1, x.budget); return { x, score: a > 1.1 ? 1 + a : a > 1 ? (a - 1) * 3 : 1 - a }; }).sort((a, b) => a.score - b.score);
   const good = found.filter((f) => f.score <= Math.max(0.25, found[0].score + 0.05)), x = good.length ? good[mix(seed ^ 0x2545f491) % good.length].x : undefined;
   // the oldest rule of the Obelisk: nobody meets what they cannot stand against
   const old = !x || found[0].score > 0.35 ? obeliskProposal(tier, members, seed, all) : null;
-  if (!old) return x!; const place = x ?? proposeLiving({ biome: 'any', sit: 'any', group: 'any', difficulty: 'easy', partySize: 1, partyLevel: 1, seed, blocks, radius: 12, bands: 1 });
+  if (!old) return x!; const place = x ?? proposeLiving({ biome: 'any', sit: 'any', group: 'any', difficulty: 'easy', partySize: 1, partyLevel: 1, seed, blocks, radius: 14, bands: 1 });
   return { ...place, entries: old.plan.entries.map((e) => ({ ...e, spot: 0 })), budget: old.budget, rating: old.plan.rating };
 }
 export function obeliskProposal(tier: number, members: number, seed: number, all: StatBlock[]): EncounterProposal & { budget: number } {
@@ -139,6 +139,10 @@ export interface ObeliskRecord {
   gate?: number;
   /** Guardians slain. */
   bosses?: number;
+  /** APEX 4.0 – which of them (by the tier they stand after): the safe point is counted from this list. */
+  slain?: number[];
+  /** Highest tier of the old climb: the guardians below it, never fought, wait without the tiers between them. */
+  owed?: number;
   clears: number;
   deaths: number;
   /** A wipe the player has not accepted yet (no new trial until then). */
@@ -165,7 +169,26 @@ export interface ObeliskRun {
   boss?: { id: string; name: string; enemyId?: string; done: string[] };
   /** Where the extraction obelisk stands. */
   extract?: { x: number; y: number };
+  /** APEX 4.0 – everybody inside (up to four players); missing in runs from before: the one who started it. */
+  party?: ObeliskMember[];
+  /** Waiting for “Are you ready?”, then the count of three; missing: the trial runs. */
+  phase?: 'ready' | 'count';
+  ready?: string[];
+  goAt?: number;
+  /** The foes are beaten: the party looks round until it leaves. */
+  won?: string;
+  /** What was worn on entering, and what was used up inside (it comes back). */
+  gear?: Record<string, { slots: Record<string, string>; activeSet?: 1 | 2 }>;
+  used?: Record<string, Item[]>;
 }
+export interface ObeliskMember { userId: string; tokenId: string; tokenIds: string[]; prevSceneId: string | null }
+/** At the Obelisk of the group hideout: the leader asks friends to come along. */
+export interface ObeliskInvite { id: string; userId: string; tokenId: string; name: string; tier: number; boss: boolean; at: string; guests: Array<{ userId: string; name: string; tokenId?: string; answer?: 'yes' | 'no' }> }
+export const MAX_PARTY = 4;
+export const partyOf = (r: ObeliskRun): ObeliskMember[] => r.party ?? [{ userId: r.userId, tokenId: r.tokenId, tokenIds: r.tokenIds, prevSceneId: r.prevSceneId }];
+/** The run a player is in – as its leader or as a guest. */
+export const runOf = (s: { obelisk?: ObeliskState }, userId: string): ObeliskRun | undefined => Object.values(s.obelisk?.runs ?? {}).find((r) => partyOf(r).some((m) => m.userId === userId));
+export const inviteFor = (s: { obelisk?: ObeliskState }, userId: string): ObeliskInvite[] => Object.values(s.obelisk?.invites ?? {}).filter((i) => i.userId === userId || i.guests.some((g) => g.userId === userId));
 /** Leaderboard entry: the best time of a character on a tier. */
 export interface ObeliskTime { tokenId: string; name: string; tier: number; boss?: boolean; ms: number; at: string }
 export interface ObeliskAlert { /** APEX 3.4 – what killed them */ killer?: string; id: string; at: string; tokenId: string; name: string; tier: number; count: number; lossId: string }
@@ -177,6 +200,8 @@ export interface ObeliskState {
   records: Record<string, ObeliskRecord>;
   /** Trials in progress, by profile (user id). */
   runs?: Record<string, ObeliskRun>;
+  /** APEX 4.0 – open invitations, by the leader's profile. */
+  invites?: Record<string, ObeliskInvite>;
   /** Deaths the GM has not looked at yet. */
   alerts?: ObeliskAlert[];
   log?: Array<{ at: string; text: string }>;
@@ -186,24 +211,50 @@ export interface ObeliskState {
 
 export const emptyRecord = (): ObeliskRecord => ({ unlocked: 1, best: 0, keystones: 0, clears: 0, deaths: 0 });
 export const obeliskOf = (s: { obelisk?: ObeliskState }): ObeliskState => s.obelisk ?? { records: {} };
-export const recordOf = (s: { obelisk?: ObeliskState }, tokenId: string): ObeliskRecord => climbOf({ ...emptyRecord(), ...(s.obelisk?.records[tokenId] ?? {}) });
-/** Records from before 3.4 get the safe point their best tier has earned, and nobody waits for a wipe any more. */
-export function climbOf(r: ObeliskRecord): ObeliskRecord {
+export const recordOf = (s: { obelisk?: ObeliskState }, tokenId: string): ObeliskRecord => climbOf({ ...emptyRecord(), ...(s.obelisk?.records[tokenId] ?? {}) }, slainOn(s.obelisk?.board, tokenId));
+/** Guardians the leaderboard proves. */
+export const slainOn = (board: ObeliskTime[] | undefined, tokenId: string): number[] => (board ?? []).filter((b) => b.boss && b.tokenId === tokenId).map((b) => b.tier);
+/**
+ * APEX 4.0 – the safe point that slain guardians have earned: every one of them counts for itself, and only an unbroken row
+ * from the first one on holds. (Before, a high tier alone was taken for the guardians below it.)
+ */
+export const safeFloor = (slain: readonly number[]): number => { let f = 1; while (slain.includes(f + GATE_EVERY - 1) && f + GATE_EVERY <= OBELISK_MAX) f += GATE_EVERY; return f; };
+/** The guardian a hero has to face next. */
+export const nextGate = (floor: number) => floor + GATE_EVERY - 1;
+/** Records from before 4.0: `known` are the guardians the leaderboard proves. Whoever climbed past guardians owes them: they wait right away. */
+export function climbOf(r: ObeliskRecord, known: readonly number[] = []): ObeliskRecord {
   const { wipe: _old, ...rest } = r; void _old;
-  if (rest.floor !== undefined) return rest;
-  const floor = Math.floor(rest.best / GATE_EVERY) * GATE_EVERY + 1;
-  return { ...rest, floor, bosses: Math.floor(rest.best / GATE_EVERY), unlocked: Math.max(floor, Math.min(rest.unlocked, floor + GATE_EVERY - 1)) };
+  if (rest.slain) return rest;
+  const slain = [...new Set(known)].filter(isGate).sort((a, b) => a - b), floor = safeFloor(slain), gate = nextGate(floor), { gate: _g, ...base } = rest; void _g;
+  return { ...base, slain, floor, bosses: slain.length, owed: rest.best, unlocked: Math.max(floor, Math.min(Math.max(rest.unlocked, rest.best >= gate ? gate : 1), gate)), ...(rest.best >= gate ? { gate } : {}) };
 }
 
-/** After a cleared tier: the next one opens – or, after every fourth, the guardian's gate. */
+/** After a cleared tier: the next one opens – or, after every fourth, the guardian's gate. A tier far above one's own (as a guest) opens nothing. */
 export function afterClear(r: ObeliskRecord, tier: number, boss = false): ObeliskRecord {
-  const t = clampTier(tier), next = floorAfter(t), base = { ...climbOf(r), best: Math.max(r.best, t), clears: r.clears + 1 };
-  if (boss) { const { gate: _open, ...rest } = base; void _open; return { ...rest, floor: Math.max(base.floor ?? 1, next), unlocked: Math.max(base.unlocked, next), bosses: Math.max(base.bosses ?? 0, t / GATE_EVERY) }; }
-  if (isGate(t) && (base.floor ?? 1) <= t) return { ...base, gate: t };
-  return { ...base, unlocked: Math.max(base.unlocked, next) };
+  const t = clampTier(tier), next = floorAfter(t), was = climbOf(r), base = { ...was, clears: r.clears + 1 }, slain = was.slain ?? [];
+  if (boss) {
+    if (slain.includes(t)) return base; // slain once is slain
+    if (was.gate !== t) return base;
+    const { gate: _open, ...rest } = base, all = [...slain, t].sort((a, b) => a - b), floor = safeFloor(all), again = nextGate(floor), owes = (was.owed ?? 0) >= again; void _open;
+    return { ...rest, best: Math.max(r.best, t), slain: all, floor, bosses: all.length, unlocked: owes ? again : Math.max(base.unlocked, next), ...(owes ? { gate: again } : {}) };
+  }
+  if (t > was.unlocked) return base;
+  const up = { ...base, best: Math.max(r.best, t) };
+  if (isGate(t) && !slain.includes(t)) return { ...up, gate: t };
+  return { ...up, unlocked: Math.max(base.unlocked, next) };
 }
-/** A death: no item is lost, the climb begins again at the safe point. */
-export function afterDeath(r: ObeliskRecord): ObeliskRecord { const { gate: _g, ...rest } = climbOf(r); void _g; return { ...rest, unlocked: rest.floor ?? 1, deaths: r.deaths + 1 }; }
+/** A death: no item is lost, the climb begins again at the safe point (an owed guardian goes on waiting). */
+export function afterDeath(r: ObeliskRecord): ObeliskRecord { const { gate: _g, ...rest } = climbOf(r), floor = rest.floor ?? 1, gate = nextGate(floor), owes = (rest.owed ?? 0) >= gate; void _g; return { ...rest, unlocked: owes ? gate : floor, deaths: r.deaths + 1, ...(owes ? { gate } : {}) }; }
+/** Everything one has done and may do, from the bottom up: tiers and the guardians between them. */
+export interface ClimbStep { tier: number; boss: boolean; done: boolean; open: boolean }
+export function climbSteps(r0: ObeliskRecord): ClimbStep[] {
+  const r = climbOf(r0), slain = r.slain ?? [], top = Math.max(r.unlocked, r.best), out: ClimbStep[] = [];
+  for (let t = 1; t <= top; t++) {
+    out.push({ tier: t, boss: false, done: t <= r.best, open: t <= r.unlocked });
+    if (isGate(t) && (t <= r.best || slain.includes(t) || r.gate === t)) out.push({ tier: t, boss: true, done: slain.includes(t), open: r.gate === t });
+  }
+  return out;
+}
 /** Keys found with a clear (`roll` 0…1): by luck, always before a gate one cannot pay. */
 export const keysFound = (after: ObeliskRecord, roll: number, boss: boolean) => Math.max(boss || roll < KEY_CHANCE ? 1 : 0, after.gate && after.keystones < 1 ? 1 : 0);
 

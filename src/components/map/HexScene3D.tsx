@@ -65,6 +65,7 @@ import { SightFog } from './fog3d';
 import { GATES } from '../../campaign/ways';
 import type { GoodieView } from '../../campaign/goodies';
 import { goodieModel } from './goodies3d';
+import { MARK_COLOUR, type MapMark } from './marks';
 import { edgeDetails, isThinWall, joinedProp } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
 import type { MapGhost } from './HexSceneMap';
@@ -122,6 +123,8 @@ interface Props {
   /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
   ghosts?: MapGhost[];
   items?: GroundThing[];
+  /** APEX 4.0 – things one can use, lit up while Shift is held */
+  marks?: MapMark[] | null;
   /** APEX 3.9 – secrets that were found (GM: all; the editor reads them from the map). */
   goodies?: GoodieView[];
 }
@@ -916,7 +919,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
   useEffect(() => () => { sightRef.current?.dispose(); sightRef.current = null; }, []);
 
   // --- figures: upright markers with portrait / icon, name, life bar
-  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.prone, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
   const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
     const t = three.current;
@@ -944,13 +947,13 @@ function Scene3D(p: Props & { onLost: () => void }) {
         const g = fig.group;
         // APEX 3.2 – it falls before our eyes; movements go on although the figure was made anew
         const before = !same ? (old?.userData.fig as Fig | undefined) : undefined;
-        if (fig.mover && (enemy?.condition === 'down' || tk.down) && old && !old.userData.down) { fig.mover.play(tk.tokenId.length % 2 ? 'Death01' : 'Death02', { hold: true }); fig.mover.update(0); }
+        if (fig.mover && (enemy?.condition === 'down' || tk.down || tk.prone) && old && !old.userData.down) { fig.mover.play(tk.tokenId.length % 2 ? 'Death01' : 'Death02', { hold: true }); fig.mover.update(0); }
         const carried = before ? old!.userData.pose : undefined;
         if (old && !same) discard(old);
         if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
         if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down, sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
         if (tk.sneaking && !fig.mover) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
@@ -1050,6 +1053,18 @@ function Scene3D(p: Props & { onLost: () => void }) {
     redraw();
   }, [groundKey, height, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { groundLayer.current?.dispose(); groundLayer.current = null; }, []);
+  // --- APEX 4.0 Shift: a ring and a name on everything that can be used (over walls and roofs)
+  const markLayer = useRef<THREE.Group | null>(null), markKey = JSON.stringify(p.marks ?? null);
+  useEffect(() => {
+    const t = three.current; if (!t) return; const grp = (markLayer.current ??= new THREE.Group()); if (grp.parent !== t.scene) t.scene.add(grp);
+    grp.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const x = m.material as THREE.SpriteMaterial | undefined; x?.map?.dispose(); x?.dispose(); }); grp.clear();
+    for (const m of p.marks ?? []) {
+      if (!tiles.has(m.key)) continue; const w = toWorld(center(parseKey(m.key))), y = top(m.key), col = MARK_COLOUR[m.tone], ring = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.84, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(w.x, y + 0.1, w.z); ring.renderOrder = 30;
+      const c = document.createElement('canvas'); c.width = 384; c.height = 72; const g = c.getContext('2d')!; g.font = '600 34px Inter, sans-serif'; const text = `${m.icon} ${m.label}`, wide = Math.min(376, g.measureText(text).width + 30); g.fillStyle = 'rgba(14,11,8,.86)'; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.roundRect((384 - wide) / 2, 6, wide, 58, 14); g.fill(); g.stroke(); g.fillStyle = '#fff6df'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 192, 37, 350);
+      const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false })); tag.scale.set(3.1, 0.58, 1); tag.position.set(w.x, y + 2.1, w.z); tag.renderOrder = 31; grp.add(ring, tag);
+    }
+    redraw();
+  }, [markKey, tiles, height]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 3.9 secrets: a small sign on the hex, with a glint until it is emptied
   const secretLayer = useRef<THREE.Group | null>(null), secrets = p.goodies ?? (p.gm ? p.map.nodes.filter((n) => n.kind === 'goodie').map((n): GoodieView => ({ id: n.id, type: n.group ?? 'buried', x: n.x, y: n.y, hidden: true })) : []), secretKey = JSON.stringify(secrets);
   useEffect(() => {

@@ -66,7 +66,7 @@ describe('APEX 2.12 – downtime through the API', () => {
     const tiles = [...decodeTiles(map.hex!).values()].map((t) => t.id);
     expect(tiles).toContain('campfire');
     expect(tiles).toContain('tent');
-    expect(tiles).toContain('crates');
+    expect(tiles).toContain('chest');
     // the chest
     expect((await dt('hannah', { action: 'stashPut', tokenId: hero, itemId: 'd-rope' })).status).toBe(200);
     expect(st().tokens[hero].stash?.map((i) => i.id)).toEqual(['d-rope']);

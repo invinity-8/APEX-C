@@ -36,6 +36,8 @@ export const STANDARD_ACTIONS: Array<{ id: StandardAction; label: string; text: 
 /** What one creature has used in the current turn (valid only while `serial` equals the encounter turn serial). */
 export interface TurnBudget {
   serial: number;
+  /** APEX 4.0 – got up from the ground this turn (half the speed is gone) */
+  stood?: boolean;
   action?: boolean;
   bonus?: boolean;
   /** The action was the Attack action; `attacks` counts its attacks (Extra Attack). */

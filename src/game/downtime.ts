@@ -116,3 +116,8 @@ export function stashUnworn(t: Token, worn: Set<string>): number {
   for (const i of [...t.inventory]) if (!worn.has(i.id) && !stashPut(t, i.id)) n++;
   return n;
 }
+
+/** APEX 4.0 – hideouts (and the group's) are safe ground: nobody is hurt there, and there is no loot lying about. */
+export const isHome = (s: { downtime?: DowntimeState }, sceneId: string | null | undefined): boolean => !!sceneId && !!s.downtime && (s.downtime.group?.sceneId === sceneId || Object.values(s.downtime.hideouts).some((h) => h.sceneId === sceneId));
+/** … a camp on the road is no treasure chamber either. */
+export const noLoot = (s: { downtime?: DowntimeState }, sceneId: string): boolean => isHome(s, sceneId) || s.downtime?.campSceneId === sceneId;

@@ -210,6 +210,8 @@ export interface Token {
   equipment?: Equipment;
   /** APEX 3.1: kinds of ammunition that ran out (the character keeps track of it, so 0 means 0). */
   ammoOut?: string[];
+  /** APEX 4.0 – names of weapons thrown, dropped or given away and not replaced */
+  weaponsAway?: string[];
   /** Server timestamp when active body armour was put on; Mage Armor ends after this point. */
   armorWornAt?: string;
   /** APEX 0.6: magical currency balances (server-authoritative) and their revision. */

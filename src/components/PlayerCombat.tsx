@@ -32,7 +32,9 @@ import { formAllowed, wildShapeLevel } from '../game/abilities';
 const beastOptions = (sheet: CharacterSheet | null) => { const lvl = sheet ? wildShapeLevel(sheet) ?? 0 : 0; return beastsFor(undefined).filter((b) => !formAllowed(b, lvl)); };
 import { parseArea } from '../campaign/hexArea';
 import { beastIcon } from './map/effectIcons';
-import { useDrawer, useDrawerFor } from './BattleLayout';
+import { DockButtons, useDrawer, useDrawerFor } from './BattleLayout';
+import { Orb, ORB_COLOURS } from './ResourceOrbs';
+import { effectiveOrbs, orbValue } from '../game/resources';
 import { TargetStrip } from './TargetStrip';
 import { attackIcon, combatStatus, handHint } from './combatStatus';
 import { MODE_LABEL, REACTION_KINDS, REACTION_LABEL, modesFor, offerFor, reactionMode, type ReactionKind, type ReactionMode, type ReactionPrefs } from '../game/reactionPrefs';
@@ -210,7 +212,7 @@ export function PlayerCombat(given: Props) {
       const a = p.attacks[q.i]; if (!a) return null;
       const at = attackIcon(a);
       const off = !!encounter && offHandNow(a, b), kind = ammoOf(a.name), left = kind && p.token ? ammoLeft(p.token, kind) : null;
-      return { icon: at.icon, label: `${sameStandard(p.standard, { k: 'attack', i: q.i }) ? '★ ' : ''}${a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦')}`, title: `${a.name} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}${damageRange(a.damage) ? `\n${damageRange(a.damage)}` : ''}\nClick to take it in hand, then right-click an enemy.${off ? '\nOff hand: now possible as your bonus action.' : ''}${left !== null ? `\n${left} ${kind!.label} left` : ''}`, reach: at.reach, ...(left !== null ? { badge: left } : {}), cost: off ? 'bonus' : 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct || left === 0 };
+      return { icon: at.icon, label: `${sameStandard(p.standard, { k: 'attack', i: q.i }) ? '★ ' : ''}${a.name.replace(' (equipped)', '').replace(/ \((Shillelagh)\)/, ' ✦')}`, title: `${a.name}${(a as { twoHanded?: boolean }).twoHanded ? ' · held in both hands' : ''} · ${at.kind} · ${at.reach} · ${a.bonus} to hit · ${a.damage}${damageRange(a.damage) ? `\n${damageRange(a.damage)}` : ''}\nClick to take it in hand, then right-click an enemy.${off ? '\nOff hand: now possible as your bonus action.' : ''}${left !== null ? `\n${left} ${kind!.label} left` : ''}`, reach: at.reach, ...(left !== null ? { badge: left } : {}), cost: off ? 'bonus' : 'action', on: p.ready?.kind === 'attack' && p.ready.index === q.i, disabled: !canAct || left === 0 };
     }
     if (q.k === 'spell') {
       const sp = spells.find((x) => x.id === q.id); if (!sp) return null;
@@ -307,7 +309,8 @@ export function PlayerCombat(given: Props) {
   const onBar = (q: QuickItem) => shownQuick.some((x) => sameQuick(x, q));
   const barDrawer = useDrawer();
   const barNode = (
-    <div className="battle-hotbar space-y-1.5 text-xs" data-testid="combat-bar">
+    <div className="battle-hotbar text-xs" data-testid="combat-bar">
+      <div className="battle-floats">
       {reactions.filter((r) => r.kind === 'shield').map((r) => (
         <div key={r.id} role="alertdialog" aria-label="Shield" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-sky-400/70 px-2 py-1.5 text-sky-100" data-testid="shield-prompt">
           <span className="flex-1">🛡 <b>{r.target.name}</b> hits <b>{r.reactor.name}</b>. Cast <b>Shield</b> (reaction, +5 AC until your next turn – it may turn this hit into a miss)?</span>
@@ -410,19 +413,26 @@ export function PlayerCombat(given: Props) {
         const myAlt = snapshot.movement?.tokenId === tokenId ? snapshot.movement.alt ?? 0 : (snapshot.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === tokenId)?.alt ?? 0;
         return <TargetStrip snapshot={snapshot} from={me ?? null} fromAlt={myAlt} side={sp && supportive(sp) ? 'party' : 'hostile'} rangeFt={rangeFt} onPick={p.onTargetFigure!} label={sp && supportive(sp) ? 'Allies' : 'Targets'} />;
       })()}
-      <div className="hotbar-frame">
-        <div className={`combat-status is-${status.tone}`} role="status" data-testid="movement-status">
-          <b>{status.text}</b>
+      </div>
+      <div className="hotbar-frame cb-frame" data-turn={encounter ? (p.myTurn ? 'mine' : 'other') : 'free'}>
+        <LifeOrbs vitals={snapshot.vitals?.[tokenId]} sheet={sheet} dying={!!down} />
+        <div className="cb-main">
+          <div className={`combat-status is-${status.tone}`} role="status" data-testid="movement-status">
+            <b>{status.text}</b>
           {waiting ? <span className="combat-status-hint"><i className="action-spin" /> waiting for the server …</span> : (p.myTurn || p.free) && <span className="combat-status-hint">{handHint(readySpellNow ? { kind: 'spell', name: readySpellNow.name } : inHand ? { kind: 'attack', name: inHand.name.replace(' (equipped)', ''), reach: attackIcon(inHand).reach } : null)}</span>}
           {near.length > 0 && canAct && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, itemId: near[0].id })} title={encounter && b.interact ? 'Your free interaction is used: this takes your action' : 'Free once per turn'} data-testid="pickup">✋ Pick up {near[0].name}{encounter && b.interact ? ' (action)' : ''}</button>}
           {!encounter && toGather > 0 && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, all: true })} data-testid="gather">✋ Gather my {mineLying.length ? 'weapons' : 'ammunition'} ({toGather})</button>}
           {rogue && !beast && <button type="button" className={`status-chip sneak-chip${b.sneak ? ' is-spent' : sneakOn ? ' is-on' : ''}`} aria-pressed={sneakOn} disabled={!!b.sneak} onClick={() => setSneakOn(!sneakOn)} title={`Sneak Attack, ${sneakDie}, once per turn with a finesse or ranged weapon: when you have advantage, or an ally stands next to the target.\nReady: the next attack that qualifies and hits uses it. Held: you save it for a later attack this turn.\nThe pointer over an enemy tells whether it would work.`} data-testid="sneak-chip">🗡 Sneak Attack {sneakDie}: <b>{b.sneak ? 'used this turn' : sneakOn ? 'ready' : 'held back'}</b></button>}
           {p.undo && <button type="button" className={`status-chip${p.undo.asked ? ' is-asked' : ''}`} disabled={p.pending} onClick={p.undo.run} title={p.undo.asked ? 'Click to withdraw the request' : `${p.undo.label}\nThe GM decides whether it is taken back.`} data-testid="undo-last">{p.undo.asked ? '⏳ Waiting for the GM · withdraw' : '↶ Undo last action'}</button>}
+          </div>
+          <div className="cb-row">
+          <button type="button" className="bar-gear" aria-expanded={customize} title="Customise the action bar" aria-label="Customise the action bar" onClick={() => setCustomize((v) => !v)} data-testid="bar-gear">⚙</button>
+          {customize && <BarCustomize prefs={prefs} set={setPrefs} onReset={() => setQuick([])} onClose={() => setCustomize(false)} />}
+          <QuickBar items={shownQuick} setItems={setQuick} render={quickView} onUse={useQuick} prefs={prefs} />
+          </div>
         </div>
-        <div className="hotbar-economy">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {prefsNode}
-        {encounter ? <EconomyOrbs encounter={encounter} actor={actor} haste={!!me2?.effects.some((e) => e.key === 'haste')} /> : <span className="rounded-full border border-forest-400/60 px-2 py-0.5 text-forest-300">Free play – no initiative</span>}
+        <div className="cb-turn">
+          {encounter ? <EconomyOrbs encounter={encounter} actor={actor} haste={!!me2?.effects.some((e) => e.key === 'haste')} /> : <span className="cb-free">Free play</span>}
         {p.movement && !p.free && (
           <span className="flex min-w-[11rem] flex-1 items-center gap-2" title={`${moveLeft} of ${p.movement.allowance} ft left${p.movement.dashed ? ' (Dash)' : ''}`}>
             <span aria-hidden className="text-base">👣</span>
@@ -433,18 +443,17 @@ export function PlayerCombat(given: Props) {
             <b className="tabular-nums text-marble-100">{Math.round(moveLeft)}<span className="text-marble-500"> / {Math.round(p.movement.allowance)} ft</span></b>
           </span>
         )}
-        {slots.length > 0 && <SlotTracker slots={slots} />}
-      </div>
-
+          {slots.length > 0 && <SlotTracker slots={slots} />}
         </div>
-        <div className="flex items-end gap-2">
-          <button type="button" className="bar-gear" aria-expanded={customize} title="Customise the action bar" aria-label="Customise the action bar" onClick={() => setCustomize((v) => !v)} data-testid="bar-gear">⚙</button>
-          {customize && <BarCustomize prefs={prefs} set={setPrefs} onReset={() => setQuick([])} onClose={() => setCustomize(false)} />}
-          <QuickBar items={shownQuick} setItems={setQuick} render={quickView} onUse={useQuick} prefs={prefs} />
-          {!!sheet?.spells.length && !beast && <button type="button" className={`bar-more tone-spell${spellOpen ? ' is-on' : ''}`} aria-pressed={spellOpen} onClick={() => setSpellOpen((v) => !v)} title="All your spells" data-testid="bar-spells">✦ <span>Spells</span></button>}
-          <button type="button" className="bar-more" onClick={() => barDrawer.set(!barDrawer.open)} title="Everything else you can do" data-testid="bar-more">⋯ <span>More</span></button>
-          {prefs.again && p.again && canAct && <button type="button" className="hotbar-again" onClick={p.again.run} title={p.again.title} data-testid="again"><span aria-hidden>↻</span><small>Again</small><b>{p.again.label}</b></button>}
+        <div className="cb-side">
           {p.onEndTurn && p.myTurn && <button type="button" className={`hotbar-end${status.nothingLeft ? ' is-next' : ''}`} disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End <br />turn</button>}
+          {prefs.again && p.again && canAct && <button type="button" className="hotbar-again" onClick={p.again.run} title={p.again.title} data-testid="again"><span aria-hidden>↻</span><small>Again</small><b>{p.again.label}</b></button>}
+          <div className="cb-buttons">
+            {!!sheet?.spells.length && !beast && <button type="button" className={`bar-more tone-spell${spellOpen ? ' is-on' : ''}`} aria-pressed={spellOpen} onClick={() => setSpellOpen((v) => !v)} title="All your spells" data-testid="bar-spells">✦ <span>Spells</span></button>}
+            <button type="button" className="bar-more" aria-pressed={barDrawer.open && barDrawer.pop === 'more'} onClick={() => barDrawer.show('more')} title="Everything else you can do" data-testid="bar-more">⋯ <span>More</span></button>
+            {barDrawer.windows && <button type="button" className="bar-more" aria-pressed={barDrawer.open && barDrawer.pop === 'log'} onClick={() => barDrawer.show('log')} title="What has happened so far" data-testid="bar-log">📜 <span>Log</span></button>}
+          </div>
+          {p.barTarget && <span className="cb-small">{prefsNode}{barDrawer.windows && <DockButtons />}</span>}
         </div>
       </div>
     </div>
@@ -592,6 +601,16 @@ function Tile({ icon, label, cost, on, disabled, title, onClick, testid, badge, 
       {badge !== undefined && <span className="absolute right-1 top-0.5 rounded-full bg-ink-950/90 px-1 text-[9px] text-gold-200">{badge}</span>}
     </button>
   );
+}
+
+/** APEX 4.0 – the life orb stands in the bar, and next to it the orb of what one spends (slots, rage, ki …). */
+function LifeOrbs({ vitals, sheet, dying }: { vitals?: NonNullable<SceneSnapshot['vitals']>[string]; sheet: CharacterSheet | null; dying: boolean }) {
+  const hp = vitals ? { hp: vitals.hp, max: vitals.maxHp, temp: vitals.temp ?? 0 } : sheet?.hitPoints ? { hp: sheet.hitPoints.current, max: sheet.hitPoints.max, temp: sheet.hitPoints.temp } : null, src = sheet && !sheet.wildShape ? effectiveOrbs(sheet) : null, main = src ? orbValue(sheet!, src.primary) : null, second = src ? orbValue(sheet!, src.secondary) : null; if (!hp) return null;
+  const share = hp.max ? hp.hp / hp.max : 0;
+  return <div className={`cb-orbs${share <= 0.25 ? ' is-low' : ''}${dying ? ' is-down' : ''}`} data-testid="bar-orbs">
+    <Orb label="Health" testId="bar-health" size={104} es={vitals?.esMax ? { value: vitals.es ?? 0, max: vitals.esMax } : null} shield={hp.max ? hp.temp / hp.max : 0} halves={[{ value: { label: 'HP', current: hp.hp, max: hp.max, fill: Math.max(0, share), source: { type: 'spellSlots' } }, palette: vitals?.form ? ORB_COLOURS.beast : ORB_COLOURS.health }]} />
+    {main && <Orb label={main.label} size={70} halves={second ? [{ value: main, palette: ORB_COLOURS.arcane }, { value: second, palette: ORB_COLOURS.verdant }] : [{ value: main, palette: ORB_COLOURS.arcane }]} />}
+  </div>;
 }
 
 /** Action ●, bonus action ◆, reaction ↺ – lit while available. */

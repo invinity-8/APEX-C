@@ -406,6 +406,7 @@ export function eligibleMods(tags: ModTag[], itemLevel: number): Array<{ def: Mo
   if (!tags.length) return [];
   const out: Array<{ def: ModDef; tiers: ModTier[] }> = [];
   for (const def of MODIFIERS) {
+    if (def.flavor) continue; // APEX 4.0 – words without an effect are no longer rolled
     if (!def.tags.some((tg) => tags.includes(tg))) continue;
     const tiers = def.tiers.filter((tr) => tr.ilvl <= itemLevel);
     if (tiers.length) out.push({ def, tiers });
@@ -421,4 +422,6 @@ export function rollInfo(def: ModDef, m: { tier: number; value: number }): { ran
 /** Rank of a tier for display (T1 = best). */
 export const tierRank = (def: ModDef, tier: number) => def.tiers.length + 1 - tier;
 
+/** APEX 4.0 – purely decorative modifiers of older items are not listed any more. */
+export const shownMod = (id: string) => modifier(id)?.effect.type !== 'cosmetic';
 export const modText = (def: ModDef, value: number) => def.text.replace('{v}', String(value));

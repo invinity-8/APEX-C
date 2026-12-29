@@ -74,7 +74,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // … and the last thing done, for “Again”
   const [last, setLast] = useState<LastAct | null>(null);
   useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
-  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withSrdSpells(r.sheet.sheet)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
+  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withSrdSpells(r.sheet.sheet)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
   // APEX 3.1 – a hex picked for something else than the own move (readied move)
   const [pick, setPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
   const pickSpot = (done: (to: { x: number; y: number }) => void) => { setMoveMode(false); setPick({ done }); };
@@ -188,7 +188,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
 
   // APEX 3.4 – the chest and the Obelisk of camp and hideout open with a click
   const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;
-  const standsAt = (key: string): 'chest' | 'obelisk' | null => { const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
+  const standsAt = (key: string): 'chest' | 'obelisk' | null => { const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
   const interaction: SceneInteraction = !homeMap ? base : { ...base,
     intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'chest' ? '🧰' : '◭', label: w === 'chest' ? 'Open your chest' : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
     menuAt: (k, p) => (standsAt(k) ? null : base.menuAt?.(k, p) ?? null),
@@ -225,7 +225,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   if (category === 'battle' && me) {
     // APEX 1.9: the map in the centre, turn order and action bar over it, details docked to a side of the player's choice
     return <div className="player-scene" data-sneak-key={canSneak ? '' : undefined}>
-      <BattleLayout label={scene.scene.name}
+      <BattleLayout windows label={scene.scene.name}
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
         map={<><SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
@@ -239,7 +239,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
           {pick && <p className="text-gold-200">Click the hex you want to go to. <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setPick(null)}>Cancel</button></p>}
           {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : 'your speed this turn'}.</p>}
           {uncertain && <button className="btn btn-ghost" disabled={pending} onClick={() => void send(uncertain)}>Verify or retry previous movement</button>}
-          {!!scene.combatLog?.length && <details className="combat-log" open><summary>Combat log</summary><ol>{scene.combatLog.slice().reverse().map(l => <li key={l.id}>{l.text}</li>)}</ol></details>}
+          <ol className="combat-log pop-log" data-testid="combat-log">{(scene.combatLog ?? []).slice().reverse().map(l => <li key={l.id}>{l.text}</li>)}{!scene.combatLog?.length && <li>Nothing has happened yet.</li>}</ol>
           {!!game.view.sceneAnnouncements.length && <section className="space-y-2" aria-label="Scene announcements">
             {game.view.sceneAnnouncements.map(item => <article key={item.id} className="rounded-lg border border-gold-700/60 bg-ink-950/90 p-3"><p className="eyebrow">Scene event</p><h2 className="font-display text-lg text-gold-200">{item.title}</h2><p className="whitespace-pre-wrap text-sm text-marble-200">{item.text}</p></article>)}
           </section>}

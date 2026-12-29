@@ -24,6 +24,8 @@ const legacyAttack = (a: NpcAttack | undefined) => (a ? { name: a.name, bonus: a
 export const ENEMY_TEMPLATES: EnemyTemplate[] = BUILTIN_BESTIARY.map(templateOf);
 
 export interface SceneEnemy {
+  /** APEX 4.0 – throwing weapons it no longer holds, by name */
+  thrown?: Record<string, number>;
   id: string;
   templateId: string;
   /** APEX 2.1: this figure's own low-poly look (else the stat block's, else automatic). */
@@ -297,7 +299,16 @@ export function markAttack(state: GameState, sceneId: string, tokenId: string) {
 }
 
 /** Attacks of an NPC (stat block copy, or the single attack of older saves). */
-export function npcAttacks(e: Pick<SceneEnemy, 'attacks' | 'attack'>): NpcAttack[] {
+/** APEX 4.0 – how many of a throwing weapon a creature carries. */
+const STOCK: Array<[RegExp, number, string]> = [[/javelin/i, 4, 'Javelin'], [/\bdart/i, 6, 'Dart'], [/dagger/i, 2, 'Dagger'], [/hand ?axe/i, 2, 'Handaxe'], [/light hammer/i, 2, 'Light Hammer'], [/spear/i, 1, 'Spear'], [/trident/i, 1, 'Trident']];
+/** The weapon of an attack that leaves the hand when it is thrown (its name in the item list), and how many there are. */
+export const throwable = (name: string): { item: string; stock: number } | null => { const x = /claw|spine|tail|quill/i.test(name) ? undefined : STOCK.find(([re]) => re.test(name)); return x ? { item: x[2], stock: x[1] } : null; };
+/** The attacks a creature has left: what it threw away it cannot strike with. */
+export function npcAttacks(e: Pick<SceneEnemy, 'attacks' | 'attack'> & { thrown?: Record<string, number> }): NpcAttack[] {
+  const all = allAttacks(e); if (!e.thrown) return all; const left = all.filter((a) => { const w = throwable(a.name); return !w || (e.thrown![w.item] ?? 0) < w.stock; }); if (left.length) return left;
+  const b = all[0], mod = /[+-]\d+$/.exec(b.damage)?.[0] ?? ''; return [{ name: 'Fists', kind: 'melee', bonus: b.bonus, damage: `1d4${mod}`, damageType: 'bludgeoning', reachFt: 5 }];
+}
+function allAttacks(e: Pick<SceneEnemy, 'attacks' | 'attack'>): NpcAttack[] {
   if (e.attacks?.length) return e.attacks;
   return [{ name: e.attack.name, kind: e.attack.rangeFt ? 'ranged' : 'melee', bonus: e.attack.bonus, damage: e.attack.damage, damageType: '', reachFt: e.attack.reachFt || 5, ...(e.attack.rangeFt ? { rangeFt: e.attack.rangeFt } : {}) }];
 }

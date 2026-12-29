@@ -22,8 +22,8 @@ import { fxFor, recentFx, type SceneFx } from '../game/sceneFx.js';
 import { hiddenOf } from '../game/combatEffects.js';
 import { reactionsOf, type ReactionOffer } from '../game/sceneActions.js';
 import { fogString, sceneVision } from '../campaign/hexVision.js';
-import { ORIGIN, hexKey, hexesInRange } from '../game/hex.js';
-import { decodeTiles } from '../campaign/hexScene.js';
+import { ORIGIN, hexKey, hexesInRange, distance } from '../game/hex.js';
+import { decodeTiles, hexAt } from '../campaign/hexScene.js';
 import { roofsSeen } from '../campaign/rooms.js';
 import { hpBonusOf, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { alertOf, heardView, temperFor } from './alertness.js';
@@ -32,6 +32,8 @@ import type { SceneClockState } from '../game/types.js';
 import { initiativeForArrivals, placeArrivals, rememberCurrentVision } from './sceneTurns.js';
 
 /** APEX 3.7 – the floor that is shown, how many there are, and whether stairs lead on from here. */
+/** Hexes around a hero whose ground can be made out from afar. */
+const NEAR_LAND = 11;
 export interface FloorView { now: number; of: number; up?: boolean; down?: boolean; stairs?: Record<string, { now: number; up: boolean; down: boolean }> }
 export interface SceneSnapshot {
   floor?: FloorView;
@@ -131,7 +133,10 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
       visible = await visionFor(ctx, full, clock, partyEyes(ctx.state, s.id, pcs, positions), carriedLights(ctx.state, s.id, pcs), s.id);
       const lead = positions[0], view = lead ? storeyAt(full, hexKeyAt(full, lead), altitudeOf(ctx.state, s.id, `pc-${lead.tokenId}`)) : 0; floorNow = view;
       if (storeysOf(full)) { extra.floor = { now: view, of: storeysOf(full), ...(lead ? { up: stairsBetween(full, hexKeyAt(full, lead), view, view + 1), down: stairsBetween(full, hexKeyAt(full, lead), view, view - 1) } : {}) }; }
-      const fogged = fogMap(full, visible, [...local.seen, ...(ctx.state.sceneUpper?.[s.id] ?? [])], view);
+      // APEX 4.0 – the lie of the land near the party can be made out before anybody has been there (shapes only: creatures and
+      // secrets stay unseen); what is farther away and never explored is fog. In steps of four hexes: not every step uncovers more.
+      const near = view ? [] : hexesInRange(ORIGIN, full.hex.radius).filter((h) => positions.some((p) => { const c = hexAt(full, p); return distance(h, { q: Math.round(c.q / 4) * 4, r: Math.round(c.r / 4) * 4 }) <= NEAR_LAND || distance(h, c) <= NEAR_LAND - 3; })).map(hexKey);
+      const fogged = fogMap(full, visible, [...near, ...local.seen, ...(ctx.state.sceneUpper?.[s.id] ?? [])], view);
       if (fogged) {
         map.hex = fogged.hex; extra.fog = fogged.fog;
         // APEX 3.3 – the roofs of houses seen from outside (only which hexes they cover)

@@ -166,6 +166,7 @@ export interface TokenDetails {
   /** APEX 2.9 – reaction settings (owner + GM). */
   /** APEX 3.1: kinds of ammunition the character ran out of. */
   ammoOut?: string[];
+  weaponsAway?: string[];
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
   /** Effective server-computed arena allowance; never trusts client edits. */
   movementAllowance?: { maxMovePoints: number; remainingMovePoints: number; speedFt: number };
@@ -219,6 +220,8 @@ export interface TrackerView {
 
 export interface ViewModel {
   /** APEX 3.8 – the party's level, who may rise (and how far), who may be made anew, the player's own request. */
+  /** APEX 4.0 – the player's trial and invitations to one (server/obelisk.ts) */
+  trial?: { run?: { id: string; phase: 'ready' | 'count' | null; ready: string[]; won: boolean; size: number }; invites?: import('./obelisk.js').ObeliskInvite[] };
   /** APEX 3.9 – resting together */
   rest?: import('./rest.js').RestState;
   party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
@@ -288,6 +291,7 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.sneaking ? { sneaking: true } : {}),
   ...(withInventory && t.reactionPrefs ? { reactionPrefs: { ...t.reactionPrefs } } : {}),
   ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
+  ...(withInventory && t.weaponsAway?.length ? { weaponsAway: [...t.weaponsAway] } : {}),
   ...(withInventory && showsGear(t) ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && t.chronicle?.length ? { chronicle: t.chronicle } : {}),

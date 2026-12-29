@@ -308,4 +308,6 @@ export const BASE_ITEMS: BaseItem[] = [
 ];
 
 const BY_ID = new Map(BASE_ITEMS.map((b) => [b.id, b]));
+/** A plain base item by its name (“Spear”). */
+export const baseByName = (name: string): BaseItem | undefined => [...BY_ID.values()].find((b) => b.name === name);
 export const baseItem = (id: string | undefined): BaseItem | undefined => (id ? BY_ID.get(id) : undefined);

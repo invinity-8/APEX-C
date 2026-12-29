@@ -13,6 +13,7 @@ import { sceneContext } from './sceneRuntime.js';
 import { sheetOf } from './sceneLocal.js';
 import { battleFigures, feetBetween, mutate, positionOf, type Scene } from './sceneTurns.js';
 import type { SceneResult } from './scenes.js';
+import { partyOf } from '../game/obelisk.js';
 
 type Ctx = { state: GameState | null; sceneId?: string } & Awaited<ReturnType<typeof sceneContext>>;
 const fail = (status: number, error: string): SceneResult => ({ status, body: { error } });
@@ -20,7 +21,8 @@ const d20 = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 20) + 1;
 export const dyingOf = (s: Pick<GameState, 'sceneDying'>, sceneId: string, tokenId: string): Dying | undefined => s.sceneDying?.[sceneId]?.[tokenId];
 const put = (s: GameState, sceneId: string, tokenId: string, x: Dying | null) => { const all = { ...(s.sceneDying?.[sceneId] ?? {}) }; if (x) all[tokenId] = x; else delete all[tokenId]; s.sceneDying = { ...(s.sceneDying ?? {}), [sceneId]: all }; };
 const inTrial = (s: GameState, sceneId: string) => Object.values(s.obelisk?.runs ?? {}).some((r) => r.sceneId === sceneId);
-const isPlayers = (s: GameState, sceneId: string) => !inTrial(s, sceneId);
+/** Alone in a trial 0 hit points end it; in company friends can still help (APEX 4.0). */
+const isPlayers = (s: GameState, sceneId: string) => !Object.values(s.obelisk?.runs ?? {}).some((r) => r.sceneId === sceneId && partyOf(r).length < 2);
 
 /** The hero wakes up (or was never down): everything about dying goes. */
 export function wake(s: GameState, sceneId: string, tokenId: string): boolean {
@@ -28,6 +30,8 @@ export function wake(s: GameState, sceneId: string, tokenId: string): boolean {
   for (const e of effectsOf(s, sceneId, pcActor(tokenId)).filter((x) => x.key === 'unconscious' && x.name.startsWith('Down'))) removeEffect(s, sceneId, pcActor(tokenId), e.id);
   return true;
 }
+/** Out of every scene's list of the fallen (raised by the GM, or back home). */
+export function wakeAll(s: GameState, tokenId: string): boolean { let any = false; for (const id of Object.keys(s.sceneDying ?? {})) any = wake(s, id, tokenId) || any; return any; }
 /** A hero falls, or is struck while down. Mutates the state. */
 export function fell(s: GameState, sceneId: string, tokenId: string, o: { over: number; max: number; by?: string }) {
   if (!isPlayers(s, sceneId)) return;

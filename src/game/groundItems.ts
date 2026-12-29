@@ -6,6 +6,7 @@
 import type { GameState, Item, Token } from './types.js';
 import { bagItemCount, isBagOfHolding } from './items/holding.js';
 import { equipItem, reconcileEquipment, type EquipSlot } from './equipment.js';
+import { weaponGone, weaponHere } from './weaponsAway.js';
 import { canMerge, INVENTORY_LIMITS, materializeInventory } from './inventory.js';
 
 export interface GroundItem {
@@ -16,6 +17,8 @@ export interface GroundItem {
   /** Whose weapon it is (it returns to that hand slot when its owner picks it up). */
   owner?: string;
   slot?: EquipSlot;
+  /** APEX 4.0 – an enemy threw it. */
+  foe?: string;
 }
 export const groundItems = (state: Pick<GameState, 'sceneItems'>, sceneId: string): GroundItem[] => state.sceneItems?.[sceneId] ?? [];
 const put = (state: GameState, sceneId: string, list: GroundItem[]) => { state.sceneItems = { ...(state.sceneItems ?? {}), [sceneId]: list }; };
@@ -55,6 +58,7 @@ export function throwItem(state: GameState, sceneId: string, tokenId: string, it
       if (next) drew = !equipItem(t, next.id, slot);
     }
   }
+  weaponGone(t, item);
   put(state, sceneId, [...groundItems(state, sceneId), { id: newId(), item: gone, x: at.x, y: at.y, owner: tokenId, ...(slot ? { slot } : {}) }]);
   return { drew };
 }
@@ -72,7 +76,7 @@ export function keepReason(t: Token, item: Item, quantity: number, giving: boole
 function takeOut(t: Token, item: Item, quantity: number, newId: () => string): Item {
   const all = quantity >= item.quantity;
   const { container: _c, prevContainer: _p, ...rest } = structuredClone(item);
-  if (all) { t.inventory = t.inventory.filter((i) => i !== item); reconcileEquipment(t); } else item.quantity -= quantity;
+  if (all) { t.inventory = t.inventory.filter((i) => i !== item); reconcileEquipment(t); weaponGone(t, item); } else item.quantity -= quantity;
   return { ...rest, ...(all ? {} : { id: newId() }), quantity } as Item;
 }
 /** Lays an item down on the map: it belongs to nobody now, everybody can pick it up. */
@@ -97,6 +101,7 @@ export function giveItem(state: GameState, from: string, to: string, itemId: str
 }
 /** Into the pack, onto an equal stack when there is one. */
 function receive(t: Token, item: Item) {
+  weaponHere(t, item);
   materializeInventory(t);
   const home = { ...item, container: t.containers?.[0]?.id } as Item;
   const pile = t.inventory.find((i) => canMerge({ ...home, container: i.container }, i, t.containers));
@@ -110,7 +115,7 @@ export function takeGroundItem(state: GameState, sceneId: string, groundId: stri
   if (!g) return null;
   put(state, sceneId, groundItems(state, sceneId).filter((x) => x.id !== groundId));
   const pile = t.inventory.find((i) => i.name === g.item.name && i.baseId === g.item.baseId && i.quantity > 1 && !i.uniqueId && !g.item.uniqueId && !(i.mods?.length) && !(g.item.mods?.length));
-  if (pile) { pile.quantity += g.item.quantity; return { name: g.item.name, inHand: false }; }
+  if (pile) { pile.quantity += g.item.quantity; weaponHere(t, g.item); return { name: g.item.name, inHand: false }; }
   receive(t, structuredClone(g.item));
   const slot = g.owner === t.id ? g.slot : undefined;
   const inHand = !!slot && !t.equipment?.slots[slot] && !equipItem(t, g.item.id, slot);

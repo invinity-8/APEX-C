@@ -19,6 +19,9 @@ import { mergeHome, moveIn, moveOut, newGroupHome, PLOTS } from '../campaign/gro
 import { giveItem } from '../game/groundItems.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { placeArrivals } from './sceneTurns.js';
+import { parseStoredSheet } from './sceneLocal.js';
+import { wakeAll } from './dying.js';
+import { plotCentre } from '../campaign/groupHome.js';
 
 const err = (status: number, error: string): SceneResult => ({ status, body: { error } });
 const rand32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -51,11 +54,32 @@ export function withObelisk(map: SceneMap): SceneMap {
   return at ? { ...map, hex: paintHexes(map.hex, [hexKey(at)], 'obelisk') } : map;
 }
 
+/** APEX 4.0 – the own chest always stands near the arrival, and looks like one (crates that stood for it become it). */
+export function withChest(map: SceneMap, at?: { q: number; r: number }): SceneMap {
+  const spawn = map.nodes.find((n) => n.kind === 'spawn'); if (!map.hex || (!spawn && !at)) return map; const c = at ?? hexAt(map, spawn!), tiles = decodeTiles(map.hex), inside = (h: { q: number; r: number }) => distance(h, { q: 0, r: 0 }) <= map.hex!.radius;
+  const all = [...tiles].filter(([, t]) => t.id === 'chest' || t.id === 'crates').map(([k, t]) => { const [q, r] = k.split(',').map(Number); return { k, id: t.id, d: distance({ q, r }, c) }; }).filter((x) => !at || x.d <= 3).sort((a, b) => a.d - b.d);
+  if (all.some((x) => x.id === 'chest')) return map; if (all[0]) return { ...map, hex: paintHexes(map.hex, [all[0].k], 'chest') };
+  const free = [2, 1, 3].flatMap((d) => hexesInRange(c, d).filter((h) => distance(h, c) === d && inside(h))), spot = free.find((h) => { const t = tiles.get(hexKey(h)); return !!t && t.cost !== null && t.cost <= 2 && !(KEEPSAKES as readonly string[]).includes(t.id); }) ?? free[0];
+  return spot ? { ...map, hex: paintHexes(map.hex, [hexKey(spot)], 'chest') } : map;
+}
+const furnished = (map: SceneMap) => withChest(withObelisk(map));
+/** The common ground: the Obelisk, and a chest on every plot somebody lives on. */
+const furnishedGroup = (map: SceneMap, plots: Array<string | null>) => plots.reduce((m, p, i) => (p ? withChest(m, plotCentre(i)) : m), withObelisk(map));
+/** Whoever comes home is alive again: the dead rise, the dying wake, with at least half of their hit points. */
+export async function reviveAtHome(user: AuthUser, repo: Repo, tokenIds: string[]): Promise<void> {
+  const state = (await repo.loadState(user.campaignId))?.state; if (!state) return;
+  for (const id of tokenIds) for (let i = 0; i < 4; i++) {
+    const row = await repo.loadSheet(user.campaignId, id), sheet = parseStoredSheet(row?.data), hp = sheet.hitPoints; if (!row || !hp || hp.current > 0 || hp.max <= 0) break;
+    if ((await repo.saveSheet(user.campaignId, id, { ...sheet, hitPoints: { ...hp, current: Math.max(1, Math.ceil(hp.max / 2)) } }, row.version, user.id)) !== null) break;
+  }
+  if (tokenIds.some((id) => Object.values(state.sceneDying ?? {}).some((l) => l[id]))) await update(repo, user.campaignId, user.id, (s) => { for (const k of ['sceneDying', 'sceneEffects', 'sceneCombatLog', 'sceneFx'] as const) if (s[k]) (s as unknown as Record<string, unknown>)[k] = structuredClone(s[k]); for (const id of tokenIds) wakeAll(s, id); });
+}
+
 /** A new battle map of a land, with the keepsakes. */
 function landMap(preset: HexPreset, radius: number, keep: Keepsake[]): SceneMap {
   const seed = rand32();
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  return withObelisk(stampKeepsakes(newHexScene(base, preset, radius, seed, 'battle'), keep));
+  return furnished(stampKeepsakes(newHexScene(base, preset, radius, seed, 'battle'), keep));
 }
 
 async function createScene(repo: Repo, cid: string, name: string, map: SceneMap): Promise<string | null> {
@@ -98,7 +122,7 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
     const sc = own ? await repo.sceneCatalog.get(cid, own.sceneId) : null;
     const rests = await restsNow(repo, cid, user.id, stored.state);
     // APEX 3.4 – a hideout from before gets its Obelisk the first time its owner looks at it
-    const cur = sc && parseMap(sc.published_metadata), put = cur && withObelisk(cur);
+    const cur = sc && parseMap(sc.published_metadata), put = cur && furnished(cur);
     if (own && put && put !== cur) { await publish(repo, cid, own.sceneId, put); sc!.published_metadata = put as never; }
     return { status: 200, body: { active: rests, mode: dt.mode, presets: HIDEOUT_PRESETS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime, friends: friendsOf(stored.state, user), group: await groupView(repo, cid, dt, user, rests) } };
   }
@@ -154,12 +178,12 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
           next.hideouts[p.userId] = h;
         } else {
           // hideouts from before 3.4 get their Obelisk (and a chest, if somebody painted over it)
-          const cur = parseMap((await repo.sceneCatalog!.get(cid, h.sceneId))?.published_metadata), put = cur && withObelisk(cur);
+          const cur = parseMap((await repo.sceneCatalog!.get(cid, h.sceneId))?.published_metadata), put = cur && furnished(cur);
           if (put && put !== cur) await publish(repo, cid, h.sceneId, put);
         }
         const moved = await rt.transition(gm, h.sceneId, [{ userId: p.userId, revision: a?.revision ?? 0 }], crypto.randomUUID());
         if (!moved.ok) failed.push(p.displayName);
-        else await placeArrivals(gm, repo, h.sceneId).catch(() => undefined);
+        else { await placeArrivals(gm, repo, h.sceneId).catch(() => undefined); await reviveAtHome(gm, repo, p.tokenIds); }
       }
     }
     const saved = await update(repo, cid, gm.id, (s) => { s.downtime = next; });
@@ -218,7 +242,7 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
       // the keepsakes move, the land stays as the player shaped it
       const sc = await repo.sceneCatalog!.get(cid, sceneId);
       const cur = parseMap(sc?.published_metadata) ?? landMap(preset, 8, []);
-      map = withObelisk(stampKeepsakes(cur, keep));
+      map = furnished(stampKeepsakes(cur, keep));
     } else map = landMap(preset, 8, keep);
     if (sceneId) { if (!(await publish(repo, cid, sceneId, map))) return err(409, 'The hideout changed meanwhile. Try again.'); }
     else { sceneId = await createScene(repo, cid, `Hideout · ${user.displayName}`, map); if (!sceneId) return err(409, 'The hideout could not be made.'); }
@@ -235,7 +259,7 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     // the player shapes the land and its lights and labels – no enemies, no hidden GM notes, the arrival stays
     const spawn = map.nodes.find((n) => n.kind === 'spawn') ?? before?.nodes.find((n) => n.kind === 'spawn');
     if (!spawn) return err(400, 'The hideout needs an arrival point.');
-    const clean: SceneMap = withObelisk({ ...map, gmNotes: '', nodes: [...map.nodes.filter((n) => n.kind !== 'enemies' && n.kind !== 'spawn'), spawn], backgroundAsset: null, playerBackgroundAsset: null });
+    const clean: SceneMap = furnished({ ...map, gmNotes: '', nodes: [...map.nodes.filter((n) => n.kind !== 'enemies' && n.kind !== 'spawn' && n.kind !== 'goodie'), spawn], backgroundAsset: null, playerBackgroundAsset: null });
     return (await publish(repo, cid, own.sceneId, clean)) ? { status: 200, body: { ok: true, message: 'Hideout saved.' } } : err(409, 'The hideout changed meanwhile. Reload it.');
   }
   // ---- APEX 3.8: the group hideout
@@ -258,6 +282,9 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
       if (!own) return err(409, 'You have no hideout of your own yet.'); target = own.sceneId;
       if (v.action === 'leaveGroup' && group && group.plots.includes(user.id)) { const plot = group.plots.indexOf(user.id), cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex) await publish(repo, cid, group.sceneId, moveOut(cur, plot)); await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, plots: d.group.plots.map((x) => (x === user.id ? null : x)) } }; }); }
     }
+    // APEX 4.0 – groups from before get their chests, and whoever comes here dead does not stay so
+    if (group && target === group.sceneId) { const cur = parseMap((await repo.sceneCatalog!.get(cid, target))?.published_metadata), put = cur && furnishedGroup(cur, group.plots); if (put && put !== cur) await publish(repo, cid, target, put); }
+    await reviveAtHome(gm, repo, user.tokenIds);
     if (a?.scene_id !== target) { const moved = await repo.sceneRuntime!.transition(gm, target, [{ userId: user.id, revision: a?.revision ?? 0 }], crypto.randomUUID()); if (!moved.ok) return err(409, moved.error ?? 'You could not be moved.'); await placeArrivals(gm, repo, target).catch(() => undefined); }
     return { status: 200, body: { ok: true, message: v.action === 'joinGroup' ? 'Welcome to the group hideout. Your corner stands on your plot.' : v.action === 'goHome' ? 'Back in your own hideout.' : 'You moved out. Your plot is free again.' } };
   }
@@ -266,7 +293,7 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     for (let i = 0; i < 4; i++) {
       const cur = parseMap((await repo.sceneCatalog!.get(cid, g.sceneId))?.published_metadata); if (!cur?.hex) return err(409, 'The group hideout is gone.');
       const m = mergeHome(cur, base, next, g.plots.indexOf(user.id), new Set(g.plots.flatMap((x, n) => (x ? [n] : [])))); if (!m) return err(409, 'The hideout grew meanwhile. Close the editor and open it again.');
-      if (await publish(repo, cid, g.sceneId, withObelisk(m.map))) return { status: 200, body: { ok: true, message: `Group hideout saved.${m.refused ? ` ${m.refused} hex${m.refused === 1 ? '' : 'es'} on other people’s plots stayed as they are.` : ''}` } };
+      if (await publish(repo, cid, g.sceneId, furnishedGroup(m.map, g.plots))) return { status: 200, body: { ok: true, message: `Group hideout saved.${m.refused ? ` ${m.refused} hex${m.refused === 1 ? '' : 'es'} on other people’s plots stayed as they are.` : ''}` } };
     }
     return err(409, 'Somebody else saved at the same moment. Try again.');
   }

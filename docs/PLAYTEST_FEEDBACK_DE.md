@@ -2,6 +2,23 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 3.9 (Stand in 4.0)
+
+| Beobachtung | Stand |
+|---|---|
+| Prone steht aufrecht, Gegner stehen nicht auf | behoben |
+| Trank nehmen von Targets überdeckt | behoben |
+| Spieler sieht im Obelisk nur Nebel | Umgebung in Sichtweite erkennbar |
+| Zucken bei Edit in den Items | behoben |
+| Masterwork, Arcane Dust, Iron ohne Sinn | Schmuck-Modifier weg, Rest ist Verkaufsware mit Wert |
+| Geworfene Items nach dem Run weg | kommen zurück |
+| Zweihändig unklar, Speer nach dem Wurf noch nutzbar | behoben, auch für Gegner |
+| Kampfsteuerung mau | neue Leiste mit Kugeln, andockbar |
+| Safe Point ohne Wächter | jeder Wächter zählt einzeln |
+| Gruppen-Runs, Bereitschaft, Spirale, Bleiben nach dem Sieg | erledigt |
+| Kiste, Fallschaden, Funde und Tod im Hideout | erledigt |
+| Rest blockiert, Tod unbemerkt | GM darf immer, Meldung und Raise |
+
 ## Rückmeldung zu 3.8 (Stand in 3.9)
 
 | Beobachtung | Stand |

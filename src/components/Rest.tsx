@@ -2,7 +2,7 @@
  * APEX 3.9 – resting together. A player proposes a rest, everybody says “ready” (2 of 4 …), the GM grants it. The GM's
  * dialog shows who needs what and gives hit points and spell slots back one by one.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type RestStatus } from '../online/api';
 import { REST_LABEL, type RestKind } from '../game/rest';
@@ -61,13 +61,24 @@ export function RestPanel({ game }: { game: GameApi }) {
         <header><h2>Rest &amp; recovery</h2><button type="button" aria-label="Close" onClick={() => setOpen(false)}>✕</button></header>
         <p>Players propose a rest and everybody says “ready”. You can also grant one straight away. Only you give hit points and slots back by hand.</p>
         <div className="party-level-top">{(['short', 'long'] as const).map((k) => <button key={k} type="button" className={`btn ${v?.kind === k ? 'btn-gold' : 'btn-ghost'} px-4 py-2`} disabled={busy} onClick={() => void go({ action: 'grant', kind: k })} data-testid={`grant-${k}`}>{ICON[k]} Grant {REST_LABEL[k]}{v?.kind === k ? ` (${readyOf(v)} of ${v.need.length} ready)` : ''}</button>)}<small>Short: Hit Dice and short-rest features. Long: hit points, slots and uses full, half of the Hit Dice.</small></div>
+        {s?.fight && <p className="rest-fight">⚔ A fight is still running. A rest ends it – or end it here: <button type="button" className="btn btn-ghost px-3 py-1" disabled={busy} onClick={() => void go({ action: 'endFight' })} data-testid="end-fight">End the fight</button></p>}
         <ul>{(s?.heroes ?? []).map((h) => <li key={h.tokenId}>
           <b>{h.name}{v ? <em title={h.tokenId in v.votes ? 'ready to rest' : 'not ready yet'}> {h.tokenId in v.votes ? '✓' : '…'}</em> : null}</b>
-          <span>{h.hp ? `${h.hp.current}/${h.hp.max} HP` : 'no sheet yet'} · {h.hitDice.left}/{h.hitDice.total} d{h.hitDice.die}</span>
+          <span>{h.fallen === 'dead' ? '☠ dead · ' : h.fallen ? '💔 down · ' : ''}{h.hp ? `${h.hp.current}/${h.hp.max} HP` : 'no sheet yet'} · {h.hitDice.left}/{h.hitDice.total} d{h.hitDice.die}</span>
+          {(h.fallen || h.hp?.current === 0) && <button type="button" className="btn btn-gold px-3 py-0.5" disabled={busy} onClick={() => void go({ action: 'raise', tokenId: h.tokenId })} data-testid="raise-hero">✨ {h.fallen === 'dead' ? 'Raise from the dead' : 'Wake up'}</button>}
           {h.hp && [1, 5, 10].map((n) => <button key={n} type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy || h.hp!.current >= h.hp!.max} onClick={() => void go({ action: 'heal', tokenId: h.tokenId, amount: n })} data-testid={`give-hp-${n}`}>+{n} HP</button>)}
           {h.slots.length > 0 && <span className="rest-slots">{h.slots.map((x) => <button key={x.level} type="button" className="btn btn-ghost px-1.5 py-0.5" disabled={busy || x.current >= x.max} title={`Give one level ${x.level} slot back`} onClick={() => void go({ action: 'slot', tokenId: h.tokenId, level: x.level, amount: 1 })} data-testid={`give-slot-${x.level}`}>L{x.level} {x.current}/{x.max} +</button>)}</span>}
         </li>)}</ul>
         {said && <p role="status" className="text-gold-200">{said}</p>}
       </div></div>, document.body)}
   </>;
+}
+
+/** GM: a hero lies dead or dying on a map nobody may be looking at – said at once, with the way to help. */
+export function FallenAlert({ game }: { game: GameApi }) {
+  const { busy, said, act } = useRest(game), s = game.gmState, [gone, setGone] = useState<string[]>([]), told = useRef<Set<string>>(new Set());
+  const list = Object.entries(s?.sceneDying ?? {}).flatMap(([sceneId, l]) => Object.entries(l).filter(([, x]) => x.dead || s?.sceneEncounters?.[sceneId]?.status !== 'active').map(([id, x]) => ({ key: `${sceneId}:${id}:${x.dead ? 'x' : 'd'}`, id, dead: !!x.dead, home: Object.values(s?.downtime?.hideouts ?? {}).find((h) => h.sceneId === sceneId)?.name ?? (s?.downtime?.group?.sceneId === sceneId ? 'the group hideout' : '') })));
+  useEffect(() => { for (const x of list) if (!told.current.has(x.key)) { told.current.add(x.key); try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('APEX', { body: `${s?.tokens[x.id]?.name ?? 'A hero'} ${x.dead ? 'is dead' : 'is dying'}.`, tag: `apex-${x.key}` }); } catch { /* optional */ } } }, [JSON.stringify(list.map((x) => x.key))]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = list.filter((x) => !gone.includes(x.key)); if (!open.length) return null;
+  return createPortal(<div className="fallen-alert" role="alert" data-testid="fallen-alert">{open.map((x) => <p key={x.key}><span>{x.dead ? '☠' : '💔'} <b>{s?.tokens[x.id]?.name ?? 'A hero'}</b> {x.dead ? 'is dead' : 'is dying'}{x.home ? ` (${x.home})` : ''}.</span><button type="button" className="btn btn-gold px-3 py-0.5" disabled={busy} onClick={() => void act({ action: 'raise', tokenId: x.id })} data-testid="alert-raise">✨ {x.dead ? 'Raise' : 'Wake up'}</button><button type="button" aria-label="Dismiss" onClick={() => setGone([...gone, x.key])}>✕</button></p>)}{said && <small>{said}</small>}</div>, document.body);
 }

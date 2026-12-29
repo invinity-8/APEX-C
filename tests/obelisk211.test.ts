@@ -6,7 +6,7 @@ import { enemiesOf } from '../src/game/sceneCombat';
 import { emptySheet } from '../src/game/sheet';
 import { createDemoState } from '../src/data/demo';
 import {
-  afterClear, dangerFor, emptyRecord, fightOutcome, obeliskProposal, OBELISK_MAX, tierLevel, tierPlan, afterDeath, climbOf, keysFound, rankTime, recordOf,
+  afterClear, dangerFor, emptyRecord, fightOutcome, obeliskProposal, OBELISK_MAX, tierLevel, tierPlan, afterDeath, climbOf, keysFound, rankTime, recordOf, climbSteps,
   type ObeliskState,
 } from '../src/game/obelisk';
 import { QUEST_BASE } from '../src/game/items/lootDraft';
@@ -43,8 +43,8 @@ describe('APEX 2.11 – Obelisk tiers', () => {
   });
   it('a clear opens the next tier (up to 150)', () => {
     expect(afterClear(emptyRecord(), 1)).toMatchObject({ unlocked: 2, best: 1, clears: 1 });
-    expect(afterClear({ ...emptyRecord(), unlocked: 9, best: 8 }, 3)).toMatchObject({ unlocked: 9, best: 8 });
-    expect(afterClear({ ...emptyRecord(), unlocked: 150 }, 149).unlocked).toBe(150);
+    expect(afterClear({ ...emptyRecord(), slain: [4, 8], unlocked: 9, best: 8 }, 3)).toMatchObject({ unlocked: 9, best: 8 });
+    expect(afterClear({ ...emptyRecord(), slain: [], unlocked: 150 }, 149).unlocked).toBe(150);
   });
   it('the danger shown depends on the character level, not a printed level', () => {
     expect(dangerFor(1, 5)).toBe('trivial');
@@ -68,7 +68,14 @@ describe('APEX 2.11 – Obelisk tiers', () => {
     r = afterClear(afterClear(r, 5), 6); expect(r.unlocked).toBe(7); expect(afterDeath(r)).toMatchObject({ unlocked: 5, best: 6 });
     // clearing tier 4 again does not shut an open gate
     expect(afterClear(r, 4).gate).toBeUndefined();
-    expect(climbOf({ ...emptyRecord(), best: 9, unlocked: 11 })).toMatchObject({ floor: 9, unlocked: 11 });
+    // APEX 4.0 – a high tier is no slain guardian: whoever skipped them owes them, one after the other, without the tiers between
+    let old = climbOf({ ...emptyRecord(), best: 12, unlocked: 10, floor: 9, bosses: 2 }); expect(old).toMatchObject({ floor: 1, unlocked: 4, gate: 4, bosses: 0 });
+    old = afterClear(old, 4, true); expect(old).toMatchObject({ floor: 5, unlocked: 8, gate: 8 }); expect(afterDeath(old)).toMatchObject({ floor: 5, unlocked: 8, gate: 8 });
+    old = afterClear(afterClear(old, 8, true), 12, true); expect(old).toMatchObject({ floor: 13, unlocked: 13, bosses: 3 }); expect(old.gate).toBeUndefined();
+    expect(climbOf({ ...emptyRecord(), best: 9, unlocked: 11 }, [4, 8])).toMatchObject({ floor: 9, unlocked: 11 });
+    const steps = climbSteps({ ...emptyRecord(), best: 5, unlocked: 6, slain: [4] }); expect(steps.map((x) => `${x.boss ? 'B' : ''}${x.tier}${x.done ? '✓' : ''}`)).toEqual(['1✓', '2✓', '3✓', '4✓', 'B4✓', '5✓', '6']);
+    // a guest far above the own climb opens nothing
+    expect(afterClear({ ...emptyRecord(), slain: [] }, 7)).toMatchObject({ unlocked: 1, best: 0, clears: 1 });
   });
   it('the leaderboard keeps the best time of everybody and names the place', () => {
     const ob = { records: {} } as unknown as ObeliskState, e = (tokenId: string, ms: number) => ({ tokenId, name: tokenId, tier: 3, ms, at: '' });
@@ -88,6 +95,7 @@ describe('APEX 2.11 – a trial through the API', () => {
   const ob = (who: string, body: Record<string, unknown>) => request(who, 'obelisk', body);
   let hero: string;
   const sheetHp = async () => ((await repo.loadSheet(cid, hero))!.data as { hitPoints: { current: number; max: number } }).hitPoints;
+  const begin = async () => { await ob('hannah', { action: 'ready' }); for (const r of Object.values(st().obelisk!.runs!)) r.goAt = 0; await ob('hannah', { action: 'tick' }); };
   const setHp = async (current: number) => { const row = (await repo.loadSheet(cid, hero))!; await repo.saveSheet(cid, hero, { ...(row.data as object), hitPoints: { ...(row.data as { hitPoints: object }).hitPoints, current } }, row.version, 'test'); };
 
   beforeEach(async () => {
@@ -116,6 +124,10 @@ describe('APEX 2.11 – a trial through the API', () => {
     const started = await ob('hannah', { action: 'start', tokenId: hero, tier: 1 });
     expect(started.status, JSON.stringify(started.body)).toBe(200);
     const run = (started.body as { run: { sceneId: string } }).run;
+    // APEX 4.0 – “Are you ready?”, the count, then everybody sneaks in: nobody has initiative before somebody notices or strikes
+    expect((started.body as { run: { phase: string } }).run.phase).toBe('ready'); await begin(); expect(st().obelisk!.runs![user('hannah').userId].phase).toBeUndefined();
+    expect(st().sceneEffects?.[run.sceneId]?.[`pc-${hero}`]?.some((e) => e.key === 'hidden') || !!st().sceneEncounters?.[run.sceneId]).toBe(true);
+    if (!st().sceneEncounters?.[run.sceneId]) await request('gm', 'scene-turn', { sceneId: run.sceneId, action: 'startInitiative' });
     // a real scene: the player is there, enemies stand, initiative runs, the AI is on
     expect((await repo.sceneRuntime.assignment(cid, user('hannah').userId))?.scene_id).toBe(run.sceneId);
     expect(enemiesOf(st(), run.sceneId).length).toBeGreaterThan(0);
@@ -156,13 +168,14 @@ describe('APEX 2.11 – a trial through the API', () => {
     // the second try: every foe falls → victory, loot, tier 2 opens, the level stays
     const again = await ob('hannah', { action: 'start', tokenId: hero, tier: 1 });
     expect(again.status, JSON.stringify(again.body)).toBe(200);
-    const s2 = (again.body as { run: { sceneId: string } }).run.sceneId;
+    await begin(); const s2 = (again.body as { run: { sceneId: string } }).run.sceneId;
     for (const e of enemiesOf(st(), s2)) { e.hp = 0; e.defeated = true; }
     const won = await ob('hannah', { action: 'tick' });
     expect(won.body).toMatchObject({ outcome: 'victory', tier: 1, place: 1, of: 1, best: true, items: expect.any(Array) });
     expect(st().tokens[hero].inventory.some((i) => i.source?.label === 'Obelisk tier 1') || ((won.body as { loot?: string[] }).loot ?? []).length > 0).toBe(true);
     const status1 = (await request('hannah', 'obelisk')).body as { characters: Array<{ level: number; record: { unlocked: number; best: number; deaths: number; last?: { outcome: string }; losses?: unknown } }>; run: unknown };
-    expect(status1.run).toBeNull();
+    // the foes are beaten: one may stay as long as one likes, and leave from anywhere
+    expect(status1.run).toMatchObject({ won: true }); expect((await ob('hannah', { action: 'withdraw' })).body).toMatchObject({ left: true, run: null }); expect(((await request('hannah', 'obelisk')).body as { run: unknown }).run).toBeNull(); expect((await repo.sceneCatalog.get(cid, s2))?.archived).toBe(true); expect(await sheetHp()).toMatchObject({ current: 17 });
     expect(status1.characters[0]).toMatchObject({ level: 3, record: { unlocked: 2, best: 1, deaths: 1, last: { outcome: 'victory' } } });
     expect(status1.characters[0].record.losses).toBeUndefined(); // the GM's restore list stays with the GM
   });

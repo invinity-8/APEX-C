@@ -45,12 +45,12 @@ export function shoot(state: GameState, sceneId: string, tokenId: string, kind: 
 export const recoverable = (state: Pick<GameState, 'sceneAmmo'>, sceneId: string, tokenId: string) => (state.sceneAmmo?.[sceneId]?.[tokenId] ?? []).reduce((s, x) => s + Math.floor(x.shot / 2), 0);
 
 /** Searches the battlefield: half of the shot pieces go back into the pack, the rest is lost. Mutates `state`. */
-export function recoverAmmo(state: GameState, sceneId: string, tokenId: string, newId: () => string): string[] {
+export function recoverAmmo(state: GameState, sceneId: string, tokenId: string, newId: () => string, /** every piece (a trial costs none) */ all = false): string[] {
   const t = state.tokens[tokenId], spent = state.sceneAmmo?.[sceneId]?.[tokenId];
   if (!t || !spent) return [];
   const out: string[] = [];
   for (const { item, shot } of spent) {
-    const n = Math.floor(shot / 2);
+    const n = all ? shot : Math.floor(shot / 2);
     if (!n) continue;
     const pile = t.inventory.find((i) => i.name === item.name && !i.equip);
     if (pile) pile.quantity += n; else t.inventory = [...t.inventory, { ...structuredClone(item), id: newId(), quantity: n } as Item];

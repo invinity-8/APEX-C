@@ -20,6 +20,7 @@
  */
 import { rulesRequest } from './rules.js';
 import { forgetThings } from './sceneThings.js';
+import { runOf } from '../game/obelisk.js';
 import { witness } from '../game/chronicle.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { hpBonusOf } from '../game/gearSheet.js';
@@ -89,7 +90,7 @@ import { assetRequest } from './sceneAssets.js';
 import { motionRequest } from './sceneMotion.js';
 import { travelRequest } from './sceneTravel.js';
 import { sanctuaryRequest } from './sanctuary.js';
-import { obeliskRequest, update } from './obelisk.js';
+import { obeliskRequest, update, trialView } from './obelisk.js';
 import { normaliseTheme } from '../ui/theme.js';
 import { downtimeRequest } from './downtime.js';
 import { journalImageRequest } from './journalImages.js';
@@ -654,6 +655,7 @@ async function campaignPayload(user: AuthUser, repo: Repo, as?: string, stored?:
     view.tokens = view.tokens.filter(t => user.tokenIds.includes(t.id)).map(t => ({ ...t, pos: { q: 0, r: 0 } }));
     view.teams = [];
   }
+  const trial = trialView(s.state, user.id); if (trial) view.trial = trial; // APEX 4.0 – invitations and readiness at the Obelisk
   return { ...base, activeCharacter: active, scene, view: toWire(view) };
 }
 
@@ -1030,7 +1032,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
   const cid = user.campaignId;
   const extraHp = (sh: CharacterSheet) => hpBonusOf(sh, state!.tokens[tokenId], itemRulesOf(state!));
   // APEX 3.4 – inside the Obelisk nobody heals or refills by hand: only potions, spells and rests of the trial count
-  const trial = user.role !== 'gm' && !!state!.obelisk?.runs?.[user.id]?.tokenIds.includes(tokenId);
+  const trial = user.role !== 'gm' && !!state!.obelisk && !!runOf(state!, user.id)?.tokenIds.includes(tokenId);
   const gain = body.action === 'heal' || body.action === 'tempHp' || (body.action === 'adjust' && Number(body.delta) > 0) || String(body.action).startsWith('import') || (body.action === 'save' && body.reason !== undefined && body.reason !== 'edit');
   // APEX 3.9 – hit points and spell slots come back by rests, magic, potions – or the GM's hand, never by the player's own
   if (user.role !== 'gm' && (body.action === 'heal' || (body.action === 'adjust' && Number(body.delta) > 0 && body.target === 'hp'))) throw new HttpError(403, 'Only the Game Master gives hit points back by hand. Rest, drink a potion or ask a healer.', 'rejected');

@@ -4,15 +4,17 @@
  * server's AI), and the result dialog. GM: the Obelisk tab (records, keystones, losses to give back, trials in
  * progress) and an alert when a character falls (a toast, and a browser notification while APEX is open).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type ObeliskReply, type ObeliskStatus } from '../online/api';
-import { DANGER_LABEL, GATE_EVERY, OBELISK_MAX, clockText, climbOf, dangerFor, emptyRecord, tierPlan, type Danger, type ObeliskAlert, type ObeliskTime } from '../game/obelisk';
+import { DANGER_LABEL, OBELISK_MAX, clockText, climbOf, climbSteps, dangerFor, emptyRecord, nextGate, slainOn, tierPlan, type Danger, type ObeliskAlert, type ObeliskTime } from '../game/obelisk';
 import type { GameState } from '../game/types';
 import { play } from '../audio/sound';
 import { guardianOf } from '../game/obeliskBosses';
 import type { DeathRecap } from '../game/deathRecap';
 import { ItemReveal } from './ItemReveal';
+import { playVortex } from './Vortex';
+import type { GameApi } from '../state/gameApi';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const DANGER_TONE: Record<Danger, string> = {
@@ -49,9 +51,15 @@ export function useObelisk(enabled: boolean, trigger: unknown) {
 export type ObeliskHook = ReturnType<typeof useObelisk>;
 
 // ---------------------------------------------------------------- players
+type Trial = NonNullable<GameApi['view']['trial']>;
+/** Has the other side arrived? The map of the scene stands on the screen (the spiral opens then). */
+const mapThere = () => !!document.querySelector('[data-testid="hex-scene-3d"] canvas, .hex-scene-frame svg');
 
-/** The player's Obelisk window: the climb from the last safe point to the next guardian. */
-export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: () => void }) {
+/** … and “Are you ready?” is waiting. */
+const arrived = (since: number) => Date.now() - since > 2200 && mapThere() && !!document.querySelector('[data-testid="ready-check"], [data-testid="obelisk-banner"]');
+
+/** The player's Obelisk window: everything climbed so far, the next step, alone or with friends. */
+export function ObeliskPanel({ ob, onEntered, trial }: { ob: ObeliskHook; onEntered: () => void; trial?: Trial }) {
   const { status, error, load } = ob;
   const chars = status?.characters ?? [];
   const [pick, setPick] = useState<string | null>(null);
@@ -59,24 +67,25 @@ export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: ()
   const [choice, setChoice] = useState<{ tier: number; boss: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [asking, setAsking] = useState<string[] | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const r = me ? climbOf({ ...emptyRecord(), ...me.record }) : null, last = me?.record.last;
   const step = r ? `${me!.tokenId}:${r.unlocked}:${r.gate ?? ''}` : '';
   useEffect(() => { if (r) setChoice(r.gate ? { tier: r.gate, boss: true } : { tier: r.unlocked, boss: false }); }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the list opens where the climb stands
+  useEffect(() => { const box = list.current, on = box?.querySelector<HTMLElement>('[aria-selected="true"]'); if (box && on) box.scrollTop = on.offsetTop - box.clientHeight / 2 + on.clientHeight / 2; }, [step, !!status]);
   if (!status) return <div className="p-6 text-sm text-marble-500">{error || 'The Obelisk stirs…'}</div>;
   if (!me || !r) return <div className="p-6 text-sm text-marble-500">No character of yours can enter the Obelisk yet.</div>;
-  const enter = async () => {
-    if (!choice) return;
-    setBusy(true); setNote('');
-    try { const a = await api.obeliskAction({ action: 'start', tokenId: me.tokenId, tier: choice.tier, ...(choice.boss ? { boss: true } : {}) }); if (a.message) setNote(a.message); if (a.run) { play('door'); onEntered(); } await load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
+  const call = async (input: Record<string, unknown>, then?: () => void) => { setBusy(true); setNote(''); try { const a = await api.obeliskAction(input); if (a.message && !a.run) setNote(a.message); then?.(); if (a.run) onEntered(); await load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
+  const what = choice ? { tokenId: me.tokenId, tier: choice.tier, ...(choice.boss ? { boss: true } : {}) } : null;
+  const enter = (party: boolean) => {
+    if (!what) return; const at = Date.now(); let failed = false; play('page'); playVortex(() => failed || arrived(at)); setBusy(true); setNote('');
+    void api.obeliskAction({ action: 'start', ...what, ...(party ? { party: true } : {}) }).then(async (a) => { if (a.run) onEntered(); await load(); }).catch((e) => { failed = true; setNote(msg(e)); }).finally(() => setBusy(false));
   };
-  const run = status.run, closed = !status.anytime && !status.downtime, floor = r.floor ?? 1;
+  const run = status.run, closed = !status.anytime && !status.downtime, floor = r.floor ?? 1, mine = (trial?.invites ?? status.invites ?? []).find((i) => i.userId === status.userId);
   const price = choice && (choice.boss || status.keystonesRequired) ? 1 : 0, plan = choice ? tierPlan(choice.tier) : null, guard = choice?.boss ? guardianOf(choice.tier) : null;
   const danger: Danger | null = choice ? (choice.boss ? 'deadly' : dangerFor(choice.tier, me.level)) : null;
-  // the steps of this stretch: the tiers since the safe point, the guardian, and the next one behind him
-  const from = Math.max(1, Math.floor((r.unlocked - 1) / GATE_EVERY) * GATE_EVERY + 1), steps = Array.from({ length: GATE_EVERY }, (_, i) => from + i), gateTier = from + GATE_EVERY - 1, gateDone = floor > gateTier;
-  const node = (key: string, on: boolean, open: boolean, done: boolean, label: ReactNode, title: string, click: () => void, boss = false) => (
-    <button key={key} type="button" role="option" aria-selected={on} disabled={!open} title={title} onClick={click} className={`climb-step ${boss ? 'climb-boss' : ''} ${on ? 'climb-on' : ''} ${done ? 'climb-done' : ''}`} data-testid={boss ? 'obelisk-gate' : undefined}>{label}</button>
-  );
+  const steps = climbSteps(r), gate = nextGate(floor), yes = mine?.guests.filter((g) => g.answer === 'yes').length ?? 0;
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="obelisk-panel">
       <header className="obelisk-hero relative overflow-hidden rounded-2xl border border-gold-700/40 p-5">
@@ -84,7 +93,7 @@ export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: ()
           <ObeliskGlyph className="h-20 w-12 shrink-0" />
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-3xl font-bold tracking-wide text-marble-50">The Obelisk</h1>
-            <p className="mt-1 max-w-xl text-sm text-marble-300">Climb alone. After every fourth tier a guardian bars the way; slay him and you never fall below him again. Death costs you no item – only the way back up.</p>
+            <p className="mt-1 max-w-xl text-sm text-marble-300">Alone, or with up to three friends from the group hideout. After every fourth tier stands a guardian; the safe point counts only the guardians you have slain yourself. Death costs you no item – only the way back up.</p>
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             <Stat label="Highest" value={r.best || '–'} />
@@ -99,32 +108,48 @@ export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: ()
       {run ? (
         <section className="panel p-4">
           <p className="panel-title">Trial in progress</p>
-          <p className="mt-1 text-sm text-marble-200">{run.name}. The extraction obelisk on the map is the only way out.</p>
-          <button className="btn btn-gold mt-3 px-4 py-2 text-sm" onClick={onEntered}>To the fight</button>
+          <p className="mt-1 text-sm text-marble-200">{run.name}. {run.won ? 'The foes are beaten – look round, and leave when you like.' : 'The extraction obelisk on the map is the only way out.'}</p>
+          <button className="btn btn-gold mt-3 px-4 py-2 text-sm" onClick={onEntered}>To the map</button>
         </section>
       ) : (
         <section className="panel space-y-4 p-4">
-          <div className="climb" role="listbox" aria-label="Obelisk tiers">
-            {steps.map((t) => node(`t${t}`, !choice?.boss && choice?.tier === t, t <= r.unlocked, t < r.unlocked || r.gate === t || gateDone, t, t <= r.unlocked ? `Tier ${t} – ${DANGER_LABEL[dangerFor(t, me.level)]}` : `Clear tier ${t - 1} first`, () => setChoice({ tier: t, boss: false })))}
-            {node('gate', !!choice?.boss, r.gate === gateTier, gateDone, <><span className="text-xl">☠</span><span className="text-[10px]">{guardianOf(gateTier).name}</span></>, r.gate === gateTier ? `${guardianOf(gateTier).name}, ${guardianOf(gateTier).title}` : gateDone ? 'Slain – your safe point' : `Waits after tier ${gateTier}`, () => setChoice({ tier: gateTier, boss: true }), true)}
-            {node('next', false, false, false, `🔒 ${gateTier + 1}`, `Behind ${guardianOf(gateTier).name}`, () => undefined)}
+          <div className="climb-list" role="listbox" aria-label="Obelisk tiers" ref={list} data-testid="climb-list">
+            {steps.map((x) => {
+              const g = x.boss ? guardianOf(x.tier) : null, on = !!choice && choice.tier === x.tier && choice.boss === x.boss;
+              return <button key={`${x.boss ? 'g' : 't'}${x.tier}`} type="button" role="option" aria-selected={on} disabled={!x.open} onClick={() => setChoice({ tier: x.tier, boss: x.boss })} className={`climb-row${x.boss ? ' is-boss' : ''}${x.done ? ' is-done' : ''}${x.open ? ' is-open' : ''}`} data-testid={x.boss ? 'obelisk-gate' : undefined}>
+                <i aria-hidden>{x.boss ? '☠' : x.tier}</i>
+                <span><b>{g ? g.name : `Tier ${x.tier}`}</b><small>{g ? (x.done ? 'Guardian slain' : x.open ? `${g.title} – waits for you` : 'Guardian – not fought yet') : x.open ? DANGER_LABEL[dangerFor(x.tier, me.level)] : `Cleared before · climb back to it`}</small></span>
+                {x.done && <em aria-label="done">✔</em>}</button>;
+            })}
           </div>
-          {floor > 1 && <label className="flex items-center gap-2 text-xs text-marble-400">An earlier tier again <input type="number" min={1} max={r.unlocked} value={choice?.tier ?? r.unlocked} onChange={(e) => setChoice({ tier: Math.max(1, Math.min(r.unlocked, Math.round(Number(e.target.value) || 1))), boss: false })} className="w-20 rounded border border-ink-600 bg-ink-800 px-2 py-0.5 text-marble-50" /></label>}
+          <p className="text-xs text-marble-400">{r.gate ? `${guardianOf(r.gate).name} bars the way after tier ${r.gate}.` : `The next guardian waits after tier ${gate}.`}</p>
           {choice && plan && danger && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-600 bg-ink-900/70 p-3">
-              <div className="min-w-0 flex-1">
+            <div className="space-y-3 rounded-lg border border-ink-600 bg-ink-900/70 p-3">
+              <div>
                 <p className="font-display text-lg text-marble-50">{guard ? `${guard.name}, ${guard.title}` : `Tier ${choice.tier}`}</p>
                 <p className={`text-sm ${DANGER_TONE[danger]}`}>{guard ? guard.hint : `${DANGER_LABEL[danger]} for ${me.name}`}</p>
                 {price > 0 && <p className="text-xs text-marble-400">Costs 1 key · you hold {r.keystones}</p>}
               </div>
-              <button className="btn btn-gold px-5 py-2 text-sm" disabled={busy || closed || r.keystones < price} data-testid="obelisk-enter" onClick={() => void enter()}>{busy ? 'The Obelisk wakes…' : guard ? 'Open the gate' : 'Enter the Obelisk'}</button>
+              {mine ? <div className="space-y-2" data-testid="party-waiting">
+                <p className="text-sm text-gold-200">Going together – {mine.boss ? guardianOf(mine.tier).name : `tier ${mine.tier}`}</p>
+                <ul className="flex flex-wrap gap-2 text-sm">{mine.guests.map((g) => <li key={g.userId} className={`chip ${g.answer === 'yes' ? 'text-emerald-300' : g.answer === 'no' ? 'text-blood-300' : ''}`}>{g.answer === 'yes' ? '✔' : g.answer === 'no' ? '✕' : '…'} {g.name}</li>)}</ul>
+                <div className="flex gap-2"><button className="btn btn-gold flex-1 px-5 py-2" disabled={busy || !yes} onClick={() => enter(true)} data-testid="party-enter">{yes ? `Enter together (${yes + 1})` : 'Waiting for an answer …'}</button><button className="btn btn-ghost" disabled={busy} onClick={() => void call({ action: 'uninvite' })}>Cancel</button></div>
+              </div> : asking ? <div className="space-y-2" data-testid="party-choose">
+                <p className="text-sm text-marble-300">Who comes along? (up to 3)</p>
+                {(status.friends ?? []).map((f) => <label key={f.userId} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={asking.includes(f.userId)} disabled={!asking.includes(f.userId) && asking.length >= 3} onChange={() => setAsking(asking.includes(f.userId) ? asking.filter((x) => x !== f.userId) : [...asking, f.userId])} /> {f.name}</label>)}
+                {!status.friends?.length && <p className="text-sm text-marble-400">Nobody else is here right now.</p>}
+                <div className="flex gap-2"><button className="btn btn-gold flex-1 px-5 py-2" disabled={busy || !asking.length} onClick={() => void call({ action: 'invite', ...what, userIds: asking }, () => setAsking(null))} data-testid="party-invite">Send the invitation</button><button className="btn btn-ghost" onClick={() => setAsking(null)}>Back</button></div>
+              </div> : <div className="flex flex-wrap gap-2">
+                <button className="btn btn-gold flex-1 px-5 py-2 text-sm" disabled={busy || closed || r.keystones < price} data-testid="obelisk-enter" onClick={() => enter(false)}>{busy ? 'The Obelisk wakes…' : guard ? 'Open the gate alone' : status.together ? 'Enter alone' : 'Enter the Obelisk'}</button>
+                {status.together && <button className="btn btn-ghost flex-1 px-5 py-2 text-sm" disabled={busy || closed || r.keystones < price} onClick={() => { setAsking([]); void load(); }} data-testid="obelisk-together">👥 Invite friends</button>}
+              </div>}
             </div>
           )}
         </section>
       )}
       {closed && <p role="note" className="rounded-lg border border-arcane-500/40 bg-ink-900/70 px-3 py-2 text-sm text-arcane-300">The Obelisk sleeps while the adventure runs. It opens during downtime.</p>}
       {last?.outcome === 'defeat' && last.recap && <section className="panel p-4"><p className="panel-title text-blood-400">What killed you last time</p><Recap recap={last.recap} /></section>}
-      <p className="text-xs text-marble-500">Hit points, spell slots and timed effects are put back to their campaign values afterwards. Inside, nobody can be healed by hand – only by potions, spells and rest you bring along.</p>
+      <p className="text-xs text-marble-500">Hit points, spell slots, thrown weapons, ammunition and potions used inside come back afterwards. Inside, only potions, spells and features heal.</p>
     </div>
   );
 }
@@ -167,55 +192,89 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 }
 
 /**
- * Keeps a trial going while the player is in one: asks the server for one beat after the other (faster while the
- * enemies act, slower while it is the player's turn) and shows the outcome.
+ * Keeps a trial going while the player is in one: the spiral on the way in, “Are you ready?”, the count of three, one server
+ * beat after the other (one client moves the enemies), the outcome – and after a victory as much time as one likes.
  */
-export function ObeliskRunner({ ob, refresh, onResult }: { ob: ObeliskHook; refresh: () => void; /** a result is (no longer) on the screen */ onResult?: (open: boolean) => void }) {
+export function ObeliskRunner({ ob, refresh, onResult, trial, sceneId, toMap }: { ob: ObeliskHook; refresh: () => void; /** a result is (no longer) on the screen */ onResult?: (open: boolean) => void; trial?: Trial; /** where the player stands now */ sceneId?: string | null; toMap: () => void }) {
   const run = ob.status?.run ?? null;
   const [result, setResult] = useState<ObeliskReply | null>(null);
   const [tickNo, setTickNo] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const [spoils, setSpoils] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  const runId = run?.id;
-  useEffect(() => { if (!runId) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [runId]);
-  useEffect(() => { onResult?.(!!result); }, [!!result]); // eslint-disable-line react-hooks/exhaustive-deps
-  const close = useCallback(() => { setResult(null); setSpoils(false); refresh(); }, [refresh]);
+  const [spoils, setSpoils] = useState(false), [choose, setChoose] = useState(false);
+  const [now, setNow] = useState(() => Date.now()), [zero, setZero] = useState(0);
+  const runId = run?.id, shown = useRef<string | null>(null), beat = useRef({ text: '', at: 0 }), here = useRef(sceneId); here.current = sceneId;
+  useEffect(() => { if (!runId) return; const t = window.setInterval(() => setNow(Date.now()), 250); return () => window.clearInterval(t); }, [runId]);
+  useEffect(() => { onResult?.(!!result || choose); }, [!!result, choose]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The outcome of a run, once (also when a friend's client was the one that saw it). */
+  const tell = useCallback(async (id: string, r?: ObeliskReply) => {
+    if (shown.current === id) return; let x = r?.outcome ? r : null;
+    if (!x) { const l = (await api.obelisk()).characters.map((c) => c.record.last).find((y) => y?.run === id); x = l ? { ...l, run: undefined, party: undefined } as ObeliskReply : null; }
+    if (!x?.outcome || shown.current === id) return; shown.current = id; setResult(x); play(x.outcome === 'victory' ? 'coins' : x.outcome === 'defeat' ? 'necrotic' : 'door');
+  }, []);
+  // the way in: the spiral closes, the map of the trial loads, it opens again
+  const phase = trial?.run?.phase ?? run?.phase ?? null, inId = trial?.run?.id ?? runId;
+  const entered = useRef<string | null>(null);
+  useEffect(() => { if (!inId || entered.current === inId || !phase) return; entered.current = inId; const from = Date.now(); toMap(); playVortex(() => arrived(from)); }, [inId, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (trial?.run && trial.run.id !== runId) void ob.load(); }, [trial?.run?.id, runId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wasRun = useRef<string | null>(null);
+  useEffect(() => { if (runId) wasRun.current = runId; else if (wasRun.current && ob.status) { const id = wasRun.current; wasRun.current = null; void tell(id).catch(() => undefined); } }, [runId, ob.status, tell]);
   useEffect(() => {
     if (!runId) return;
     let live = true;
     let wait = 1100;
     const timer = window.setTimeout(async () => {
       try {
-        const r = await api.obeliskAction({ action: 'tick' });
+        const quiet = beat.current.at && Date.now() - beat.current.at > 15_000, r = await api.obeliskAction({ action: 'tick', ...(quiet ? { lead: true } : {}) });
         if (!live) return;
-        if (r.outcome) { setResult(r); play(r.outcome === 'victory' ? 'coins' : r.outcome === 'defeat' ? 'necrotic' : 'door'); refresh(); await ob.load(); return; }
-        if (r.run === null) { await ob.load(); return; }
+        if (r.beat !== undefined) { if (r.beat !== beat.current.text) beat.current = { text: r.beat, at: Date.now() }; } else beat.current = { text: '', at: 0 };
+        if (r.run?.phase === 'count' && r.run.goIn !== undefined) { setZero(Date.now() + r.run.goIn); wait = Math.max(150, r.run.goIn + 60); } else if (r.run?.phase === 'ready') wait = 900;
+        if (r.run?.won && !run?.won) { refresh(); await ob.load(); }
+        if (r.outcome || r.won) await tell(runId, r);
+        if (r.outcome && !r.run) { refresh(); await ob.load(); return; }
+        if (r.run === null) { refresh(); await ob.load(); return; }
+        if (r.run && r.run.phase !== run?.phase) { if (!r.run.phase) refresh(); await ob.load(); if (r.message && !r.run.phase) setNote(r.message); }
         const acting = r.ai && !r.ai.idle && !r.ai.wait;
         if (acting) refresh();
-        wait = acting ? 650 : r.ai?.wait ? 1800 : 2400;
+        if (!r.run?.phase) wait = r.won ? 5000 : acting ? 650 : r.ai?.wait ? 1800 : 2400;
       } catch { wait = 4000; }
       if (live) window.setTimeout(() => live && setTickNo((n) => n + 1), wait);
-    }, 300);
+    }, 200);
     return () => { live = false; window.clearTimeout(timer); };
   }, [runId, tickNo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const withdraw = async () => {
-    setBusy(true); setNote('');
-    try { const r = await api.obeliskAction({ action: 'withdraw' }); if (r.outcome) setResult(r); refresh(); await ob.load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
+  useEffect(() => { if (!note) return; const t = window.setTimeout(() => setNote(''), 7000); return () => window.clearTimeout(t); }, [note]);
+  const left = Math.max(0, zero - now), count = Math.min(3, Math.ceil(left / 1000));
+  useEffect(() => { if (run?.phase === 'count' && count > 0) play('page'); }, [count, run?.phase]);
+  const leave = async () => {
+    const from = here.current; setBusy(true); setNote(''); setChoose(false); if (run?.won) { const at = Date.now(); playVortex(() => here.current !== from && Date.now() - at > 1800); }
+    try { const r = await api.obeliskAction({ action: 'withdraw' }); if (r.outcome && runId) await tell(runId, r); refresh(); await ob.load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); }
   };
+  const amReady = async () => { setBusy(true); try { const r = await api.obeliskAction({ action: 'ready' }); if (r.run?.goIn !== undefined) setZero(Date.now() + r.run.goIn); await ob.load(); setTickNo((n) => n + 1); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
+  const after = () => { const won = result?.outcome === 'victory'; setResult(null); setSpoils(false); refresh(); if (won && ob.status?.run) setChoose(true); };
+  const mineReady = !!run?.party?.find((m) => m.userId === ob.status?.userId)?.ready, asks = (trial?.invites ?? []).filter((i) => i.userId !== ob.status?.userId && !i.guests.find((g) => g.userId === ob.status?.userId)?.answer);
+  const answer = async (from: string, yes: boolean) => { setBusy(true); try { const r = await api.obeliskAction({ action: 'answer', from, yes }); if (r.message) setNote(r.message); refresh(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
   return (
     <>
-      {run && (
+      {run && !run.phase && (
         <div className="fixed top-2 left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 items-center gap-3 rounded-full border border-arcane-400/50 bg-ink-950/90 px-4 py-1.5 text-xs text-marble-100 shadow-[0_0_24px_-6px_rgba(127,214,255,.6)]" data-testid="obelisk-banner">
           <ObeliskGlyph className="h-6 w-4" />
-          <span className="font-display tracking-wide">{run.boss ?? `Obelisk · Tier ${run.tier}`}</span>
-          <span className="tabular-nums text-gold-200">{clockText(now - Date.parse(run.startedAt))}</span>
-          <button className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={busy} title="Works only next to the extraction obelisk on this map" onClick={() => void withdraw()} data-testid="obelisk-extract">Extract</button>
-          {note && <span className="text-blood-300">{note}</span>}
+          <span className="font-display tracking-wide">{run.boss ?? `Obelisk · Tier ${run.tier}`}{(run.party?.length ?? 1) > 1 ? ` · ${run.party!.length} heroes` : ''}</span>
+          {!run.won && <span className="tabular-nums text-gold-200">{clockText(now - Date.parse(run.startedAt))}</span>}
+          {!run.won && <button className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={busy} title="Works only next to the extraction obelisk on this map" onClick={() => void leave()} data-testid="obelisk-extract">Extract</button>}
+          {note && <span className="text-gold-200">{note}</span>}
         </div>
       )}
-      {result && spoils && <ItemReveal items={result.items ?? []} title="The Obelisk yields" onDone={close} />}
+      {!run && note && <div className="fixed top-2 left-1/2 z-40 -translate-x-1/2 rounded-full border border-arcane-400/50 bg-ink-950/90 px-4 py-1.5 text-xs text-gold-200" role="status">{note}</div>}
+      {run?.won && !result && !choose && <button type="button" className="leave-sign" disabled={busy} onClick={() => void leave()} data-testid="leave-obelisk"><ObeliskGlyph className="h-9 w-6" /><span>Leave Obelisk</span></button>}
+      {run?.phase === 'ready' && createPortal(<div className="ready-veil" role="dialog" aria-modal="true" aria-label="Are you ready?" data-testid="ready-check">
+        <div><ObeliskGlyph className="mx-auto h-16 w-10" /><p className="font-display text-xs uppercase tracking-[0.4em] text-arcane-300">{run.boss ?? `Tier ${run.tier}`}</p><h2>Are you ready?</h2><p>{run.name}. You enter unseen – sneak, look for them, strike first.</p>
+          {(run.party?.length ?? 1) > 1 && <ul>{run.party!.map((m) => <li key={m.userId} className={m.ready ? 'is-ready' : ''}>{m.ready ? '✔' : '…'} {m.name}</li>)}</ul>}
+          <button autoFocus className="btn btn-gold px-10 py-3 text-lg" disabled={busy || mineReady} onClick={() => void amReady()} data-testid="im-ready">{mineReady ? 'Waiting for the others …' : 'I am ready'}</button></div></div>, document.body)}
+      {run?.phase === 'count' && createPortal(<div className="ready-veil is-count" aria-live="assertive" data-testid="ready-count"><b key={count}>{count || 'Go'}</b></div>, document.body)}
+      {asks[0] && !run && createPortal(<div className="fixed inset-0 z-[88] grid place-items-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-label="Invitation to the Obelisk" data-testid="obelisk-asked"><div className="panel max-w-md space-y-3 p-6 text-center">
+        <ObeliskGlyph className="mx-auto h-14 w-9" /><h2 className="font-display text-2xl text-gold-200">{asks[0].name} calls you to the Obelisk</h2><p className="text-sm text-marble-300">{asks[0].boss ? `${guardianOf(asks[0].tier).name}, ${guardianOf(asks[0].tier).title}` : `Tier ${asks[0].tier}`}. Everybody gets loot of their own; whoever dies loses only the way back up.</p>
+        <div className="flex justify-center gap-2"><button autoFocus className="btn btn-gold px-6 py-2" disabled={busy} onClick={() => void answer(asks[0].userId, true)} data-testid="invite-yes">Come along</button><button className="btn btn-ghost px-6 py-2" disabled={busy} onClick={() => void answer(asks[0].userId, false)}>Not now</button></div></div></div>, document.body)}
+      {result && spoils && <ItemReveal items={result.items ?? []} title="The Obelisk yields" onDone={after} />}
       {result && !spoils && createPortal(
         <div className="fixed inset-0 z-[90] grid place-items-center overflow-y-auto bg-black/75 p-4" role="dialog" aria-modal="true" data-testid="obelisk-result">
           <div className={`obelisk-result panel w-full max-w-lg p-6 text-center ${result.outcome === 'defeat' ? 'border-blood-600/70' : ''}`}>
@@ -223,20 +282,23 @@ export function ObeliskRunner({ ob, refresh, onResult }: { ob: ObeliskHook; refr
             {result.outcome === 'victory' ? <>
               <p className="mt-2 font-display text-xs uppercase tracking-[0.4em] text-gold-400">Congratulations</p>
               <h2 className="font-display text-3xl tracking-wide text-gold-200">{result.boss ? `${result.boss} is slain` : `Tier ${result.tier} cleared`}</h2>
-              <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className={`mt-4 grid gap-3 ${result.place ? 'grid-cols-2' : ''}`}>
                 <Stat label={result.best ? 'Time · your best' : 'Time'} value={clockText(result.ms ?? 0)} />
-                <Stat label={`Leaderboard, of ${result.of ?? 1}`} value={`#${result.place ?? 1}`} />
+                {result.place && <Stat label={`Leaderboard, of ${result.of ?? 1}`} value={`#${result.place}`} />}
               </div>
-              <p className="mt-4 text-sm text-gold-300">{result.boss ? `Safe point: you will never fall below tier ${result.floor}.` : result.gate ? `A guardian bars the way: ${guardianOf(result.gate).name}, ${guardianOf(result.gate).title}.` : `Tier ${result.unlocked} awakens.`}</p>
+              <p className="mt-4 text-sm text-gold-300">{result.gate ? `A guardian bars the way: ${guardianOf(result.gate).name}, ${guardianOf(result.gate).title}.` : result.boss ? `Safe point: you will never fall below tier ${result.floor}.` : `Open for you: up to tier ${result.unlocked}.`}</p>
               {!!result.keys && <p className="mt-1 text-sm text-arcane-300">🗝 You found {result.keys === 1 ? 'an Obelisk key' : `${result.keys} Obelisk keys`}.</p>}
             </> : <>
               <h2 className={`mt-2 font-display text-2xl tracking-wide ${result.outcome === 'defeat' ? 'text-blood-400' : 'text-marble-100'}`}>{result.outcome === 'defeat' ? 'You have fallen' : result.outcome === 'withdrawn' ? 'You got away' : 'Called back'}</h2>
               {result.outcome === 'defeat' && result.recap ? <Recap recap={result.recap} /> : <p className="mt-2 text-sm text-marble-300">{result.message}</p>}
-              {result.outcome === 'defeat' && <p className="mt-3 text-sm text-marble-300">Your items are safe. The climb begins again at tier {result.floor}.</p>}
+              {result.outcome === 'defeat' && <p className="mt-3 text-sm text-marble-300">Your items are safe. The climb goes on at tier {result.unlocked ?? result.floor}.</p>}
             </>}
-            <button autoFocus className="btn btn-gold mt-5 px-8 py-2 text-base" onClick={() => (result.outcome === 'victory' && result.items?.length ? setSpoils(true) : close())} data-testid="obelisk-continue">Continue</button>
+            <button autoFocus className="btn btn-gold mt-5 px-8 py-2 text-base" onClick={() => (result.outcome === 'victory' && result.items?.length ? setSpoils(true) : after())} data-testid="obelisk-continue">Continue</button>
           </div>
         </div>, document.body)}
+      {choose && run?.won && createPortal(<div className="fixed inset-0 z-[89] grid place-items-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Leave or stay" data-testid="leave-or-stay"><div className="panel max-w-md space-y-4 p-6 text-center">
+        <h2 className="font-display text-2xl text-gold-200">Nothing stirs here any more</h2><p className="text-sm text-marble-300">Look round for what is hidden, or go home. The sign “Leave Obelisk” stays on the screen.</p>
+        <div className="flex justify-center gap-3"><button autoFocus className="btn btn-gold px-6 py-2" disabled={busy} onClick={() => void leave()} data-testid="leave-now">Leave dungeon</button><button className="btn btn-ghost px-6 py-2" onClick={() => setChoose(false)} data-testid="keep-exploring">Keep exploring</button></div></div></div>, document.body)}
     </>
   );
 }
@@ -288,7 +350,7 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
           <ObeliskGlyph className="h-16 w-10" />
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-2xl font-bold tracking-wide text-marble-50">The Obelisk</h1>
-            <p className="text-sm text-marble-300">Solo trials your players run between sessions. You can watch every one of them live.</p>
+            <p className="text-sm text-marble-300">Trials your players run between sessions, alone or up to four together. You can watch every one of them live.</p>
           </div>
           <BoardButton board={o?.board ?? []} />
           <label className="flex items-center gap-2 text-sm text-marble-200">
@@ -315,7 +377,7 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
         <section className="panel p-4">
           <p className="panel-title">Trials in progress</p>
           <ul className="mt-2 space-y-1 text-sm">
-            {runs.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2"><span>{state.tokens[r.tokenId]?.name ?? 'A hero'} · tier {r.tier} · {r.name}</span>{watch && <button className="btn btn-gold ml-auto px-3 py-0.5" onClick={() => watch(r.sceneId)} data-testid="obelisk-watch">👁 View</button>}<button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'end', userId: r.userId })}>Call back (no reward, no loss)</button></li>)}
+            {runs.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2"><span>{r.tokenIds.map((id) => state.tokens[id]?.name ?? 'A hero').join(', ')} · tier {r.tier} · {r.name}</span>{watch && <button className="btn btn-gold ml-auto px-3 py-0.5" onClick={() => watch(r.sceneId)} data-testid="obelisk-watch">👁 View</button>}<button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'end', userId: r.userId })}>Call back (no reward, no loss)</button></li>)}
           </ul>
         </section>
       )}
@@ -323,7 +385,7 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
         <p className="panel-title">Characters</p>
         <div className="mt-2 space-y-3">
           {players.map((t) => {
-            const r = climbOf({ ...emptyRecord(), ...(records[t.id] ?? {}) });
+            const r = climbOf({ ...emptyRecord(), ...(records[t.id] ?? {}) }, slainOn(o?.board, t.id));
             const losses = (r.losses ?? []).filter((l) => l.items.length);
             return (
               <div key={t.id} className="rounded-lg border border-ink-600 bg-ink-900/60 p-3">

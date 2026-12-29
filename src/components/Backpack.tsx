@@ -15,7 +15,7 @@ import type { Item } from '../game/types';
 import type { TokenView } from '../game/visibility';
 import type { DispatchResult, GameApi } from '../state/gameApi';
 import { BAG_COLS, bestSlot, heightOf, packBag, type Cell } from '../game/bag';
-import { SLOT_LABEL, activeSlots, deriveStats, equipmentOf, slotAccepts, slotOfItem, wornItems, type EquipSlot } from '../game/equipment';
+import { SLOT_LABEL, activeSlots, deriveStats, equipmentOf, slotAccepts, slotOfItem, wornItems, type EquipSlot, inBothHands } from '../game/equipment';
 import { DEFAULT_ITEM_RULES } from '../game/items/rules';
 import { CURRENCIES, balanceOf, currencyLabel, type CurrencyId } from '../game/items/currency';
 import { canAscend, canAugment, canIdentify, canReroll, canSalvage, salvageReward } from '../game/items/loot';
@@ -167,16 +167,16 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const tidy = () => keep(Object.fromEntries(packBag([...bag].sort((a, b) => heightOf(b) - heightOf(a) || itemSortKeys.type(a, b) || itemSortKeys.rarity(a, b)), {}).placed.map((p) => [p.item.id, { x: p.x, y: p.y }])));
   const active = new Set(activeSlots(eq));
   const socket = (slot: EquipSlot, area: string) => {
-    const item = eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined, one = ['ring1', 'ring2', 'amulet', 'belt'].includes(slot);
+    const item = eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined, main = slot === 'off1' ? 'main1' as const : slot === 'off2' ? 'main2' as const : null, held = main && !item && eq.slots[main] ? byId.get(eq.slots[main]!) : undefined, both = held && inBothHands(eq, main!, held) ? held : undefined, one = ['ring1', 'ring2', 'amulet', 'belt'].includes(slot);
     return (
       <button key={slot} type="button" data-socket={slot} data-paper={item ? paperOf(item) : undefined} data-tone={orb && item ? (orbReason(item) ? 'stay' : 'go') : undefined} className={`bag-socket ${one ? 'bag-socket-1' : ''} ${item ? 'bag-socket-full' : ''} ${over === slot ? 'bag-socket-over' : ''} ${item && !active.has(slot) ? 'opacity-60' : ''}`}
-        style={{ gridArea: area, '--rarity': RARITY_STYLE[item?.rarity ?? 'normal'].color } as React.CSSProperties} aria-label={`${SLOT_LABEL[slot]}: ${item?.name ?? 'empty'}`} title={item ? undefined : SLOT_LABEL[slot]}
+        style={{ gridArea: area, '--rarity': RARITY_STYLE[item?.rarity ?? 'normal'].color } as React.CSSProperties} aria-label={`${SLOT_LABEL[slot]}: ${item?.name ?? 'empty'}`} title={item ? undefined : both ? `${both.name} is held in both hands. Put a shield or a second weapon here to hold it in one.` : SLOT_LABEL[slot]} data-both={both ? '' : undefined}
         onDragOver={(e) => { if (e.dataTransfer.types.includes(DND)) { e.preventDefault(); setOver(slot); } }} onDragLeave={() => setOver(null)}
         onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData(DND), i = byId.get(id); if (i && slotAccepts(slot, i.equip)) equip(id, slot); }}
         draggable={!!item} onDragStart={(e) => { if (item) e.dataTransfer.setData(DND, item.id); setHover(null); }}
         onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => { if (orb && item) { applyTo(item); return; } setPick(item && pick !== item.id ? item.id : null); }}
         onMouseEnter={(e) => { if (!item) return; const r = e.currentTarget.getBoundingClientRect(); setHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => setHover(null)}>
-        {item ? <ItemIcon item={item} size={44} bare /> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
+        {item ? <ItemIcon item={item} size={44} bare /> : both ? <span className="bag-both"><ItemIcon item={both} size={44} bare /><b>both hands</b></span> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
       </button>
     );
   };
@@ -203,7 +203,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
               </div>
             ))}
           </div>
-          {sheet && <ul className="bag-attacks" aria-label="Attacks">{combatAttacks(gearSheet(sheet, { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules), { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules, false).slice(0, 6).map((a) => <li key={a.id} title={a.notes || undefined}><b>{a.name.replace(' (equipped)', '')}</b><span>{a.bonus}</span><small>{a.damage}</small></li>)}</ul>}
+          {sheet && <ul className="bag-attacks" aria-label="Attacks">{combatAttacks(gearSheet(sheet, { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules), { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules, false).slice(0, 6).map((a) => <li key={a.id} title={a.notes || undefined}><b>{a.name.replace(' (equipped)', '')}{a.twoHanded ? ' · both hands' : ''}</b><span>{a.bonus}</span><small>{a.damage}</small></li>)}</ul>}
         </section>
       </div>
       {d.timeTwist && <p role="status" className="text-xs text-arcane-300" data-testid="time-twist">⏳ Twist of Time ({d.timeTwist.itemName}): your next turn will be two turns.</p>}

@@ -29,6 +29,7 @@ import { useFigurePictures } from './useFigurePictures';
 import { sceneTone } from '../../game/individual';
 import type { AwarenessRing, StealthMark } from '../../game/stealth';
 import type { WatchField } from '../../game/watchField';
+import { MARK_COLOUR, type MapMark } from './marks';
 import { goodie, type GoodieView } from '../../campaign/goodies';
 import { rimEdges, waryText, type HeardView, type Wary } from '../../game/alertness';
 
@@ -50,6 +51,8 @@ export interface SceneToken {
   torch?: boolean;
   /** APEX 3.9 – a character at 0 hit points: lies on the ground. */
   down?: boolean;
+  /** APEX 4.0 – lies on the ground, awake */
+  prone?: boolean;
   /** Highlight as a valid target (attack mode). */
   target?: boolean;
   /** Conditions / effects shown under the figure (e.g. "◎ Bless · Prone"). */
@@ -78,6 +81,8 @@ interface Props {
   items?: Array<{ id: string; name: string; x: number; y: number; mine?: boolean }>;
   /** APEX 3.9 – secrets that were found (GM: all of them) */
   goodies?: GoodieView[];
+  /** APEX 4.0 – things one can use, lit up while Shift is held */
+  marks?: MapMark[] | null;
   stealth?: { /** APEX 3.9 – where the opponents look */ field?: WatchField; rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
   map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'craft'> & { nodes: MapNode[] };
   label: string;
@@ -133,7 +138,7 @@ interface Props {
 const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
-export function HexSceneMap({ turnIds, ghosts = [], items = [], goodies, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
+export function HexSceneMap({ turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
   const { tokens, moving } = useAnimatedTokens(targetTokens, map, fx);
   const reducedMotion = usePrefersReducedMotion();
   // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
@@ -494,6 +499,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], goodies, stealth
             {tokens.filter((t) => t.torch).map((t) => { const c = center(hexAt(map, t)); return <circle key={`torch-${t.tokenId}`} cx={c.x} cy={c.y} r={HEX_SIZE * 8 * 1.6} fill="url(#scene-light-glow)" pointerEvents="none" opacity={phase === 'day' ? 0.2 : 0.85} />; })}
             {stealth?.heard?.map((h, i) => <g key={`hr-${i}`} className={`heard-rim is-near-${h.near}`} pointerEvents="none" data-testid="heard-rim">{[13, 5].map((w) => <path key={w} strokeWidth={w} d={rimEdges(h.rim, (k) => !!byKey[k] && byKey[k].fog === 'visible').map(({ k, d }) => { const c = center(parseKey(k)), a = (-Math.PI / 3) * d, pt = (o: number) => `${(c.x + Math.cos(a + o) * HEX_SIZE).toFixed(1)},${(c.y + Math.sin(a + o) * HEX_SIZE).toFixed(1)}`; return `M${pt(-Math.PI / 6)}L${pt(Math.PI / 6)}`; }).join('')} />)}</g>)}
             {stealth?.wary?.map((w) => { const c = center(hexAt(map, w)), t = waryText(w); return <text key={`wa-${w.id}`} x={c.x} y={c.y - HEX_SIZE * 1.05} textAnchor="middle" fontSize={13} fontWeight={700} fill={t.color} stroke="#000" strokeWidth={3} paintOrder="stroke" pointerEvents="none" data-testid="wary">{t.text}</text>; })}
+            {marks?.map((m) => { const c = center(parseKey(m.key)), col = MARK_COLOUR[m.tone], w = Math.max(40, m.label.length * 6.2 + 26); return <g key={`mk-${m.key}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" data-testid="map-mark"><circle r={HEX_SIZE * 0.8} fill="none" stroke={col} strokeWidth={3} /><rect x={-w / 2} y={-HEX_SIZE - 14} width={w} height={18} rx={5} fill="rgba(14,11,8,.88)" stroke={col} /><text y={-HEX_SIZE - 1} textAnchor="middle" fontSize={11} fill="#fff6df">{m.icon} {m.label}</text></g>; })}
             {goodies?.map((g) => { const c = center(hexAt(map, g)); return <g key={`gd-${g.id}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" opacity={g.hidden ? 0.5 : g.open ? 0.6 : 1} data-testid="goodie"><circle r={HEX_SIZE * 0.6} fill="rgba(40,28,8,.75)" stroke={g.open ? '#8a7a5a' : '#ffd36a'} strokeWidth={2} strokeDasharray={g.hidden ? '3 3' : undefined} /><text y={6} textAnchor="middle" fontSize={17}>{goodie(g.type)?.icon ?? '💎'}</text></g>; })}
             {stealth?.field && [[...stealth.field.seen].filter((k) => !stealth.field!.care.has(k)), [...stealth.field.care.keys()]].map((keys, n) => <path key={`wf-${n}`} pointerEvents="none" data-testid={n ? 'watch-care' : 'watch-seen'} fill={n ? 'rgba(255,40,20,.34)' : 'rgba(255,60,34,.13)'} d={keys.map((k) => { const c = center(parseKey(k)); return `M${Array.from({ length: 6 }, (_, i) => { const a = (Math.PI / 3) * i + Math.PI / 6; return `${(c.x + Math.cos(a) * HEX_SIZE).toFixed(1)} ${(c.y + Math.sin(a) * HEX_SIZE).toFixed(1)}`; }).join('L')}Z`; }).join('')} />)}
             {(stealth?.field ? [] : stealth?.rings)?.map((r, i) => { const c = center(hexAt(map, r)); const rad = (r.ft / (map.unitsPerCell || 5)) * HEX_SIZE * Math.sqrt(3); return <g key={`st-${i}`} pointerEvents="none" data-testid="awareness-ring"><circle cx={c.x} cy={c.y} r={rad} fill={r.danger ? 'rgba(255,90,74,.05)' : 'none'} stroke={r.danger ? '#ff5a4a' : '#f3c86a'} strokeOpacity={0.75} strokeWidth={2} strokeDasharray={r.danger ? undefined : '9 7'} /><text x={c.x} y={c.y - rad - 4} textAnchor="middle" fontSize={10} fill={r.danger ? '#ff9a8a' : '#f3dc9a'} stroke="#000" strokeWidth={3} paintOrder="stroke">👁 {r.passive} · {r.ft} ft</text></g>; })}
