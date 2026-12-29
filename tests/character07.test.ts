@@ -160,6 +160,7 @@ describe('API: character archive & feedback', () => {
   });
 
   it('level-up import snapshots first; the GM lists, compares and restores selected parts', async () => {
+    expect((await call('POST', 'party-level', { action: 'grant', tokenIds: ['sinna'] }, gm)).status).toBe(200); // APEX 3.8: levels are the GM's gift
     const r = await call('POST', 'sheet', { action: 'save', tokenId: 'sinna', sheet: applyLevelUp(lvl1, pdf2, { refillCurrent: false, mergeSheets }), expectedVersion: 1, reason: 'import-levelup' }, hannah);
     expect(r.status).toBe(200);
     expect((await call('POST', 'character-archive', { action: 'list', tokenId: 'sinna' }, hannah)).status).toBe(403);

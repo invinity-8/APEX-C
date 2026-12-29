@@ -4,8 +4,14 @@
  * v2 → v3 (APEX 0.7): removes the legacy Willpower resource (token.will, will-vessel items) – see stripLegacy().
  */
 import { DEFAULT_PHASE_RULES, STATE_VERSION, type GameState } from './types.js';
-import { estimateWeightKg } from './items/weightGuess.js';
 import { reconcileEquipment } from './equipment.js';
+
+/** APEX 3.8 – an item without its weight and without modifiers that only helped to carry more. */
+function dropCarrying(i: Record<string, unknown>): boolean {
+  let hit = false; if ('weightKg' in i) { delete i.weightKg; hit = true; }
+  for (const k of ['mods', 'crafted'] as const) { const l = i[k]; if (Array.isArray(l) && l.some((m) => /^(carry|trailworn|featherweight)$/.test(String((m as { modId?: unknown })?.modId)))) { i[k] = l.filter((m) => !/^(carry|trailworn|featherweight)$/.test(String((m as { modId?: unknown })?.modId))); hit = true; } }
+  return hit;
+}
 
 export function migrateState(raw: unknown): GameState {
   if (!raw || typeof raw !== 'object') throw new Error('Not a valid save file.');
@@ -47,7 +53,7 @@ export function stripLegacy(state: GameState): boolean {
       delete tok.will;
       changed = true;
     }
-    for (const i of (t.inventory ?? []) as unknown as Array<Record<string, unknown>>) {
+    for (const i of [...(t.inventory ?? []), ...(t.stash ?? [])] as unknown as Array<Record<string, unknown>>) {
       if (i.kind === 'will-vessel') {
         i.kind = 'misc';
         changed = true;
@@ -57,12 +63,8 @@ export function stripLegacy(state: GameState): boolean {
         delete i.willCapacity;
         changed = true;
       }
-      // APEX 0.7: free-text items (imports, hand-written) get a rough weight estimate once; base items keep the SRD
-      // weight of their base, explicit weights are never touched.
-      if (i.weightKg === undefined && !i.baseId && typeof i.name === 'string') {
-        i.weightKg = estimateWeightKg(i.name);
-        changed = true;
-      }
+      // APEX 3.8: weight and carrying capacity are gone – also from what was made before
+      if (dropCarrying(i)) changed = true;
     }
   }
   if (changed && typeof state.version === 'number' && state.version < STATE_VERSION) state.version = STATE_VERSION;

@@ -22,8 +22,6 @@ import { AFFIX_RULES } from '../game/items/rules';
 import { uniqueDef } from '../game/items/uniques';
 import { RARITY_LABEL, type ItemRules } from '../game/items/rules';
 import { ItemInspect } from './items/ItemUi';
-import { itemWeightKg } from '../game/items/weight';
-import { activeSlots, itemBonuses } from '../game/equipment';
 import type { GameApi } from '../state/gameApi';
 import { INVENTORY_LIMITS, canMerge, containerOfItem, isStackable } from '../game/inventory';
 import { newEntryId } from '../game/sheet';
@@ -78,7 +76,7 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
   const [reason, setReason] = useState('');
   const structured = !!item.baseId;
   const fixedQty = !!item.rarity || !!item.mods?.length;
-  const [draft, setDraft] = useState({ name: item.name, description: item.description, notes: item.notes ?? '', quantity: item.quantity, weightKg: item.weightKg !== undefined ? String(item.weightKg) : '' });
+  const [draft, setDraft] = useState({ name: item.name, description: item.description, notes: item.notes ?? '', quantity: item.quantity });
   const [splitQty, setSplitQty] = useState(1);
   const moveSelect = useRef<HTMLSelectElement>(null);
   const rev = item.rev ?? 0;
@@ -95,12 +93,10 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
     if (target) return void run({ type: 'equipItem', tokenId: token.id, itemId: item.id, slot: target });
     setMenu(true);
   };
-  const update = (patch: Partial<{ name: string; description: string; notes: string; quantity: number; weightKg: number }>) => run({ type: 'invUpdateItem', tokenId: token.id, itemId: item.id, rev, ...patch });
+  const update = (patch: Partial<{ name: string; description: string; notes: string; quantity: number }>) => run({ type: 'invUpdateItem', tokenId: token.id, itemId: item.id, rev, ...patch });
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    const { weightKg, ...rest } = draft;
-    const w = weightKg.trim() === '' ? undefined : Math.max(0, Math.min(2000, Number(weightKg)));
-    if ((await update({ ...rest, ...(w !== undefined && Number.isFinite(w) && w !== item.weightKg ? { weightKg: w } : {}) })).ok) setMode('view');
+    if ((await update(draft)).ok) setMode('view');
   };
   if (mode === 'edit') {
     return (
@@ -110,10 +106,6 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
           <textarea className={`${input} min-h-12 w-full`} aria-label="Description" placeholder="Description" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
           <textarea className={`${input} min-h-12 w-full`} aria-label="Notes" placeholder="Notes" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
           <div className="flex items-center gap-2">
-            <label>
-              kg{' '}
-              <input className={`${input} w-20`} type="number" min={0} step={0.001} aria-label="Weight in kg" value={draft.weightKg} onChange={(e) => setDraft({ ...draft, weightKg: e.target.value })} placeholder={itemWeightKg({ baseId: item.baseId }).toString()} />
-            </label>
             <label className={item.rarity || item.mods?.length ? 'hidden' : undefined}>
               Qty{' '}
               <input className={`${input} w-16`} type="number" min={0} value={draft.quantity} onChange={(e) => setDraft({ ...draft, quantity: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
@@ -170,7 +162,6 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
           <div className="text-sm text-marble-50">
             {item.quantity !== 1 && <span className="mr-1 font-semibold text-gold-200 tabular-nums">{item.quantity}×</span>}
             <ItemBadges item={item} />
-            {itemWeightKg(item) > 0 && <span className="ml-1.5 text-[10px] tabular-nums text-marble-500">{(itemWeightKg(item) * item.quantity).toFixed(1)} kg</span>}
             {slot && (
               <span className="ml-1.5 rounded border border-gold-500/50 px-1 text-[10px] uppercase tracking-wider text-gold-300" title="Equipped – see the Equipment tab">
                 worn · {SLOT_LABEL[slot]}{props.inactiveSet ? ' (inactive set)' : ''}
@@ -382,7 +373,7 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
         <button
           className="text-marble-500 hover:text-gold-200"
           onClick={() => {
-            setDraft({ name: item.name, description: item.description, notes: item.notes ?? '', quantity: item.quantity, weightKg: item.weightKg !== undefined ? String(item.weightKg) : '' });
+            setDraft({ name: item.name, description: item.description, notes: item.notes ?? '', quantity: item.quantity });
             setMode('edit');
           }}
         >
@@ -491,7 +482,7 @@ function Confirm({ title, confirm, tone, children, onConfirm, onCancel }: { titl
   );
 }
 
-/** Character sheet is loaded once for the weight gauge and local equip comparison, refreshed on sheet pings. */
+/** Character sheet is loaded once for the local equip comparison, refreshed on sheet pings. */
 
 function EquipmentComparison({ comparison }: { comparison: Comparison }) {
   const { preview, lines, verdict } = comparison;
@@ -522,14 +513,5 @@ function ArmourLine({ item }: { item: Item }) {
   if (base?.stealthDisadvantage) bits.push('Stealth disadvantage');
   if (!bits.length) return null;
   return <p className="text-[11px] text-marble-400" data-testid="base-line">{bits.join(' · ')}</p>;
-}
-
-/** Carrying-capacity bonus (lb) from equipped, identified modifiers in active slots. */
-export function carryBonusLb(items: Item[], eq: Equipment, rules: ItemRules): number {
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const worn = activeSlots(eq)
-    .map((slot) => ({ slot, item: eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined }))
-    .filter((x): x is { slot: typeof x.slot; item: Item } => !!x.item);
-  return itemBonuses(worn, rules).carry.value;
 }
 

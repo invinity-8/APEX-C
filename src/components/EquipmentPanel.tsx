@@ -58,7 +58,6 @@ function BonusSummary({ b }: { b: ItemBonuses }) {
     ['Max HP', b.maxHp, ''],
     ['Initiative', b.initiative, ''],
     ['Walking speed', b.speed, ' ft'],
-    ['Carrying capacity', b.carry, ' lb'],
   ];
   for (const [label, l, unit] of simple) if (l.total) rows.push({ key: label, label, detail: `+${l.value}${unit}${l.total > l.value ? ` (capped, ${l.total} total)` : ''}`, title: tip(l) });
   for (const [a, l] of Object.entries(b.saves)) if (l?.total) rows.push({ key: `save-${a}`, label: `${a.toUpperCase()} saves`, detail: `+${l.value}${l.total > l.value ? ' (capped)' : ''}`, title: tip(l) });

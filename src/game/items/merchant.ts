@@ -17,8 +17,7 @@ import { equipmentOf, slotOfItem } from '../equipment.js';
 import { addLog } from '../log.js';
 import { baseItem } from './bases.js';
 import { balanceOf, currencyLabel, MAX_CURRENCY, type CurrencyId } from './currency.js';
-import { bagItemCount } from './holding.js';
-import { isBagOfHolding } from './weight.js';
+import { bagItemCount, isBagOfHolding } from './holding.js';
 import { addHistory, addToInventory, audit, MAX_STAGED, setBalance } from './loot.js';
 
 export interface MerchantStock {

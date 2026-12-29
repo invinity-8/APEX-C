@@ -15,7 +15,7 @@ import { CARRIED_LIGHT_FT, enemiesOf, enemyCarriesLight, npcReach, torchesOf } f
 import { fogString, maskTerrain, sceneVision, type CarriedLight, type Viewer } from '../campaign/hexVision.js';
 import type { SceneMap } from '../campaign/maps.js';
 import {hexKey, type HexKey, ORIGIN, hexesInRange} from '../game/hex.js';
-import { characterMovementLoad } from '../game/items/weight.js';
+import { characterPace } from '../game/items/pace.js';
 import { emptySheet, type CharacterSheet } from '../game/sheet.js';
 import { readSheet } from '../game/ownNumbers.js';
 import { budgetOf, pcActor } from '../game/sceneActions.js';
@@ -104,7 +104,6 @@ export interface ViewerMovement {
   allowance: number;
   spent: number;
   unit: 'feet' | 'miles';
-  overloaded: boolean;
   dashed?: boolean;
   /** APEX 1.9 – flying / climbing speed (ft), current altitude, and the allowance while flying. */
   fly?: number;
@@ -122,15 +121,15 @@ export function sheetDarkvision(sheet: CharacterSheet): number {
   return sheetSenses(sheet).darkvisionFt;
 }
 
-/** Character speed for scene movement: sheet/items encumbrance only – the Arena's sneaking and MP do not apply. */
-export function sceneSpeed(state: GameState, tokenId: string, sheet: CharacterSheet): { speedFt: number; overloaded: boolean } {
+/** Character speed for scene movement: sheet and worn items only – the Arena's sneaking and MP do not apply. */
+export function sceneSpeed(state: GameState, tokenId: string, sheet: CharacterSheet): { speedFt: number } {
   const token = state.tokens[tokenId];
-  if (!token) return { speedFt: 0, overloaded: false };
-  const load = characterMovementLoad(state, token, sheet);
-  // Wild Shape: the beast's walking speed (equipment merged into the form – no encumbrance)
+  if (!token) return { speedFt: 0 };
+  const load = characterPace(state, token, sheet);
+  // Wild Shape: the beast's walking speed (equipment merged into the form)
   const beast = sheet.wildShape ? findBeast(state.customBeasts, sheet.wildShape.formId) : undefined;
-  if (beast) return { speedFt: beast.speed.walk, overloaded: false };
-  return { speedFt: Math.max(0, load.speedFt), overloaded: load.load.state === 'over' }; // item speed and encumbrance count
+  if (beast) return { speedFt: beast.speed.walk };
+  return { speedFt: load.speedFt };
 }
 
 /** Flying and climbing of a character on a scene (speeds, altitude, the allowance while flying). */
@@ -145,14 +144,14 @@ export function flightOf(state: GameState, sceneId: string, tokenId: string, she
 
 export function movementFor(state: GameState, sceneId: string, category: 'battle' | 'region', tokenId: string, gm: boolean, sheet: CharacterSheet, local: LocalMotionSnapshot): ViewerMovement {
   const e = movementEpoch(state, sceneId, category, tokenId, gm);
-  const { speedFt, overloaded } = sceneSpeed(state, tokenId, sheet);
+  const { speedFt } = sceneSpeed(state, tokenId, sheet);
   const row = local.tokens.find((t) => t.tokenId === tokenId);
   return {
     tokenId,
     mode: e.mode,
     epoch: e.epoch,
-    canMove: e.canMove && !overloaded,
-    reason: overloaded ? 'Over carrying capacity – reduce the carried load before moving.' : e.reason,
+    canMove: e.canMove,
+    reason: e.reason,
     // Dash: extra movement equal to the speed for this turn
     // grappled / restrained / paralyzed …: speed 0
     allowance: speedZero(state, sceneId, pcActor(tokenId)) ? 0 : epochAllowance(e.mode, e.mode === 'turn' ? effectiveSpeed(state, sceneId, pcActor(tokenId), speedFt) : speedFt) * (e.mode === 'turn' && budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).dash ? 2 : 1) + (e.mode === 'turn' ? budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).refund ?? 0 : 0),
@@ -160,7 +159,6 @@ export function movementFor(state: GameState, sceneId: string, category: 'battle
     ...flightOf(state, sceneId, tokenId, sheet, e.mode),
     spent: row && row.epoch === e.epoch ? row.spent : 0,
     unit: category === 'battle' ? 'feet' : 'miles',
-    overloaded,
   };
 }
 

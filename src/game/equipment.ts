@@ -275,7 +275,6 @@ export interface ItemBonuses {
   energyShield: BonusLine;
   initiative: BonusLine;
   speed: BonusLine;
-  carry: BonusLine;
   saves: Partial<Record<SaveAbility, BonusLine>>;
   /** APEX 0.7 */
   spellAttack: BonusLine;
@@ -307,7 +306,6 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     energyShield: line(Infinity),
     initiative: line(rules.initiativeCap),
     speed: line(rules.speedCap),
-    carry: line(Infinity),
     saves: {},
     skills: {},
     powers: {},
@@ -337,7 +335,6 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
       else if (e.type === 'energyShield') addTo(b.energyShield, item.name, m.value);
       else if (e.type === 'initiative') addTo(b.initiative, item.name, m.value);
       else if (e.type === 'speed') addTo(b.speed, item.name, m.value);
-      else if (e.type === 'carry') addTo(b.carry, item.name, m.value);
       else if (e.type === 'save') addTo((b.saves[e.ability] ??= line(rules.saveCap)), item.name, m.value);
       else if (e.type === 'skill') addTo((b.skills[e.skill] ??= line(rules.skillCap)), item.name, m.value);
       else if (e.type === 'spellAttack') addTo(b.spellAttack, item.name, m.value);
@@ -351,7 +348,7 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     finish(r);
     r.reduction = resistanceReduction(r.value, rules.resistanceCap);
   }
-  [b.ac, b.maxHp, b.initiative, b.speed, b.carry, b.spellAttack, b.spellDc, b.thorns, ...Object.values(b.saves), ...Object.values(b.skills), ...Object.values(b.abilities), ...Object.values(b.powers)].forEach((l) => l && finish(l));
+  [b.ac, b.maxHp, b.initiative, b.speed, b.spellAttack, b.spellDc, b.thorns, ...Object.values(b.saves), ...Object.values(b.skills), ...Object.values(b.abilities), ...Object.values(b.powers)].forEach((l) => l && finish(l));
   return b;
 }
 

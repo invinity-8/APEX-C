@@ -38,7 +38,7 @@ import { readSheet } from '../game/ownNumbers.js';
 import { castMageArmor, isWearingArmor } from '../game/spells.js';
 import { importSpellList } from '../game/spellImport.js';
 import { preparationLimitRaised, preparationViolation } from '../game/spellPreparation.js';
-import { characterMovementLoad } from '../game/items/weight.js';
+import { characterPace } from '../game/items/pace.js';
 import { applyDamage, applyHealing, convertSorcery, revert, setTempHp, transform, type AbilityResult } from '../game/abilities.js';
 import { findBeast } from '../game/beastCatalog.js';
 import { buildSnapshot, isSnapshot, restoreSheetParts, sheetLevel, SHEET_PARTS, type SheetPart } from '../game/progression.js';
@@ -637,13 +637,12 @@ async function campaignPayload(user: AuthUser, repo: Repo, as?: string, stored?:
   const view = buildPlayerView(s.state, active, scene.kind === 'scene' ? scene.scene?.id : null);
   const savedSheet = await repo.loadSheet(user.campaignId, active);
   const parsedSheet = readSheet(savedSheet?.data ?? emptySheet());
-  const movement = characterMovementLoad(s.state, s.state.tokens[active], parsedSheet.ok ? parsedSheet.sheet : emptySheet());
+  const movement = characterPace(s.state, s.state.tokens[active], parsedSheet.ok ? parsedSheet.sheet : emptySheet());
   const ownToken = view.tokens.find(token => token.id === active);
   if (ownToken?.details) ownToken.details.movementAllowance = {
     maxMovePoints: movement.maxMovePoints,
     remainingMovePoints: movement.remainingMovePoints,
     speedFt: movement.speedFt,
-    loadState: movement.load.state,
   };
   if (scene.kind !== 'arena') {
     // Non-Arena screens keep only authorized persistent character data, never legacy map intel.
@@ -797,11 +796,10 @@ async function runCommand(user: AuthUser, body: unknown, repo: Repo): Promise<Ca
           if (token) {
             const savedSheet = await repo.loadSheet(user.campaignId, token.id);
             const parsedSheet = readSheet(savedSheet?.data ?? emptySheet());
-            const movement = characterMovementLoad(stored.state, token, parsedSheet.ok ? parsedSheet.sheet : emptySheet());
-            if (movement.load.state === 'over') throw new HttpError(422, `${token.name} is over carrying capacity; reduce the carried load before moving.`, 'rejected');
+            const movement = characterPace(stored.state, token, parsedSheet.ok ? parsedSheet.sheet : emptySheet());
             const check = validateMove(stored.state, actor, token.id, cmd.to);
             if (check.ok && check.cost > movement.remainingMovePoints + 1e-9) {
-              throw new HttpError(422, `Encumbrance leaves only ${movement.remainingMovePoints} movement point(s) today.`, 'rejected');
+              throw new HttpError(422, `Only ${movement.remainingMovePoints} movement points are left today.`, 'rejected');
             }
           }
         }

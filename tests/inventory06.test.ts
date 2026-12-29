@@ -60,7 +60,6 @@ describe('inventory usability (APEX 0.6)', () => {
     const unidentified = { ...torch, identified: false };
     expect(canMerge(torch, unidentified)).toBe(false);
     expect(canMerge({ ...torch, baseId: 'torch-a' }, { ...torch, baseId: 'torch-b' })).toBe(false);
-    expect(canMerge({ ...torch, weightKg: 0.1 }, { ...torch, weightKg: 0.2 })).toBe(false);
     expect(canMerge({ ...torch, bound: true }, torch)).toBe(false);
   });
 

@@ -10,7 +10,6 @@ import type { GameApi } from '../state/gameApi';
 import { effectiveStats } from '../game/effectiveStats';
 import { fmt } from '../game/equipment';
 import { gearSheet } from '../game/gearSheet';
-import type { CarryLoad } from '../game/items/weight';
 import { ABILITY_IDS, ABILITY_LABEL, classesOf, modOf } from '../game/ownNumbers';
 import { spellSlotLevels } from '../game/resources';
 import { spellNumbers } from '../game/sceneActions';
@@ -32,7 +31,7 @@ function Seal({ icon, label, value, title, onClick, testId }: { icon: keyof type
   return onClick ? <button type="button" className="hero-seal" title={title} onClick={onClick} data-testid={testId}>{body}</button> : <div className="hero-seal" title={title} data-testid={testId}>{body}</div>;
 }
 
-export function HeroBoard({ game, token, look, weight, canEdit, onNumbers, children }: { game: GameApi; token: TokenView; look: FigureLook; weight: CarryLoad; canEdit: boolean; onNumbers: () => void; /** small buttons under the figure */ children?: ReactNode }) {
+export function HeroBoard({ game, token, look, canEdit, onNumbers, children }: { game: GameApi; token: TokenView; look: FigureLook; canEdit: boolean; onNumbers: () => void; /** small buttons under the figure */ children?: ReactNode }) {
   const v = useVitals(game, token.id), sheet = v.data?.sheet, d = token.details, rules = game.view.itemRules;
   const gear = sheet && d ? gearSheet(sheet, { inventory: d.inventory ?? [], equipment: d.equipment, armorWornAt: d.armorWornAt }, rules) : null;
   const eff = sheet && d ? effectiveStats(sheet, { inventory: d.inventory ?? [], equipment: d.equipment, armorWornAt: d.armorWornAt, currency: d.currency, speedFt: d.speedFt }, rules) : null;
@@ -85,7 +84,6 @@ export function HeroBoard({ game, token, look, weight, canEdit, onNumbers, child
       </div>
       <div className="hero-foot">
         <ul aria-label="Resistances" data-testid="resistances">{(eff?.resistances ?? []).map((r) => <li key={r.element} data-on={r.points > 0} title={`${ELEMENT_STYLE[r.element].label}: ${r.points} points, ${Math.round(r.reduction * 100)} % less damage`}><ElementGlyph element={r.element} size={15} dim={!r.points} />{Math.round(r.reduction * 100)}<small>%</small></li>)}</ul>
-        <div className="bag-load" data-state={weight.state} title={`${weight.loadKg.toFixed(1)} kg carried${weight.capacityKg ? ` of ${weight.capacityKg.toFixed(0)} kg` : ''}`}><span style={{ width: `${Math.min(100, weight.pct ?? 0)}%` }} /><em>{weight.loadKg.toFixed(0)}{weight.capacityKg ? ` / ${weight.capacityKg.toFixed(0)}` : ''} kg</em></div>
         <div className="hero-actions">{children}</div>
         {style && <p className="hero-motto">{style.motto}</p>}
         {v.err && <p role="alert" className="text-blood-400">{v.err}</p>}

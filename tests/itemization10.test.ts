@@ -10,8 +10,7 @@ import { BASE_ITEMS, baseItem } from '../src/game/items/bases';
 import { seededRng } from '../src/game/items/generate';
 import { createItem } from '../src/game/items/instance';
 import { basesOf } from '../src/game/items/lootDraft';
-import { DEFAULT_ITEM_RULES } from '../src/game/items/rules';
-import { encumberedSpeed } from '../src/game/items/weight';
+import { pace } from '../src/game/items/pace';
 import { emptySheet, type CharacterSheet } from '../src/game/sheet';
 import type { ArmorType, EquipSlot } from '../src/game/equipment';
 import type { Item, RolledMod } from '../src/game/types';
@@ -84,15 +83,9 @@ describe('attributes, speed and the numbers used at the table', () => {
     expect(capped.abilityScores.dex).toEqual({ base: 20, bonus: 0, value: 20 });
   });
 
-  it('encumbrance slows by percent (APEX default), speed items count', () => {
-    expect(DEFAULT_ITEM_RULES.encumbranceVariant).toBe(2);
-    expect(encumberedSpeed(30, 0, 'ok', 2).speedFt).toBe(30);
-    expect(encumberedSpeed(30, 0, 'encumbered', 2).speedFt).toBe(20); // 22.5 → 20 (5-ft steps)
-    expect(encumberedSpeed(30, 10, 'encumbered', 2).speedFt).toBe(30);
-    expect(encumberedSpeed(30, 0, 'heavily', 2).speedFt).toBe(15);
-    expect(encumberedSpeed(30, 0, 'over', 2).speedFt).toBe(0);
-    expect(encumberedSpeed(30, 0, 'encumbered', 1).speedFt).toBe(20); // SRD variant −10 ft
-    expect(encumberedSpeed(30, 0, 'encumbered', 0).speedFt).toBe(30);
+  it('walking speed: the sheet plus worn gear, whatever somebody carries (APEX 3.8)', () => {
+    expect(pace(30, 10)).toEqual({ speedFt: 40, steps: [{ label: 'Walking speed', value: 30, op: '=' }, { label: 'Equipped modifiers', value: 10, op: '+' }] });
+    expect(pace(5, -20).speedFt).toBe(0);
   });
 
   it('effective stats: AC, speed, resistances and initiative follow the equipment', () => {

@@ -972,9 +972,6 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .bag-doll-back { position: absolute; inset: .3rem 0; display: grid; place-items: center; opacity: .34; pointer-events: none; }
 .bag-doll-back svg { height: 100%; width: auto; }
 .bag-doll > .bag-socket { position: relative; }
-.bag-load { position: relative; height: 1rem; border-radius: 99px; background: #241f1a; overflow: hidden; }
-.bag-load span { position: absolute; inset: 0 auto 0 0; background: #5f8f5a; } .bag-load[data-state="encumbered"] span { background: #c49a3e; } .bag-load[data-state="heavily"] span { background: #d07a3a; } .bag-load[data-state="over"] span { background: #c0392b; }
-.bag-load em { position: relative; display: block; text-align: center; font-size: 10px; line-height: 1rem; font-weight: 600; font-style: normal; color: #f3ecd8; }
 @container (max-width: 760px) { .bag-top { grid-template-columns: minmax(0, 1fr); } }
 .bag-socket { width: 56px; height: 100px; display: grid; place-items: center; border-radius: 6px; border: 1px solid #473d35; background: linear-gradient(160deg, rgba(28, 23, 20, .82), rgba(14, 11, 10, .88)); box-shadow: inset 0 2px 8px rgba(0, 0, 0, .8); }
 .bag-socket-1 { height: 52px; width: 52px; }

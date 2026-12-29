@@ -30,7 +30,7 @@ export function averageDamage(text: string | undefined): number | null {
 }
 
 const POWER_WEIGHT: Record<ModPower, number> = { regenLow: 5, shieldRegen: 4, lifeOnHit: 5, lifeOnKill: 0.8, spellDamage: 3, ward: 6, critGuard: 0.7, healPlus: 1, firstStrike: 0.8, executioner: 1.2, startTemp: 0.8, focus: 2 };
-const WEIGHT = { ac: 10, toHit: 6, damage: 2, resistancePct: 0.3, maxHp: 1, initiative: 3, speedFt: 0.6, save: 4, skill: 1.5, ability: 5, spellAttack: 6, spellDc: 8, thorns: 1, carry: 0.05 };
+const WEIGHT = { ac: 10, toHit: 6, damage: 2, resistancePct: 0.3, maxHp: 1, initiative: 3, speedFt: 0.6, save: 4, skill: 1.5, ability: 5, spellAttack: 6, spellDc: 8, thorns: 1 };
 
 export function compareItem(sheet: CharacterSheet, token: Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'>, itemId: string, rules?: ItemRules): Comparison | { reason: string } {
   const preview = previewEquipStats(sheet, token, itemId, rules);
@@ -69,7 +69,6 @@ export function compareItem(sheet: CharacterSheet, token: Pick<Token, 'inventory
   add('Maximum HP', a.bonuses.maxHp.value, b.bonuses.maxHp.value, WEIGHT.maxHp);
   add('Initiative', a.bonuses.initiative.value, b.bonuses.initiative.value, WEIGHT.initiative);
   add('Speed', a.bonuses.speed.value, b.bonuses.speed.value, WEIGHT.speedFt, ' ft');
-  add('Carrying capacity', a.bonuses.carry.value, b.bonuses.carry.value, WEIGHT.carry, ' lb');
   add('Spell attack', a.bonuses.spellAttack.value, b.bonuses.spellAttack.value, WEIGHT.spellAttack);
   add('Spell save DC', a.bonuses.spellDc.value, b.bonuses.spellDc.value, WEIGHT.spellDc);
   add('Thorns', a.bonuses.thorns.value, b.bonuses.thorns.value, WEIGHT.thorns);

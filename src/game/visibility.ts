@@ -167,8 +167,8 @@ export interface TokenDetails {
   /** APEX 3.1: kinds of ammunition the character ran out of. */
   ammoOut?: string[];
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
-  /** Effective server-computed arena allowance; speed encumbrance never trusts client edits. */
-  movementAllowance?: { maxMovePoints: number; remainingMovePoints: number; speedFt: number; loadState: import('./items/weight.js').LoadState };
+  /** Effective server-computed arena allowance; never trusts client edits. */
+  movementAllowance?: { maxMovePoints: number; remainingMovePoints: number; speedFt: number };
 }
 
 export interface TokenView {

@@ -97,7 +97,6 @@ export interface Item {
   /** APEX 0.7: container the item came from before it was equipped (it returns there when unequipped). */
   prevContainer?: string;
   /** APEX 0.7: weight per unit in kilograms (overrides the base item's SRD weight; free-text items default to 0). */
-  weightKg?: number;
   /** APEX 0.7: Bag of Holding contents while the bag is NOT in a character's inventory (tray / transfer). */
   held?: Item[];
   /** Free-text notes of the owner. */
@@ -142,7 +141,6 @@ export interface NarrativeItemRequest {
   description: string;
   notes?: string;
   quantity: number;
-  weightKg?: number;
   container?: string;
   createdDay: number;
   status: 'pending' | 'approved' | 'rejected';
