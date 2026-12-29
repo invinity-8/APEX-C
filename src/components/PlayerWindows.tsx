@@ -32,7 +32,7 @@ export function PlayerWindows({ game, me, run, open, setOpen, obelisk, toMap }: 
   const frame = (label: string, body: ReactNode) => <div className="panel p-3" role="dialog" aria-modal="true" data-player-window aria-label={label} onClick={(e) => e.stopPropagation()}>
     <div className="mb-2 flex items-center justify-between"><b className="font-display text-gold-300">{label}</b><button type="button" className="btn btn-ghost px-2 py-0.5" aria-label={`Close ${label}`} onClick={() => setOpen(null)}>✕ Esc</button></div>
     {body}</div>;
-  if (open === 'obelisk') return createPortal(<aside className="obelisk-dock" data-testid="obelisk-window">{frame('The Obelisk', <ObeliskPanel ob={obelisk} onEntered={() => { setOpen(null); toMap(); }} />)}</aside>, document.body);
+  if (open === 'obelisk') return createPortal(<aside className="obelisk-dock" data-testid="obelisk-window">{frame('The Obelisk', <ObeliskPanel ob={obelisk} trial={game.view.trial} onEntered={() => { setOpen(null); toMap(); }} />)}</aside>, document.body);
   return createPortal(
     <div className="bag-overlay" data-testid={`window-${open}`} onClick={() => setOpen(null)}>
       {frame(open === 'bag' ? 'Inventory' : open === 'shop' ? 'The merchant' : 'Inventory and chest', <Backpack key={open} game={game} token={me} run={run} atHome={!!obelisk.status?.downtime} merchant={game.view.merchant ?? null} open={open === 'bag' ? null : open} />)}

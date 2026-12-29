@@ -1588,3 +1588,25 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Hidden Goodies.** Neues Regal im Editor mit zehn Verstecken, einzeln oder „Hide four for me“. Wer im Abstand von 10 ft vorbeigeht, würfelt von selbst Perception, mit jedem Versuch leichter. „What happens“, Zufallskämpfe und der Obelisk verstecken selbst etwas (`src/campaign/goodies.ts`).
 
 **Figuren.** Quarterstaff, Speer und Hellebarde werden mit beiden Händen geführt (`polePose.ts`). Schilde haben vier Formen mit je sechs Gesichtern.
+
+## APEX 4.0 – Gemeinsam in den Obelisk
+
+**Fortschritt.** Jeder Wächter zählt einzeln (`slain` im Eintrag). Der Safe Point reicht nur so weit, wie die Reihe besiegter Wächter lückenlos ist. Alte Einträge zählen nur Wächter, die in der Bestenliste stehen. Wer über Wächter hinweggeklettert ist, schuldet sie: Sie warten sofort, ohne die Tiers dazwischen (`owed`). Das Obelisk-Fenster zeigt alle geschafften Tiers und Wächter aufsteigend mit Haken.
+
+**Zu viert.** Am Obelisk des Group Hideouts lädt man bis zu drei Freunde ein. Jeder bekommt eigene Beute, und nur der eigene Aufstieg zählt. In die Bestenliste kommen nur Solo-Zeiten. Ein Client bewegt die Gegner; schweigt er 15 Sekunden, übernimmt ein anderer.
+
+**Ablauf.** Spirale (`Vortex.tsx`), „Are you ready?“, 3-2-1, dann schleicht jeder hinein. Gegnergruppen stehen mindestens 45 ft vom Start. Nur wer näher als 15 ft steht und das Stealth-Ergebnis schlägt, bemerkt die Helden sofort. Nach dem Sieg bleibt man, solange man will; „Leave Obelisk“ führt von überall hinaus. Danach kommen geworfene Waffen, Munition und verbrauchte Tränke zurück (`bringBack`).
+
+**Hideout.** Kein Schaden, keine Funde. Eine echte Kiste steht immer da, im Group Hideout auf jedem bewohnten Plot. Wer tot oder am Boden nach Hause kommt, lebt wieder mit mindestens der Hälfte der Trefferpunkte.
+
+**GM.** Rests gelten immer und beenden offene Initiative. „End the fight“, „Raise“ und eine Meldung für jeden Gefallenen, egal auf welcher Karte. „What can they do?“ zeigt die Stat Blocks aller Gegner, im Obelisk von selbst.
+
+**Waffen.** Versatile-Waffen liegen in beiden Händen, solange die andere frei ist; ein Schild ändert das. Der Wurf nutzt den passenden Würfel. Eine geworfene Waffe ist weg, auch die Zeile auf dem Bogen ruht (`weaponsAway`). Gegner haben einen Vorrat (Speer 1, Dolch 2, Javelin 4); ihre Waffen kann man aufheben.
+
+**Prone.** Wer prone ist, liegt. Gegner stehen mit der Bonus Action auf, Helden mit der halben Bewegung.
+
+**Kampf-Oberfläche.** Lebenskugel und Ressourcenkugel stehen in der Leiste. Sie lässt sich unten, oben, links oder rechts andocken. Log und weitere Aktionen sind Knöpfe, das Ausklappmenü der Spieler ist weg. Shift hebt alles hervor, womit man etwas tun kann.
+
+**Nebel.** Gelände im Umkreis von etwa 55 ft ist erkennbar, bevor jemand dort war; Kreaturen und Verstecke nicht. Weiter weg liegt Nebel.
+
+**Items.** Dinge ohne Funktion heißen „Trade good“ mit ungefährem Goldwert. Rein schmückende Modifier werden nicht mehr gewürfelt oder angezeigt. „Edit“ öffnet ein eigenes Fenster.

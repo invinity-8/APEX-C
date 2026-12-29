@@ -154,7 +154,7 @@ export function movementFor(state: GameState, sceneId: string, category: 'battle
     reason: e.reason,
     // Dash: extra movement equal to the speed for this turn
     // grappled / restrained / paralyzed …: speed 0
-    allowance: speedZero(state, sceneId, pcActor(tokenId)) ? 0 : epochAllowance(e.mode, e.mode === 'turn' ? effectiveSpeed(state, sceneId, pcActor(tokenId), speedFt) : speedFt) * (e.mode === 'turn' && budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).dash ? 2 : 1) + (e.mode === 'turn' ? budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).refund ?? 0 : 0),
+    allowance: speedZero(state, sceneId, pcActor(tokenId)) ? 0 : (e.mode === 'turn' && budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).stood ? -Math.floor(effectiveSpeed(state, sceneId, pcActor(tokenId), speedFt) / 10) * 5 : 0) + epochAllowance(e.mode, e.mode === 'turn' ? effectiveSpeed(state, sceneId, pcActor(tokenId), speedFt) : speedFt) * (e.mode === 'turn' && budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).dash ? 2 : 1) + (e.mode === 'turn' ? budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).refund ?? 0 : 0),
     dashed: e.mode === 'turn' && !!budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).dash,
     ...flightOf(state, sceneId, tokenId, sheet, e.mode),
     spent: row && row.epoch === e.epoch ? row.spent : 0,

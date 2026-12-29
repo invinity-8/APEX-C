@@ -7,7 +7,7 @@ import { Chronicle } from './components/ActivityLog';
 import { LegendContent } from './components/map/Legend';
 import { ArenaTab, SitesList, TeamsTab } from './components/GmPanel';
 import { LevelBanner } from './components/PartyLevel';
-import { RestVote } from './components/Rest';
+import { FallenAlert, RestVote } from './components/Rest';
 import { CharacterSummary, PartyHealth } from './components/PartyWidgets';
 import { VitalsPanel } from './components/ResourceOrbs';
 import { WidgetTabs } from './workspace/WidgetTabs';
@@ -37,6 +37,7 @@ import { useGameDirector } from './components/CampaignMapDirector';
 import { MapStage } from './components/map/MapStage';
 import { PlayerJournal } from './components/PlayerJournal';
 import { PlayerScene } from './components/PlayerScene';
+import { Vortex } from './components/Vortex';
 import { ObeliskAlerts, ObeliskGm, ObeliskPanel, ObeliskRunner, useObelisk } from './components/Obelisk';
 import { JournalScreen } from './components/JournalScreen';
 import { PlayerWindows, type PlayerWindow } from './components/PlayerWindows';
@@ -72,7 +73,7 @@ export default function App({ game }: { game: GameApi }) {
   const notify = useCallback((text: string, kind: 'error' | 'info' = 'error') => (kind === 'error' ? noteError(text) : noteInfo('', text)), []);
   // APEX 2.11 – the Obelisk: the player's status follows the game view (a trial changes the scene and the state)
   // APEX 3.0: only a change of scene (a trial begins or ends) or the open tab asks again – not every action of everybody
-  const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : game.scene?.scene?.id ?? game.scene?.kind);
+  const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : `${game.scene?.scene?.id ?? game.scene?.kind}|${JSON.stringify(view.trial ?? null)}`);
   // APEX 3.4 – backpack, chest and Obelisk as windows over the map
   const [playerWindow, setPlayerWindow] = useState<PlayerWindow>(null);
   const [resultOpen, setResultOpen] = useState(false);
@@ -467,8 +468,10 @@ export default function App({ game }: { game: GameApi }) {
       <AnnouncementOverlay announcements={view.announcements} scope={announceScope} serverTime={view.serverTime} />
       {!isGm && <LootRollDock rolls={view.lootRolls ?? []} viewerId={view.viewerId} serverTime={view.serverTime} run={run} />}
       {isGm && state && <GmEventModal state={state} run={run} />}
+      {!isGm && <Vortex />}
+      {isGm && game.online && <FallenAlert game={game} />}
       {isGm && state && game.online && <ObeliskAlerts state={state} notify={notify} openTab={openObelisk} />}
-      {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} />}
+      {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} trial={view.trial} sceneId={game.scene?.scene?.id} toMap={() => { setPlayerWindow(null); setScreen('map'); }} />}
       {!isGm && myToken && <PlayerWindows game={game} me={myToken} run={run} open={playerWindow} setOpen={setPlayerWindow} obelisk={obelisk} toMap={() => setScreen('map')} />}
       {!isGm && <DropWatcher tokenId={myToken?.id} inventory={myToken?.details?.inventory} stash={myToken?.details?.stash} hold={resultOpen} />}
       <Header
@@ -516,7 +519,7 @@ export default function App({ game }: { game: GameApi }) {
             isGm && state ? (
               <div className="mx-auto max-w-5xl space-y-3 p-4 pb-0"><DowntimeGm notify={notify} trigger={state.downtime} /><ObeliskGm state={state} notify={notify} watch={(id) => { director.watch(id); setScreen('map'); }} /></div>
             ) : (
-              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => setPlayerWindow('chest')} /><ObeliskPanel ob={obelisk} onEntered={() => setScreen('map')} /></div>
+              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => setPlayerWindow('chest')} /><ObeliskPanel ob={obelisk} trial={view.trial} onEntered={() => setScreen('map')} /></div>
             )
           ) : screen === 'rules' && game.online ? (
             <RulesScreen isGm={isGm} />

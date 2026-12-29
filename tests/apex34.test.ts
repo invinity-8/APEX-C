@@ -34,6 +34,9 @@ const wizard = (): CharacterSheet => ({
   spells: [spell('Mind Sliver'), spell('Misty Step', 2)],
 });
 
+/** APEX 4.0 – “I am ready”, the count of three, in. */
+const begin = async (ob: (b: Record<string, unknown>) => Promise<unknown>, st: () => import('../src/game/types').GameState) => { await ob({ action: 'ready' }); for (const r of Object.values(st().obelisk!.runs!)) r.goAt = 0; await ob({ action: 'tick' }); };
+
 describe('rules of 3.4', () => {
   it('Spear Mastery: +1 to hit and d8, in two hands d10', () => {
     const f = featsOf({ abilities: [{ id: 'a', name: 'Spear Mastery', description: '' }], details: [] } as never), e = { kind: 'weapon' as const, damage: '1d6', damageType: 'piercing', properties: ['versatile' as const], versatileDamage: '1d8' };
@@ -154,7 +157,7 @@ describe('API: spells, potions, shoves, jumps, guardians', () => {
     await ob({ action: 'anytime', on: true }, 'gm'); st().obelisk!.records[sinna] = { unlocked: 4, best: 4, keystones: 0, clears: 4, deaths: 0, floor: 1, gate: 4 } as never;
     expect((await ob({ action: 'start', tokenId: sinna, tier: 4, boss: true })).status).toBe(409); st().obelisk!.records[sinna].keystones = 1;
     const go = await ob({ action: 'start', tokenId: sinna, tier: 4, boss: true }); expect(go.status, JSON.stringify(go.body)).toBe(200);
-    const id = (go.body as { run: { sceneId: string } }).run.sceneId, boss = () => enemiesOf(st(), id).find((e) => e.name === 'Skarn')!; expect(boss()).toMatchObject({ elite: true }); expect(st().obelisk!.records[sinna].keystones).toBe(0);
+    await begin(ob, st); const id = (go.body as { run: { sceneId: string } }).run.sceneId, boss = () => enemiesOf(st(), id).find((e) => e.name === 'Skarn')!; expect(boss()).toMatchObject({ elite: true }); expect(st().obelisk!.records[sinna].keystones).toBe(0);
     boss().hp = Math.floor(boss().maxHp * 0.5); await ob({ action: 'tick' }); expect(enemiesOf(st(), id).length).toBe(3); await ob({ action: 'tick' }); expect(enemiesOf(st(), id).length).toBe(3);
     for (const e of enemiesOf(st(), id)) { e.hp = 0; e.defeated = true; }
     expect((await ob({ action: 'tick' })).body).toMatchObject({ outcome: 'victory', boss: 'Skarn', floor: 5, unlocked: 5 });
@@ -162,7 +165,7 @@ describe('API: spells, potions, shoves, jumps, guardians', () => {
   it('alone in the Obelisk an action is taken back at once, without a GM', async () => {
     await saveSheet(wizard()); const ob = (body: Record<string, unknown>, who = 'hannah') => request(who, 'obelisk', body);
     await ob({ action: 'anytime', on: true }, 'gm'); const go = await ob({ action: 'start', tokenId: sinna, tier: 1 }), id = (go.body as { run: { sceneId: string } }).run.sceneId;
-    const e = st().sceneEncounters![id]!; e.turnIndex = e.participants.findIndex((p) => p.id === `pc-${sinna}`); e.turnSerial = (e.turnSerial ?? 0) + 1; e.blockDone = [];
+    await begin(ob, st); if (!st().sceneEncounters?.[id]) await turn(id, { action: 'startInitiative' }); const e = st().sceneEncounters![id]!; e.turnIndex = e.participants.findIndex((p) => p.id === `pc-${sinna}`); e.turnSerial = (e.turnSerial ?? 0) + 1; e.blockDone = [];
     const d = await turn(id, { action: 'standard', actor: { kind: 'pc', tokenId: sinna }, act: 'dodge' }, 'hannah'); expect(d.status, JSON.stringify(d.body)).toBe(200);
     const undo = ((await request('hannah', 'state')).body as PlayerPayload).scene!.undo![0]; expect(undo).toBeTruthy();
     const back = await turn(id, { action: 'undo', id: undo.id }, 'hannah'); expect(back.status, JSON.stringify(back.body)).toBe(200); expect((back.body as { message: string }).message).toMatch(/Taken back/);

@@ -4,7 +4,7 @@
 import type { Item, ItemOrigin, RolledMod } from '../types.js';
 import type { BaseItem } from './bases.js';
 import { generatedName, rollMods, clampItemLevel, type Rng } from './generate.js';
-import { modifier, modText } from './modifiers.js';
+import { modifier, modText, shownMod } from './modifiers.js';
 import { MODIFIER_VERSION, RARITY_LABEL, type Rarity } from './rules.js';
 
 const KIND_OF: Record<BaseItem['category'], Item['kind']> = {
@@ -98,7 +98,7 @@ export function redactItem(item: Item): Item {
 
 export function describeMods(item: Pick<Item, 'mods' | 'identified'>): string[] {
   if (item.identified === false) return ['Unidentified – its properties are unknown.'];
-  return (item.mods ?? []).map((m) => {
+  return (item.mods ?? []).filter((m) => shownMod(m.modId)).map((m) => {
     const def = modifier(m.modId);
     return def ? modText(def, m.value) : `Unknown modifier (${m.modId})`;
   });

@@ -57,8 +57,10 @@ export interface ItemEquip {
 
 export interface Equipment {
   slots: Partial<Record<EquipSlot, string>>;
-  /** Equipped versatile weapon item ids currently gripped with two hands. */
+  /** Before 4.0: versatile weapons gripped with two hands (now that is what a free hand does by itself). */
   twoHandedGrips?: string[];
+  /** APEX 4.0 – versatile weapons deliberately held in one hand although the other one is free. */
+  oneHandedGrips?: string[];
   activeSet: 1 | 2;
   /** Resting / Unarmored preset: everything except the kept slots counts as taken off. */
   resting: boolean;
@@ -123,6 +125,12 @@ export function activeSlots(eq: Equipment): EquipSlot[] {
   });
 }
 
+/** APEX 4.0 – a versatile weapon is held with both hands as long as the other hand is empty; a shield (or anything else there) takes one away. */
+export function gripsBoth(eq: Equipment, slot: EquipSlot, item: Pick<Item, 'id' | 'equip'>): boolean {
+  const off = offOf(slot), p = item.equip?.properties ?? []; return !!off && !eq.slots[off] && p.includes('versatile') && !p.includes('two-handed') && !!item.equip?.versatileDamage && !eq.oneHandedGrips?.includes(item.id);
+}
+/** Does it take both hands right now (by nature or by grip)? */
+export const inBothHands = (eq: Equipment, slot: EquipSlot, item: Pick<Item, 'id' | 'equip'>) => (slot === 'main1' || slot === 'main2') && item.equip?.kind === 'weapon' && (isTwoHanded(item.equip) || gripsBoth(eq, slot, item));
 /** Where an item is equipped (at most one slot). */
 export const slotOfItem = (eq: Equipment, itemId: string): EquipSlot | null => EQUIP_SLOTS.find((s) => eq.slots[s] === itemId) ?? null;
 
@@ -503,9 +511,9 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
       steps.push({ label: `Weapon modifiers${wm.toHitTotal > wm.toHit ? ` (capped at +${rules.toHitCap})` : ''}`, value: wm.toHit, op: '+' });
     }
     const isOff = w.slot === 'off1' || w.slot === 'off2';
-    const other = worn.find((x) => x !== w && x.item.equip!.kind === 'weapon'), duel = feats.dueling && !other && !props.includes('ranged') && !props.includes('two-handed') && !eq.twoHandedGrips?.includes(w.item.id) ? 2 : 0;
+    const other = worn.find((x) => x !== w && x.item.equip!.kind === 'weapon'), duel = feats.dueling && !other && !props.includes('ranged') && !props.includes('two-handed') && !gripsBoth(eq, w.slot, w.item) ? 2 : 0;
     const dmgMod = (m !== undefined && !(isOff && m > 0 && !feats.twoWeapon) ? m : 0) + (e.attackBonus ?? 0) + duel;
-    const twoHandedGrip = !!((w.slot === 'main1' || w.slot === 'main2') && eq.twoHandedGrips?.includes(w.item.id) && props.includes('versatile') && !props.includes('two-handed') && e.versatileDamage);
+    const twoHandedGrip = gripsBoth(eq, w.slot, w.item);
     const damageDice = twoHandedGrip ? e.versatileDamage : e.damage;
     const dmg = damageDice ? `${damageDice}${dmgMod ? (dmgMod > 0 ? `+${dmgMod}` : `${dmgMod}`) : ''}${e.damageType ? ` ${e.damageType}` : ''}` : '—';
     const flat = wm.flat.map((f) => ` + ${f.value} ${f.damage}`).join('');

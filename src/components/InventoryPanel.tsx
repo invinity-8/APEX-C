@@ -11,6 +11,7 @@
 import { DEFENCE_LABEL, defenceOf } from '../game/items/armour';
 import { HandOver } from './HandOver';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { Command } from '../game/commands';
 import { SLOT_LABEL, fmt, slotOfItem, suggestSlot, type Equipment } from '../game/equipment';
 import { compareItem, type CompareLine, type Comparison, type Verdict } from '../game/itemCompare';
@@ -98,9 +99,8 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
     e.preventDefault();
     if ((await update(draft)).ok) setMode('view');
   };
-  if (mode === 'edit') {
-    return (
-      <li className="rounded-lg border border-gold-700/50 bg-ink-900/60 p-2">
+  // APEX 4.0 – editing opens a window of its own: nothing on the page moves
+  const editor = mode === 'edit' && createPortal(<div className="fixed inset-0 z-[95] grid place-items-center bg-black/60 p-3" onClick={(e) => { if (e.target === e.currentTarget) setMode('view'); }}><div role="dialog" aria-modal="true" data-player-window aria-label={`Edit ${item.name}`} className="panel w-full max-w-md p-4"><p className="panel-title mb-2">{item.name}</p>
         <form onSubmit={save} className="space-y-1.5 text-xs text-marble-300">
           <input className={`${input} w-full`} aria-label="Item name" value={draft.name} maxLength={INVENTORY_LIMITS.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           <textarea className={`${input} min-h-12 w-full`} aria-label="Description" placeholder="Description" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
@@ -119,10 +119,8 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
             </button>
           </div>
         </form>
-      </li>
-    );
-  }
-  return (
+      </div></div>, document.body);
+  return (<>{editor}
     <li
       className={`relative rounded-lg border bg-ink-800/50 p-2 ${slot ? 'border-gold-600/60' : 'border-ink-600'} ${props.inactiveSet ? 'opacity-70' : ''} ${props.dragId === item.id ? 'opacity-40' : ''}`}
       data-item={item.id}
@@ -177,7 +175,7 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
           {item.description && <p className="text-xs text-marble-300">{item.description}</p>}
           {item.notes && <p className="text-xs italic text-marble-500">{item.notes}</p>}
           <ArmourLine item={item} />
-          {compare && comparison && ('reason' in comparison
+          {(compare || !reorderable) && comparison && ('reason' in comparison
             ? <p role="status" className="mt-2 rounded border border-ink-600 px-2 py-1 text-[11px] text-marble-400">{comparison.reason}</p>
             : <EquipmentComparison comparison={comparison} />)}
         </div>
@@ -391,7 +389,7 @@ export function ItemRow(props: CardProps & { item: Item; prev?: Item; next?: Ite
           </button>
         )}
       </div>
-    </li>
+    </li></>
   );
 }
 

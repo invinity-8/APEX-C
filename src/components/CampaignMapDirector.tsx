@@ -59,6 +59,7 @@ import {
 import { SceneSurface } from './SceneSurface';
 import { FallenFriends, GmMercy, type Danger } from './DeathSaves';
 import { goodieMenu } from './goodieMenu';
+import { FoeSheets } from './FoeSheets';
 import { UndoPanel } from './UndoPanel';
 import { SceneThumbnail } from './SceneThumbnail';
 import { HexThumbnail } from './HexThumbnail';
@@ -1051,6 +1052,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               reachBudget={battle.reach}
               interaction={{ ...withThings(battle.interaction), ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
             />
+              {game.gmState && <FoeSheets key={shownScene.id} state={game.gmState} enemies={gmEnemies} selected={selected?.kind === 'npc' ? selected.id : null} startOpen={!!watching} />}
               {!/^Obelisk · /.test(shownScene.name) && <GmMercy danger={danger} dying={snapshot.dying ?? {}} spared={snapshot.mercy ?? []} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} busy={busy} act={(input) => { setDanger(null); sceneTurn(input); }} />}
               {snapshot.dying && <div className="fallen-corner"><FallenFriends gm dying={snapshot.dying} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} canAct={!busy} act={sceneTurn} /></div>}</>}
               dock={(bar) => <>

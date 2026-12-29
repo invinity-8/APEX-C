@@ -22,8 +22,9 @@ import { bestiary } from '../game/bestiary.js';
 import { enemiesOf } from '../game/sceneCombat.js';
 import { groundItems, takeGroundItem } from '../game/groundItems.js';
 import { sheetLevel } from '../game/progression.js';
-import { parseStoredSheet } from './sceneLocal.js';
-import { placeArrivals, rememberCurrentVision, sceneTurnRequest } from './sceneTurns.js';
+import { gearOf, parseStoredSheet } from './sceneLocal.js';
+import { sceneContext } from './sceneRuntime.js';
+import { battleFigures, placeArrivals, rememberCurrentVision, sceneTurnRequest, startFight } from './sceneTurns.js';
 import { effectsOf, addEffect, hiddenEffect, removeEffect } from '../game/combatEffects.js';
 import { hpBonusOf } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
@@ -39,9 +40,13 @@ import type { SceneMap } from '../campaign/maps.js';
 import { parseMap } from '../campaign/maps.js';
 import { hexAt, hexCentre, hexReach, paintHexes, passable } from '../campaign/hexScene.js';
 import { distance, hexKey, neighbors, parseKey } from '../game/hex.js';
+import { sightRules } from '../campaign/hexVision.js';
+import { recoverAmmo } from '../game/ammunition.js';
+import { equipItem, type EquipSlot } from '../game/equipment.js';
+import { npcPassivePerception, pcStealth } from '../game/perception.js';
 import {
-  afterClear, afterDeath, clampTier, climbOf, clockText, emptyRecord, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, obeliskLiving, tierPlan,
-  rankTime, recordOf, restoreLost, tierLevel, type ObeliskRecord, type ObeliskRun, type ObeliskState, type SheetSnap,
+  afterClear, afterDeath, clampTier, clockText, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, obeliskLiving, tierPlan,
+  inviteFor, MAX_PARTY, partyOf, rankTime, recordOf, restoreLost, runOf, safeFloor, tierLevel, type ObeliskInvite, type ObeliskMember, type ObeliskRecord, type ObeliskRun, type ObeliskState, type SheetSnap,
 } from '../game/obelisk.js';
 
 const uuid = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x);
@@ -53,6 +58,8 @@ export interface ObeliskResult {
   outcome: 'victory' | 'defeat' | 'withdrawn' | 'recalled'; tier: number; at: string; loot?: string[];
   /** APEX 3.4 */
   boss?: string; ms?: number; place?: number; of?: number; best?: boolean; keys?: number; items?: Item[]; recap?: DeathRecap; floor?: number; gate?: number; unlocked?: number;
+  /** APEX 4.0 – the run it belongs to, and how many went in. */
+  run?: string; party?: number;
 }
 type RecordWithLast = ObeliskRecord & { last?: ObeliskResult };
 
@@ -96,19 +103,38 @@ async function editSheet(repo: Repo, user: AuthUser, tokenId: string, fn: (s: Re
   return false;
 }
 
-const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneUpper', 'sceneReactions', 'scenePendingCasts', 'sceneEffects', 'sceneShield', 'sceneExtend', 'sceneThings', 'sceneUsed', 'sceneAlert', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneAmmo', 'sceneUndo'] as const;
+const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneUpper', 'sceneReactions', 'scenePendingCasts', 'sceneEffects', 'sceneShield', 'sceneExtend', 'sceneThings', 'sceneUsed', 'sceneAlert', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneAmmo', 'sceneUndo', 'sceneDying', 'sceneMercy', 'sceneGoodies'] as const;
 /** Drops everything the trial's scene left in the shared state (enemies, effects, log …). */
 function forgetScene(s: GameState, sceneId: string) {
-  // thrown weapons go back to their owners
-  for (const g of groundItems(s, sceneId)) { const t = g.owner ? s.tokens[g.owner] : undefined; if (t) { s.tokens[t.id] = structuredClone(t); takeGroundItem(s, sceneId, g.id, s.tokens[t.id]); } }
   for (const k of SCENE_KEYS) {
     const m = s[k] as Record<string, unknown> | undefined;
     if (m && sceneId in m) { const { [sceneId]: _gone, ...rest } = m; (s as unknown as Record<string, unknown>)[k] = rest; }
   }
 }
+/**
+ * APEX 4.0 – a trial costs no gear: what was thrown, shot, laid down or used up inside comes back, and what was in the hands
+ * before is in the hands again. `last`: nobody stays behind, so things without an owner go along, too.
+ */
+export function bringBack(s: GameState, run: ObeliskRun, ids: string[], last: boolean, own: (id: string) => Token) {
+  const id = () => `it-${crypto.randomUUID().slice(0, 8)}`;
+  for (const g of groundItems(s, run.sceneId)) {
+    const to = g.owner && ids.includes(g.owner) ? g.owner : last && !g.owner && !g.foe ? ids[0] : null;
+    if (to && s.tokens[to]) takeGroundItem(s, run.sceneId, g.id, own(to));
+  }
+  for (const who of ids) {
+    if (!s.tokens[who]) continue; const t = own(who);
+    recoverAmmo(s, run.sceneId, who, id, true);
+    for (const item of run.used?.[who] ?? []) { const pile = t.inventory.find((i) => i.id === item.id || (i.name === item.name && i.baseId === item.baseId && !i.equip && !i.uniqueId && !i.mods?.length)); if (pile) pile.quantity += item.quantity; else t.inventory = [...t.inventory, structuredClone(item)]; }
+    const was = run.gear?.[who];
+    if (was) for (const [slot, itemId] of Object.entries(was.slots)) if (!t.equipment?.slots[slot as EquipSlot] && t.inventory.some((i) => i.id === itemId) && !Object.values(t.equipment?.slots ?? {}).includes(itemId)) equipItem(t, itemId, slot as EquipSlot);
+  }
+}
 
-const publicRun = (r: ObeliskRun) => ({ id: r.id, tokenId: r.tokenId, tokenIds: r.tokenIds, tier: r.tier, sceneId: r.sceneId, startedAt: r.startedAt, name: r.name, ...(r.boss ? { boss: r.boss.name } : {}), ...(r.extract ? { extract: r.extract } : {}) });
-const playerRecord = (r: RecordWithLast) => ({ unlocked: r.unlocked, best: r.best, keystones: r.keystones, clears: r.clears, deaths: r.deaths, floor: r.floor ?? 1, bosses: r.bosses ?? 0, ...(r.gate ? { gate: r.gate } : {}), ...(r.last ? { last: r.last } : {}) });
+const publicRun = (r: ObeliskRun, s?: GameState) => ({ id: r.id, tokenId: r.tokenId, tokenIds: r.tokenIds, tier: r.tier, sceneId: r.sceneId, startedAt: r.startedAt, name: r.name, ...(r.boss ? { boss: r.boss.name } : {}), ...(r.extract ? { extract: r.extract } : {}),
+  ...(r.phase ? { phase: r.phase } : {}), ...(r.phase === 'count' ? { goIn: Math.max(0, (r.goAt ?? 0) - Date.now()) } : {}), ...(r.won ? { won: true } : {}), party: partyOf(r).map((m) => ({ userId: m.userId, name: s?.tokens[m.tokenId]?.name ?? 'A hero', ready: !r.phase || (r.ready ?? []).includes(m.userId) })) });
+const playerRecord = (r: RecordWithLast) => ({ unlocked: r.unlocked, best: r.best, keystones: r.keystones, clears: r.clears, deaths: r.deaths, floor: r.floor ?? 1, bosses: r.bosses ?? 0, slain: r.slain ?? [], ...(r.owed ? { owed: r.owed } : {}), ...(r.gate ? { gate: r.gate } : {}), ...(r.last ? { last: r.last } : {}) });
+/** The player's own view of the Obelisk in the shared state (invitations, readiness): what the client listens to. */
+export const trialView = (s: GameState, userId: string) => { const run = runOf(s, userId), invites = inviteFor(s, userId); return run || invites.length ? { ...(run ? { run: { id: run.id, phase: run.phase ?? null, ready: run.ready ?? [], won: !!run.won, size: partyOf(run).length } } : {}), ...(invites.length ? { invites } : {}) } : null; };
 
 export async function obeliskRequest(user: AuthUser, method: string, body: unknown, repo: Repo): Promise<SceneResult> {
   if (method === 'GET') return status(user, repo);
@@ -117,8 +143,10 @@ export async function obeliskRequest(user: AuthUser, method: string, body: unkno
   if (!v || typeof v.action !== 'string') return err(400, 'Invalid Obelisk action.');
   if (user.role === 'gm') return gmAction(user, repo, v);
   if (v.action === 'start') return start(user, repo, v);
-  if (v.action === 'tick') return tick(user, repo);
+  if (v.action === 'ready') return ready(user, repo);
+  if (v.action === 'tick') return tick(user, repo, v.lead === true);
   if (v.action === 'withdraw') return withdraw(user, repo);
+  if (v.action === 'invite' || v.action === 'answer' || v.action === 'uninvite') return inviteRequest(user, repo, v);
   return err(400, 'Invalid Obelisk action.');
 }
 
@@ -132,11 +160,39 @@ async function status(user: AuthUser, repo: Repo): Promise<SceneResult> {
     const r = recordOf(s, id) as RecordWithLast;
     return { tokenId: id, name: s.tokens[id].name, level: sheetLevel(sheet), record: user.role === 'gm' ? r : playerRecord(r) };
   }));
-  if (user.role === 'gm') return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: !!s.downtime?.active, characters, runs: Object.values(ob.runs ?? {}).map(publicRun), alerts: ob.alerts ?? [], log: ob.log ?? [], board: ob.board ?? [] } };
-  const run = ob.runs?.[user.id];
-  return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: await restsNow(repo, user.campaignId, user.id, s), characters, run: run ? publicRun(run) : null, max: OBELISK_MAX, board: ob.board ?? [] } };
+  if (user.role === 'gm') return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: !!s.downtime?.active, characters, runs: Object.values(ob.runs ?? {}).map((x) => publicRun(x, s)), alerts: ob.alerts ?? [], log: ob.log ?? [], board: ob.board ?? [] } };
+  const run = runOf(s, user.id), here = run ? [] : await companions(user, repo, s);
+  return { status: 200, body: { userId: user.id, together: here !== null, friends: here ?? [], invites: inviteFor(s, user.id), keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: await restsNow(repo, user.campaignId, user.id, s), characters, run: run ? publicRun(run, s) : null, max: OBELISK_MAX, board: ob.board ?? [] } };
 }
 
+const COUNT_MS = 3800;
+/** A place for a band that is not right in front of the arrival: at least 45 ft away. */
+function apart(map: SceneMap, spot: { x: number; y: number; up?: number }): { x: number; y: number; up?: number } {
+  const spawn = map.nodes.find((n) => n.kind === 'spawn'); if (!spawn || spot.up) return spot; const start = hexAt(map, spawn), at = hexAt(map, spot); if (distance(start, at) >= 9) return spot;
+  const best = [...hexReach(map, spawn, 5000).keys()].map(parseKey).filter((h) => distance(h, start) >= 9 && passable(map, h) && neighbors(h).filter((n) => passable(map, n)).length >= 4).sort((a, b) => distance(a, at) - distance(b, at))[0];
+  return best ? hexCentre(map, best) : spot;
+}
+/** Who stands with this player at the Obelisk of the group hideout (null: not there). */
+async function companions(user: AuthUser, repo: Repo, s: GameState): Promise<Array<{ userId: string; name: string; tokenId: string }> | null> {
+  const group = downtimeOf(s).group?.sceneId; if (!group || !repo.sceneRuntime) return null; const all = await repo.sceneRuntime.assignments(user.campaignId); if (all.find((a) => a.user_id === user.id)?.scene_id !== group) return null;
+  const here = new Set(all.filter((a) => a.scene_id === group).map((a) => a.user_id));
+  return (await repo.profiles(user.campaignId)).filter((p) => p.active && p.role === 'player' && p.userId !== user.id && here.has(p.userId) && !runOf(s, p.userId)).flatMap((p) => { const t = p.tokenIds.find((id) => s.tokens[id]?.kind === 'player'); return t ? [{ userId: p.userId, name: s.tokens[t].name, tokenId: t }] : []; });
+}
+async function inviteRequest(user: AuthUser, repo: Repo, v: Record<string, unknown>): Promise<SceneResult> {
+  const stored = await repo.loadState(user.campaignId); if (!stored) return err(409, 'The campaign has not been initialised yet.'); let said = '';
+  if (v.action === 'uninvite') { const r = await update(repo, user.campaignId, user.id, (_s, ob) => { const { [user.id]: _x, ...rest } = ob.invites ?? {}; void _x; ob.invites = rest; }); return r.ok ? { status: 200, body: { ok: true, message: 'Invitation withdrawn.' } } : err(409, r.error); }
+  if (v.action === 'answer') {
+    const r = await update(repo, user.campaignId, user.id, (s, ob) => { const inv = ob.invites?.[String(v.from)], g = inv?.guests.find((x) => x.userId === user.id); if (!inv || !g) return 'The invitation is no longer open.'; if (v.yes === true && runOf(s, user.id)) return 'You are inside the Obelisk already.'; g.answer = v.yes === true ? 'yes' : 'no'; if (typeof v.tokenId === 'string' && user.tokenIds.includes(v.tokenId)) g.tokenId = v.tokenId; said = v.yes === true ? `You go in with ${inv.name}.` : 'Not this time.'; });
+    return r.ok ? { status: 200, body: { ok: true, message: said } } : err(409, r.error);
+  }
+  if (typeof v.tokenId !== 'string' || !user.tokenIds.includes(v.tokenId) || !Number.isSafeInteger(v.tier)) return err(400, 'Choose a tier.');
+  const here = await companions(user, repo, stored.state); if (!here) return err(409, 'Friends come along from the Obelisk of the group hideout.'); if (runOf(stored.state, user.id)) return err(409, 'A trial is already running.');
+  const asked = here.filter((x) => Array.isArray(v.userIds) && v.userIds.includes(x.userId)).slice(0, MAX_PARTY - 1); if (!asked.length) return err(409, 'Nobody you chose is here.');
+  const tier = clampTier(v.tier as number), boss = v.boss === true, rec = recordOf(stored.state, v.tokenId); if (boss ? rec.gate !== tier : tier > rec.unlocked) return err(403, 'This tier is still sealed for you.');
+  const inv: ObeliskInvite = { id: crypto.randomUUID(), userId: user.id, tokenId: v.tokenId, name: stored.state.tokens[v.tokenId]?.name ?? user.displayName, tier, boss, at: new Date().toISOString(), guests: asked };
+  const r = await update(repo, user.campaignId, user.id, (_s, ob) => { ob.invites = { ...(ob.invites ?? {}), [user.id]: inv }; });
+  return r.ok ? { status: 200, body: { ok: true, message: `Invited: ${asked.map((x) => x.name).join(', ')}.` } } : err(409, r.error);
+}
 async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Promise<SceneResult> {
   if (user.role !== 'player') return err(403, 'Only players enter the Obelisk.');
   if (typeof v.tokenId !== 'string' || !user.tokenIds.includes(v.tokenId)) return err(403, 'This is not your character.');
@@ -147,7 +203,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   if (!stored) return err(409, 'The campaign has not been initialised yet.');
   const state = stored.state, ob = obeliskOf(state), token = state.tokens[v.tokenId];
   if (!token || token.kind !== 'player') return err(404, 'Character not found.');
-  if (ob.runs?.[user.id]) return err(409, 'A trial is already running.');
+  if (runOf(state, user.id)) return err(409, 'A trial is already running.');
   const rec = recordOf(state, token.id);
   const boss = v.boss === true;
   if (boss && rec.gate !== tier) return err(403, 'No guardian waits for you there.');
@@ -158,15 +214,23 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   if (!ob.anytime && !(await restsNow(repo, user.campaignId, user.id, state))) return err(409, 'The Obelisk opens during downtime – when the GM sends you to camp or home.');
   const gm = await gmActor(user, repo);
   if (!gm) return err(503, 'The campaign has no active GM profile.');
-  const a = await repo.sceneRuntime.assignment(user.campaignId, user.id);
-  const prevSceneId = a?.scene_id ?? null;
-  const tokens = user.tokenIds.filter((id) => state.tokens[id]?.kind === 'player');
-  if (prevSceneId) {
-    const e = state.sceneEncounters?.[prevSceneId];
-    if (e?.status === 'active' && e.participants.some((p) => tokens.some((id) => p.tokenId === id || p.id === `pc-${id}`))) return err(409, 'Finish the fight you are in first.');
+  // APEX 4.0 – alone, or with the friends who accepted at the Obelisk of the group hideout
+  const invite = v.party === true ? ob.invites?.[user.id] : undefined, profiles = await repo.profiles(user.campaignId), all = await repo.sceneRuntime.assignments(user.campaignId);
+  const inOf = (id: string) => all.find((x) => x.user_id === id) ?? null, tokensOf = (ids: string[]) => ids.filter((id) => state.tokens[id]?.kind === 'player');
+  const party: ObeliskMember[] = [{ userId: user.id, tokenId: token.id, tokenIds: tokensOf(user.tokenIds), prevSceneId: inOf(user.id)?.scene_id ?? null }];
+  if (v.party === true) {
+    if (!invite) return err(409, 'The invitation is no longer open.');
+    for (const g of invite.guests.filter((x) => x.answer === 'yes').slice(0, MAX_PARTY - 1)) {
+      const p = profiles.find((x) => x.userId === g.userId && x.active && x.role === 'player'), mine = tokensOf(p?.tokenIds ?? []), at = inOf(g.userId)?.scene_id ?? null;
+      if (!p || !mine.length || runOf(state, g.userId) || at !== party[0].prevSceneId) continue; // gone meanwhile
+      party.push({ userId: p.userId, tokenId: g.tokenId && mine.includes(g.tokenId) ? g.tokenId : mine[0], tokenIds: mine, prevSceneId: at });
+    }
+    if (party.length < 2) return err(409, 'Nobody has accepted yet.');
   }
+  const tokens = party.flatMap((m) => m.tokenIds);
+  if (Object.entries(state.sceneEncounters ?? {}).some(([id, e]) => e.status === 'active' && party.some((m) => m.prevSceneId === id && e.participants.some((p) => m.tokenIds.some((t) => p.tokenId === t || p.id === `pc-${t}`))))) return err(409, 'Finish the fight you are in first.');
   const sheets = await Promise.all(tokens.map(async (id) => parseStoredSheet((await repo.loadSheet(user.campaignId, id))?.data)));
-  if (sheets.some((s) => !s.hitPoints || s.hitPoints.max <= 0)) return err(409, 'Your character sheet needs hit points before you can enter the Obelisk.');
+  const bare = tokens.find((_, n) => !sheets[n].hitPoints || sheets[n].hitPoints!.max <= 0); if (bare) return err(409, party.length > 1 ? `${state.tokens[bare].name}’s character sheet needs hit points first.` : 'Your character sheet needs hit points before you can enter the Obelisk.');
 
   // ---- the fight: proposal → scene → enemies → AI
   const seed = rand32();
@@ -175,12 +239,13 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0), { map, extract } = withExit(live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 11, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
+  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0), { map, extract } = withExit(live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 13, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
   const scene = await repo.sceneCatalog.update(user.campaignId, created.id, created.revision, { metadata: map, is_draft: false, published_metadata: map, published_revision: 1 });
   if (!scene) return err(409, 'The trial could not be prepared. Please try again.');
   const sceneId = scene.id;
   const scrap = async () => { const s2 = await repo.sceneCatalog!.get(user.campaignId, sceneId); if (s2) await repo.sceneCatalog!.update(user.campaignId, sceneId, s2.revision, { archived: true }).catch(() => null); };
-  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e) => ({ templateId: e.templateId, side: 'enemy', ...(live?.spots[e.spot] ? { at: live.spots[e.spot], up: live.spots[e.spot].up } : {}) })) }, repo);
+  const spots = live?.spots.map((x) => apart(map, x)) ?? [];
+  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e) => ({ templateId: e.templateId, side: 'enemy', ...(spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
   if (placed.status !== 200) { await scrap(); return err(409, (placed.body as { error?: string }).error ?? 'The enemies could not be placed.'); }
   await sceneTurnRequest(gm, 'POST', { sceneId, action: 'ai', on: true }, repo);
   // a lone foe fights until it falls; a band may lose its nerve and run for the extraction obelisk. Guardians are crowned.
@@ -191,53 +256,84 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   });
 
   // ---- the run (and the keystone) before the player moves: a failed move takes it back
-  const run: ObeliskRun = { id: crypto.randomUUID(), userId: user.id, tokenId: token.id, tokenIds: tokens, tier, sceneId, prevSceneId, startedAt: new Date().toISOString(), name: proposal.name, snapshot: {}, ...(guard ? { boss: { id: guard.id, name: guard.name, ...(bossId ? { enemyId: bossId } : {}), done: [] } } : {}), ...(extract ? { extract } : {}) };
+  const run: ObeliskRun = { id: crypto.randomUUID(), userId: user.id, tokenId: token.id, tokenIds: tokens, tier, sceneId, prevSceneId: party[0].prevSceneId, party, phase: 'ready', ready: [], startedAt: new Date().toISOString(), name: proposal.name, snapshot: {}, gear: Object.fromEntries(tokens.map((id) => [id, { slots: { ...(state.tokens[id].equipment?.slots ?? {}) } as Record<string, string>, ...(state.tokens[id].equipment?.activeSet ? { activeSet: state.tokens[id].equipment!.activeSet } : {}) }])), ...(guard ? { boss: { id: guard.id, name: guard.name, ...(bossId ? { enemyId: bossId } : {}), done: [] } } : {}), ...(extract ? { extract } : {}) };
   sheets.forEach((sh, i) => { const snap: SheetSnap = { hitPoints: sh.hitPoints, resources: sh.resources, spellEffects: sh.spellEffects, ...(sh.wildShape ? { wildShape: sh.wildShape } : {}) }; run.snapshot[tokens[i]] = structuredClone(snap); });
   const saved = await update(repo, user.campaignId, user.id, (_s, o) => {
-    if (o.runs?.[user.id]) return 'A trial is already running.';
-    const r = climbOf({ ...emptyRecord(), ...(o.records[token.id] ?? {}) });
+    if (party.some((m) => runOf({ obelisk: o }, m.userId))) return 'A trial is already running.';
+    const r = recordOf({ obelisk: o }, token.id);
     if (r.keystones < price) return 'The Obelisk asks for a key.';
     r.keystones -= price;
     o.records[token.id] = r;
     o.runs = { ...(o.runs ?? {}), [user.id]: run };
-    obeliskLog(o, run.startedAt, `${token.name} enters the Obelisk – ${guard ? 'the gate after ' : ''}tier ${tier} (${proposal.name}).`);
+    if (o.invites?.[user.id]) { const { [user.id]: _done, ...rest } = o.invites; void _done; o.invites = rest; }
+    obeliskLog(o, run.startedAt, `${party.map((m) => state.tokens[m.tokenId].name).join(', ')} ${party.length > 1 ? 'enter' : 'enters'} the Obelisk – ${guard ? 'the gate after ' : ''}tier ${tier} (${proposal.name}).`);
   });
   if (!saved.ok) { await scrap(); return err(409, saved.error); }
   // full strength for the trial (the campaign values come back afterwards)
   for (const id of tokens) await editSheet(repo, user, id, (s) => { const f = freshSheet(s, hpBonusOf(s, state.tokens[id], itemRulesOf(state))); const { wildShape: _w, ...rest } = f; return { ...rest, spellEffects: [] }; });
-  const moved = await repo.sceneRuntime.transition(gm, sceneId, [{ userId: user.id, revision: a?.revision ?? 0 }], crypto.randomUUID());
+  const moved = await repo.sceneRuntime.transition(gm, sceneId, party.map((m) => ({ userId: m.userId, revision: inOf(m.userId)?.revision ?? 0 })), crypto.randomUUID());
   if (!moved.ok) {
     await finish(gm, repo, run, 'recalled', false);
     return err(409, moved.error ?? 'You could not be moved to the Obelisk.');
   }
   await placeArrivals(gm, repo, sceneId).catch(() => undefined);
-  // a fresh fight: everybody rolls – the hero and every enemy on the map
-  const rolled = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'startInitiative' }, repo).catch(() => null);
-  const init = (rolled?.body as { message?: string } | undefined)?.message;
   await rememberCurrentVision(gm, repo, sceneId).catch(() => undefined);
-  return { status: 200, body: { ok: true, run: publicRun(run), message: `The Obelisk awakens: ${proposal.name}. ${guard ? `${guard.hint} ` : ''}${init ?? ''}`.trim() } };
+  return { status: 200, body: { ok: true, run: publicRun(run, saved.state), message: `The Obelisk awakens: ${proposal.name}.${guard ? ` ${guard.hint}` : ''}` } };
+}
+
+/** “I am ready.” When everybody is, the count of three begins. */
+async function ready(user: AuthUser, repo: Repo): Promise<SceneResult> {
+  let run: ObeliskRun | undefined;
+  const r = await update(repo, user.campaignId, user.id, (s, ob) => { run = Object.values(ob.runs ?? {}).find((x) => partyOf(x).some((m) => m.userId === user.id)); if (!run) return 'You are not in a trial.'; if (run.phase !== 'ready') return; run.ready = [...new Set([...(run.ready ?? []), user.id])]; if (partyOf(run).every((m) => run!.ready!.includes(m.userId))) { run.phase = 'count'; run.goAt = Date.now() + COUNT_MS; } void s; });
+  return r.ok ? { status: 200, body: { ok: true, run: publicRun(run!, r.state) } } : err(409, r.error);
+}
+/** The trial begins: everybody sneaks in; only enemies within 15 ft with a clear view and sharp eyes notice them at once. */
+async function goLive(gm: AuthUser, repo: Repo, run: ObeliskRun): Promise<string> {
+  const ctx = { ...(await sceneContext(repo, gm.campaignId)), sceneId: run.sceneId }, d20 = () => (rand32() % 20) + 1, totals: Record<string, number> = {};
+  for (const id of run.tokenIds) totals[id] = d20() + pcStealth(await gearOf(ctx, id));
+  const mine = await update(repo, gm.campaignId, gm.id, (s, ob) => {
+    const x = ob.runs?.[run.userId]; if (!x || x.phase !== 'count') return 'begun'; delete x.phase; delete x.goAt; delete x.ready; x.startedAt = new Date().toISOString();
+    for (const id of run.tokenIds) { addEffect(s, run.sceneId, `pc-${id}`, hiddenEffect(totals[id], () => `fx-${crypto.randomUUID().slice(0, 8)}`)); logCombat(s, run.sceneId, `${s.tokens[id]?.name ?? 'A hero'} enters unseen: Stealth ${totals[id]}.`); }
+  });
+  if (!mine.ok) return '';
+  const scene = await repo.sceneRuntime!.scene(gm.campaignId, run.sceneId), map = scene && parseMap(scene.published_metadata); if (!scene || !map?.hex) return '';
+  const rules = sightRules(map), figures = await battleFigures({ ...ctx, state: mine.state } as typeof ctx, run.sceneId, map), pcs = figures.filter((f) => f.kind === 'pc');
+  for (const e of enemiesOf(mine.state, run.sceneId).filter((x) => !x.defeated)) {
+    const by = pcs.find((f) => distance(hexAt(map, f), hexAt(map, e)) <= 3 && rules.line(hexAt(map, e), hexAt(map, f)) && npcPassivePerception(mine.state, e) >= (totals[f.id] ?? 0));
+    if (by) return startFight(gm, repo, scene, { text: `${e.name} stands right in front of you – initiative!` });
+  }
+  return 'Nobody has noticed you yet. Sneak closer, or strike first.';
 }
 
 /** One beat of a trial: the outcome, or one step of the enemy AI. */
-async function tick(user: AuthUser, repo: Repo): Promise<SceneResult> {
+async function tick(user: AuthUser, repo: Repo, lead: boolean): Promise<SceneResult> {
   const stored = await repo.loadState(user.campaignId);
-  const run = stored ? obeliskOf(stored.state).runs?.[user.id] : undefined;
+  const run = stored ? runOf(stored.state, user.id) : undefined;
   if (!stored || !run) return { status: 200, body: { run: null } };
+  const me = partyOf(run).find((m) => m.userId === user.id)!, show = (more: Record<string, unknown> = {}): SceneResult => ({ status: 200, body: { run: publicRun(run, stored.state), ai: { idle: true, wait: false, done: false }, ...more } });
   const gm = await gmActor(user, repo);
   if (!gm || !repo.sceneRuntime) return err(503, 'The campaign has no active GM profile.');
   const a = await repo.sceneRuntime.assignment(user.campaignId, user.id);
-  if (a?.scene_id !== run.sceneId) return finish(gm, repo, run, 'recalled', false);
+  if (a?.scene_id !== run.sceneId) return depart(gm, repo, run, [me], 'recalled', false);
+  // “Are you ready?” – everybody, or a minute and a half; then the count of three
+  if (run.phase === 'ready') { if (Date.now() - Date.parse(run.startedAt) < 90_000) return show(); await update(repo, user.campaignId, gm.id, (_s, ob) => { const x = ob.runs?.[run.userId]; if (x?.phase === 'ready') { x.phase = 'count'; x.goAt = Date.now() + COUNT_MS; } }); return show(); }
+  if (run.phase === 'count') { if (Date.now() < (run.goAt ?? 0)) return show(); const said = await goLive(gm, repo, run); return show(said ? { message: said } : {}); }
   const heroes = await Promise.all(run.tokenIds.map(async (id) => { const sh = parseStoredSheet((await repo.loadSheet(user.campaignId, id))?.data); return { current: sh.hitPoints?.current ?? 0, wildShape: !!sh.wildShape }; }));
   const outcome = fightOutcome({ foes: enemiesOf(stored.state, run.sceneId), heroes });
-  if (outcome) return finish(gm, repo, run, outcome, true);
-  if (run.boss) { const said = await playTricks(gm, repo, run, stored.state, heroes); if (said) return { status: 200, body: { run: publicRun(run), message: said, ai: { idle: false, wait: false, step: 'trick', done: false } } }; }
+  if (run.won) return outcome === 'defeat' ? depart(gm, repo, run, partyOf(run), 'left', true) : show({ won: true });
+  if (outcome) return finish(gm, repo, run, outcome, true, user.id);
+  // one client moves the enemies (another one takes over when that one is silent)
+  if (!lead && partyOf(run)[0].userId !== user.id) return show({ beat: `${stored.state.sceneEncounters?.[run.sceneId]?.turnSerial ?? 0}:${stored.state.sceneCombatLog?.[run.sceneId]?.at(-1)?.id ?? ''}` });
+  if (run.boss) { const said = await playTricks(gm, repo, run, stored.state, heroes); if (said) return { status: 200, body: { run: publicRun(run, stored.state), message: said, ai: { idle: false, wait: false, step: 'trick', done: false } } }; }
   // the fight goes on: initiative must run, then the AI takes a step
-  if (stored.state.sceneEncounters?.[run.sceneId]?.status !== 'active') await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'startInitiative' }, repo);
+  // APEX 4.0 – before the first blow nobody has initiative: the party sneaks and looks for its enemies
+  const fight = stored.state.sceneEncounters?.[run.sceneId]; if (!fight) return show();
+  if (fight.status !== 'active') await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'startInitiative' }, repo);
   if (!stored.state.sceneAi?.[run.sceneId]?.on) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'ai', on: true }, repo);
   const r = await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'aiStep' }, repo);
   const b = (r.body ?? {}) as { message?: string; ai?: { idle?: boolean; wait?: boolean; step?: string; done?: boolean } };
   // the hidden morale rolls stay with the GM
-  return { status: 200, body: { run: publicRun(run), ...(b.message ? { message: b.message } : {}), ai: b.ai ? { idle: !!b.ai.idle, wait: !!b.ai.wait, step: b.ai.step, done: !!b.ai.done } : { idle: true } } };
+  return { status: 200, body: { run: publicRun(run, stored.state), ...(b.message ? { message: b.message } : {}), ai: b.ai ? { idle: !!b.ai.idle, wait: !!b.ai.wait, step: b.ai.step, done: !!b.ai.done } : { idle: true } } };
 }
 
 /** The extraction obelisk: a far corner the hero can walk to. */
@@ -293,82 +389,99 @@ async function playTricks(gm: AuthUser, repo: Repo, run: ObeliskRun, state: Game
 /** The player leaves a trial: only next to the extraction obelisk. */
 async function withdraw(user: AuthUser, repo: Repo): Promise<SceneResult> {
   const stored = await repo.loadState(user.campaignId);
-  const run = stored ? obeliskOf(stored.state).runs?.[user.id] : undefined;
+  const run = stored ? runOf(stored.state, user.id) : undefined;
   if (!run) return err(409, 'You are not in a trial.');
+  const me = partyOf(run).find((m) => m.userId === user.id)!;
   const gm = await gmActor(user, repo);
   if (!gm) return err(503, 'The campaign has no active GM profile.');
+  // APEX 4.0 – once the foes are beaten the way out is open everywhere
+  if (run.won) return depart(gm, repo, run, [me], 'left', true);
   const scene = await repo.sceneRuntime?.scene(user.campaignId, run.sceneId), map = scene ? parseMap(scene.published_metadata) : null;
   if (run.extract && map?.hex && repo.sceneMotion) {
-    const local = await repo.sceneMotion.localSnapshot(user.campaignId, run.sceneId, user.id, run.tokenIds), door = hexAt(map, run.extract);
-    const there = run.tokenIds.some((id) => { const t = local.tokens.find((x) => x.tokenId === id); return !!t && distance(hexAt(map, t), door) <= 1; });
+    const local = await repo.sceneMotion.localSnapshot(user.campaignId, run.sceneId, user.id, me.tokenIds), door = hexAt(map, run.extract);
+    const there = me.tokenIds.some((id) => { const t = local.tokens.find((x) => x.tokenId === id); return !!t && distance(hexAt(map, t), door) <= 1; });
     if (!there) return err(409, 'Only the extraction obelisk lets you out. Reach it – it glows somewhere on this map.');
   }
-  return finish(gm, repo, run, 'withdrawn', true);
+  return depart(gm, repo, run, [me], 'withdrawn', true);
 }
 
+type How = 'victory' | 'defeat' | 'withdrawn' | 'recalled';
 /**
- * Ends a trial: initiative off, campaign values back on the sheets, the reward or the wipe, the player back where
- * they were (when the trial still holds them), the scene archived and forgotten.
+ * The end of the fight. Victory: the rewards are given and the party stays as long as it likes. Everything else: the
+ * outcome is written down and everybody goes back.
  */
-async function finish(gm: AuthUser, repo: Repo, run: ObeliskRun, how: 'victory' | 'defeat' | 'withdrawn' | 'recalled', moveBack: boolean): Promise<SceneResult> {
+async function finish(gm: AuthUser, repo: Repo, run: ObeliskRun, how: How, moveBack: boolean, forUser?: string): Promise<SceneResult> {
+  if (how !== 'victory') return depart(gm, repo, run, partyOf(run), how, moveBack, forUser);
   const cid = gm.campaignId, at = new Date().toISOString();
   await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'endInitiative' }, repo).catch(() => undefined);
-  for (const id of run.tokenIds) {
+  const day = (await repo.loadState(cid))?.state.day ?? 1, seed = rand32(), ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss, party = partyOf(run), rolls = party.map(() => rand32() / 2 ** 32);
+  let text = '';
+  const done = await update(repo, cid, gm.id, (s, ob, own) => {
+    const live = ob.runs?.[run.userId]; if (live?.id !== run.id || live.won) return 'told';
+    live.won = at; const where = boss ? `${run.boss!.name}, the guardian after tier ${run.tier},` : `tier ${run.tier}`, names = party.map((m) => s.tokens[m.tokenId]?.name ?? 'A hero').join(', '); let nth = 0; const allLoot: string[] = [];
+    for (const [n, m] of party.entries()) {
+      const loot: string[] = [], items: Item[] = [], r = afterClear(recordOf({ obelisk: ob }, m.tokenId), run.tier, boss), keys = keysFound(r, rolls[n], boss);
+      r.keystones = Math.min(MAX_KEYSTONES, r.keystones + keys);
+      for (const id of m.tokenIds) if (s.tokens[id]) { loot.push(...obeliskLoot(own(id), run.tier, (seed + nth * 0x85ebca6b) >>> 0, day, `${run.id}${nth}`, boss, items)); nth++; }
+      const last: ObeliskResult = { run: run.id, outcome: 'victory', tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}), party: party.length, ...(party.length === 1 ? rankTime(ob, { tokenId: m.tokenId, name: s.tokens[m.tokenId]?.name ?? 'A hero', tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : {}), keys, loot, items: items.map(redactItem), floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) };
+      ob.records[m.tokenId] = { ...r, last } as RecordWithLast; allLoot.push(...loot);
+    }
+    text = `${names} ${boss ? (party.length > 1 ? 'slay' : 'slays') : party.length > 1 ? 'clear' : 'clears'} ${where} in ${clockText(ms)}${allLoot.length ? ` – loot: ${allLoot.join(', ')}` : ''}.`; obeliskLog(ob, at, text);
+  });
+  const now = (await repo.loadState(cid))?.state, me = party.find((m) => m.userId === forUser) ?? party[0]; if (!now || (!done.ok && done.error !== 'told')) return err(409, done.ok ? 'Campaign unavailable.' : done.error);
+  const live = runOf(now, me.userId), last = (recordOf(now, me.tokenId) as RecordWithLast).last;
+  return { status: 200, body: { ok: true, won: true, run: live ? publicRun(live, now) : null, ...(last ?? { outcome: 'victory', tier: run.tier }), ...(text ? { message: text } : {}) } };
+}
+
+/** Some (or all) of the party leave: campaign values and gear come back, then the way home. The last one closes the place. */
+async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMember[], how: Exclude<How, 'victory'> | 'left', moveBack: boolean, forUser?: string): Promise<SceneResult> {
+  const cid = gm.campaignId, at = new Date().toISOString(), staying = partyOf(run).filter((m) => !who.some((x) => x.userId === m.userId)), end = !staying.length;
+  if (run.won && how !== 'left') how = 'left';
+  if (end) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'endInitiative' }, repo).catch(() => undefined);
+  for (const id of who.flatMap((m) => m.tokenIds)) {
     const snap = run.snapshot[id];
     if (snap) await editSheet(repo, gm, id, (s) => { const { wildShape: _w, ...rest } = s; return { ...rest, ...structuredClone(snap) }; });
   }
-  let loot: string[] = [], items: Item[] = [], text = '', last: ObeliskResult | null = null;
-  const day = (await repo.loadState(cid))?.state.day ?? 1;
-  const seed = rand32(), roll = rand32() / 2 ** 32, ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss;
+  let text = ''; const results: Record<string, ObeliskResult> = {}, ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss;
   const done = await update(repo, cid, gm.id, (s, ob, own) => {
-    if (ob.runs?.[run.userId]?.id !== run.id) return 'This trial has already ended.';
-    const { [run.userId]: _ended, ...runs } = ob.runs ?? {};
-    ob.runs = runs;
-    loot = []; items = [];
-    const leadName = s.tokens[run.tokenId]?.name ?? 'A hero', where = boss ? `${run.boss!.name}, the guardian after tier ${run.tier},` : `tier ${run.tier}`;
-    let r = climbOf({ ...emptyRecord(), ...(ob.records[run.tokenId] ?? {}) });
-    last = { outcome: how, tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}) };
-    if (how === 'victory') {
-      r = afterClear(r, run.tier, boss);
-      const keys = keysFound(r, roll, boss);
-      r.keystones = Math.min(MAX_KEYSTONES, r.keystones + keys);
-      run.tokenIds.forEach((id, i) => { if (s.tokens[id]) loot.push(...obeliskLoot(own(id), run.tier, (seed + i * 0x85ebca6b) >>> 0, day, `${run.id}${i}`, boss, items)); });
-      const rank = rankTime(ob, { tokenId: run.tokenId, name: leadName, tier: run.tier, ...(boss ? { boss: true } : {}), ms, at });
-      Object.assign(last, rank, { keys, loot, items: items.map(redactItem) });
-      text = `${leadName} ${boss ? 'slays' : 'clears'} ${where} in ${clockText(ms)}${loot.length ? ` – loot: ${loot.join(', ')}` : ''}${keys ? ` and ${keys} key` : ''}.`;
-    } else if (how === 'defeat') {
-      r = afterDeath(r);
-      const recap = recapOf(s, run.sceneId, run.tokenId);
-      last.recap = recap;
-      const id = crypto.randomUUID();
-      ob.alerts = [{ id, at, tokenId: run.tokenId, name: leadName, tier: run.tier, count: 0, lossId: id, killer: recap.killer }, ...(ob.alerts ?? [])].slice(0, MAX_ALERTS);
-      text = `${leadName} falls at ${where} of the Obelisk${recap.killer ? ` – slain by ${recap.killer}` : ''}. The climb begins again at tier ${r.floor}.`;
-    } else text = how === 'withdrawn' ? `${leadName} leaves ${where} through the extraction obelisk.` : `${leadName} is called back from ${where} of the Obelisk.`;
-    // a key paid for a guardian nobody could finish comes back
-    if (how === 'recalled' && boss) r.keystones += 1;
-    Object.assign(last, { floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) });
-    ob.records[run.tokenId] = { ...r, last } as RecordWithLast;
-    obeliskLog(ob, at, text);
-    forgetScene(s, run.sceneId);
+    const live = ob.runs?.[run.userId]; if (live?.id !== run.id || !who.every((m) => partyOf(live).some((x) => x.userId === m.userId))) return 'This trial has already ended.';
+    const where = boss ? `${run.boss!.name}, the guardian after tier ${run.tier},` : `tier ${run.tier}`, ids = who.flatMap((m) => m.tokenIds); text = '';
+    for (const m of who) {
+      const name = s.tokens[m.tokenId]?.name ?? 'A hero'; let r = recordOf({ obelisk: ob }, m.tokenId) as RecordWithLast;
+      if (how === 'left') { if (r.last) results[m.userId] = r.last; ob.records[m.tokenId] = r; continue; }
+      const last: ObeliskResult = { run: run.id, outcome: how, tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}) };
+      if (how === 'defeat') {
+        r = afterDeath(r) as RecordWithLast; const recap = recapOf(s, run.sceneId, m.tokenId), id = crypto.randomUUID(); last.recap = recap;
+        ob.alerts = [{ id, at, tokenId: m.tokenId, name, tier: run.tier, count: 0, lossId: id, killer: recap.killer }, ...(ob.alerts ?? [])].slice(0, MAX_ALERTS);
+        text += `${name} falls at ${where} of the Obelisk${recap.killer ? ` – slain by ${recap.killer}` : ''}. The climb begins again at tier ${r.unlocked}. `;
+      } else text += how === 'withdrawn' ? `${name} leaves ${where} through the extraction obelisk. ` : `${name} is called back from ${where} of the Obelisk. `;
+      // a key paid for a guardian nobody could finish comes back
+      if (how === 'recalled' && boss && m.userId === run.userId) r.keystones += 1;
+      Object.assign(last, { floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) });
+      ob.records[m.tokenId] = { ...r, last } as RecordWithLast; results[m.userId] = last;
+    }
+    if (text) obeliskLog(ob, at, text.trim());
+    bringBack(s, live, ids, end, own);
+    if (end) { const { [run.userId]: _ended, ...runs } = ob.runs ?? {}; void _ended; ob.runs = runs; forgetScene(s, run.sceneId); }
+    else {
+      live.party = staying; live.tokenIds = staying.flatMap((m) => m.tokenIds); live.ready = (live.ready ?? []).filter((x) => staying.some((m) => m.userId === x));
+      const e = s.sceneEncounters?.[run.sceneId]; if (e?.status === 'active') { const gone = new Set(ids.map((x) => `pc-${x}`)), on = e.participants[e.turnIndex]?.id, left = e.participants.filter((p) => !gone.has(p.id)), next = left.findIndex((p) => p.id === on); s.sceneEncounters = { ...s.sceneEncounters, [run.sceneId]: { ...e, participants: left, turnIndex: next >= 0 ? next : Math.min(e.turnIndex, left.length - 1), turnSerial: (e.turnSerial ?? 0) + (next >= 0 ? 0 : 1), blockDone: [], version: e.version + 1 } }; }
+    }
   });
   if (!done.ok) return err(409, done.error);
-  // back where the player was – unless someone else (the GM) has moved them already
-  if (repo.sceneRuntime) {
-    const a = await repo.sceneRuntime.assignment(cid, run.userId);
-    if (a?.scene_id === run.sceneId) {
-      // home, if there is one: the hideout is where a climb begins and ends
-      const st = (await repo.loadState(cid))?.state, home = st && downtimeOf(st).active ? downtimeOf(st).hideouts[run.userId]?.sceneId : undefined;
-      const from = home && (await repo.sceneRuntime.scene(cid, home)) ? home : run.prevSceneId;
-      const prev = from ? await repo.sceneRuntime.scene(cid, from) : null;
-      const target = prev && !prev.archived && !prev.is_draft ? prev.id : null;
-      let back = await repo.sceneRuntime.transition(gm, target, [{ userId: run.userId, revision: a.revision }], crypto.randomUUID());
-      if (!back.ok && target) back = await repo.sceneRuntime.transition(gm, null, [{ userId: run.userId, revision: a.revision }], crypto.randomUUID());
-      if (back.ok && target && moveBack) await placeArrivals(gm, repo, target).catch(() => undefined);
-    }
+  // back where the players were – unless someone else (the GM) has moved them already
+  if (repo.sceneRuntime) for (const m of who) {
+    const a = await repo.sceneRuntime.assignment(cid, m.userId); if (a?.scene_id !== run.sceneId) continue;
+    // home, if there is one: the hideout is where a climb begins and ends (or the group's, for those who set out from there)
+    const dt = downtimeOf(done.state), home = dt.active ? (dt.group && dt.group.sceneId === m.prevSceneId ? m.prevSceneId : dt.hideouts[m.userId]?.sceneId) : undefined;
+    const from = home && (await repo.sceneRuntime.scene(cid, home)) ? home : m.prevSceneId, prev = from ? await repo.sceneRuntime.scene(cid, from) : null, target = prev && !prev.archived && !prev.is_draft ? prev.id : null;
+    let back = await repo.sceneRuntime.transition(gm, target, [{ userId: m.userId, revision: a.revision }], crypto.randomUUID());
+    if (!back.ok && target) back = await repo.sceneRuntime.transition(gm, null, [{ userId: m.userId, revision: a.revision }], crypto.randomUUID());
+    if (back.ok && target && moveBack) await placeArrivals(gm, repo, target).catch(() => undefined);
   }
-  const sc = await repo.sceneCatalog?.get(cid, run.sceneId);
-  if (sc && !sc.archived) await repo.sceneCatalog!.update(cid, run.sceneId, sc.revision, { archived: true }).catch(() => null);
-  return { status: 200, body: { ok: true, run: null, ...(last as ObeliskResult | null ?? { outcome: how, tier: run.tier }), message: text } };
+  if (end) { const sc = await repo.sceneCatalog?.get(cid, run.sceneId); if (sc && !sc.archived) await repo.sceneCatalog!.update(cid, run.sceneId, sc.revision, { archived: true }).catch(() => null); }
+  const mine = results[forUser ?? who[0].userId];
+  return { status: 200, body: { ok: true, run: null, ...(how === 'left' ? { left: true } : mine ?? { outcome: how, tier: run.tier }), ...(text ? { message: text.trim() } : {}) } };
 }
 
 /** Ends every trial in progress without reward or loss (the downtime ends). */
@@ -395,7 +508,7 @@ async function gmAction(user: AuthUser, repo: Repo, v: Record<string, unknown>):
       const r = await update(repo, user.campaignId, user.id, (s, ob) => {
         const t = player(s, v.tokenId); if (!t) return 'Character not found.';
         name = t.name;
-        const rec = climbOf({ ...emptyRecord(), ...(ob.records[t.id] ?? {}) });
+        const rec = recordOf({ obelisk: ob }, t.id);
         ob.records[t.id] = { ...rec, keystones: Math.max(0, Math.min(MAX_KEYSTONES, rec.keystones + (v.delta as number))) };
       });
       return say(r, `${name}: ${(v.delta as number) >= 0 ? '+' : ''}${v.delta} key${Math.abs(v.delta as number) === 1 ? '' : 's'}.`);
@@ -404,8 +517,9 @@ async function gmAction(user: AuthUser, repo: Repo, v: Record<string, unknown>):
       if (!Number.isSafeInteger(v.unlocked)) return err(400, 'Invalid tier.');
       const r = await update(repo, user.campaignId, user.id, (s, ob) => {
         const t = player(s, v.tokenId); if (!t) return 'Character not found.';
-        const { gate: _g, ...rec } = climbOf({ ...emptyRecord(), ...(ob.records[t.id] ?? {}) }), n = clampTier(v.unlocked as number); void _g;
-        ob.records[t.id] = { ...rec, unlocked: n, floor: Math.floor((n - 1) / 4) * 4 + 1 };
+        const { gate: _g, owed: _o, ...rec } = recordOf({ obelisk: ob }, t.id), n = clampTier(v.unlocked as number); void _g; void _o;
+        // the GM's word counts for the guardians below, too
+        const slain = Array.from({ length: Math.floor((n - 1) / 4) }, (_, i) => (i + 1) * 4); ob.records[t.id] = { ...rec, unlocked: n, slain, bosses: slain.length, floor: safeFloor(slain) };
       });
       return say(r, `Tiers up to ${clampTier(v.unlocked as number)} are open.`);
     }

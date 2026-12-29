@@ -32,6 +32,10 @@ import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hidden
 export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
+import { baseByName } from '../game/items/bases.js';
+import { createItem } from '../game/items/instance.js';
+import { partyOf, runOf } from '../game/obelisk.js';
+import { isHome } from '../game/downtime.js';
 import { goodieRequest } from './goodies.js';
 import { concentrating, counterDecision, enemyCounter, npcCast, npcFeature, npcShield, shieldEffect, slotFor, spendOn, useReaction } from './npcCast.js';
 import { deathSave, dropMercy, dyingOf, fell, helpFallen, idleTurn, mercyRequest, mustRoll, spared, struckDown, wake, type Threat } from './dying.js';
@@ -39,7 +43,7 @@ import { npcSpell, spellDice } from '../game/npcSpells.js';
 import { areaHexes, parseArea, type AreaSpec } from '../campaign/hexArea.js';
 import { abilityMods } from '../game/equipment.js';
 import type { CharacterSheet } from '../game/sheet.js';
-import { addEnemy, enemyCarriesLight, setEnemyLight, setEnemySex, torchesOf, enemiesOf, npcAttacks, npcReach, logCombat, parseBonus, parseDamage, parseRangeFt, resolveAttack, setCarriedLight, updateEnemy, grantEnemyTempHp } from '../game/sceneCombat.js';
+import { throwable, addEnemy, enemyCarriesLight, setEnemyLight, setEnemySex, torchesOf, enemiesOf, npcAttacks, npcReach, logCombat, parseBonus, parseDamage, parseRangeFt, resolveAttack, setCarriedLight, updateEnemy, grantEnemyTempHp } from '../game/sceneCombat.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import type { PathCheck } from '../campaign/climbing.js';
 import { modifier } from '../game/items/modifiers.js';
@@ -147,6 +151,7 @@ export async function fallDamage(user: AuthUser, repo: Repo, sceneId: string, wh
   if (!dice) return '';
   const r = rollDice(parseDamage(dice)!);
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId };
+  if (ctx.state && isHome(ctx.state, sceneId)) return ''; // APEX 4.0 – at home nobody breaks a leg
   const name = ctx.state ? nameOf(ctx.state, sceneId, who) : 'A creature';
   let text = `${name} falls ${ft} ft (${why}): ${r.total} bludgeoning damage (${dice})${r.total ? ' and lands prone' : ''}.`;
   if (who.kind === 'pc') text += await damagePc(user, repo, ctx, who.tokenId, r.total);
@@ -166,6 +171,7 @@ export async function hazardHarm(user: AuthUser, repo: Repo, sceneId: string, wh
   const h = HAZARD_HARM[tile];
   if (!h) return '';
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId };
+  if (ctx.state && isHome(ctx.state, sceneId)) return '';
   const name = ctx.state ? nameOf(ctx.state, sceneId, who) : 'A creature';
   const r = h.dice === '0' ? { total: 0 } : rollDice(parseDamage(h.dice)!);
   let text = `${name} ${h.text}${r.total ? `: ${r.total} ${h.type} damage (${h.dice})${h.prone ? ' and lands prone' : ''}` : ''}.`;
@@ -368,7 +374,7 @@ function applyFalls(state: GameState): Array<{ sceneId: string; tokenId?: string
     for (const f of pendingFalls(state, sceneId)) {
       const dice = fallDice(f.ft);
       const rolled = dice ? rollDice(parseDamage(dice)!) : { rolls: [], total: 0 };
-      setAltitude(state, sceneId, f.actor, f.floor, undefined, f.floor);
+      setAltitude(state, sceneId, f.actor, f.floor, undefined, f.floor); if (isHome(state, sceneId)) continue;
       if (!effectsOf(state, sceneId, f.actor).some((e) => e.key === 'prone')) addEffect(state, sceneId, f.actor, conditionEffect('prone', undefined, () => `fx-${crypto.randomUUID().slice(0, 8)}`));
       const name = f.actor.startsWith('pc-') ? state.tokens[f.actor.slice(3)]?.name ?? 'A character' : enemiesOf(state, sceneId).find((e) => `npc-${e.id}` === f.actor)?.name ?? 'A creature';
       const text = `${name} falls ${f.ft} ft (${f.why})${rolled.total ? `: ${rolled.total} bludgeoning damage (${dice})` : ''} and lands prone.`;
@@ -637,7 +643,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     const cond = CONDITIONS.find((c) => c === v.condition);
     if (!who || (!cond && typeof v.effectId !== 'string')) return { status: 400, body: { error: 'Invalid condition.' } };
     const actor = actorOf(who);
-    if (user.role !== 'gm' && !(v.add === false && cond === 'prone' && controls(user, who))) return { status: 403, body: { error: 'Only the GM sets conditions.' } };
+    const stand = v.add === false && cond === 'prone';
+    if (user.role !== 'gm' && !(stand && controls(user, who))) return { status: 403, body: { error: 'Only the GM sets conditions.' } };
     let lostMax = 0;
     const res = await mutate(user, repo, (s) => {
       const st = structuredClone(s);
@@ -646,6 +653,14 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
       if (v.add === true && cond) { addEffect(st, sceneId, actor, conditionEffect(cond, undefined, () => `fx-${crypto.randomUUID().slice(0, 8)}`)); logCombat(st, sceneId, `${name} is ${cond}.`); return { ok: true, state: st, message: `${name}: ${cond}.` }; }
       const list = effectsOf(st, sceneId, actor).filter((e) => (typeof v.effectId === 'string' ? e.id === v.effectId : e.key === cond));
       if (!list.length) return { ok: false, error: 'Not on this creature.' };
+      // APEX 4.0 – getting up: half the speed for heroes, the bonus action for everybody the GM leads (in their own turn)
+      const enc = stand && activeEncounter(st, sceneId) ? st.sceneEncounters![sceneId] : null;
+      if (enc && isActiveActor(enc, actor)) {
+        if (incapacitated(st, sceneId, actor)) return { ok: false, error: `${name} cannot get up now.` };
+        if (who.kind === 'npc') { const no = useEconomy(enc, actor, 'bonus', { gm: false }); if (no) return { ok: false, error: `${name} needs its bonus action to stand up.` }; } else spend(enc, actor, { stood: true });
+        enc.version++;
+      } else if (enc && user.role !== 'gm') return { ok: false, error: 'You get up on your own turn.' };
+      if (stand) { pushFx(st, sceneId, [{ kind: 'act', from: actor, to: actor, label: 'stands up', element: 'physical' }]); for (const e of list) removeEffect(st, sceneId, actor, e.id); logCombat(st, sceneId, `${name} stands up.`); return { ok: true, state: st, message: `${name} stands up.` }; }
       for (const e of list) removeEffect(st, sceneId, actor, e.id);
       // Aid ends: the raised hit point maximum goes back down
       lostMax = list.reduce((n, e) => n + (e.mods.maxHp ?? 0), 0);
@@ -969,6 +984,7 @@ async function recordFx(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, f
 /** Damage to a character's sheet (temporary HP, Wild Shape and hit points). */
 export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, o: { type?: string; /** a blow (wards of uniques weaken it) */ blow?: boolean; crit?: boolean; by?: string } = {}): Promise<string> {
   if (amount <= 0) return '';
+  if (ctx.state && isHome(ctx.state, ctx.sceneId) && !activeEncounter(ctx.state, ctx.sceneId!)) return ' (at home nobody is hurt)';
   const row = await repo.loadSheet(user.campaignId, tokenId);
   const sheet = row ? parseStoredSheet(row.data) : await sheetOf(ctx, tokenId), token = ctx.state?.tokens[tokenId], rules = ctx.state ? itemRulesOf(ctx.state) : undefined;
   if (!sheet.hitPoints) return ' (no hit points on the sheet – apply by hand)';
@@ -1242,6 +1258,15 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
         if (drew && enc) spend(st.sceneEncounters![scene.id], mine, { interact: true });
         thrown = ` The ${what} lies next to ${to.name}${drew ? ` – ${from.name} draws another one` : ''}.`;
         logCombat(st, scene.id, thrown.trim());
+      }
+    }
+    // APEX 4.0 – an enemy's spear lies there, too: whoever picks it up has it
+    if (attacker.kind === 'npc') {
+      const w = throwable(strike.name), e = enemiesOf(st, scene.id).find((x) => x.id === attacker.id), base = w && baseByName(w.item), far = feetBetween(map)(from, to) > Math.max(5, strike.reachFt);
+      if (w && e && base && far) {
+        const n = (e.thrown?.[w.item] ?? 0) + 1; e.thrown = { ...(e.thrown ?? {}), [w.item]: n }; const item = createItem(base, { id: `gi-${crypto.randomUUID().slice(0, 8)}`, rarity: 'normal', itemLevel: 1, rng: Math.random });
+        st.sceneItems = { ...(st.sceneItems ?? {}), [scene.id]: [...groundItems(st, scene.id), { id: item.id, item, x: to.x, y: to.y, foe: e.name }] };
+        thrown = ` The ${w.item.toLowerCase()} lies next to ${to.name}${n >= w.stock ? ` – ${e.name} has none left` : ''}.`; logCombat(st, scene.id, thrown.trim());
       }
     }
     readyOnAttack(st, scene.id, map, figures, actorOf(attacker));
@@ -2155,7 +2180,7 @@ async function undoMoveRecord(user: AuthUser, repo: Repo, scene: Scene, v: Recor
 async function undoRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
   if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
   // APEX 3.4 – alone in the Obelisk a player takes things back at once: nobody is there to ask
-  const alone = user.role !== 'gm' && (await repo.loadState(user.campaignId))?.state.obelisk?.runs?.[user.id]?.sceneId === scene.id;
+  const trial = user.role === 'gm' ? undefined : runOf((await repo.loadState(user.campaignId))?.state ?? {}, user.id), alone = trial?.sceneId === scene.id && partyOf(trial).length < 2;
   if (alone && v.action === 'undoMove') {
     // nobody checks it: a step back is never longer than the steps that were made
     const map = parseMap(scene.published_metadata), local = typeof v.tokenId === 'string' && repo.sceneMotion ? (await repo.sceneMotion.localSnapshot(user.campaignId, scene.id, user.id, [v.tokenId])).tokens[0] : undefined;
@@ -2504,6 +2529,7 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
   // APEX 3.8 – a warned blow: the GM had a moment to be merciful, now it falls
   const warned = state.sceneMercy?.[sceneId]?.threat?.turn === turnKey ? state.sceneMercy[sceneId].threat! : null;
   if (warned) { step = warned.step as AiStep; await mutate(user, repo, (s) => { const st = structuredClone(s); if (st.sceneMercy?.[sceneId]) delete st.sceneMercy[sceneId].threat; return { ok: true, state: st }; }); }
+  else if (steps < 18 && !incapacitated(state, sceneId, actor) && !budgetOf(enc, actor).bonus && effectsOf(state, sceneId, actor).some((e) => e.key === 'prone' && !e.mods.incapacitated)) step = { kind: 'standUp', why: 'gets up' };
   else if (steps >= 18 || incapacitated(state, sceneId, actor)) step = { kind: 'end', why: steps >= 18 ? 'out of ideas' : 'incapacitated' };
   else {
     // everybody on the map as the planner sees them
@@ -2633,6 +2659,7 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
       r = await end('escaped');
       break;
     }
+    case 'standUp': r = await call({ action: 'condition', target: { kind: 'npc', id: npc.id }, condition: 'prone', add: false }); break;
     case 'standard': r = await call({ action: 'standard', actor: { kind: 'npc', id: npc.id }, act: step.act, ...(step.viaBonus ? { viaBonus: true } : {}) }); break;
     default: r = await end(step.why);
   }
@@ -2671,6 +2698,8 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   const done = await mutate(user, repo, (s) => {
     const st = structuredClone(s), t = st.tokens[me.tokenId], it = t.inventory.find((x) => x.id === itemId);
     if (!it) return { ok: false, error: `${item.name} is used up.` };
+    // APEX 4.0 – inside the Obelisk it is noted: it comes back afterwards
+    const trial = Object.values(st.obelisk?.runs ?? {}).find((x) => x.sceneId === scene.id); if (trial) { const list = trial.used?.[me.tokenId] ?? [], had = list.find((x) => x.id === it.id); trial.used = { ...(trial.used ?? {}), [me.tokenId]: had ? list.map((x) => (x === had ? { ...x, quantity: x.quantity + 1 } : x)) : [...list, { ...structuredClone(it), quantity: 1 }] }; }
     if (it.quantity > 1) it.quantity -= 1; else { t.inventory = t.inventory.filter((x) => x.id !== itemId); reconcileEquipment(t); }
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, actor, kind, { gm: user.role === 'gm', haste: kind === 'action' && hasted(st, scene.id, actor) });

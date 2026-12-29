@@ -51,7 +51,7 @@ describe('equipment rules (server-authoritative)', () => {
     const preview = previewEquipStats(sheet, token, 'dg');
     expect(preview).toMatchObject({ slot: 'main1', currentItem: { id: 'qs', name: 'Quarterstaff' }, candidateItem: { id: 'dg', name: 'Dagger' } });
     if (!('slot' in preview)) return;
-    expect(preview.current.attacks.find((attack) => attack.slot === 'main1')).toMatchObject({ name: 'Quarterstaff', toHit: 2, damage: '1d6 bludgeoning' });
+    expect(preview.current.attacks.find((attack) => attack.slot === 'main1')).toMatchObject({ name: 'Quarterstaff', toHit: 2, damage: '1d8 bludgeoning' });
     expect(preview.candidate.attacks.find((attack) => attack.slot === 'main1')).toMatchObject({ name: 'Dagger', toHit: 2, damage: '1d4 piercing' });
     expect({ inventory: token.inventory, equipment: token.equipment }).toEqual(before);
   });

@@ -1,8 +1,10 @@
-# Roadmap ab APEX 3.9
+# Roadmap ab APEX 4.0
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.9 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.0 (vor allem anderen)
+
+- 4.0 am Tisch prüfen: Gruppen-Run mit mehreren echten Geräten, Stärke der Gegner für Gruppen, Vorrat an Wurfwaffen, angedockte Leiste auf kleinen Bildschirmen.
 
 - 3.9 am Tisch prüfen: Abstimmung über Rasten mit allen Spielern, Alt-Taste unter Windows und macOS, Reichweite des roten Nebels (60 ft, `SENSE_FT`), Schwierigkeit und Beute der Verstecke, geteilte Sicht der Gruppe.
 

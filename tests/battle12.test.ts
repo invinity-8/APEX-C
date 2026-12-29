@@ -80,9 +80,9 @@ describe('enemy library', () => {
     ];
     const sh = { ...emptySheet(), attributes: [{ id: 's', name: 'Strength', value: '14', modifier: '' }, { id: 'd', name: 'Dexterity', value: '16', modifier: '' }], combat: [{ id: 'pb', label: 'Proficiency bonus', value: '+2' }] };
     const list = combatAttacks(sh, { inventory: items, equipment: { slots: { main1: 'sw', main2: 'bow' }, activeSet: 1, resting: false, restingKeep: [] } });
-    expect(list.map((a) => a.name)).toEqual(['Longsword (equipped)', 'Longbow (set II)', 'Longsword (two-handed)']);
+    expect(list.map((a) => a.name)).toEqual(['Longsword (equipped)', 'Longbow (set II)']);
     expect(list[1]).toMatchObject({ otherSet: true, range: '150/600 ft', bonus: '+5' });
-    expect(list[2]).toMatchObject({ twoHanded: true, damage: '1d10+2 slashing' });
+    expect(list[0]).toMatchObject({ twoHanded: true, damage: '1d10+2 slashing' }); // APEX 4.0: the free hand helps by itself
   });
 
   it('older saved enemies (single attack) still work', () => {

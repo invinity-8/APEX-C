@@ -872,12 +872,12 @@ function executeEquipment(prev: GameState, actor: Actor, cmd: EquipmentCommand):
       if (!item || !mainSlot || item.equip?.kind !== 'weapon' || !item.equip.properties?.includes('versatile') || item.equip.properties.includes('two-handed') || !item.equip.versatileDamage) {
         return fail(prev, 'Only an equipped versatile weapon with a two-handed damage die can change grip.');
       }
-      const grips = new Set(eq().twoHandedGrips ?? []);
+      const one = new Set(eq().oneHandedGrips ?? []);
       if (cmd.twoHanded) {
-        grips.add(item.id);
+        one.delete(item.id);
         delete eq().slots[mainSlot === 'main1' ? 'off1' : 'off2'];
-      } else grips.delete(item.id);
-      eq().twoHandedGrips = [...grips];
+      } else one.add(item.id);
+      eq().oneHandedGrips = [...one].filter((id) => t.inventory.some((i) => i.id === id));
       break;
     }
     case 'setWeaponSet':

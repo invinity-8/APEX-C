@@ -12,6 +12,8 @@
  * Not for sale to the merchant: quest items, GM-restricted or bound items, uniques, equipped items, a Bag of Holding
  * that still holds items, and items without a price reference.
  */
+import { useOf } from '../potions.js';
+import { shownMod } from './modifiers.js';
 import type { Actor, GameState, Item, Token } from '../types.js';
 import { equipmentOf, slotOfItem } from '../equipment.js';
 import { addLog } from '../log.js';
@@ -68,6 +70,16 @@ export function itemValue(item: Item): number | null {
   const base = baseItem(item.baseId);
   if (!base?.price) return null;
   return Math.max(1, Math.round(base.price * (RARITY_VALUE[item.rarity ?? 'normal'] ?? 1)));
+}
+
+/**
+ * APEX 4.0 – things without any use in the app (raw materials, plain rings and torcs): trade goods, worth about so much gold.
+ * Null: the item does something, or belongs to a story.
+ */
+export function tradeGood(item: Item): number | null {
+  if (item.quest || item.grant || item.uniqueId || item.identified === false || useOf(item)) return null; const base = baseItem(item.baseId); if (!base) return null;
+  const e = item.equip, idle = base.category === 'material' || (!!e && ['ring', 'amulet', 'belt', 'cloak', 'gloves', 'boots', 'head', 'shoulders'].includes(e.kind) && !item.mods?.some((m) => shownMod(m.modId)) && !e.acBonus && !e.attackBonus && !e.armour && !e.evasion && !e.es);
+  return idle ? itemValue(item) ?? 1 : null;
 }
 
 /** Gold the merchant offers for `quantity` units, or the reason it will not buy. */

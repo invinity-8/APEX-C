@@ -40,9 +40,9 @@ export function cornerOf(home: SceneMap | null): Map<HexKey, TileId> { const out
 /** Somebody moves in: the plot becomes theirs, the land grows. */
 export function moveIn(map: SceneMap, plot: number, home: SceneMap | null, people: number): SceneMap {
   const c = plotCentre(plot), corner = cornerOf(home); let hex = paintHexes(map.hex!, [hexKey(c)], 'grass'); let chest = false;
-  for (const [k, t] of corner) { const [q, r] = k.split(',').map(Number), at = hexKey({ q: q + c.q, r: r + c.r }); hex = paintHexes(hex, [at], t); if (t === 'crates' || t === 'chest') chest = true; }
+  for (const [k, t] of corner) { const [q, r] = k.split(',').map(Number), at = hexKey({ q: q + c.q, r: r + c.r }); const own = !chest && (t === 'crates' || t === 'chest'); hex = paintHexes(hex, [at], own ? 'chest' : t); if (own) chest = true; }
   // the owner's chest is always there, and the middle stays free to stand on
-  if (!chest) hex = paintHexes(hex, [hexKey({ q: c.q + 1, r: c.r + 1 })], 'crates'); if ((decodeTiles(hex).get(hexKey(c))?.cost ?? null) === null) hex = paintHexes(hex, [hexKey(c)], 'grass');
+  if (!chest) hex = paintHexes(hex, [hexKey({ q: c.q + 1, r: c.r + 1 })], 'chest'); if ((decodeTiles(hex).get(hexKey(c))?.cost ?? null) === null) hex = paintHexes(hex, [hexKey(c)], 'grass');
   let next: SceneMap = { ...map, hex }; const grow = radiusFor(people) - hex.radius; if (grow > 0) next = extendMap(next, grow, plot + 3)?.map ?? next; return enliven(next, people);
 }
 /** Somebody moves out: the plot waits for the next one. */

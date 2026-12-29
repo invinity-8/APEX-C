@@ -12,6 +12,7 @@ import { activeActors, useEconomy } from '../game/sceneActions.js';
 import { logCombat } from '../game/sceneCombat.js';
 import { pushFx } from '../game/sceneFx.js';
 import { activeEncounter } from '../game/sceneTurns.js';
+import { noLoot } from '../game/downtime.js';
 import { gearOf } from './sceneLocal.js';
 import { sceneContext } from './sceneRuntime.js';
 import { find, leaveTiles } from './sceneThings.js';
@@ -25,6 +26,7 @@ const put = (s: GameState, sceneId: string, id: string, x: GoodieState) => { s.s
 
 /** After a move: the hero looks around by itself. Returns what it noticed ('' = nothing). */
 export async function noticeGoodies(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, state: GameState, tokenId: string, path: Axial[]): Promise<string> {
+  if (noLoot(state, scene.id)) return '';
   const near = nodes(map).filter((n) => { const x = of(state, scene.id)[n.id]; return !x?.found && path.some((h) => distance(h, hexAt(map, n)) * (map.unitsPerCell || 5) <= GOODIE_FT); }); if (!near.length) return '';
   const ctx = { ...(await sceneContext(repo, user.campaignId, state)), sceneId: scene.id }, bonus = pcPerception(await gearOf(ctx, tokenId)), name = state.tokens[tokenId]?.name ?? 'Somebody', said: string[] = [];
   const rolls = near.map((n) => { const g = goodie(n.group)!, tries = of(state, scene.id)[n.id]?.tries?.[tokenId] ?? 0, d = d20(); return { n, g, tries, total: d + bonus + tries * 4, ok: d === 20 || d + bonus + tries * 4 >= g.dc }; });

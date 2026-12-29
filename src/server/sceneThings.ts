@@ -12,6 +12,7 @@ import { parseMap, type SceneMap } from '../campaign/maps.js';
 import { distance, hexKey, parseKey, type HexKey } from '../game/hex.js';
 import { currencyLabel, type CurrencyId } from '../game/items/currency.js';
 import { seededRng, weightedPick } from '../game/items/generate.js';
+import { noLoot } from '../game/downtime.js';
 import { draftItem, addToInventory, audit } from '../game/items/loot.js';
 import { rollDraft } from '../game/items/lootDraft.js';
 import { addOrbs } from '../game/items/orbs.js';
@@ -145,7 +146,7 @@ export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   let ok = true, roll = '';
   if (info.check && !gm) { const c = info.check, bonus = c.skill === 'strength' ? ability(/^str/i) : c.skill === 'dexterity' ? ability(/^dex/i) : num(sheet?.skills, new RegExp(c.skill, 'i')) ?? ability(c.skill === 'athletics' ? /^str/i : c.skill === 'investigation' ? /^int/i : /^cha/i), axe = deed === 'fell' && (state.tokens[tokenId!]?.inventory ?? []).some((i) => /axe|\baxt\b/i.test(i.name)), a = die(20), b = axe ? die(20) : a, d = Math.max(a, b); ok = d + bonus >= c.dc; roll = ` (${c.skill} ${d}${bonus >= 0 ? '+' : '−'}${Math.abs(bonus)} = ${d + bonus} vs DC ${c.dc}${axe ? ', with the axe: advantage' : ''})`; }
   const change = new Map<HexKey, string>(), low = tile.label.toLowerCase(), fire: Burning = {}, quench: HexKey[] = []; let text = '', after: (() => Promise<string>) | null = null, seen = false, loot: ReturnType<typeof find> | null = null, mimic = false, heal = 0;
-  const search = (chance: number, worth: 0 | 1 | 2, better = 0) => { seen = true; const h = rnd(); if (tokenId && t0.finds < MAX_FINDS && h < chance + better) { loot = find(worth, sheet ? sheetLevel(sheet) ?? 1 : 1, `fd-${rand().toString(36)}`, day); return true; } return false; };
+  const search = (chance: number, worth: 0 | 1 | 2, better = 0) => { seen = true; if (noLoot(state, scene.id)) return false; const h = rnd(); if (tokenId && t0.finds < MAX_FINDS && h < chance + better) { loot = find(worth, sheet ? sheetLevel(sheet) ?? 1 : 1, `fd-${rand().toString(36)}`, day); return true; } return false; };
   const was = t0.was[key];
   switch (deed) {
     case 'look': { const h = hides(tile.id), got = search(h.chance, h.worth, ok ? 0.08 : -0.03); text = `${name} searches the ${low}${roll}. ${got ? 'There is something!' : whatYouSee(tile.id, rnd())}`; break; }

@@ -97,7 +97,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   if (creature && enemy?.seed && enemy.breed && !(creatureId?.tint && creatureId.kind === 'dragon')) applyCoat(creature.group, individualOf(enemy.breed, enemy.seed, opts.tone));
   const look = creature ? null : figureLook(tk);
   const scale = enemy?.size ? sizeScale(enemy.size) : creature ? sizeScale(creature.size) : look && look.mount !== 'none' && look.mount ? 1.6 : 1;
-  const down = enemy?.condition === 'down' || !!tk.down;
+  const down = enemy?.condition === 'down' || !!tk.down || !!tk.prone;
   const g = new THREE.Group();
   const baseR = Math.max(0.42, 0.6 * Math.min(scale, 2.6));
   g.add(mesh(new THREE.CylinderGeometry(baseR, baseR * 1.06, 0.12, 32), std(0x1d1a16, { roughness: 0.5 }), 0, 0.06, 0));
@@ -139,7 +139,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
     wings = made.wings;
     height = made.height * scale;
   }
-  if (down) { if (mover) mover.play(hashText(tk.tokenId) % 2 ? 'Death01' : 'Death02', { hold: true, from: 1 }); else { body.rotation.z = Math.PI / 2.2; body.position.y = 0.3 * scale; } body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'color' in m && !(o as THREE.Mesh).userData.keep) (o as THREE.Mesh).material = std(new THREE.Color(m.color).multiplyScalar(0.45)); }); }
+  if (down) { if (mover) mover.play(hashText(tk.tokenId) % 2 ? 'Death01' : 'Death02', { hold: true, from: 1 }); else { body.rotation.z = Math.PI / 2.2; body.position.y = 0.3 * scale; } if (enemy?.condition === 'down' || tk.down) body.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'color' in m && !(o as THREE.Mesh).userData.keep) (o as THREE.Mesh).material = std(new THREE.Color(m.color).multiplyScalar(0.45)); }); }
   g.add(body);
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(tk), depthWrite: false, transparent: true }));
   label.scale.set(2.6, 0.65, 1);

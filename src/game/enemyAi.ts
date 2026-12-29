@@ -123,7 +123,8 @@ export interface AiSelf extends AiFigure {
   canSurrender?: boolean;
 }
 export type AiStep =
-  | { kind: 'move'; x: number; y: number; alt?: number; /** APEX 3.7 – by the stairs to this floor */ storey?: number; why: string }
+    | { kind: 'standUp'; why: string }
+| { kind: 'move'; x: number; y: number; alt?: number; /** APEX 3.7 – by the stairs to this floor */ storey?: number; why: string }
   | { kind: 'attack'; target: string; attackIndex: number; viaBonus?: boolean; why: string }
   | { kind: 'cast'; spell: string; slot: number; targets?: string[]; x?: number; y?: number; why: string }
   | { kind: 'feature'; feature: 'rage' | 'reckless' | 'surge' | 'secondWind' | 'layOnHands'; target?: string; why: string }

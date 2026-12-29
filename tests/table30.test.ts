@@ -28,15 +28,15 @@ describe('spear', () => {
   it('offers one hand, two hands (free off hand only) and a throw – with the right dice, range and symbol', () => {
     const list = combatAttacks({ ...fighter(), attacks: [] }, { inventory: [spear()], equipment: equipment({ main1: 'spear' }) });
     expect(list.map((a) => [a.name, a.damage, parseRangeFt(a.range).rangeFt ?? null])).toEqual([
-      ['Spear (equipped)', '1d6+3 piercing', null], ['Spear (two-handed)', '1d8+3 piercing', null], ['Spear (throw)', '1d6+3 piercing', 20]]);
+      ['Spear (equipped)', '1d8+3 piercing', null], ['Spear (throw)', '1d8+3 piercing', 20]]);
     const shield = { id: 'sh', name: 'Shield', kind: 'misc' as const, description: '', quantity: 1, container: 'backpack', equip: { kind: 'shield' as const, acBonus: 2 } };
     const withShield = combatAttacks({ ...fighter(), attacks: [] }, { inventory: [spear(), shield], equipment: equipment({ main1: 'spear', off1: 'sh' }) });
-    expect(withShield.map((a) => a.name)).toEqual(['Spear (equipped)', 'Spear (throw)']);
+    expect(withShield.map((a) => [a.name, a.damage])).toEqual([['Spear (equipped)', '1d6+3 piercing'], ['Spear (throw)', '1d6+3 piercing']]);
   });
 
   it('thrown it leaves the hand, lies at the target and is picked up from next to it', async () => {
     const b = await duel('c0000000-0000-4000-8000-0000000000d1');
-    const r = await b.strike(2 + 0);
+    const r = await b.strike(1);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect((r.body as { message: string }).message).toContain('The Spear lies next to');
     expect(b.st().tokens[b.hero].inventory).toHaveLength(0);
@@ -54,7 +54,7 @@ describe('spear', () => {
   it('a second spear from the pack is drawn at once', async () => {
     const b = await duel('c0000000-0000-4000-8000-0000000000d2');
     b.st().tokens[b.hero].inventory.push(spear('spear-2'));
-    expect(((await b.strike(2)).body as { message: string }).message).toContain('draws another one');
+    expect(((await b.strike(1)).body as { message: string }).message).toContain('draws another one');
     expect(b.st().tokens[b.hero].equipment!.slots.main1).toBe('spear-2');
   });
 });
@@ -76,7 +76,7 @@ describe('taking an action back', () => {
 
   it('the player asks, only the GM decides; hit points, action and spear come back', async () => {
     const b = await duel('c0000000-0000-4000-8000-0000000000d3');
-    await b.strike(2);
+    await b.strike(1);
     const undo = (await b.view()).undo![0];
     expect(undo.label).toContain('attacks'); // the action, not its consequence
     expect(undo.label).toContain('Spear');

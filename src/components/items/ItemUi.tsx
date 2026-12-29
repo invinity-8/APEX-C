@@ -8,7 +8,7 @@ import { defenceOf } from '../../game/items/armour';
 import { baseItem } from '../../game/items/bases';
 import { ItemIcon } from './ItemIcon';
 import { CURRENCIES, type CurrencyId } from '../../game/items/currency';
-import { modifier, modText, rollInfo, type ModDef } from '../../game/items/modifiers';
+import { modifier, modText, rollInfo, shownMod, type ModDef } from '../../game/items/modifiers';
 import { uniqueDef } from '../../game/items/uniques';
 import { formatReduction } from '../../game/items/resistance';
 import { DEFAULT_ITEM_RULES, RARITY_LABEL, type ItemRules } from '../../game/items/rules';
@@ -138,7 +138,7 @@ export function ItemInspect({
         {showMods && (item.mods ?? []).length === 0 && !hidden && <p className="text-marble-500">No modifiers.</p>}
         {showMods && (
           <ul className="space-y-0.5">
-            {(item.mods ?? []).map((m, i) => {
+            {(item.mods ?? []).filter((m) => shownMod(m.modId)).map((m, i) => {
               const def = modifier(m.modId);
               if (!def) return <li key={i}>Unknown modifier</li>;
               const e = def.effect;
