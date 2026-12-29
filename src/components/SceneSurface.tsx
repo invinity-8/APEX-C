@@ -1,4 +1,6 @@
 import { play, playFx } from '../audio/sound';
+import { waitFor } from '../game/spellStyle';
+import type { FxElement } from '../game/sceneFx';
 import { traderSpot } from '../campaign/trader';
 import { Suspense, lazy, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { SceneSnapshot } from '../server/sceneRuntime';
@@ -32,7 +34,7 @@ export function SceneGrid({ map, id }: { map: Pick<SceneMap, 'grid' | 'cell' | '
 
 export interface SceneInteraction {
   /** APEX 4.1 – a spell in the hand: it burns there */
-  holding?: { tokenId: string; color: string } | null;
+  holding?: { tokenId: string; name: string; element: FxElement; level?: number; cls?: string; aim?: string | { x: number; y: number } | null } | null;
   /** `point.alt`: the chosen aim height in feet above that hex's ground (Shift + mouse wheel, APEX 1.9). */
   onHexContext?: (key: string, point: { x: number; y: number; alt?: number }) => void;
   onTokenContext?: (id: string) => void;
@@ -106,7 +108,7 @@ export function SceneSurface({ merchantHere = false, cutOpen, snapshot: real, to
     const now = Date.now();
     list.filter((f) => !heard.current!.has(f.id)).forEach((f, i) => {
       heard.current!.add(f.id);
-      if (now - f.at < 30_000 && f.kind !== 'move' && f.kind !== 'act') setTimeout(() => playFx(f), i * 220);
+      if (now - f.at < 30_000 && f.kind !== 'move' && f.kind !== 'act') setTimeout(() => playFx(f), f.cast && f.kind !== 'spell' ? waitFor(list.filter((x) => x.kind === 'spell' && x.cast === f.cast)) + (i % 6) * 90 : i * 220);
     });
   }, [snapshot.fx]);
   const mouse = useRef({ x: 0, y: 0 });

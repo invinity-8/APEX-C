@@ -6,6 +6,7 @@
  * The sheet's own data always wins; this only fills empty fields.
  */
 import type { SheetSpell } from './sheet.js';
+import { BOOK_MECHANICS } from './bookEffects.js';
 import { MORE_MECHANICS, spellKey, type SpellNumbers } from './spellBook.js';
 
 interface M { level: number; range: string; time?: string; attack?: 'ranged' | 'melee'; save?: string; damage?: string; up?: string; heal?: string; area?: string; conc?: boolean }
@@ -81,7 +82,7 @@ const ord = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' 
  * that the battle rules read). Spells the table doesn't know are returned unchanged.
  */
 export function withSrdMechanics(spell: SheetSpell): SheetSpell {
-  const x: SpellNumbers | undefined = SRD_SPELL_MECHANICS[spell.name.trim().toLowerCase().replace(/’/g, "'")] ?? MORE_MECHANICS[spellKey(spell.name)];
+  const x: SpellNumbers | undefined = SRD_SPELL_MECHANICS[spell.name.trim().toLowerCase().replace(/’/g, "'")] ?? MORE_MECHANICS[spellKey(spell.name)] ?? BOOK_MECHANICS[spellKey(spell.name)];
   if (!x) return spell;
   const bits: string[] = [];
   if (x.attack) bits.push(`Make a ${x.attack} spell attack.`);

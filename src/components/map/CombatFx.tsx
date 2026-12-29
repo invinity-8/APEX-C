@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SceneFx, FxElement } from '../../game/sceneFx';
 import { hexCorners, parseKey } from '../../game/hex';
 import { HEX_SIZE, center } from './geometry';
+import { castStyle } from '../../game/spellStyle';
 
 export const FX_COLOR: Record<FxElement, string> = {
   fire: '#ff6a2a', cold: '#8fdcff', lightning: '#ffe14d', thunder: '#a9b8ff', radiant: '#fff1a8', necrotic: '#9a6bff',
@@ -52,6 +53,8 @@ export function CombatFx({ fx, posOf, spot }: { spot?: (p: { x: number; y: numbe
 /** A ping: three rings and the name (SVG animation, five seconds). */
 const Ping = ({ f, at }: { f: Live; at: { x: number; y: number } }) => <g transform={`translate(${at.x},${at.y})`} data-testid="ping">{[0, 0.4, 0.8].map((b) => <circle key={b} r={6} fill="none" stroke={f.color ?? '#ffe39a'} strokeWidth={4}><animate attributeName="r" from="6" to={HEX_SIZE * 2.2} dur="1.2s" begin={`${b}s`} repeatCount="3" /><animate attributeName="opacity" from="1" to="0" dur="1.2s" begin={`${b}s`} repeatCount="3" /></circle>)}<text y={-HEX_SIZE} textAnchor="middle" fontSize={15} fontWeight={700} fill={f.color ?? '#ffe39a'} stroke="#000" strokeWidth={3} paintOrder="stroke">{f.label}</text></g>;
 function FxItem({ f, posOf, spot }: { f: Live; posOf: (actor: string) => { x: number; y: number } | null; spot?: (p: { x: number; y: number }) => { x: number; y: number } }) {
+  if (f.kind === 'hold') return null;
+  if (f.kind === 'spell') { const at = f.from ? posOf(f.from) : null, st = castStyle(f); return at ? <g transform={`translate(${at.x},${at.y})`}>{[0, 1].map((i) => <circle key={i} r={HEX_SIZE * (0.75 + i * 0.3)} fill="none" stroke={st.colors[i]} strokeWidth={3 - i} strokeDasharray={i ? '3 7' : '14 6 3 6'}><animateTransform attributeName="transform" type="rotate" from="0" to={i ? '-200' : '200'} dur="1.5s" repeatCount="1" /><animate attributeName="opacity" values="0;1;1;0" dur="1.5s" fill="freeze" /></circle>)}<text y={HEX_SIZE * 1.6} textAnchor="middle" fontSize={11} fontWeight={700} fill={st.colors[0]} stroke="#000" strokeWidth={3} paintOrder="stroke"><animate attributeName="opacity" values="0;1;1;0" dur="1.8s" fill="freeze" />{f.spell?.name}</text></g> : null; }
   if (f.kind === 'ping') return f.point && spot ? <Ping f={f} at={spot(f.point)} /> : null;
   const to = f.to ? posOf(f.to) : f.point && f.hexes?.length ? center(parseKey(f.hexes[Math.floor(f.hexes.length / 2)])) : null;
   const from = f.from ? posOf(f.from) : null;

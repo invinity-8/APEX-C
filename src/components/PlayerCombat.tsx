@@ -423,7 +423,7 @@ export function PlayerCombat(given: Props) {
             <b className="tabular-nums text-marble-100">{Math.round(moveLeft)}<span className="text-marble-500"> / {Math.round(p.movement.allowance)} ft</span></b>
           </span>
         )}
-          {slots.length > 0 && <SlotTracker slots={slots} />}
+          {slots.length > 0 && !p.barTarget && <SlotTracker slots={slots} />}
         </div>
         <div className="cb-side">
           {p.onEndTurn && p.myTurn && <button type="button" className={`hotbar-end${status.nothingLeft ? ' is-next' : ''}`} disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End <br />turn</button>}
@@ -434,7 +434,7 @@ export function PlayerCombat(given: Props) {
             <button type="button" className="bar-more" aria-pressed={barDrawer.open && barDrawer.pop === 'more'} onClick={() => barDrawer.show('more')} title="Everything else you can do" data-testid="bar-more">⋯ <span>More</span></button>
             {barDrawer.windows && <button type="button" className="bar-more" aria-pressed={barDrawer.open && barDrawer.pop === 'log'} onClick={() => barDrawer.show('log')} title="What has happened so far" data-testid="bar-log">📜 <span>Log</span></button>}
           </div>
-          {p.barTarget && <span className="cb-small">{prefsNode}{barDrawer.windows && <DockButtons />}</span>}
+          {p.barTarget && <span className="cb-small">{slots.length > 0 && <SlotTracker slots={slots} />}{prefsNode}{barDrawer.windows && <DockButtons />}</span>}
         </div>
       </div>
     </div>
@@ -573,7 +573,7 @@ type Slot = ReturnType<typeof spellSlots>[number];
 /** Spell slots per level as pips: filled = left, hollow = spent. */
 function SlotTracker({ slots }: { slots: Slot[] }) {
   return (
-    <span className="flex flex-wrap items-center gap-2" aria-label="Spell slots" data-testid="slot-tracker">
+    <span className="slot-tracker flex flex-wrap items-center gap-2" aria-label="Spell slots" data-testid="slot-tracker">
       {slots.map((s) => {
         const max = Math.max(s.max ?? s.current, s.current);
         return (

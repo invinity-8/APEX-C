@@ -50,7 +50,7 @@ const nice = (s: string) => s.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.
 /** A plain name for a scene action. null = automatic step, not something the person just did. */
 export function sceneActionLabel(input: Record<string, unknown>): string | null {
   switch (input.action) {
-    case 'ping': case 'aiStep': case 'deathSave': case 'mercy': return null;
+    case 'ping': case 'hold': case 'aiStep': case 'deathSave': case 'mercy': return null;
     case 'thing': return ({ look: 'Take a closer look', open: 'Open', light: 'Set on fire', douse: 'Put out the fire', topple: 'Topple', fell: 'Fell', smash: 'Smash', openDoor: 'Open the door', closeDoor: 'Close the door', barDoor: 'Bar the door', shut: 'Close the shutters', unshut: 'Open the shutters' } as Record<string, string>)[String(input.deed)] ?? 'Use';
     case 'thingsReset': return 'Put the map back';
     case 'extendAsk': return 'Ask for more land';

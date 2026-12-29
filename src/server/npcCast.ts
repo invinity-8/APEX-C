@@ -12,7 +12,7 @@ import { addOffers, budgetOf, npcActor, ordinal, pcActor, reactionUsed, reaction
 import { offerFor } from '../game/reactionPrefs.js';
 import { npcSpell, spellDice, type NpcSpell } from '../game/npcSpells.js';
 import type { NpcTalent } from '../game/npcClasses.js';
-import { elementOf, pushFx } from '../game/sceneFx.js';
+import { elementOf, fxIds, pushFx, wrapCast } from '../game/sceneFx.js';
 import { hexAt, hexCentre } from '../campaign/hexScene.js';
 import { sceneContext } from './sceneRuntime.js';
 import { hexKeyAt, sheetOf } from './sceneLocal.js';
@@ -140,8 +140,9 @@ export async function npcCast(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     if (spell.conc) { const old = startConcentration(st, sceneId, actor, spell.name); if (old) lines.push(`(${old} ends.)`); }
     if (reveal(st, sceneId, actor)) lines.push(`${npc.name} is no longer hidden.`);
     // what everybody sees first: who casts what
-    pushFx(st, sceneId, [{ kind: 'act', from: actor, to: actor, label: `✨ ${spell.name}`, element }]);
+    const fxBefore = fxIds(st, sceneId);
     for (const f of steps) st = f(st);
+    wrapCast(st, sceneId, fxBefore, { from: actor, spell: { name: spell.name, level: slot, cls: t.cls, targets: spell.kind === 'missiles' || spell.kind === 'bolt' ? Array.from({ length: shots }, (_, i) => actorOf(targets[i % targets.length])) : targets.map(actorOf), ...(spell.shape ? { shape: spell.shape } : {}), ...(spell.kind === 'step' ? { leap: { x: me.x, y: me.y } } : {}) }, element, ...(point ? { point: { x: point.x, y: point.y } } : {}), ...(spell.sizeFt ? { sizeFt: spell.sizeFt } : {}) });
     const enc2 = st.sceneEncounters?.[sceneId]; if (enc2?.status === 'active') { spend(enc2, actor, { last: 'spell' }); enc2.version++; }
     const text = lines.join(' '); logCombat(st, sceneId, text); return { ok: true, state: st, message: text };
   });

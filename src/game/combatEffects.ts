@@ -17,6 +17,7 @@
  */
 import type { GameState } from './types.js';
 import { heldSpell } from './ready.js';
+import { dropFromInitiative } from './sceneCombat.js';
 
 export type ConditionId =
   | 'blinded' | 'charmed' | 'deafened' | 'frightened' | 'grappled' | 'incapacitated' | 'invisible' | 'paralyzed' | 'petrified' | 'poisoned' | 'prone' | 'restrained' | 'stunned' | 'unconscious';
@@ -169,6 +170,9 @@ export function endConcentration(state: GameState, sceneId: string, actor: strin
   const next: Record<string, SceneEffect[]> = {};
   for (const [who, list] of Object.entries(scene)) next[who] = list.filter((e) => !(e.source?.actor === actor && e.source.concentration));
   state.sceneEffects = { ...(state.sceneEffects ?? {}), [sceneId]: next };
+  // APEX 4.2 – what the spell had called goes with it
+  const called = (state.sceneEnemies?.[sceneId] ?? []).filter((x) => x.summon?.conc && x.summon.actor === actor);
+  if (called.length) { state.sceneEnemies = { ...state.sceneEnemies, [sceneId]: state.sceneEnemies![sceneId].filter((x) => !called.includes(x)) }; for (const x of called) dropFromInitiative(state, sceneId, `npc-${x.id}`); }
   const conc = { ...(state.sceneConcentration?.[sceneId] ?? {}) };
   delete conc[actor];
   state.sceneConcentration = { ...(state.sceneConcentration ?? {}), [sceneId]: conc };

@@ -26,6 +26,8 @@ export const ENEMY_TEMPLATES: EnemyTemplate[] = BUILTIN_BESTIARY.map(templateOf)
 export interface SceneEnemy {
   /** APEX 4.0 – throwing weapons it no longer holds, by name */
   thrown?: Record<string, number>;
+  /** APEX 4.2 – called by a spell: goes when the caster's concentration ends */
+  summon?: { actor: string; spell: string; conc: boolean };
   id: string;
   templateId: string;
   /** APEX 2.1: this figure's own low-poly look (else the stat block's, else automatic). */
@@ -190,7 +192,7 @@ export function updateEnemy(prev: GameState, sceneId: string, id: string, change
   return { ok: true, state };
 }
 
-function dropFromInitiative(state: GameState, sceneId: string, participantId: string) {
+export function dropFromInitiative(state: GameState, sceneId: string, participantId: string) {
   const enc = activeEncounter(state, sceneId);
   if (!enc || !enc.participants.some((p) => p.id === participantId)) return;
   const e = state.sceneEncounters![sceneId];

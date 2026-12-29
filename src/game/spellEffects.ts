@@ -8,6 +8,7 @@ import type { ConditionId } from './combatEffects.js';
 import type { AbilityKey } from './bestiary.js';
 import type { SheetSpell } from './sheet.js';
 import { MORE_EFFECTS, spellKey } from './spellBook.js';
+import { BOOK_EFFECTS } from './bookEffects.js';
 
 export type Targeting = 'enemy' | 'ally' | 'self' | 'point' | 'none';
 
@@ -40,6 +41,10 @@ export interface SpellEffectDef {
   /** Brings a fallen creature back with this many hit points. */ revives?: number;
   /** Fixed healing. */ healFlat?: number; healFlatPerSlot?: number;
   /** The caster sheds light. */ light?: boolean;
+  // ---- APEX 4.2 (bookEffects.ts)
+  /** Feet everybody who fails is drawn to the middle (negative: thrown away from it). */ pull?: number;
+  /** Creatures of the library that come and fight along; `hp` for the lowest slot, `base` = the spell's level. */ summon?: { template: string; name: string; count?: number; hp?: number; hpPerSlot?: number; base?: number; ac?: number };
+  /** The caster loses these hit points, the target gains them `times` over. */ transfer?: { dice: string; perSlot?: string; times: number };
 }
 
 const T = (d: SpellEffectDef) => d;
@@ -85,7 +90,7 @@ export const SPELL_EFFECTS: Record<string, SpellEffectDef> = {
   'eldritch blast': T({ targeting: 'enemy', projectiles: { base: 1, byLevel: [[5, 2], [11, 3], [17, 4]], damage: '1d10', label: 'beam' } }),
 };
 
-export const spellEffectOf = (spell: Pick<SheetSpell, 'name'>): SpellEffectDef | undefined => SPELL_EFFECTS[spell.name.trim().toLowerCase().replace(/'/g, '’').replace('hunter’s', "hunter's")] ?? SPELL_EFFECTS[spell.name.trim().toLowerCase()] ?? MORE_EFFECTS[spellKey(spell.name)];
+export const spellEffectOf = (spell: Pick<SheetSpell, 'name'>): SpellEffectDef | undefined => SPELL_EFFECTS[spell.name.trim().toLowerCase().replace(/'/g, '’').replace('hunter’s', "hunter's")] ?? SPELL_EFFECTS[spell.name.trim().toLowerCase()] ?? MORE_EFFECTS[spellKey(spell.name)] ?? BOOK_EFFECTS[spellKey(spell.name)];
 
 /** Number of targets / projectiles at a slot level. */
 export function spellCount(def: SpellEffectDef, spellLevel: number, slotLevel: number, characterLevel: number): number {

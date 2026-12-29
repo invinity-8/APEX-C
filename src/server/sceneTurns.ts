@@ -69,7 +69,9 @@ import { distance, hexKey, type Axial, parseKey } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
 import { battleFeatures, inspirationDie, rageDamage, spendUse } from '../game/classFeatures.js';
 import { findBeast } from '../game/beastCatalog.js';
-import { elementOf, pushFx, type SceneFx } from '../game/sceneFx.js';
+import { elementOf, fxIds, pushFx, wrapCast, type SceneFx } from '../game/sceneFx.js';
+import { casterClass } from '../game/spellStyle.js';
+import { callUp, drag } from './spellHelp.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
 import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiSpell, type AiStep } from '../game/enemyAi.js';
@@ -588,6 +590,16 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (!map?.hex || !at || distance(at, { q: 0, r: 0 }) > map.hex.radius) return { status: 400, body: { error: 'Invalid spot.' } };
     if (user.role !== 'gm' && !(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
     return mutate(user, repo, (s) => { const who = user.role === 'gm' ? null : s.tokens[user.tokenIds[0]]; const st = { ...s }; pushFx(st, sceneId, [{ kind: 'ping', point: hexCentre(map, at), label: who?.name ?? 'Game Master', color: who?.accent ?? who?.color ?? '#ffe39a', element: 'none' as never }]); return { ok: true, state: st }; });
+  }
+  if (v.action === 'hold') {
+    // APEX 4.2 – a spell held ready in the hand: everybody who sees the caster sees it. Costs nothing, promises nothing.
+    if (typeof v.tokenId !== 'string' || (v.spellId !== null && typeof v.spellId !== 'string')) return { status: 400, body: { error: 'Invalid spell.' } };
+    if (user.role !== 'gm' && !user.tokenIds.includes(v.tokenId)) return { status: 403, body: { error: 'This is not your character.' } };
+    if (!(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
+    const row = v.spellId ? await repo.loadSheet(user.campaignId, v.tokenId) : null, sheet = row ? parseStoredSheet(row.data) : null, spell = sheet?.spells.find((x) => x.id === v.spellId), actor = pcActor(v.tokenId);
+    if (v.spellId && !spell && !v.spellId.startsWith('item-')) return { status: 404, body: { error: 'This spell is not on the sheet.' } };
+    const name = spell?.name ?? (v.spellId ? 'Magic' : '');
+    return mutate(user, repo, (s) => { const st = { ...s }; pushFx(st, sceneId, [{ kind: 'hold', from: actor, label: name, element: elementOf(name, true), ...(name ? { spell: { name, level: spell?.level, cls: casterClass(sheet) } } : {}) }]); return { ok: true, state: st }; });
   }
   if (v.action === 'torch') {
     // Players switch their own light on or off (no item check – the GM rules it by hand).
@@ -1573,6 +1585,15 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     if (go.status !== 200) return go;
     lines.push(`${casterName} vanishes and appears ${me ? feetBetween(map)(me, point) : ''} ft away.`);
     steps.push((st) => { { const here = st.sceneAltitude?.[scene.id]?.[casterActor]?.floor ?? 0; setAltitude(st, scene.id, casterActor, here, undefined, here); } pushFx(st, scene.id, [{ kind: 'buff', from: casterActor, to: casterActor, label: plan.spell.name, element: 'force' }]); return st; });
+  } else if (def?.summon) {
+    if (!point) return { status: 422, body: { error: `Choose where ${def.summon.name} appears.` } };
+    const call = callUp(ctx.state, scene.id, map, figures, point, def.summon, { actor: casterActor, spell: plan.spell.name, conc }, plan.slotLevel || plan.spell.level, bonus); if (typeof call === 'string') return { status: 422, body: { error: call } };
+    lines.push(call.text); steps.push(call.apply);
+  } else if (def?.transfer) {
+    if (!targets.length || targets[0].kind !== 'pc' || targets[0].tokenId === myId) return { status: 422, body: { error: `Choose a friend for ${plan.spell.name}.` } };
+    const lost = Array.from({ length: 1 + (def.transfer.perSlot ? upcast : 0) }, (_, i) => rollDice(parseDamage(i ? def.transfer!.perSlot! : def.transfer!.dice)!).total).reduce((x, y) => x + y, 0), n = lost * def.transfer.times, t = targets[0], said = await damagePc(user, repo, ctx, myId, lost, { type: 'necrotic' }), hp = await healPc(user, repo, ctx, t.tokenId, n);
+    lines.push(`${casterName} gives ${lost} hit points${said}; ${positionOf(figures, t)!.name} regains ${n}${hp}.`);
+    steps.push((st) => { pushFx(st, scene.id, [{ kind: 'hit', from: casterActor, to: casterActor, amount: lost, label: plan.spell.name, element: 'necrotic' }, { kind: 'heal', from: casterActor, to: actorOf(t), amount: n, label: plan.spell.name, element: 'heal', ranged: true }]); return st; });
   } else if (def?.light) {
     steps.push((st) => { const r = setCarriedLight(st, scene.id, myId, true); return r.ok ? structuredClone(r.state) : st; });
     lines.push(`${casterName} sheds light.`);
@@ -1669,14 +1690,16 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     }
   } else if (plan.mode !== 'attack' && def && (def.targeting === 'ally' || def.targeting === 'enemy') && (def.effect || def.tempHp || def.removes)) {
     if (!targets.length) return { status: 422, body: { error: `Choose ${count > 1 ? `up to ${count} targets` : 'a target'} for ${plan.spell.name}.` } };
+    if (def.pull && me) { const how = drag(map, figures, targets, me, def.pull); if (how) steps.push((st) => how.apply(st, scene.id)); }
     for (const t of targets) await (def.targeting === 'ally' ? support(t, positionOf(figures, t)!.name) : affect(t, positionOf(figures, t)!.name));
   } else if (area && plan.mode === 'save' && point && me && dc !== null) {
     // area damage spell aimed at a point: every creature in the area saves, damage is applied
-    const r = await resolveArea(user, repo, ctx, map, me, point, { name: `${plan.spell.name}${slotText}`, area, save: (plan.save?.slice(0, 3) ?? 'dex') as AbilityKey, dc, damage: plan.damage ?? '0', damageType: element ?? '', source: casterName, none: !!dmg && !plan.half, ...(powers.spellDamage && dmg ? { plus: powers.spellDamage } : {}) });
+    const r = await resolveArea(user, repo, ctx, map, me, point, { name: `${plan.spell.name}${slotText}`, area, save: (plan.save?.slice(0, 3) ?? 'dex') as AbilityKey, dc, damage: plan.damage ?? '0', damageType: element ?? '', source: casterName, none: !!dmg && !plan.half, sourceActor: casterActor, ...(powers.spellDamage && dmg ? { plus: powers.spellDamage } : {}) });
     lines.splice(0, lines.length, ...r.lines);
     blown = { keys: r.keys, total: r.total, type: element ?? '' };
     steps.push((st) => r.apply(st, true));
     if (def?.effect) for (const t of r.failed) rider(t);
+    if (def?.pull) { const how = drag(map, figures, r.failed, area.shape === 'line' || area.shape === 'cone' ? me : point, def.pull); if (how) { lines.push(how.text); steps.push((st) => how.apply(st, scene.id)); } }
   } else if (plan.mode === 'attack' && targets[0] && nums.attack !== null && dmg) {
     const tf = positionOf(figures, targets[0])!;
     const mods = attackMods(ctx.state, scene.id, { attacker: casterActor, target: actorOf(targets[0]), melee: /melee spell attack/i.test(plan.spell.description), distanceFt: me ? feetBetween(map)(me, tf) : 30, hostileAdjacent: !!me && figures.some((f) => !f.down && f.side !== 'party' && feetBetween(map)(f, me) <= 5), manual: v.adv === 'adv' || v.adv === 'dis' ? v.adv : undefined });
@@ -1724,7 +1747,9 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     }
     if (conc) { const old = startConcentration(st, scene.id, casterActor, plan.spell.name); if (old) lines.push(`(${old} ends.)`); }
     if (!plan.reaction && reveal(st, scene.id, casterActor)) lines.push(`${casterName} is no longer hidden.`);
+    const fxBefore = fxIds(st, scene.id);
     for (const step of steps) st = step(st);
+    wrapCast(st, scene.id, fxBefore, { from: casterActor, spell: { name: plan.spell.name, level: plan.slotLevel || plan.spell.level, cls: casterClass(sheet), targets: targets.map(actorOf), ...(area ? { shape: area.shape } : {}), ...(def?.teleport && me ? { leap: { x: me.x, y: me.y } } : {}) }, element: elementOf(`${element ?? ''} ${plan.spell.name}`, true), ...(point ? { point: { x: point.x, y: point.y } } : {}), ...(area ? { sizeFt: area.sizeFt } : {}) });
     readyOnAttack(st, scene.id, map, figures, casterActor);
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') { spend(enc, casterActor, { last: 'spell' }); enc.version++; }
