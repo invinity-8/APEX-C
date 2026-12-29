@@ -26,6 +26,9 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const act = ids.find((x) => x.startsWith('@'))?.slice(1); ids = ids.filter((x) => !x.startsWith('@'));
     for (const id of ids) { const worn = id.split('+').map((n) => { const fine = n.startsWith('*'), b = I.BASE_ITEMS.find((x) => x.name.toLowerCase() === n.replace('*', '').toLowerCase()); if (!b?.equip) { console.log('no', n); return null as never; } const slot = E.EQUIP_SLOTS.find((q) => E.slotAccepts(q, b.equip))!; return { slot, active: true, item: { name: b.name, baseId: b.id, equip: b.equip, rarity: fine ? 'rare' : 'normal' } }; }).filter(Boolean);
       const f = buildLowPoly(G.gearLook({ ...F.DEFAULT_LOOK }, worn as never)); if (act && f.mover) { const [mv, sec] = act.split(':'); f.mover.play(mv, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(sec) / 20); } items.push({ name: id.slice(0, 40), obj: f.group }); }
+  } else if (what === 'traders') {
+    const T = await import('../src/components/map/trader3d'), P = (x: number, z: number) => new THREE.Vector3(x, 0, z);
+    for (const n of Object.keys(T.TRADER_LOOKS).filter((x) => !ids.length || ids.includes(x) || ids.includes(`${x}!`))) { const L = T.TRADER_LOOKS[n]; if (ids.includes(`${n}!`)) { items.push({ name: n, obj: T.merchant(L).root }); items.push({ name: L.beast, obj: T.packBeast(L.beast, ...L.coats[0], L.rugs[0]).root }); } else items.push({ name: n, obj: T.buildTrader([P(0, -9), P(0, 0)], true, performance.now(), P(0, 6), n).group }); }
   } else if (what === 'backs') {
     // what is carried on the back, seen from behind: “backs <out> backpack,basket …”
     const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); });

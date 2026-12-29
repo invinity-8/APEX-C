@@ -6,6 +6,7 @@
  * painted hexes reads as one house with a lively roofscape (thatch, red tiles, slate …).
  */
 import * as THREE from 'three';
+import { campFire } from './fire3d';
 import { kitMat } from './propMats';
 import { prop32 } from './props32';
 
@@ -64,7 +65,7 @@ function building(g: THREE.Group, rnd: (i: number) => number, o: { wall: string;
 /** 3D prop for a 2.1 tile (null = nothing extra). */
 export function propV21(id: string, fill: string, rnd: (i: number) => number, anim: { crowns: THREE.Object3D[]; flames: THREE.Object3D[] }): THREE.Group | null {
   const g = new THREE.Group();
-  const flame = (y: number, s = 1) => { const f = new THREE.Group(); f.position.y = y; f.add(new THREE.Mesh(cone(0.22 * s, 0.6 * s, 6), new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85 })).translateY(0.3 * s)); f.add(new THREE.Mesh(cone(0.12 * s, 0.4 * s, 6), new THREE.MeshBasicMaterial({ color: 0xffe08a })).translateY(0.22 * s)); g.add(f); anim.flames.push(f); };
+  const flame = (y: number, s = 1) => { const f = campFire(s * 0.66); f.position.y = y - 0.03; g.add(f); anim.flames.push(f); };
   const crownTree = (trunk: string, leaves: string[], h: number, r: number, fruit?: string) => {
     put(g, cyl(0.13, 0.22, h, 7), M(trunk), 0, h / 2, 0);
     const crown = new THREE.Group(); crown.position.y = h * 0.9; crown.userData.phase = rnd(1) * 6.28;

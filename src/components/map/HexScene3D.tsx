@@ -10,6 +10,8 @@
 import { buildTrader, type Trader } from './trader3d';
 import { letGo } from './slim3d';
 import { heldFlame, holdStep, veilTexture } from './turnLight';
+import { pebbles } from './stones3d';
+import { batchFire, fireTime, flameCard } from './fire3d';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
 import * as THREE from 'three';
@@ -740,9 +742,10 @@ function Scene3D(p: Props & { onLost: () => void }) {
     props.updateMatrixWorld(true);
     const animated = new Set<THREE.Object3D>([...anim.current.crowns, ...anim.current.flames]);
     for (const o of animated) t.dynamic.attach(o);
+    for (const m of batchFire(anim.current.flames)) t.dynamic.add(m);
     // APEX 2.5 – colour scheme / season also on the swaying crowns
     if (recolor) for (const o of anim.current.crowns) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => recolor.material(x)) : recolor.material(m.material); });
-    for (const o of animated) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => sight.own(x)) : sight.own(m.material); });
+    for (const o of animated) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) { if (m.userData.fire || (m.material as THREE.Material & { isShaderMaterial?: boolean }).isShaderMaterial || (m.material as THREE.Material).blending === THREE.AdditiveBlending) return; m.material = Array.isArray(m.material) ? m.material.map((x) => sight.own(x)) : sight.own(m.material); } });
     const furniture = mergeKit(props, (m) => sight.own(m), craft?.fn); if (furniture) t.dynamic.add(furniture);
     const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
     props.traverse((o) => {
@@ -761,6 +764,11 @@ function Scene3D(p: Props & { onLost: () => void }) {
       const mesh = new THREE.Mesh(merged, sight.own(recolor ? recolor.material(material) : material));
       mesh.castShadow = mesh.receiveShadow = true;
       t.dynamic.add(mesh);
+    }
+    // APEX 4.2 – loose pebbles on earth, rock and between paving
+    if (quality !== 'low') {
+      const stony = keys.filter((k) => { const d = tiles.get(k)!; return d.cost !== null && /^(earth|cave|cobbles)$/.test(surfaceOf(d.id)) && !/plank|wood|mud|floor$/.test(d.id); }), m = pebbles(stony.map((k) => { const h = parseKey(k), w = toWorld(center(h)), d = tiles.get(k)!; return { x: w.x, z: w.z, seed: h.q * 13.7 + h.r * 5.3 + 400, colour: d.fill, many: surfaceOf(d.id) === 'cobbles' ? 3 : quality === 'medium' ? 6 : 9 }; }), (i, x, z) => terrain.surfaceY(stony[i], x, z));
+      if (m) { m.material = sight.own(m.material as THREE.Material); t.dynamic.add(m); }
     }
     // APEX 1.9 – grass: swaying blades on grass and undergrowth (instanced, wind in the vertex shader)
     const grassKeys = keys.filter((k) => /grass|undergrowth|plains|forest|tallgrass/.test(tiles.get(k)!.id));
@@ -902,8 +910,8 @@ function Scene3D(p: Props & { onLost: () => void }) {
       const w = toWorld(center(parseKey(k)));
       const glow = lampAt(0xffb54a, p.phase === 'day' ? 0.5 : 2.2, ((n.lightFt ?? 30) / 5) * 2, 1.6);
       glow.position.set(w.x, top(k) + 1.4, w.z);
-      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffcf6b }));
-      flame.position.copy(glow.position);
+      const flame = flameCard(0.55, 0.9);
+      flame.position.copy(glow.position).y -= 0.3;
       t.dynamic.add(glow, flame); anim.current.lights.push(glow);
     }
     t.renderer.shadowMap.needsUpdate = true;
@@ -1001,9 +1009,9 @@ function Scene3D(p: Props & { onLost: () => void }) {
         t.tokens.add(g);
         // APEX 2.6 – a carried light (torch, lantern) in 3D too: a flame at the figure and a warm light around it
         if (tk.torch) {
-          const flame = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 6), new THREE.MeshBasicMaterial({ color: 0xffc35a }));
+          const flame = flameCard(0.34, 0.6);
           const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 5), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
-          stick.position.set(0.42, fig.height * 0.55, 0.15); flame.position.set(0.42, fig.height * 0.55 + 0.38, 0.15);
+          stick.position.set(0.42, fig.height * 0.55, 0.15); flame.position.set(0.42, fig.height * 0.55 + 0.2, 0.15);
           g.add(stick, flame);
           {
             const night = p.phase === 'night' ? 1 : p.phase === 'dusk' ? 0.6 : 0.15;
@@ -1443,7 +1451,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       a.time.value = sec;
       for (const c of a.crowns) { c.rotation.z = Math.sin(sec * 0.9 + c.userData.phase) * 0.035; c.rotation.x = Math.sin(sec * 0.7 + c.userData.phase * 1.3) * 0.025; }
       for (const w of a.water) w.opacity = 0.7 + Math.sin(sec * 1.3 + (w.userData.phase as number)) * 0.05;
-      for (const f of a.flames) { f.scale.y = 0.85 + Math.sin(sec * 9 + f.id) * 0.12 + Math.sin(sec * 23 + f.id * 2) * 0.05; f.rotation.y = sec * 0.6; }
+      fireTime.value = sec;
       for (const w of a.wings) { if (w.userData.flapZ) w.rotation.z = Math.sin(sec * 6 + w.id) * (w.userData.amp as number) * (w.userData.side as number); else w.rotation.x = Math.sin(sec * 7 + w.id) * 0.6 * (w.userData.side as number); }
       // APEX 2.3 – idle life: breathing, weight shift, turning to the nearest opponent, creatures resting until approached
       idleStep(t.tokens, sec);

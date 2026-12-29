@@ -19,6 +19,8 @@ import { TILES33 } from '../../campaign/tiles33';
 import type { Mover } from './figureRig';
 import type { RigFigure } from './rigHero';
 import * as THREE from 'three';
+import { campFire } from './fire3d';
+import { layStones, looseStone } from './stones3d';
 import type { SceneToken } from './HexSceneMap';
 import { beastIcon } from './effectIcons';
 import { ancestryScale, buildLowPoly } from './lowpoly';
@@ -326,9 +328,7 @@ export function tileProp(id: string, fill: string, rnd: (i: number) => number, a
     case 'campfire': case 'brazier': {
       if (id === 'campfire') { for (let i = 0; i < 5; i++) { const l = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.8, 6), darkWood, 0, 0.12, 0); l.rotation.z = Math.PI / 2; l.rotation.y = (i / 5) * Math.PI; add(l); } for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; add(mesh(new THREE.DodecahedronGeometry(0.12, 0), stone, Math.cos(a) * 0.5, 0.08, Math.sin(a) * 0.5)); } }
       else { add(mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.0, 8), std(0x3a3632, { metalness: 0.7 }), 0, 0.5, 0)); add(mesh(new THREE.CylinderGeometry(0.4, 0.2, 0.25, 12), std(0x3a3632, { metalness: 0.7 }), 0, 1.1, 0)); }
-      const flame = new THREE.Group(); flame.position.y = id === 'campfire' ? 0.25 : 1.2;
-      flame.add(new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 8), new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85 })).translateY(0.4));
-      flame.add(new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.55, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a })).translateY(0.3));
+      const flame = campFire(id === 'campfire' ? 0.78 : 0.62); flame.position.y = id === 'campfire' ? 0.12 : 1.16;
       add(flame); anim.flames.push(flame);
       return g;
     }
@@ -389,12 +389,12 @@ export function surfaceTexture(kind: string): THREE.Texture {
   } else if (kind === 'cave') {
     soft(90, 14, 56, 0.24, 0.2);
     for (let i = 0; i < 26; i++) { let x = rnd() * 256, y = rnd() * 256; g.strokeStyle = `rgba(60,56,50,${0.2 + rnd() * 0.25})`; g.lineWidth = 1 + rnd() * 1.6; g.beginPath(); g.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (rnd() - 0.5) * 34; y += (rnd() - 0.5) * 34; g.lineTo(x, y); } g.stroke(); }
-    for (let i = 0; i < 60; i++) { const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 4; g.fillStyle = 'rgba(50,46,40,.35)'; g.beginPath(); g.ellipse(x + 1, y + 1.5, r * 1.2, r, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(250,248,242,.5)'; g.beginPath(); g.ellipse(x, y, r * 1.1, r * 0.8, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 46; i++) looseStone(g, 256, rnd, 2 + Math.pow(rnd(), 2) * 6, 196 + rnd() * 30);
   } else if (kind === 'planks') {
     for (let x = 0; x < 256; x += 32) { const v = 190 + Math.floor(rnd() * 50); g.fillStyle = `rgb(${v},${v - 10},${v - 25})`; g.fillRect(x + 1, 0, 30, 256); g.fillStyle = 'rgba(60,40,20,0.5)'; g.fillRect(x, 0, 2, 256); g.fillRect(x, Math.floor(rnd() * 256), 32, 2); }
     for (let i = 0; i < 120; i++) { g.strokeStyle = `rgba(90,60,30,${0.15 + rnd() * 0.15})`; g.beginPath(); const x = rnd() * 256; g.moveTo(x, 0); g.lineTo(x + (rnd() - 0.5) * 6, 256); g.stroke(); }
   } else if (kind === 'cobbles') {
-    for (let i = 0; i < 70; i++) { const v = 190 + Math.floor(rnd() * 55); g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, 14 + rnd() * 8, 11 + rnd() * 6, rnd() * 3, 0, Math.PI * 2); g.fill(); g.strokeStyle = 'rgba(60,60,60,0.55)'; g.lineWidth = 2.5; g.stroke(); }
+    layStones(g, 256, rnd, { n: 9, joint: 0.16, flat: 0.15, gap: [104, 99, 90], tone: [196, 246], warm: 16 });
   } else if (kind === 'parquet') {
     // herringbone: short boards laid at right angles
     g.fillStyle = '#c9b08a'; g.fillRect(0, 0, 256, 256); const bw = 16, bl = 64;
@@ -426,7 +426,7 @@ export function surfaceTexture(kind: string): THREE.Texture {
     // trodden earth: long soft smears and a few small stones
     soft(70, 18, 60, 0.10, 0.12);
     for (let i = 0; i < 260; i++) { const x = rnd() * 256, y = rnd() * 256, l = 8 + rnd() * 26, v = rnd() > 0.5 ? 255 : 120; g.strokeStyle = `rgba(${v},${v},${v},${0.05 + rnd() * 0.07})`; g.lineWidth = 1 + rnd() * 3; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.5, y + (rnd() - 0.5) * 8, x + l, y + (rnd() - 0.5) * 6); g.stroke(); }
-    for (let i = 0; i < 34; i++) { const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 3; g.fillStyle = 'rgba(80,70,60,.28)'; g.beginPath(); g.ellipse(x + 1, y + 1.4, r * 1.2, r, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,252,244,.5)'; g.beginPath(); g.ellipse(x, y, r * 1.1, r * 0.85, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 26; i++) looseStone(g, 256, rnd, 1.8 + Math.pow(rnd(), 2) * 4.6, 200 + rnd() * 30);
   } else {
     // a meadow seen from above: broad soft patches and thousands of short brush strokes, light over dark
     soft(60, 20, 70, 0.10, 0.10);

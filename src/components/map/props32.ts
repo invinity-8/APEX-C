@@ -1,5 +1,6 @@
 /** APEX 3.2 – models of the tiles in campaign/tiles32.ts. True scale (1 unit ≈ 2.9 ft), merged with the other props. */
 import * as THREE from 'three';
+import { campFire, flameCard } from './fire3d';
 import { clothMat, masonry, std, stoneMat, woodMat } from './propMats';
 
 type R = (i: number) => number;
@@ -15,11 +16,10 @@ export class Kit {
   ring(m: THREE.Material, r: number, t: number, x = 0, y = 0, z = 0, flat = true, arc = 6.283) { return this.put(new THREE.TorusGeometry(r, t, 6, 24, arc), m, x, y, z, flat ? Math.PI / 2 : 0); }
   /** From one point to another. */
   bar(m: THREE.Material, a: [number, number, number], b: [number, number, number], r = 0.05, n = 7) { const p = new THREE.Vector3(...a), q = new THREE.Vector3(...b), o = this.put(new THREE.CylinderGeometry(r, r, p.distanceTo(q), n), m); o.position.copy(p).lerp(q, 0.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.sub(p).normalize()); return o; }
-  flame(x: number, y: number, z: number, s = 1) { const f = new THREE.Group(); f.position.set(x, y, z); const a = new THREE.Mesh(new THREE.ConeGeometry(0.2 * s, 0.6 * s, 7), FIRE); a.position.y = 0.3 * s; const b = new THREE.Mesh(new THREE.ConeGeometry(0.1 * s, 0.38 * s, 7), CORE); b.position.y = 0.2 * s; f.add(a, b); this.g.add(f); this.anim.flames.push(f); }
-  candle(x: number, z: number, h: number, y = 0) { this.cyl(WAX, 0.035, 0.04, h, x, y + h / 2, z, 0, 0, 7); this.ball(CORE as THREE.Material, 0.028, x, y + h + 0.04, z, [0.8, 1.6, 0.8], 0); }
+  flame(x: number, y: number, z: number, s = 1) { const f = campFire(s * 0.62, 'fire', s > 0.7); f.position.set(x, y - 0.03, z); this.g.add(f); this.anim.flames.push(f); }
+  candle(x: number, z: number, h: number, y = 0) { this.cyl(WAX, 0.035, 0.04, h, x, y + h / 2, z, 0, 0, 7); const f = flameCard(0.1, 0.17); f.position.set(x, y + h - 0.01, z); this.g.add(f); this.anim.flames.push(f); }
   wheel(x: number, y: number, z: number, r: number, turn = 0) { const w = new THREE.Group(); w.position.set(x, y, z); w.rotation.y = turn; this.g.add(w); this.put(new THREE.TorusGeometry(r, r * 0.13, 6, 18), DARK, 0, 0, 0, 0, 0, 0, [1, 1, 1], w); for (let i = 0; i < 4; i++) this.put(new THREE.BoxGeometry(r * 2, r * 0.13, r * 0.13), WOOD, 0, 0, 0, 0, 0, (i * Math.PI) / 4, [1, 1, 1], w); this.put(new THREE.CylinderGeometry(r * 0.2, r * 0.2, r * 0.4, 8), IRON, 0, 0, 0, Math.PI / 2, 0, 0, [1, 1, 1], w); }
 }
-const FIRE = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85 }), CORE = new THREE.MeshBasicMaterial({ color: 0xffe08a });
 const WOOD = woodMat('#96693c'), DARK = woodMat('#5f4126'), PALE = woodMat('#b98f5c'), STONE = stoneMat('#a39a8a'), ROCK = stoneMat('#837b6e'), IRON = std('#4a4846', { metalness: 0.6, roughness: 0.55 }), GOLD = std('#d9ae4a', { metalness: 0.75, roughness: 0.35 }), STEEL = std('#b8bec4', { metalness: 0.7, roughness: 0.4 }), WAX = std('#efe6cf', { roughness: 0.6 }), CANVAS = clothMat('#e4d8bc'), SACK = clothMat('#b79f6e'), BONE = std('#ded3b8', { roughness: 0.8 }), CLAY = std('#a8684a', { roughness: 0.95 }), LEAF = std('#5f8f3a', { roughness: 1, flatShading: true });
 const glow = (c: string, k = 1.4) => std(c, { emissive: new THREE.Color(c), emissiveIntensity: k });
 const cloth = (c: string) => clothMat(c);
