@@ -32,6 +32,16 @@ export interface UniquePowers {
   fury?: boolean;
   /** Who hits the wearer in melee takes this damage. */
   thorns?: number;
+  // APEX 3.6 – from rolled modifiers (items/modifiers.ts, ModPower)
+  /** Hit points at the start of every own turn, only up to half. */
+  regenLow?: number;
+  shieldRegen?: number;
+  critGuard?: number;
+  healPlus?: number;
+  firstStrike?: number;
+  executioner?: number;
+  startTemp?: number;
+  focus?: number;
 }
 
 export interface UniqueDef {

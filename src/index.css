@@ -1084,3 +1084,9 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .situation-card i { font-style: normal; font-size: 1.35rem; line-height: 1.2; } .situation-card b { display: block; font-size: .76rem; } .situation-card small { display: block; color: #a79b83; font-size: .66rem; line-height: 1.3; }
 .situation-card:hover { border-color: rgba(var(--apex-accent-rgb),.6); } .situation-card[aria-checked=true] { border-color: var(--color-gold-300); background: rgba(var(--apex-accent-rgb),.22); }
 .palette-dots { display: inline-flex; } .palette-dots i { width: .7rem; height: .7rem; border-radius: 50%; margin-right: -.22rem; border: 1px solid rgba(0,0,0,.5); }
+
+/* APEX 3.6 – modifiers with tier and range */
+.mod-line { display: flex; align-items: baseline; gap: .4rem; } .mod-line > span { flex: 1; } .mod-line small { color: #8f866f; font-size: .62rem; white-space: nowrap; }
+.mod-tier { font-size: .58rem; font-weight: 800; min-width: 1.35rem; text-align: center; border-radius: .22rem; padding: .02rem .18rem; background: #2a2620; color: #a79b83; border: 1px solid #453d30; }
+.mod-tier.t1 { background: linear-gradient(#c79a3a, #8a6420); color: #fff6dc; border-color: #e6c36a; } .mod-tier.t2 { background: #5a4a7a; color: #eadcff; border-color: #8a74b8; } .mod-tier.t3 { background: #33507a; color: #d8e8ff; border-color: #5a80b8; } .mod-tier.t4 { background: #37563f; color: #d8f0dc; border-color: #5c8a68; }
+.mod-line small i { display: inline-block; width: 1.5rem; height: 3px; margin-left: .3rem; vertical-align: middle; border-radius: 2px; background: linear-gradient(90deg, var(--color-gold-400) calc(var(--luck) * 100%), #3a342a 0); }

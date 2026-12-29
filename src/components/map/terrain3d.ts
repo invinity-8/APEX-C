@@ -187,7 +187,7 @@ export function buildTerrain(cells: Map<HexKey, TerrainCell>, connectStep: numbe
   const starts = new Map<string, { x: number; z: number }>(), stops = new Map<string, { x: number; z: number }>();
   faces.forEach((f, i) => { const len = Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z) || 1, n = { x: (f.b.z - f.a.z) / len, z: -(f.b.x - f.a.x) / len }; starts.set(ends[i][0], n); stops.set(ends[i][1], n); });
   const push = (key: string) => { const n1 = stops.get(key), n2 = starts.get(key); if (!n1 || !n2) return 0; const turn = n1.x * n2.z - n1.z * n2.x; return turn > 0.2 ? -0.17 : turn < -0.2 ? 0.3 : 0; };
-  faces.forEach((f, i) => { f.pa = push(ends[i][0]); f.pb = push(ends[i][1]); });
+  faces.forEach((f, i) => { if (f.hang) return; f.pa = push(ends[i][0]); f.pb = push(ends[i][1]); });
   for (const [part, g] of buildCliffs(faces, fine)) { const m = new THREE.Mesh(g, cliffMaterial(part)); m.castShadow = true; m.receiveShadow = true; meshes.set(`cliff:${part}`, m); }
 
   // ---- APEX 3.2: fringes – grass creeps over the edge of a path, earth over flagstones: a strip that fades out

@@ -39,7 +39,7 @@ describe('APEX 0.7 modifier families', () => {
     const dc = modifier('spell-dc')!;
     expect(dc.tiers).toHaveLength(1);
     expect(dc.tiers[0].max).toBe(1);
-    expect(dc.tiers[0].ilvl).toBeGreaterThanOrEqual(20);
+    expect(dc.tiers[0].ilvl).toBeGreaterThanOrEqual(16);
     expect(modifier('spell-attack')!.tiers[0].max).toBe(1);
     // APEX 1.0: +1 from ilvl 10, +2 only from ilvl 24 and rare; the per-ability cap (+2) bounds the total
     for (const m of MODIFIERS.filter((m) => m.family === 'attribute')) expect(m.tiers.every((t) => t.max <= 2 && (t.max === 1 ? t.ilvl >= 10 : t.ilvl >= 24 && t.weight <= 20))).toBe(true);

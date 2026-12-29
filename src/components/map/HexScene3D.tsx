@@ -558,12 +558,12 @@ export default function HexScene3D(p: Props) {
         const sea = !!edge && /deep|river|swampwater/.test(tiles.get(edge)!.id); if (sea) c.set(0x3c5a55);
         // the first ring closes the board up to the frame (cut level, so hills show their inside there); beyond it the land lies lower
         const rolling = Math.sin(h.q * 1.3 + h.r * 0.7) * 0.16 + Math.sin(h.r * 1.9 - h.q * 0.4) * 0.12;
-        cells.set(k, { top: ring === 1 ? BASE + (sea ? -0.3 : 0.02) : BASE - BOARD_LIFT + (sea ? -0.4 : ring >= 6 ? -0.1 : rolling * (1 - ring / 7)), apart: false, family: 'skirt', color: c, wavy: true, kind: 'fog' });
+        cells.set(k, { top: ring === 1 ? BASE + (sea ? -0.3 : 0.02) : BASE - BOARD_LIFT + (sea ? -0.4 : ring >= 6 ? -0.1 : rolling * (1 - ring / 7)), apart: false, family: 'skirt', color: c, wavy: true, kind: 'fog', air: biome === 'sky' || biome === 'heaven' });
         if (edge && ring > 2) beyond.push({ k, ring, edge: tiles.get(edge)! });
       }
       // APEX 3.6 – clouds drift through the open air between the islands
       const air = keys.filter((k) => tiles.get(k)!.id === 'sky');
-      if (air.length) { const c = buildMist(air, () => BASE + 0.1, anim.current.time); c.colour(new THREE.Color(0xa9c6e2), new THREE.Color(0xffffff)); t.dynamic.add(c.mesh); }
+      if (air.length) { const R1 = p.map.hex.radius, below = new THREE.Mesh(new THREE.CircleGeometry(R1 * 1.62, 6), mine(new THREE.MeshStandardMaterial({ color: 0xcfdeec, roughness: 1 }))); below.rotation.set(-Math.PI / 2, 0, Math.PI / 6 + Math.PI / 6); below.position.y = BASE - 0.02; t.dynamic.add(below); const c = buildMist(keys, () => BASE + 0.1, anim.current.time); c.colour(new THREE.Color(0xa9c6e2), new THREE.Color(0xffffff)); t.dynamic.add(c.mesh); }
       envRef.current.recolorFill = (l) => { const u = unknownColour(l); fogMat.color.copy(u).lerp(new THREE.Color(0x39423c), 0.7).multiplyScalar(0.55); mist?.colour(u.clone().multiplyScalar(0.3).lerp(new THREE.Color(0x232a38), 0.45), u.clone().lerp(new THREE.Color(l.fog), 0.35).multiplyScalar(0.8)); };
       if (envRef.current.light) envRef.current.recolorFill(envRef.current.light);
     }

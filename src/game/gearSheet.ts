@@ -6,7 +6,7 @@
  * Also here: Energy Shield (what is left of it) and the powers of unique items.
  */
 import { activeSlots, deriveStats, equipmentOf, type Ability } from './equipment.js';
-import type { Element } from './items/modifiers.js';
+import { POWER_CAPS, modifier, type Element, type ModPower } from './items/modifiers.js';
 import { applyDamage as reduce } from './items/resistance.js';
 import { DEFAULT_ITEM_RULES, type ItemRules } from './items/rules.js';
 import { uniqueDef, type UniquePowers } from './items/uniques.js';
@@ -69,7 +69,7 @@ export function shieldOf(state: Pick<GameState, 'sceneShield' | 'sceneEncounters
 /** Mutates: the shield takes `n` more. */
 export function hurtShield(state: GameState, sceneId: string, tokenId: string, n: number, max: number, now = Date.now()) {
   const left = shieldOf(state, sceneId, tokenId, max, now).value;
-  state.sceneShield = { ...(state.sceneShield ?? {}), [sceneId]: { ...(state.sceneShield?.[sceneId] ?? {}), [tokenId]: { n: max - left + Math.min(left, n), fight: activeEncounter(state, sceneId)?.id ?? '', at: now } } };
+  state.sceneShield = { ...(state.sceneShield ?? {}), [sceneId]: { ...(state.sceneShield?.[sceneId] ?? {}), [tokenId]: { n: Math.max(0, max - left + Math.min(left, n)), fight: activeEncounter(state, sceneId)?.id ?? '', at: now } } };
 }
 export const shieldMax = (sheet: CharacterSheet, token: GearToken | undefined, rules: ItemRules = DEFAULT_ITEM_RULES) => (token?.equipment && !sheet.wildShape ? deriveStats(sheet, token, rules).energyShield.value : 0);
 
@@ -79,11 +79,13 @@ export const shieldMax = (sheet: CharacterSheet, token: GearToken | undefined, r
 export function powersOf(token: Pick<Token, 'inventory' | 'equipment'> | undefined, itemId?: string): UniquePowers & { names: string[] } {
   const out: UniquePowers & { names: string[] } = { names: [] };
   if (!token?.equipment) return out;
-  const eq = equipmentOf(token), seen = new Set<string>();
+  const eq = equipmentOf(token), seen = new Set<string>(), rolled = new Map<ModPower, number>();
   for (const s of activeSlots(eq)) {
     const item: Item | undefined = token.inventory.find((i) => i.id === eq.slots[s]);
-    if (!item?.uniqueId || seen.has(item.id)) continue;
+    if (!item || seen.has(item.id)) continue;
     seen.add(item.id);
+    if (item.identified !== false) for (const m of item.mods ?? []) { const d = modifier(m.modId); if (d?.effect.type === 'power' && (!d.local || item.id === itemId)) rolled.set(d.effect.power, (rolled.get(d.effect.power) ?? 0) + m.value); }
+    if (!item.uniqueId) continue;
     const p = uniqueDef(item.uniqueId)?.powers;
     if (!p) continue;
     out.names.push(item.name);
@@ -95,5 +97,7 @@ export function powersOf(token: Pick<Token, 'inventory' | 'equipment'> | undefin
     }
     for (const [k, v] of Object.entries(always) as Array<[keyof typeof always, never]>) (out as unknown as Record<string, unknown>)[k] = typeof v === 'number' ? ((out[k] as number | undefined) ?? 0) + (v as number) : v;
   }
+  // rolled modifiers are capped among themselves, uniques come on top
+  for (const [k, v] of rolled) out[k] = (out[k] ?? 0) + Math.min(v, POWER_CAPS[k]);
   return out;
 }

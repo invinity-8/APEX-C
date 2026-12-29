@@ -7,7 +7,7 @@ import { EQUIP_SLOTS, SLOT_LABEL, activeSlots, equipmentOf, itemBonuses, slotOfI
 import { defenceOf } from '../../game/items/armour';
 import { baseItem } from '../../game/items/bases';
 import { balanceOf, CURRENCIES, type CurrencyId } from '../../game/items/currency';
-import { modifier, modText } from '../../game/items/modifiers';
+import { modifier, modText, rollInfo, type ModDef } from '../../game/items/modifiers';
 import { uniqueDef } from '../../game/items/uniques';
 import type { CarryLoad } from '../../game/items/weight';
 import { formatReduction } from '../../game/items/resistance';
@@ -325,11 +325,7 @@ export function ItemInspect({
               const res = e.type === 'resistance' ? totals.resistances[e.element] : null;
               return (
                 <li key={i} data-mod={m.modId}>
-                  <span style={{ color: def.flavor ? '#b9b2a2' : r?.color }}>{modText(def, m.value)}</span>
-                  <span className="ml-1 text-[10px] text-marble-500">
-                    ({item.rarity === 'unique' ? 'fixed' : `${def.affix}, tier ${m.tier}`}
-                    {def.flavor ? ` · ${def.flavor}` : ''})
-                  </span>
+                  <ModLine def={def} m={m} fixed={item.rarity === 'unique'} color={def.flavor ? '#b9b2a2' : r?.color} />
                   {res && equippedActive && (
                     <div className="pl-2 text-[11px] text-marble-400">
                       {e.type === 'resistance' && `${e.element[0].toUpperCase()}${e.element.slice(1)} Resistance total: ${res.total} points${res.total > res.value ? ` (capped at ${res.cap})` : ''} · Effective damage reduction: ${formatReduction(res.reduction)}`}
@@ -436,3 +432,16 @@ export function CarryGauge({ load }: { load: CarryLoad }) {
   );
 }
 
+
+/** APEX 3.6 – one modifier with its tier (T1 = best) and the range it was rolled in; the bar shows how lucky the roll was. */
+export function ModLine({ def, m, fixed, color }: { def: ModDef; m: { tier: number; value: number }; fixed?: boolean; color?: string }) {
+  const i = rollInfo(def, m), ranged = i.max > i.min;
+  return (
+    <span className="mod-line">
+      {!fixed && <b className={`mod-tier t${Math.min(6, i.rank)}`} title={`${def.affix === 'prefix' ? 'Prefix' : 'Suffix'} “${def.name}”, tier ${i.rank} of ${i.of} (1 is the best)`}>T{i.rank}</b>}
+      <span style={{ color }}>{modText(def, m.value)}</span>
+      {!fixed && ranged && <small title={`This tier rolls ${i.min} to ${i.max}`}>{i.min}–{i.max}<i aria-hidden style={{ '--luck': i.luck } as React.CSSProperties} /></small>}
+      {def.flavor && <small>{def.flavor}</small>}
+    </span>
+  );
+}

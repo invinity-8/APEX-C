@@ -432,9 +432,11 @@ export async function beginInitiative(user: AuthUser, repo: Repo, scene: Scene, 
   if (!entries.length) return { status: 409, body: { error: 'No characters are assigned to this battle map.' } };
   const encounterId = crypto.randomUUID();
   const enemyRolls = new Map<string, number>();
-  return mutate(user, repo, (s) => {
+  let began = false;
+  const done = await mutate(user, repo, (s) => {
     const fresh = s.sceneEncounters?.[sceneId]?.status !== 'active';
     if (!fresh && how.text) return { ok: true, state: s }; // somebody else started it a moment ago
+    began = fresh;
     const r = joinInitiative(s, sceneId, encounterId, entries);
     if (!r.ok) return r;
     // Living enemies on the map roll as well.
@@ -460,6 +462,16 @@ export async function beginInitiative(user: AuthUser, repo: Repo, scene: Scene, 
     }
     return { ok: true, state: st, message: how.text ?? r.message ?? 'Initiative rolled.' };
   });
+  // APEX 3.6 – “Rested”: temporary hit points at the start of a fight
+  if (began && done.status === 200) {
+    const ctx = await sceneContext(repo, user.campaignId);
+    for (const { tokenId } of entries) {
+      const n = powersOf(ctx.state?.tokens[tokenId]).startTemp ?? 0; if (!n) continue;
+      const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null; if (!sheet?.hitPoints || sheet.wildShape || sheet.hitPoints.temp >= n) continue;
+      const t = setTempHp(sheet, 'grant', n); if (t.ok) await repo.saveSheet(user.campaignId, tokenId, t.sheet, row?.version ?? 0, user.id);
+    }
+  }
+  return done;
 }
 /** APEX 3.3 – a fight breaks out by itself. Returns the text for the one who caused it. */
 export async function startFight(user: AuthUser, repo: Repo, scene: Scene, how: { text: string; surprised?: string[]; opened?: string }): Promise<string> {
@@ -820,7 +832,7 @@ async function concentrationCheck(ctx: Ctx, actor: string, damage: number): Prom
   const c = concentrationOf(state, sceneId, actor);
   if (!c || damage <= 0) return null;
   let bonus = 0;
-  if (actor.startsWith('pc-')) bonus = pcSaveBonus(await gearOf(ctx, actor.slice(3)), 'con');
+  if (actor.startsWith('pc-')) bonus = pcSaveBonus(await gearOf(ctx, actor.slice(3)), 'con') + (powersOf(state.tokens[actor.slice(3)]).focus ?? 0);
   else { const e = enemiesOf(state, sceneId).find((x) => `npc-${x.id}` === actor); bonus = e?.saves?.con ?? (e?.abilities ? Math.floor((e.abilities.con - 10) / 2) : 0); }
   const dc = concentrationDc(damage);
   const d = die(20);
@@ -847,8 +859,14 @@ async function turnStartSheets(user: AuthUser, repo: Repo, sceneId: string, prev
   for (const id of activeActors(e)) {
     if (!id.startsWith('pc-')) continue;
     const t = effectsOf(ctx.state, sceneId, id).reduce((n, x) => Math.max(n, x.mods.tempHpTurn ?? 0), 0);
-    const tokenId = id.slice(3), regen = powersOf(ctx.state.tokens[tokenId]).regen;
-    if (regen) await healPc(user, repo, { ...ctx, sceneId }, tokenId, regen);
+    const tokenId = id.slice(3), own = powersOf(ctx.state.tokens[tokenId]), regen = own.regen;
+    if (regen) await healPc(user, repo, { ...ctx, sceneId }, tokenId, regen, true);
+    // APEX 3.6 – rolled regeneration closes wounds only up to half, and never wakes the dying
+    if (own.regenLow) {
+      const g = await gearOf(ctx, tokenId), hp = g.hitPoints, room = hp && !g.wildShape && hp.current > 0 ? Math.min(own.regenLow, Math.floor(hp.max / 2) - hp.current) : 0;
+      if (room > 0) { const now = await healPc(user, repo, { ...ctx, sceneId }, tokenId, room, true); await mutate(user, repo, (s) => { const st = structuredClone(s); logCombat(st, sceneId, `${st.tokens[tokenId]?.name ?? 'A hero'} regenerates ${room} hit points${now}.`); return { ok: true, state: st }; }); }
+    }
+    if (own.shieldRegen) { const pool = shieldMax(await sheetOf(ctx, tokenId), ctx.state.tokens[tokenId], itemRulesOf(ctx.state)); if (pool && shieldOf(ctx.state, sceneId, tokenId, pool).value < pool) await mutate(user, repo, (s) => { const st = structuredClone(s); hurtShield(st, sceneId, tokenId, -own.shieldRegen!, pool); return { ok: true, state: st }; }); }
     if (t <= 0) continue;
     const row = await repo.loadSheet(user.campaignId, tokenId);
     const sheet = row ? parseStoredSheet(row.data) : null;
@@ -911,7 +929,8 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
 /** Marks a once-per-fight power of a unique as used. */
 function markUsed(st: GameState, sceneId: string, key: string, fight: string) { st.sceneUsed = { ...(st.sceneUsed ?? {}), [sceneId]: { ...(st.sceneUsed?.[sceneId] ?? {}), [key]: fight } }; }
 /** Heals a character on its sheet, up to the maximum with the worn items. Returns “ (12/20 HP)” or ''. */
-export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number): Promise<string> {
+export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, /** the wearer's own regeneration: “of Mending” does not add to it */ plain = false): Promise<string> {
+  if (!plain && amount > 0) amount += powersOf(ctx.state?.tokens[tokenId]).healPlus ?? 0;
   const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null;
   if (!sheet?.hitPoints || amount <= 0) return '';
   const extra = hpBonusOf(sheet, ctx.state?.tokens[tokenId], ctx.state ? itemRulesOf(ctx.state) : undefined), h = applyHealing(sheet, amount, extra);
@@ -985,6 +1004,8 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
       },
     };
   }
+  // APEX 3.6 – “of the Unbroken”: critical hits lose some of their sting
+  const guard = roll.hit && roll.crit && !sheet.wildShape ? Math.min(Math.max(0, roll.damage - 1), powersOf(token).critGuard ?? 0) : 0; if (guard) { roll.damage -= guard; roll.text += ` (−${guard} critical guard)`; }
   const hp = roll.hit ? await damagePc(user, repo, ctx, target.tokenId, roll.damage, { type: strike.damageType, blow: true }) : '';
   const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
   const text = roll.text + hp + extraText + (conc?.text ?? '');
@@ -1060,13 +1081,15 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     if (eff?.type === 'bane' && new RegExp(eff.creature.replace(/s$/, ''), 'i').test(foeType)) extras.flat.push({ value: m.value, label: `bane of ${eff.creature}` });
   }
   for (const h of powers.hitDice ?? []) extras.dice.push(h);
+  if (powers.firstStrike && activeEncounter(ctx.state, scene.id)?.round === 1) extras.flat.push({ value: powers.firstStrike, label: 'first round' });
+  if (powers.executioner && foe && foe.hp * 2 < foe.maxHp) extras.flat.push({ value: powers.executioner, label: 'merciless' });
   if (powers.fury && armed && sheet?.hitPoints && sheet.hitPoints.current * 2 <= sheet.hitPoints.max && mods.mode !== 'adv') { mods.mode = mods.mode === 'dis' ? 'normal' : 'adv'; mods.reasons.push(`+ fury (${powers.names.join(', ')})`); }
   const r = await rollAgainst(user, repo, ctx, from.name, strike, target, asReaction ? ' (readied, reaction)' : viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker, cover, ...(powers.critFrom ? { critFrom: powers.critFrom } : {}), ...(critFlat ? { critFlat } : {}) });
   if (typeof r === 'string') return { status: 404, body: { error: r } };
   let after = '';
   if (r.hit && armed && attacker.kind === 'pc') {
     const slain = !!foe && (r.damage ?? 0) >= foe.hp + (foe.tempHp ?? 0), back = (powers.lifeOnHit ?? 0) + (slain ? powers.lifeOnKill ?? 0 : 0);
-    if (back) after += ` ${from.name} regains ${back} hit points${await healPc(user, repo, ctx, attacker.tokenId, back)}.`;
+    if (back) after += ` ${from.name} regains ${back} hit points${await healPc(user, repo, ctx, attacker.tokenId, back, true)}.`;
   }
   // thorns and burning shields strike back at melee attackers
   const sting = r.hit && melee ? await thornsOf(ctx, target) : 0;
@@ -1472,7 +1495,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     lines.splice(0, lines.length, r.text);
     steps.push((st) => r.apply(st));
     if (r.hit) rider(targets[0]);
-    if (r.hit && def?.drain) { const n = Math.floor((r.damage ?? 0) / 2); if (n) lines.push(`${casterName} regains ${n} hit points${await healPc(user, repo, ctx, myId, n)}.`); }
+    if (r.hit && def?.drain) { const n = Math.floor((r.damage ?? 0) / 2); if (n) lines.push(`${casterName} regains ${n} hit points${await healPc(user, repo, ctx, myId, n, true)}.`); }
   } else {
     if (plan.mode === 'attack' && nums.attack === null) return { status: 422, body: { error: 'No spell attack bonus on the character sheet.' } };
     if (plan.mode !== 'utility' && !targets.length && !point) return { status: 422, body: { error: area ? `Choose where to aim ${plan.spell.name}.` : `Choose a target for ${plan.spell.name}.` } };
