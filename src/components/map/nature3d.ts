@@ -132,7 +132,7 @@ export class Planter {
       const model = models.get(name)!, small = model.height * items[0].m.getMaxScaleOnAxis() < 0.5;
       for (const p of model.parts) {
         const key = `${p.mat}|${p.leafy ? model.height.toFixed(1) : ''}`;
-        let mat = mats.get(key); if (!mat) { mat = o.own(natureMaterial(p.mat, model.height, o.time, o.rock, o.sway && p.leafy, o.simple)); mats.set(key, mat); }
+        let mat = mats.get(key); if (!mat) { const raw = natureMaterial(p.mat, model.height, o.time, o.rock, o.sway && p.leafy, o.simple); raw.userData.snowy = !/Grass|Flower/i.test(p.mat); mat = o.own(raw); mats.set(key, mat); }
         const geo = p.geo.clone(); // the attributes are shared on the graphics card only per geometry; cheap for these sizes
         if (p.leafy && o.leaves < 1 && p.count > 900) geo.setDrawRange(0, Math.floor((p.count * o.leaves) / 6) * 6);
         const mesh = new THREE.InstancedMesh(geo, mat, items.length);
