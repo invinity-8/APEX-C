@@ -21,7 +21,7 @@ const STAFF: Key[][] = [
 ];
 const THRUST: Key[][] = [[AIM, { t: 0.28, at: [-0.15, -0.2, 0.08], to: [0.2, 0.1, 0.97] }, { t: 0.46, at: [-0.08, -0.12, 0.42], to: [0.1, 0.03, 1] }, { t: 0.6, at: [-0.08, -0.12, 0.4], to: [0.1, 0.03, 1] }, back(AIM, 1)]];
 export type PoleKind = 'staff' | 'spear';
-export const poleOf = (main: string, off: string): PoleKind | null => (off !== 'none' ? null : main === 'quarterstaff' ? 'staff' : ['spear', 'halberd', 'trident'].includes(main) ? 'spear' : null);
+export const poleOf = (main: string, off: string): PoleKind | null => (off !== 'none' ? null : main === 'quarterstaff' ? 'staff' : ['spear', 'halberd', 'glaive', 'trident'].includes(main) ? 'spear' : null);
 /** Half the way between the hands, along the pole. */
 const HANDS = { r: -0.2, l: 0.24 };
 

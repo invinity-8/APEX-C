@@ -1,6 +1,6 @@
 import type { FigureLook } from './figure.js';
-import { wornItems, type Equipment } from './equipment.js';
-import { gearLook, showsGear } from './gearLook.js';
+import { type Equipment } from './equipment.js';
+import { showsGear, shownLook } from './gearLook.js';
 /**
  * Fog of War, player knowledge and filtered views.
  *
@@ -320,7 +320,7 @@ const tokenView = (t: Token, withDetails: boolean, withInventory = true, redact 
   ...(t.marker ? { marker: t.marker } : {}),
   ...(t.portrait ? { portraitV: t.portrait.v } : {}),
   // APEX 2.9: in the equipped gear, unless the character chose its own clothes (everyone sees what it wears on the map)
-  ...(showsGear(t) ? { figure: gearLook(t.figure, wornItems(t)) } : t.figure ? { figure: t.figure } : {}),
+  ...((look) => (look ? { figure: look } : {}))(shownLook(t)),
   details: withDetails ? detailsOf(t, withInventory, redact) : undefined,
 });
 

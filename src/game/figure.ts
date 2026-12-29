@@ -29,8 +29,8 @@ export const FIGURE_PARTS = {
   legs: ['trousers', 'shorts', 'skirt', 'robe', 'greaves', 'kilt', 'rags'],
   boots: ['boots', 'tall', 'sandals', 'bare', 'armored', 'wraps'],
   cloak: ['none', 'short', 'long', 'tattered', 'fur', 'cape', 'mantle'],
-  back: ['none', 'backpack', 'quiver', 'bedroll', 'banner', 'scabbard', 'wings', 'batwings', 'fairywings', 'dragonwings'],
-  main: ['none', 'sword', 'longsword', 'greatsword', 'axe', 'greataxe', 'mace', 'hammer', 'warhammer', 'spear', 'halberd', 'dagger', 'scimitar', 'club', 'staff', 'quarterstaff', 'wand', 'bow', 'crossbow', 'torch', 'pick', 'scythe', 'flail', 'trident', 'lute', 'sickle', 'whip'],
+  back: ['none', 'backpack', 'quiver', 'bedroll', 'banner', 'scabbard', 'wings', 'batwings', 'fairywings', 'dragonwings', 'rucksack', 'framepack', 'satchel', 'spellpack', 'basket', 'furpack', 'tinkerpack', 'barrel', 'chestpack', 'spears', 'shieldback', 'crossedblades'],
+  main: ['none', 'sword', 'longsword', 'greatsword', 'axe', 'greataxe', 'mace', 'hammer', 'warhammer', 'spear', 'halberd', 'dagger', 'scimitar', 'club', 'staff', 'quarterstaff', 'wand', 'bow', 'crossbow', 'torch', 'pick', 'scythe', 'flail', 'trident', 'lute', 'sickle', 'whip', 'rapier', 'katana', 'glaive', 'morningstar', 'maul', 'javelin'],
   off: ['none', 'roundshield', 'kiteshield', 'towershield', 'buckler', 'dagger', 'book', 'lantern', 'orb', 'torch', 'holy', 'potion', 'handaxe', 'skull'],
   mount: ['none', 'horse', 'warhorse', 'pony', 'camel', 'wardog', 'lizard', 'pegasus', 'unicorn', 'nightmare', 'griffon', 'hippogriff', 'roc', 'wyvern', 'drake'],
   extra: ['none', 'necklace', 'scarf', 'amulet', 'earring', 'monocle', 'pipe', 'warpaint', 'tattoos', 'scar', 'freckles', 'blush'],
@@ -328,4 +328,5 @@ export const PART_LABELS: Record<FigurePartKey, string> = {
   torso: 'Torso', shoulders: 'Shoulders', belt: 'Belt', legs: 'Legs', boots: 'Feet', cloak: 'Cloak', back: 'On the back', main: 'Main hand', off: 'Off hand', mount: 'Mount', extra: 'Detail', face: 'Face sculpt',
 };
 export const COLOUR_LABELS: Record<FigureColourKey, string> = { skin: 'Skin', hairColor: 'Hair', primary: 'Main colour', secondary: 'Trim', leather: 'Leather', metal: 'Metal', eyeColor: 'Eyes' };
-export const partLabel = (v: string) => v.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+const NAMES: Record<string, string> = { backpack: 'Traveller’s pack', framepack: 'Explorer’s frame', spellpack: 'Books and scrolls', basket: 'Herb basket', furpack: 'Northern pack', tinkerpack: 'Tinker’s chest', barrel: 'Small barrel', chestpack: 'Treasure chest', shieldback: 'Shield on the back', crossedblades: 'Crossed blades', batwings: 'Bat wings', fairywings: 'Fairy wings', dragonwings: 'Dragon wings' };
+export const partLabel = (v: string) => NAMES[v] ?? v.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());

@@ -72,7 +72,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
     moverRef.current = (made as { mover?: Mover }).mover ?? null;
     wingsRef.current = (made as { wings?: THREE.Object3D[] }).wings ?? [];
     // tall figures (ogres, wizard hats) are framed by scaling the camera distance
-    const h = Math.max(2.2, fig.height + 0.3);
+    const h = fig.height + 0.12 <= 2.6 ? 2.6 : fig.height + 0.3; // APEX 4.1: people keep their size in the picture – one sees who is tall
     s.h = h;
     s.holder.add(base, ringM, fig.group);
   }, [look, creature?.kind, creature?.tint, creature?.variant, ring, people, beasts]); // eslint-disable-line react-hooks/exhaustive-deps

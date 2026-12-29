@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { slimSkinned } from './slim3d';
+import { backModel } from './back3d';
 import type { BeastHead, FigureLook } from '../../game/figure';
 import { polePose, poleOf } from './polePose';
 import type { OutfitPart } from '../../game/outfit';
@@ -65,7 +66,7 @@ export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
 
 /** How somebody stands and fights, by what is in the hands. */
 function movesFor(look: FigureLook, seed: number): RigFigure['moves'] {
-  const shield = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off), heavy = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'scythe'].includes(look.main), magic = ['staff', 'wand'].includes(look.main) || look.off === 'orb' || look.off === 'book', none = look.main === 'none', archer = look.main === 'bow';
+  const shield = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off), heavy = ['greatsword', 'greataxe', 'warhammer', 'maul', 'halberd', 'glaive', 'scythe'].includes(look.main), magic = ['staff', 'wand'].includes(look.main) || look.off === 'orb' || look.off === 'book', none = look.main === 'none', archer = look.main === 'bow';
   if (look.body === 'zombie') return { idle: 'Zombie_Idle_Loop', guard: 'Zombie_Idle_Loop', walk: 'Zombie_Walk_Fwd_Loop', strike: ['Zombie_Scratch'], shoot: 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
   return { idle: look.main === 'torch' || look.main === 'staff' ? 'Idle_Torch_Loop' : ['Idle_Loop', 'Idle_LookAround_Loop', 'Idle_Loop'][Math.floor(Math.abs(seed)) % 3], guard: archer || none ? 'Idle_Loop' : shield ? 'Idle_Shield_Loop' : look.main === 'staff' ? 'Idle_Torch_Loop' : magic ? 'Idle_LookAround_Loop' : 'Sword_Idle', walk: 'Walk_Loop',
     strike: none ? ['Punch_Cross'] : heavy ? ['Sword_Heavy_A', 'Sword_Attack'] : ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack'], shoot: archer ? 'Bow_Shoot' : magic ? 'Spell_Simple_Shoot' : 'OverhandThrow', cast: 'Spell_Simple_Shoot' };
@@ -97,8 +98,8 @@ function sew(look: FigureLook): Pattern {
   if (feet && look.boots !== 'armored') mats.boot = feet.leather;
 
   // ---------------------------------------------------------------- the body's shape
-  const wide = anc.w * build.w * (1 + (shp.mass ?? 0) * 0.12), deep = 1 + (wide - 1) * 0.75 + build.belly * 1.6, legK = anc.leg * build.leg * (1 + (shp.legs ?? 0) * 0.07);
-  const armK = Math.sqrt(anc.limb) * build.arm ** 0.7 * (1 + (shp.mass ?? 0) * 0.1), thighK = anc.limb ** 0.6 * Math.sqrt(build.w) * (1 + (shp.mass ?? 0) * 0.07), shoulder = 1 + (shp.shoulders ?? 0) * 0.1 + (build.delt ? 0.05 : 0);
+  const wide = anc.w * build.w * (1 + (shp.mass ?? 0) * 0.22), deep = 1 + (wide - 1) * 0.75 + build.belly * 1.6, legK = anc.leg * build.leg * (1 + (shp.legs ?? 0) * 0.2);
+  const armK = Math.sqrt(anc.limb) * build.arm ** 0.7 * (1 + (shp.mass ?? 0) * 0.18), thighK = anc.limb ** 0.6 * Math.sqrt(build.w) * (1 + (shp.mass ?? 0) * 0.14), shoulder = 1 + (shp.shoulders ?? 0) * 0.2 + (build.delt ? 0.05 : 0);
   const hip = at0('thigh_l').y, chest = at0('spine_03'), neck = at0('neck_01'), pelvis = at0('pelvis');
   const J = { sl: at0('upperarm_l'), el: at0('lowerarm_l'), hl: at0('hand_l'), sr: at0('upperarm_r'), er: at0('lowerarm_r'), hr: at0('hand_r'), tl: at0('thigh_l'), cl: at0('calf_l'), fl: at0('foot_l'), tr: at0('thigh_r'), cr: at0('calf_r'), fr: at0('foot_r') };
   const legs = (y: number) => (y < hip ? y * legK : y + hip * (legK - 1));
@@ -275,11 +276,7 @@ function sew(look: FigureLook): Pattern {
   if (look.belt === 'belt' || armoured) thing(girdle ? [new THREE.BoxGeometry(0.05, 0.045, 0.014), new THREE.CylinderGeometry(0.032, 0.032, 0.014, 18).rotateX(Math.PI / 2), new THREE.CylinderGeometry(0.036, 0.036, 0.014, 6).rotateX(Math.PI / 2), new THREE.BoxGeometry(0.075, 0.035, 0.014), new THREE.TorusGeometry(0.026, 0.008, 6, 18), new THREE.OctahedronGeometry(0.032, 0)][fit!.belt!.cut] : new THREE.BoxGeometry(0.05, 0.045, 0.014), girdle ? girdle.trim : mats.gold, [0, legs(waist - 0.03), front(legs(waist - 0.03), 1) + bodyUp + 0.006], 'spine_01');
   if (look.belt === 'pouches') for (const s of [-1, 1]) thing(new THREE.SphereGeometry(0.05, 10, 8), mats.leather, [s * wx * 0.85, HIP + 0.05, wc + wz * 0.6], 'pelvis', [0, 0, 0], [1, 1.1, 0.7]);
   const by = legs(chest.y + 0.05), bz = front(by, -1) - 0.04;
-  if (look.back === 'backpack') { thing(new THREE.BoxGeometry(0.28, 0.34, 0.16), mats.leather, [0, by - 0.03, bz - 0.07], 'spine_03'); thing(new THREE.CylinderGeometry(0.055, 0.055, 0.36, 10), mats.sec, [0, by + 0.18, bz - 0.07], 'spine_03', [0, 0, Math.PI / 2]); }
-  if (look.back === 'quiver') { thing(new THREE.CylinderGeometry(0.05, 0.042, 0.5, 10), mats.leather, [-0.03, by, bz - 0.03], 'spine_03', [0, 0, 0.45]); for (let i = 0; i < 4; i++) thing(new THREE.CylinderGeometry(0.006, 0.006, 0.2, 5), mats.sec, [-0.14 + i * 0.016, by + 0.28 - i * 0.006, bz - 0.03 + (i % 2) * 0.02], 'spine_03', [0, 0, 0.45]); }
-  if (look.back === 'bedroll') thing(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 12), mats.sec, [0, by + 0.12, bz - 0.06], 'spine_03', [0, 0, Math.PI / 2]);
-  if (look.back === 'scabbard') thing(new THREE.BoxGeometry(0.055, 0.75, 0.02), mats.leatherD, [0, by - 0.05, bz - 0.01], 'spine_03', [0, 0, -0.6]);
-  if (look.back === 'banner') { thing(new THREE.CylinderGeometry(0.012, 0.012, 1.3, 6), mats.leatherD, [0.13, by + 0.55, bz], 'spine_03'); thing(new THREE.BoxGeometry(0.36, 0.5, 0.008), mats.prim, [0.31, by + 0.9, bz], 'spine_03'); }
+  { const y0 = legs(chest.y + 0.02), z0 = front(y0, -1) - 0.03, pack = backModel(look.back, { ...mats, prim: mats.prim }, (front(y0, 1) - z0) * 0.68, Math.min(1.35, Math.max(0.8, Math.sqrt(wide * shoulder)))); if (pack) { if (['chain', 'scale', 'plate'].includes(look.torso)) z0 && (pack.position.z = -0.03); pack.position.add(new THREE.Vector3(0, y0, z0)); fix(pack, 'spine_03'); } }
   if (/wings$/.test(look.back)) { const kind = look.back === 'wings' ? 'feather' : look.back === 'fairywings' ? 'insect' : 'membrane', c1 = look.back === 'wings' ? '#e8e2d4' : look.back === 'dragonwings' ? look.primary : tone(look.primary, 0.5), c2 = look.back === 'wings' ? '#d8ccb4' : look.back === 'fairywings' ? '#c8e8ff' : look.back === 'dragonwings' ? look.secondary : tone(look.primary, 0.7); for (const s of [-1, 1]) { const w = wing([s * 0.07, by + 0.06, bz], s, look.back === 'fairywings' ? 0.75 : 1.05, kind, c1, c2); w.rotation.y = s * 0.55; w.rotation.z = s * 0.35; const o = new THREE.Group(); o.add(w); fix(o, 'spine_03'); } }
   if (look.extra === 'scarf') layer(mats.sec, 0.04, all(collar(neck.y + 0.045), down(neck.y - 0.02)));
   if (look.extra === 'necklace' || look.extra === 'amulet') thing([new THREE.OctahedronGeometry(0.026, 0), new THREE.SphereGeometry(0.022, 12, 8), new THREE.TorusGeometry(0.02, 0.006, 6, 16), new THREE.ConeGeometry(0.02, 0.045, 5).rotateX(Math.PI), new THREE.BoxGeometry(0.03, 0.04, 0.012), new THREE.IcosahedronGeometry(0.024, 0)][fit?.amulet?.cut ?? 0], fit?.amulet ? own(fit.amulet).glow : mats.gold, [0, legs(chest.y + 0.06), front(legs(chest.y + 0.06), 1) + (plate ? 0.055 : 0.034)], 'spine_03');
@@ -298,7 +295,7 @@ function sew(look: FigureLook): Pattern {
     if (!a.pos.length) continue;
     meshes.push([slimSkinned(a.pos, a.nor, a.uv, a.ji, a.jw), m]);
   }
-  const scale = anc.s * (1 + (shp.height ?? 0) * 0.07) * UNIT, headUp = H.hr * hs * 0.78;
+  const scale = anc.s * (1 + (shp.height ?? 0) * 0.16) * UNIT, headUp = H.hr * hs * 0.78;
   return { meshes, bind, inverse: bind.map((m) => m.clone().invert()), scale, headUp, pelvis0: pelvis.y, hold: src.hold, height: (headBone.y + headUp + H.hatH) * scale };
 }
 export type { HeroParts };

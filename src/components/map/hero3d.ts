@@ -18,6 +18,7 @@ import { mergeByMaterial } from './merge3d';
 import { buildCreature, wing } from './creatures3d';
 import { sizeScale } from './sizes';
 import { blob, claw, ear, hand, horn, limb, mixHex, part, profile2, skin, tail, tone, tube, type V3 } from './kit3d';
+import { backModel } from './back3d';
 import { offModel, weaponModel, type GearMats } from './gear3d';
 import type { Surface } from './surface3d';
 
@@ -163,7 +164,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const bone = !!a.bone, zombie = look.body === 'zombie';
   // APEX 2.12 – the player's fine proportions (−1 … +1 each)
   const shp = look.shape ?? {};
-  const W = a.w * b.w * (1 + (shp.mass ?? 0) * 0.12), hunch = a.hunch ?? 0;
+  const W = a.w * b.w * (1 + (shp.mass ?? 0) * 0.22), hunch = a.hunch ?? 0;
   // ---- materials
   const S = (c: string, surface: Surface, o: { rough?: number; metal?: number; glow?: number; side?: boolean } = {}) => skin(c, { surface, rough: o.rough ?? 0.8, ...(o.metal ? { metal: o.metal } : {}), ...(o.glow ? { glow: o.glow } : {}), ...(o.side ? { side: true } : {}) });
   const skinC = zombie ? mixHex(look.skin, '#7a8a6a', 0.5) : look.skin;
@@ -184,16 +185,16 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const gear: GearMats = { metal, metalD, leather, leatherD, prim: S(look.primary, 'leather', { rough: 0.7 }), sec: S(look.secondary, 'cloth'), gold, wood: S('#5a3e26', 'wood', { rough: 0.8 }), glow: skin(glowC, { glow: 1.6 }), flame: skin('#ffb347', { glow: 1.8 }), bone: boneM, dark };
   const armed = (o: OutfitPart | undefined): GearMats => (o ? { ...gear, metal: S(o.metal, 'metal', { metal: 0.75, rough: 0.5 - o.fine * 0.13 }), metalD: S(tone(o.metal, 0.6), 'metal', { metal: 0.65, rough: 0.55 }), gold: S(o.fine ? o.trim : tone(o.trim, 0.75), 'metal', { metal: 0.85, rough: 0.35 }), prim: S(o.cloth, 'leather', { rough: 0.7 }), sec: S(o.trim, 'cloth'), cut: o.cut, fine: o.fine, ...(o.fine === 2 ? { glow: skin(o.trim, { glow: 1.6 }) } : {}) } : { ...gear, cut: (look.primary.charCodeAt(2) + look.secondary.charCodeAt(4) * 3 + look.main.length) % 6 });
   // ---- skeleton of the figure (canonical human, scaled by the ancestry at the end)
-  const L = a.leg * b.leg * (fem ? 0.97 : 1) * (1 + (shp.legs ?? 0) * 0.07);
+  const L = a.leg * b.leg * (fem ? 0.97 : 1) * (1 + (shp.legs ?? 0) * 0.2);
   // APEX 2.12 – measured against real proportions (height H ≈ 1.9): hip joint ≈ 0.49 H, knee ≈ 0.27 H, shoulders
   // ≈ 0.82 H, the head ≈ 1/8 H – the earlier legs were too long and the heads too small ("Slenderman")
   const ankleY = 0.08, kneeY = 0.075 + 0.43 * L, hipY = 0.08 + 0.85 * L;
   const T = 0.7 * (fem ? 0.96 : 1);
   const waistY = hipY + T * 0.3, chestY = hipY + T * 0.66, shY = hipY + T * 0.93, neckY = hipY + T;
   const lean = (y: number) => Math.max(0, (y - hipY) / T) ** 1.5 * hunch * 0.35; // forward stoop
-  const hr = 0.116 * a.head * (a.snout ? 1.05 : 1) * (1 + (shp.head ?? 0) * 0.1);
+  const hr = 0.116 * a.head * (a.snout ? 1.05 : 1) * (1 + (shp.head ?? 0) * 0.18);
   const headY = neckY + 0.045 + hr * 1.02;
-  const shX = 0.2 * W * (fem ? 0.86 : 1) * (b.delt ? 1.05 : 1) * (1 + (shp.shoulders ?? 0) * 0.1);
+  const shX = 0.2 * W * (fem ? 0.86 : 1) * (b.delt ? 1.05 : 1) * (1 + (shp.shoulders ?? 0) * 0.2);
   const armR = 0.048 * a.limb * b.arm * (fem ? 0.85 : 1) * (1 + (shp.mass ?? 0) * 0.14), legR = 0.08 * Math.sqrt(W) * a.limb ** 0.5 * (fem ? 0.95 : 1) * (1 + (shp.mass ?? 0) * 0.08);
   // torso section [half width, half depth] along the spine: hips → waist → chest → shoulders
   const tp = fem
@@ -333,7 +334,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const hands: THREE.Group[] = [];
   const holds = (sx: number) => (sx > 0 ? look.main !== 'none' : look.off !== 'none');
   const shieldOff = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off);
-  const twoHanded = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'staff', 'quarterstaff', 'spear', 'bow', 'crossbow', 'scythe', 'trident'].includes(look.main);
+  const twoHanded = ['greatsword', 'greataxe', 'warhammer', 'maul', 'halberd', 'glaive', 'katana', 'staff', 'quarterstaff', 'spear', 'bow', 'crossbow', 'scythe', 'trident'].includes(look.main);
   for (const sx of [1, -1]) {
     const sh: V3 = [sx * shX, shY - 0.02, lean(shY)];
     let elbow: V3, wrist: V3;
@@ -583,11 +584,6 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   }
   const backZ = -torsoAt(chestY)[1] - 0.04;
   switch (look.back) {
-    case 'backpack': blob(g, [0.16 * W, 0.18, 0.09], leather, [0, chestY - 0.05, backZ - 0.05]); tube(g, [[-0.14, chestY + 0.1, backZ - 0.08], [0.14, chestY + 0.1, backZ - 0.08]], () => 0.05, S(quiet(look.secondary), 'cloth'), { sides: 10 }); break;
-    case 'quiver': tube(g, [[0.08, waistY - 0.05, backZ - 0.03], [-0.08, shY + 0.12, backZ - 0.05]], () => 0.045, leather, { sides: 10 }); for (let i = 0; i < 4; i++) tube(g, [[-0.07 + i * 0.012, shY + 0.1, backZ - 0.05], [-0.11 + i * 0.012, shY + 0.22, backZ - 0.06]], () => 0.007, S('#d8ccb0', 'cloth'), { sides: 4 }); break;
-    case 'bedroll': tube(g, [[-0.18, shY + 0.02, backZ - 0.05], [0.18, shY + 0.02, backZ - 0.05]], () => 0.06, S('#4a5a32', 'cloth'), { sides: 12 }); break;
-    case 'banner': { tube(g, [[0.12, waistY, backZ - 0.03], [0.12, shY + 0.75, backZ - 0.05]], () => 0.012, gear.wood, { sides: 6 }); part(g, new THREE.PlaneGeometry(0.34, 0.46, 1, 1), S(look.primary, 'cloth', { side: true }), [0.12, shY + 0.48, backZ - 0.05]); tube(g, [[-0.05, shY + 0.71, backZ - 0.05], [0.29, shY + 0.71, backZ - 0.05]], () => 0.01, gold, { sides: 5 }); blob(g, [0.06, 0.06, 0.01], gold, [0.12, shY + 0.5, backZ - 0.04]); break; } // vexillum
-    case 'scabbard': tube(g, [[-0.16, waistY - 0.05, backZ - 0.01], [0.12, shY + 0.1, backZ - 0.03]], () => [0.03, 0.015], leatherD, { sides: 8 }); break;
     case 'wings': case 'batwings': case 'fairywings': case 'dragonwings': {
       const kind = look.back === 'wings' ? 'feather' : look.back === 'fairywings' ? 'insect' : 'membrane';
       const c1 = look.back === 'wings' ? '#e8e2d4' : look.back === 'dragonwings' ? look.primary : tone(look.primary, 0.5);
@@ -595,7 +591,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
       for (const sx of [-1, 1]) { const w = wing([sx * 0.08, shY - 0.04, backZ], sx, look.back === 'fairywings' ? 0.8 : 1.15, kind, c1, c2); w.rotation.y = sx * 0.55; w.rotation.z = sx * 0.35; g.add(w); }
       break;
     }
-    default: break;
+    default: { const pack = backModel(look.back, { prim, sec, leather, leatherD, metal, metalD, gold, fur }, torsoAt(chestY)[1] * 1.7, Math.min(1.3, W)); if (pack) { pack.position.set(0, chestY + 0.04, backZ + 0.02); g.add(pack); } }
   }
   if (look.tail || look.body === 'tiefling' || look.body === 'dragonborn' || look.body === 'lizardfolk') {
     const thick = look.body !== 'tiefling';
@@ -619,7 +615,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
       mats: { skin: skinM, prim, primD, sec, leather, leatherD, metal, metalD, chain, scale: scaleM, gold, fur, torso: torsoM, sleeve, fore: foreM, leg: legM, boot: bootM, hood: hatM } };
   }
   // the whole figure on the ancestry's scale, merged for speed
-  const S0 = a.s * (1 + (shp.height ?? 0) * 0.07);
+  const S0 = a.s * (1 + (shp.height ?? 0) * 0.16);
   g.scale.setScalar(S0);
   const hatH = ({ wizard: hr * 3.0, helmet: hr * 1.8, greathelm: hr * 1.5, winged: hr * 2.4, kabuto: hr * 2.3, bascinet: hr * 1.7, skullhelm: hr * 1.9, plaguemask: hr * 1.6, crown: hr * 1.2, antlers: hr * 2.6, horned: hr * 1.6, cowl: hr * 1.6, strawhat: hr * 1.3, feathercap: hr * 2.0, turban: hr * 1.4 } as Record<string, number>)[look.hat] ?? hr * 1.15;
   let height = (headY + hatH) * S0;
