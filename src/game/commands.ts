@@ -153,7 +153,7 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'itemIdentify',
   'itemReroll',
   'itemSalvage',
-  'itemSalvageAll',
+  'itemSalvageAll', 'itemOrb', 'orbsStore', 'orbsTake',
   'combineFragments',
   'itemAugment',
   'itemAscend',

@@ -1,3 +1,4 @@
+import { haveOrbs } from '../src/game/items/orbs';
 import { describe, expect, it } from 'vitest';
 import { createDemoState } from '../src/data/demo';
 import { executeCommand, type Command } from '../src/game/commands';
@@ -158,7 +159,7 @@ describe('Need / Distribute / Pass', () => {
     }
     expect(hit).toBe(true);
     for (const id of [a, b, c]) s = run(s, { type: 'lootRollChoose', rollId: 'r1-2', tokenId: id, choice: id === c ? 'need' : 'pass' }, as(id));
-    expect(s.tokens[c].currency?.fragment).toBe(9);
+    expect(haveOrbs(s.tokens[c], 'fragment')).toBe(9);
   });
 
   it('cancel returns the item to the tray; history keeps at most 20 resolved rolls', () => {

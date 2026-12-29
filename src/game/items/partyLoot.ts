@@ -22,10 +22,11 @@
  */
 import type { Actor, GameState, Item, Token } from '../types.js';
 import { addLog } from '../log.js';
-import { balanceOf, currencyLabel, MAX_CURRENCY } from './currency.js';
+import { currencyLabel, MAX_CURRENCY } from './currency.js';
+import { addOrbs, haveOrbs } from './orbs.js';
 import { seededRng } from './generate.js';
 import { redactItem } from './instance.js';
-import { addHistory, addToInventory, audit, setBalance } from './loot.js';
+import { addHistory, addToInventory, audit } from './loot.js';
 
 export type LootChoice = 'need' | 'distribute' | 'pass';
 export const LOOT_CHOICES: LootChoice[] = ['need', 'distribute', 'pass'];
@@ -126,9 +127,9 @@ function award(state: GameState, roll: LootRoll, order: string[]): string | null
     if (!isPlayer(state, id)) continue;
     const t: Token = structuredClone(state.tokens[id]);
     if (item.grant) {
-      const next = balanceOf(t, item.grant.currency) + item.grant.amount;
+      const next = haveOrbs(t, item.grant.currency) + item.grant.amount;
       if (next > MAX_CURRENCY) continue;
-      setBalance(t, item.grant.currency, next);
+      addOrbs(t, item.grant.currency, item.grant.amount, item.id);
       state.tokens = { ...state.tokens, [id]: t };
       audit(state, { by: 'Loot roll', action: 'currency', tokenId: id, detail: `Won ${currencyLabel(item.grant.currency, item.grant.amount)} (now ${next})` });
       return id;

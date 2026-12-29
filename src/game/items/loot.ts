@@ -17,6 +17,7 @@ import { activeSlots, reconcileEquipment, slotOfItem, equipmentOf } from '../equ
 import { containersOf, INVENTORY_LIMITS } from '../inventory.js';
 import { stringHash } from '../rng.js';
 import { baseItem, type BaseItem } from './bases.js';
+import { addOrbs, applyOrb, haveOrbs, orbProblem, spendOrbs, storeOrbs, type NewOrb } from './orbs.js';
 import { balanceOf, CURRENCIES, currencyLabel, MAX_CURRENCY, type CurrencyId } from './currency.js';
 import { addableMods, addMods, canRollMods, clampItemLevel, generatedName, rollMods, seededRng, weightedPick } from './generate.js';
 import { uniqueDef } from './uniques.js';
@@ -48,6 +49,10 @@ export type LootCommand =
   | { type: 'itemAugment'; tokenId: string; itemId: string; rev: number; seed?: number }
   | { type: 'itemAscend'; tokenId: string; itemId: string; rev: number; seed?: number }
   | { type: 'transmuteFragments'; tokenId: string; sets: number; currencyRev: number; seed?: number }
+  /** APEX 3.6 – one of the newer orbs (orbs.ts) on an item; everything into the case; some back out of it. */
+  | { type: 'itemOrb'; tokenId: string; itemId: string; rev: number; orb: NewOrb; seed?: number }
+  | { type: 'orbsStore'; tokenId: string }
+  | { type: 'orbsTake'; tokenId: string; orb: CurrencyId; amount: number; key: string }
   | { type: 'itemActivate'; tokenId: string; itemId: string; rev: number }
   | { type: 'arsenalGenerateUnique'; stagedId: string; uniqueId: string; giveTo?: string }
   | { type: 'gmTimeTwist'; tokenId: string; action: 'resolve' | 'cancel' }
@@ -64,10 +69,10 @@ export type DraftOp =
   | { kind: 'add'; entry: LootDraftEntry };
 
 export const LOOT_GM_COMMANDS = new Set<LootCommand['type']>(['arsenalGenerate', 'arsenalGive', 'arsenalDiscard', 'gmGrantCurrency', 'gmRevokeItem', 'gmSetItemLock', 'arsenalGenerateUnique', 'gmTimeTwist', 'gmRechargeItem', 'lootDraftCreate', 'lootDraftEdit', 'lootDraftApprove', 'lootDraftDiscard']);
-export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
+export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemOrb', 'orbsStore', 'orbsTake', 'itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
 export const LOOT_COMMANDS = new Set<string>([...LOOT_GM_COMMANDS, ...LOOT_PLAYER_COMMANDS]);
 /** Commands that need a server-provided random seed. */
-export const SEEDED_COMMANDS = new Set<string>(['arsenalGenerate', 'lootDraftCreate', 'lootDraftApprove', 'itemReroll', 'itemAugment', 'itemAscend', 'transmuteFragments']);
+export const SEEDED_COMMANDS = new Set<string>(['itemOrb', 'arsenalGenerate', 'lootDraftCreate', 'lootDraftApprove', 'itemReroll', 'itemAugment', 'itemAscend', 'transmuteFragments']);
 
 export const MAX_STAGED = 24;
 export const MAX_AUDIT = 300;
@@ -93,23 +98,23 @@ export type Check = { ok: true } | { ok: false; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const yes: Check = { ok: true };
 
-export function canIdentify(t: Pick<Token, 'currency'>, item: Item): Check {
+export function canIdentify(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
   if (item.identified !== false) return no('This item is already identified.');
-  if (balanceOf(t, 'seal') < 1) return no('Requires 1 Seal of Revelation.');
+  if (haveOrbs(t, 'seal') < 1) return no('Requires 1 Seal of Revelation.');
   return yes;
 }
 
-export function canReroll(t: Pick<Token, 'currency'>, item: Item): Check {
+export function canReroll(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
   if (!item.rarity || !item.baseId) return no('Only generated Magic or Rare items can be rerolled.');
   if (item.identified === false) return no('Cannot reroll an unidentified item – identify it first.');
   if (item.rarity !== 'magic' && item.rarity !== 'rare') return no(`${RARITY_LABEL[item.rarity]} items have no modifiers to reroll.`);
   const base = baseItem(item.baseId);
   if (!base || !canRollMods(base)) return no('This base item cannot carry modifiers.');
-  if (balanceOf(t, 'orb') < 1) return no('Requires 1 Orb of Renewal.');
+  if (haveOrbs(t, 'orb') < 1) return no('Requires 1 Orb of Renewal.');
   return yes;
 }
 
-export function canAugment(t: Pick<Token, 'currency'>, item: Item): Check {
+export function canAugment(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
   if (!item.rarity || !item.baseId) return no('Only generated equipment can be augmented.');
   if (item.identified === false) return no('Identify this item first.');
   if (item.rarity === 'normal') return no('Normal items have no affix slots – use an Orb of Ascension first.');
@@ -118,11 +123,11 @@ export function canAugment(t: Pick<Token, 'currency'>, item: Item): Check {
   if (!base) return no('Unknown base item.');
   if ((item.mods?.length ?? 0) >= AFFIX_RULES[item.rarity].max) return no(`No free affix slot (${RARITY_LABEL[item.rarity]} items have at most ${AFFIX_RULES[item.rarity].max}).`);
   if (!addableMods(base, item.rarity, item.itemLevel ?? 1, item.mods ?? []).length) return no('No eligible modifier can be added to this item.');
-  if (balanceOf(t, 'augment') < 1) return no('Requires 1 Orb of Augmentation.');
+  if (haveOrbs(t, 'augment') < 1) return no('Requires 1 Orb of Augmentation.');
   return yes;
 }
 
-export function canAscend(t: Pick<Token, 'currency'>, item: Item): Check {
+export function canAscend(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
   if (!item.rarity || !item.baseId) return no('Only generated equipment can be ascended.');
   if (item.identified === false) return no('Identify this item first.');
   if (item.rarity === 'rare') return no('Rare is the highest rarity an Orb of Ascension can reach.');
@@ -131,7 +136,7 @@ export function canAscend(t: Pick<Token, 'currency'>, item: Item): Check {
   if (!base || !canRollMods(base)) return no('This base item cannot carry modifiers.');
   const next = item.rarity === 'normal' ? 'magic' : 'rare';
   if (!addableMods(base, next, item.itemLevel ?? 1, item.mods ?? []).length) return no('No eligible modifier can be added to this item.');
-  if (balanceOf(t, 'ascend') < 1) return no('Requires 1 Orb of Ascension.');
+  if (haveOrbs(t, 'ascend') < 1) return no('Requires 1 Orb of Ascension.');
   return yes;
 }
 
@@ -209,7 +214,7 @@ const pickDefined = <T extends object>(o: T): Partial<T> => Object.fromEntries(O
 export function draftItem(e: LootDraftEntry, id: string, seed: number, day: number): Item | null {
   const source = { kind: 'loot' as const, label: 'Loot drop', day };
   if (e.currency) {
-    return { id, name: `${currencyLabel(e.currency, e.quantity)}`, kind: 'misc', description: `Loot: ${currencyLabel(e.currency, e.quantity)} – goes straight into the purse when given.`, quantity: 1, rev: 0, grant: { currency: e.currency, amount: e.quantity }, source };
+    return { id, name: `${currencyLabel(e.currency, e.quantity)}`, kind: 'misc', description: `Loot: ${currencyLabel(e.currency, e.quantity)} – ${e.currency === 'gold' ? 'goes into the purse' : 'lies in the backpack'} when given.`, quantity: 1, rev: 0, grant: { currency: e.currency, amount: e.quantity }, source };
   }
   if (e.category === 'quest' || e.category === 'custom') {
     const quest = e.category === 'quest';
@@ -244,6 +249,8 @@ export function transmuteTable(rules: ReturnType<typeof itemRulesOf>): Array<{ v
     { value: 'orb', weight: rules.transmuteWeightRenewal },
     { value: 'augment', weight: rules.transmuteWeightAugment },
     { value: 'ascend', weight: rules.transmuteWeightAscension },
+    // APEX 3.6 – the newer orbs, in proportion to Renewal
+    ...([['cleansing', 0.3], ['upheaval', 0.25], ['perfection', 0.18], ['tempering', 0.08]] as Array<[CurrencyId, number]>).map(([value, k]) => ({ value, weight: Math.round(rules.transmuteWeightRenewal * k) })),
   ];
   return t.some((x) => x.weight > 0) ? t : [{ value: 'orb', weight: 1 }];
 }
@@ -317,9 +324,9 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       const t = state.tokens[cmd.tokenId];
       if (item.grant) {
         // a currency bundle from an approved loot draft goes straight into the purse
-        const next = balanceOf(t, item.grant.currency) + item.grant.amount;
+        const next = haveOrbs(t, item.grant.currency) + item.grant.amount;
         if (next > MAX_CURRENCY) return fail(prev, `At most ${MAX_CURRENCY} per currency.`);
-        setBalance(t, item.grant.currency, next);
+        addOrbs(t, item.grant.currency, item.grant.amount, item.id, INVENTORY_LIMITS.items);
         state.arsenal = { ...state.arsenal, staged: state.arsenal!.staged.filter((i) => i.id !== cmd.stagedId) };
         audit(state, { by: 'GM', action: 'currency', tokenId: t.id, detail: `Loot: granted ${currencyLabel(item.grant.currency, item.grant.amount)} (now ${next})` });
         return { ok: true, state };
@@ -471,7 +478,7 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
         const c = canIdentify(t, item);
         if (!c.ok) return fail(prev, c.reason);
         const base = baseItem(item.baseId);
-        setBalance(t, 'seal', balanceOf(t, 'seal') - 1);
+        spendOrbs(t, 'seal');
         delete item.identified;
         if (base) item.name = revealedName(base, item);
         item.rev = (item.rev ?? 0) + 1;
@@ -489,7 +496,7 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
         item.mods = rollMods(base, rarity, item.itemLevel ?? 1, seededRng(cmd.seed));
         item.modVersion = MODIFIER_VERSION;
         if (autoName) item.name = generatedName(base, 'magic', item.mods, () => 0);
-        setBalance(t, 'orb', balanceOf(t, 'orb') - 1);
+        spendOrbs(t, 'orb');
         item.rev = (item.rev ?? 0) + 1;
         addHistory(state, item, 'Modifiers renewed with an Orb of Renewal');
         audit(state, { by, action: 'reroll', tokenId: t.id, itemId: item.id, itemName: item.name, detail: describe(item) });
@@ -525,7 +532,7 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
         item.mods = addMods(base, rarity, item.itemLevel ?? 1, item.mods ?? [], 1, rng);
         if (item.mods.length === before) return fail(prev, 'No eligible modifier can be added to this item.'); // nothing consumed
         if (wasAuto) item.name = generatedName(base, 'magic', item.mods, () => 0);
-        setBalance(t, 'augment', balanceOf(t, 'augment') - 1);
+        spendOrbs(t, 'augment');
         addHistory(state, item, 'Augmented with an Orb of Augmentation');
       } else {
         const next = item.rarity === 'normal' ? 'magic' : 'rare';
@@ -536,12 +543,38 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
         item.rarity = next;
         item.modVersion = MODIFIER_VERSION;
         item.name = revealedName(base, item);
-        setBalance(t, 'ascend', balanceOf(t, 'ascend') - 1);
+        spendOrbs(t, 'ascend');
         addHistory(state, item, `Ascended to ${RARITY_LABEL[next]} with an Orb of Ascension`);
       }
       item.rev = (item.rev ?? 0) + 1;
       audit(state, { by: byName(prev, actor), action: cmd.type === 'itemAugment' ? 'augment' : 'ascend', tokenId: t.id, itemId: item.id, itemName: item.name, detail: `${describe(item)} · ${item.mods.length - before} modifier(s) added` });
       return { ok: true, state };
+    }
+    case 'itemOrb': {
+      const t0 = prev.tokens[cmd.tokenId], item0 = t0?.inventory.find((i) => i.id === cmd.itemId);
+      if (!item0) return fail(prev, 'This item is no longer in the inventory.');
+      if ((item0.rev ?? 0) !== cmd.rev) return fail(prev, `“${item0.name}” was changed in the meantime – please look at it again.`);
+      const problem = orbProblem(cmd.orb, item0); if (problem) return fail(prev, problem);
+      if (haveOrbs(t0, cmd.orb) < 1) return fail(prev, `Requires 1 ${CURRENCIES[cmd.orb].name}.`);
+      if (typeof cmd.seed !== 'number') return fail(prev, 'This needs a server seed.');
+      const state = prepare(prev, cmd.tokenId), t = state.tokens[cmd.tokenId], item = t.inventory.find((i) => i.id === cmd.itemId)!, base = baseItem(item.baseId)!;
+      const auto = item.rarity === 'magic' && item.name === generatedName(base, 'magic', item.mods ?? [], () => 0), what = applyOrb(cmd.orb, item, seededRng(cmd.seed));
+      if (auto && item.rarity === 'magic') item.name = generatedName(base, 'magic', item.mods ?? [], () => 0);
+      item.modVersion = MODIFIER_VERSION; item.rev = (item.rev ?? 0) + 1; spendOrbs(t, cmd.orb);
+      addHistory(state, item, `${CURRENCIES[cmd.orb].name}: ${what}`);
+      audit(state, { by: byName(prev, actor), action: 'reroll', tokenId: t.id, itemId: item.id, itemName: item.name, detail: `${CURRENCIES[cmd.orb].name}: ${what}` });
+      return { ok: true, state, message: `${item.name}: ${what}.` };
+    }
+    case 'orbsStore': {
+      if (!prev.tokens[cmd.tokenId]) return fail(prev, 'Unknown character.');
+      const state = prepare(prev, cmd.tokenId), n = storeOrbs(state.tokens[cmd.tokenId]);
+      return n ? { ok: true, state, message: `${n} orb${n === 1 ? '' : 's'} put into the case.` } : fail(prev, 'There are no orbs in the backpack.');
+    }
+    case 'orbsTake': {
+      const t0 = prev.tokens[cmd.tokenId]; if (!t0) return fail(prev, 'Unknown character.');
+      if (cmd.orb === 'gold' || balanceOf(t0, cmd.orb) < cmd.amount) return fail(prev, `There are only ${currencyLabel(cmd.orb, balanceOf(t0, cmd.orb))} in the case.`);
+      const state = prepare(prev, cmd.tokenId), t = state.tokens[cmd.tokenId]; setBalance(t, cmd.orb, balanceOf(t, cmd.orb) - cmd.amount); addOrbs(t, cmd.orb, cmd.amount, cmd.key, INVENTORY_LIMITS.items);
+      return { ok: true, state, message: `${currencyLabel(cmd.orb, cmd.amount)} taken into the backpack.` };
     }
     case 'transmuteFragments': {
       const t0 = prev.tokens[cmd.tokenId];
@@ -551,7 +584,7 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       const sets = Math.floor(cmd.sets);
       const cost = sets * rules.fragmentsPerRandomOrb;
       if (sets < 1) return fail(prev, 'Choose at least one Orb.');
-      if (balanceOf(t0, 'fragment') < cost) return fail(prev, `Requires ${currencyLabel('fragment', cost)}.`);
+      if (haveOrbs(t0, 'fragment') < cost) return fail(prev, `Requires ${currencyLabel('fragment', cost)}.`);
       const state = prepare(prev, cmd.tokenId);
       const t = state.tokens[cmd.tokenId];
       const rng = seededRng(cmd.seed);
@@ -561,8 +594,8 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
         const c = weightedPick(rng, table)!;
         got[c] = (got[c] ?? 0) + 1;
       }
+      spendOrbs(t, 'fragment', cost);
       const cur = { ...(t.currency ?? {}) };
-      cur.fragment = balanceOf(t, 'fragment') - cost;
       for (const [c, n] of Object.entries(got) as Array<[CurrencyId, number]>) cur[c] = Math.min(MAX_CURRENCY, balanceOf(t, c) + n);
       t.currency = cur;
       t.currencyRev = (t.currencyRev ?? 0) + 1;
@@ -641,11 +674,12 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       const sets = Math.floor(cmd.sets);
       const cost = sets * rules.fragmentsPerOrb;
       if (sets < 1) return fail(prev, 'Choose at least one Orb.');
-      if (balanceOf(t0, 'fragment') < cost) return fail(prev, `Requires ${currencyLabel('fragment', cost)}.`);
+      if (haveOrbs(t0, 'fragment') < cost) return fail(prev, `Requires ${currencyLabel('fragment', cost)}.`);
       if (balanceOf(t0, 'orb') + sets > MAX_CURRENCY) return fail(prev, `At most ${MAX_CURRENCY} Orbs.`);
       const state = prepare(prev, cmd.tokenId);
       const t = state.tokens[cmd.tokenId];
-      t.currency = { ...(t.currency ?? {}), fragment: balanceOf(t, 'fragment') - cost, orb: balanceOf(t, 'orb') + sets };
+      spendOrbs(t, 'fragment', cost);
+      t.currency = { ...(t.currency ?? {}), orb: balanceOf(t, 'orb') + sets };
       t.currencyRev = (t.currencyRev ?? 0) + 1;
       audit(state, { by: byName(prev, actor), action: 'combine', tokenId: t.id, detail: `${currencyLabel('fragment', cost)} → ${currencyLabel('orb', sets)}` });
       return { ok: true, state, message: `Created ${currencyLabel('orb', sets)}.` };

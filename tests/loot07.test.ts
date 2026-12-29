@@ -155,8 +155,10 @@ describe('loot draft commands', () => {
     const frag = tray.find((i) => i.grant?.amount === 7)!;
     expect(frag.grant).toEqual({ currency: 'fragment', amount: 7 });
 
-    // giving: currency goes into the purse, the quest item into the inventory without GM notes for the player
+    // giving: orbs and fragments lie in the backpack as a stack (APEX 3.6), the quest item into the inventory without GM notes for the player
     s = run(s, { type: 'arsenalGive', stagedId: frag.id, tokenId: 'sinna' });
+    expect(s.tokens.sinna.inventory).toMatchObject([{ baseId: 'orb-fragment', quantity: 7 }]);
+    s = run(s, { type: 'orbsStore', tokenId: 'sinna' }, { role: 'player', tokenId: 'sinna' });
     expect(s.tokens.sinna.currency?.fragment).toBe(7);
     expect(s.tokens.sinna.inventory).toHaveLength(0);
     s = run(s, { type: 'arsenalGive', stagedId: quest.id, tokenId: 'sinna' });

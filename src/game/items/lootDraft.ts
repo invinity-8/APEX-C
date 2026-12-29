@@ -49,7 +49,7 @@ export const ENCOUNTER_TABLE: Record<Encounter, { label: string; rolls: number; 
   boss: { label: 'Boss', rolls: 5, rarity: [30, 55, 15], ilvlBonus: 5 },
 };
 /** Relative weight of each category in a roll (only enabled categories count). */
-export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor: 16, accessory: 18, seal: 10, orb: 4, fragment: 14, potion: 12, consumable: 8, currency: 3, quest: 0, custom: 0 };
+export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor: 16, accessory: 18, seal: 10, orb: 5, fragment: 12, potion: 12, consumable: 7, currency: 7, quest: 0, custom: 0 };
 
 const ACCESSORY: BaseCategory[] = ['ring', 'amulet', 'cloak', 'belt'];
 /** APEX 1.0: helmets, gloves and boots are armour pieces now (armour / evasion), so they drop as armour. */
@@ -154,7 +154,7 @@ export function rollDraft(encounter: Encounter, referenceLevel: number, categori
     else if (cat === 'seal') out.push({ key, category: cat, currency: 'seal', quantity: between(rng, 1, encounter === 'boss' ? 3 : 1) });
     else if (cat === 'orb') out.push({ key, category: cat, currency: 'orb', quantity: 1 });
     else if (cat === 'fragment') out.push({ key, category: cat, currency: 'fragment', quantity: between(rng, 2, 4) * (encounter === 'boss' ? 3 : encounter === 'elite' ? 2 : 1) });
-    else out.push({ key, category: cat, currency: pick<CurrencyId>(rng, ['augment', 'ascend']), quantity: 1 });
+    else out.push({ key, category: cat, currency: weightedPick<CurrencyId>(rng, [['augment', 30], ['cleansing', 20], ['upheaval', 18], ['perfection', 15], ['ascend', 12], ['tempering', 7]].map(([value, weight]) => ({ value: value as CurrencyId, weight: weight as number })))!, quantity: 1 });
   }
   // APEX 3.4: once in a very long while a legend lies among it
   const legends = rng() < UNIQUE_CHANCE[encounter] ? droppableUniques(draftItemLevel(encounter, referenceLevel, rng)) : [];

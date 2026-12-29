@@ -9,6 +9,7 @@ import { parseReactionPref } from '../game/reactionPrefs.js';
 import { CHARACTER_COMMANDS, type Command } from '../game/commands.js';
 import { INVENTORY_LIMITS } from '../game/inventory.js';
 import { ITEM_RULE_LIMITS, MAX_ITEM_LEVEL } from '../game/items/rules.js';
+import { NEW_ORBS, ORB_IDS } from '../game/items/orbs.js';
 import { CURRENCY_IDS, MAX_CURRENCY } from '../game/items/currency.js';
 import { MAX_COUNT, type DraftOp } from '../game/items/loot.js';
 import { MERCHANT_LIMITS } from '../game/items/merchant.js';
@@ -194,6 +195,9 @@ export function parseCommand(raw: unknown): ParseResult {
     case 'itemActivate':
       if (!isId(c.tokenId) || !isId(c.itemId) || !isInt(c.rev, 1e9)) return bad(c.type);
       return { ok: true, command: { type: c.type, tokenId: c.tokenId, itemId: c.itemId, rev: c.rev } };
+    case 'itemOrb': return isId(c.tokenId) && isId(c.itemId) && isInt(c.rev, 1e9) && oneOf(c.orb, NEW_ORBS) ? { ok: true, command: { type: 'itemOrb', tokenId: c.tokenId, itemId: c.itemId, rev: c.rev, orb: c.orb } } : bad('itemOrb');
+    case 'orbsStore': return isId(c.tokenId) ? { ok: true, command: { type: 'orbsStore', tokenId: c.tokenId } } : bad('orbsStore');
+    case 'orbsTake': return isId(c.tokenId) && isId(c.key) && oneOf(c.orb, ORB_IDS) && isInt(c.amount, 999) && c.amount > 0 ? { ok: true, command: { type: 'orbsTake', tokenId: c.tokenId, orb: c.orb, amount: c.amount, key: c.key } } : bad('orbsTake');
     case 'transmuteFragments':
       if (!isId(c.tokenId) || !isInt(c.sets, 500) || c.sets < 1 || !isInt(c.currencyRev, 1e9)) return bad('transmuteFragments');
       return { ok: true, command: { type: 'transmuteFragments', tokenId: c.tokenId, sets: c.sets, currencyRev: c.currencyRev } };

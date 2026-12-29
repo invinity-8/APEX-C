@@ -15,6 +15,7 @@
  *    gloves, boots, belts, materials, quest items, crafting currency). They carry no built-in combat statistics;
  *    their value comes from rolled modifiers or GM decisions. They are NOT official D&D items.
  */
+import { CURRENCIES, CURRENCY_IDS } from './currency.js';
 import type { ArmorType, ItemEquip, ItemKind, WeaponProperty } from '../equipment.js';
 import { pieceDefence, suitDefence, type PieceSlot } from './armour.js';
 
@@ -295,6 +296,8 @@ export const BASE_ITEMS: BaseItem[] = [
     description: description || undefined,
     source,
   })),
+  // APEX 3.6 – orbs lie in the backpack as things (orbs.ts)
+  ...CURRENCY_IDS.filter((c) => c !== 'gold').map((c): BaseItem => ({ id: `orb-${c}`, name: CURRENCIES[c].name, category: 'currency', subtype: 'orb', weight: 0.1, price: { seal: 25, orb: 60, augment: 90, ascend: 220, upheaval: 80, perfection: 120, tempering: 200, cleansing: 40, fragment: 6, gold: 1 }[c], stackable: true, modTags: [], description: CURRENCIES[c].purpose, source: APEX })),
 ];
 
 const BY_ID = new Map(BASE_ITEMS.map((b) => [b.id, b]));

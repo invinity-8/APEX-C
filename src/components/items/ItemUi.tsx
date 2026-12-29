@@ -2,11 +2,12 @@
  * Shared item UI (APEX 0.6): original currency glyphs, the currency bar, and the item inspection card ("tooltip").
  * Everything here renders data the viewer already has – no requests on hover or open.
  */
-import { useState, type FormEvent } from 'react';
+
 import { EQUIP_SLOTS, SLOT_LABEL, activeSlots, equipmentOf, itemBonuses, slotOfItem, type Equipment, type EquipSlot } from '../../game/equipment';
 import { defenceOf } from '../../game/items/armour';
 import { baseItem } from '../../game/items/bases';
-import { balanceOf, CURRENCIES, type CurrencyId } from '../../game/items/currency';
+import { ItemIcon } from './ItemIcon';
+import { CURRENCIES, type CurrencyId } from '../../game/items/currency';
 import { modifier, modText, rollInfo, type ModDef } from '../../game/items/modifiers';
 import { uniqueDef } from '../../game/items/uniques';
 import type { CarryLoad } from '../../game/items/weight';
@@ -18,194 +19,13 @@ import { RARITY_STYLE } from '../itemPresentation';
 // ---------------------------------------------------------------- currency glyphs (original SVG)
 
 export function CurrencyIcon({ id, size = 20 }: { id: CurrencyId; size?: number }) {
-  const c = CURRENCIES[id].color;
+  if (id !== 'gold') return <ItemIcon item={{ baseId: `orb-${id}`, name: CURRENCIES[id].name, kind: 'misc' }} bare size={size} />;
+  const c = CURRENCIES.gold.color;
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
-      {id === 'gold' && (
-        <>
-          <circle cx="12" cy="12" r="8.5" fill="#3b2c0a" stroke={c} strokeWidth="1.6" />
-          <circle cx="12" cy="12" r="5.6" fill="none" stroke={c} strokeWidth=".9" opacity=".75" />
-          <path d="M9.6 14.4l2.4-5.2 2.4 5.2M10.4 12.8h3.2" fill="none" stroke={c} strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      )}
-      {id === 'seal' && (
-        <>
-          <circle cx="12" cy="12" r="9" fill="#3a2a10" stroke={c} strokeWidth="1.6" />
-          <path d="M12 6.5l1.6 3.4 3.7.4-2.8 2.5.8 3.7L12 14.6l-3.3 1.9.8-3.7-2.8-2.5 3.7-.4z" fill={c} />
-        </>
-      )}
-      {id === 'orb' && (
-        <>
-          <circle cx="12" cy="12" r="8.5" fill="#152447" stroke={c} strokeWidth="1.6" />
-          <path d="M7.5 12a4.5 4.5 0 0 1 7.7-3.2M16.5 12a4.5 4.5 0 0 1-7.7 3.2" fill="none" stroke={c} strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M15.6 6.6v2.4h-2.4M8.4 17.4V15h2.4" fill="none" stroke={c} strokeWidth="1.5" strokeLinecap="round" />
-        </>
-      )}
-      {id === 'augment' && (
-        <>
-          <circle cx="12" cy="12" r="8.5" fill="#123a31" stroke={c} strokeWidth="1.6" />
-          <path d="M12 7v10M7 12h10" stroke={c} strokeWidth="1.9" strokeLinecap="round" />
-          <circle cx="12" cy="12" r="3.2" fill="none" stroke={c} strokeWidth=".9" opacity=".7" />
-        </>
-      )}
-      {id === 'ascend' && (
-        <>
-          <circle cx="12" cy="12" r="8.5" fill="#3d2213" stroke={c} strokeWidth="1.6" />
-          <path d="M7.5 14.5l4.5-4.5 4.5 4.5M7.5 10.5l4.5-4.5 4.5 4.5" fill="none" stroke={c} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      )}
-      {id === 'fragment' && (
-        <>
-          <path d="M12 3l5.5 6.5L13 21l-6.5-9z" fill="#2b1d3d" stroke={c} strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M12 3l1 18M6.5 12l11-2.5" stroke={c} strokeWidth=".8" opacity=".7" />
-        </>
-      )}
+      <circle cx="12" cy="12" r="8.5" fill="#6b4a10" stroke={c} strokeWidth="1.6" /><circle cx="12" cy="12" r="6" fill="#c9962e" stroke="#ffe49a" strokeWidth=".7" />
+      <path d="M9.4 15l2.6-6.4L14.6 15M10.3 13h3.4" fill="none" stroke="#5a3a08" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
-  );
-}
-
-const VAULT_GROUPS: Array<{ label: string; ids: CurrencyId[] }> = [
-  { label: 'Coin', ids: ['gold'] },
-  { label: 'Orbs & seals', ids: ['seal', 'orb', 'augment', 'ascend'] },
-  { label: 'Arcane materials', ids: ['fragment'] },
-];
-
-/**
- * Currency Vault (APEX 0.7): compact icon grid with stack counts, tooltips and click-to-inspect, plus a small action
- * panel. Every currency works for everybody (APEX 3.4).
- */
-export function CurrencyBar({
-  currency,
-  currencyRev,
-  rules = DEFAULT_ITEM_RULES,
-  onCombine,
-  onTransmute,
-  lastTransmute,
-}: {
-  currency: Partial<Record<CurrencyId, number>> | undefined;
-  currencyRev: number;
-  rules?: ItemRules;
-  onCombine?: (sets: number, currencyRev: number) => Promise<boolean>;
-  onTransmute?: (sets: number, currencyRev: number) => Promise<boolean>;
-  lastTransmute?: { rev: number; result: Partial<Record<CurrencyId, number>> };
-}) {
-  const purse = { currency };
-  const per = rules.fragmentsPerOrb;
-  const max = Math.floor(balanceOf(purse, 'fragment') / per);
-  const [sel, setSel] = useState<CurrencyId | null>(null);
-  const [panel, setPanel] = useState<'combine' | 'transmute' | null>(null);
-  const [sets, setSets] = useState(1);
-  const [shownRev, setShownRev] = useState<number | null>(null);
-  const tPer = rules.fragmentsPerRandomOrb;
-  const tMax = Math.floor(balanceOf(purse, 'fragment') / tPer);
-  const w = [rules.transmuteWeightRenewal, rules.transmuteWeightAugment, rules.transmuteWeightAscension];
-  const wSum = w.reduce((a, b) => a + b, 0) || 1;
-  const odds = (i: number) => `${Math.round((w[i] / wSum) * 100)}%`;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (panel === 'combine' && onCombine && (await onCombine(Math.min(sets, max), currencyRev))) (setPanel(null), setSets(1));
-    if (panel === 'transmute' && onTransmute && (await onTransmute(Math.min(sets, tMax), currencyRev))) (setPanel(null), setSets(1), setShownRev(currencyRev + 1));
-  };
-  const limit = panel === 'combine' ? max : tMax;
-  return (
-    <section className="apex-vault panel p-2.5" aria-label="Currency vault">
-      <div className="mb-1.5 flex items-center gap-2">
-        <h3 className="panel-title flex-1">Currency vault</h3>
-      </div>
-      <div className="flex flex-wrap gap-3">
-        {VAULT_GROUPS.map((g) => (
-          <div key={g.label}>
-            <div className="mb-1 text-[9px] uppercase tracking-[0.18em] text-marble-500">{g.label}</div>
-            <div className="flex flex-wrap gap-1.5">
-              {g.ids.map((id) => {
-                const n = balanceOf(purse, id);
-                return (
-                  <button
-                    key={id}
-                    className={`apex-vault-slot ${sel === id ? 'is-selected' : ''} ${n ? '' : 'is-empty'}`}
-                    style={{ ['--slot-color' as string]: CURRENCIES[id].color }}
-                    title={`${CURRENCIES[id].name} – ${CURRENCIES[id].purpose}`}
-                    aria-label={`${CURRENCIES[id].plural}: ${n}`}
-                    aria-pressed={sel === id}
-                    onClick={() => setSel(sel === id ? null : id)}
-                    data-currency={id}
-                  >
-                    <CurrencyIcon id={id} size={30} />
-                    <span className="apex-vault-count" data-testid={`balance-${id}`}>
-                      {n}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-      {sel && (
-        <div className="mt-2 flex items-start gap-2 rounded-md border border-ink-600 bg-ink-950/70 p-2 text-xs" data-testid="vault-inspect">
-          <CurrencyIcon id={sel} size={36} />
-          <div>
-            <div className="font-semibold" style={{ color: CURRENCIES[sel].color }}>
-              {CURRENCIES[sel].name} × {balanceOf(purse, sel)}
-            </div>
-            <div className="text-marble-300">{CURRENCIES[sel].purpose}</div>
-          </div>
-        </div>
-      )}
-      {(onCombine || onTransmute) && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-ink-700 pt-2 text-xs">
-          {onCombine && (
-            <button className={`btn px-2 py-0.5 text-[11px] ${panel === 'combine' ? 'btn-active' : 'btn-ghost'}`} disabled={max < 1} title={`${per} Arcane Fragments → 1 Orb of Renewal`} onClick={() => (setPanel(panel === 'combine' ? null : 'combine'), setSets(1))}>
-              Combine Fragments
-            </button>
-          )}
-          {onTransmute && (
-            <button
-              className={`btn px-2 py-0.5 text-[11px] ${panel === 'transmute' ? 'btn-active' : 'btn-ghost'}`}
-              disabled={tMax < 1}
-              title={`${tPer} Arcane Fragments → 1 random Orb`}
-              onClick={() => (setPanel(panel === 'transmute' ? null : 'transmute'), setSets(1))}
-            >
-              <span className="inline-flex items-center gap-1">
-                ✦ Arcane Transmutation
-              </span>
-            </button>
-          )}
-          {max < 1 && tMax < 1 && <span className="text-[10px] text-marble-500">Requires {Math.min(per, tPer)} Arcane Fragments.</span>}
-        </div>
-      )}
-      {lastTransmute && shownRev !== null && lastTransmute.rev === shownRev && (
-        <p role="status" className="apex-reveal mt-2 rounded-lg border border-arcane-400/50 bg-arcane-500/10 p-2 text-xs text-arcane-300" data-testid="transmute-result">
-          Arcane Transmutation:{' '}
-          {(Object.entries(lastTransmute.result) as Array<[CurrencyId, number]>).map(([c, n]) => `${n} × ${n === 1 ? CURRENCIES[c].name : CURRENCIES[c].plural}`).join(', ')}
-        </p>
-      )}
-      {panel && limit >= 1 && (
-        <form onSubmit={submit} className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-arcane-400/40 bg-ink-900/70 p-2 text-xs text-marble-300" aria-label={panel === 'combine' ? 'Combine fragments' : 'Arcane transmutation'}>
-          <label>
-            {panel === 'combine' ? 'Orbs to create' : 'Random Orbs'}{' '}
-            <input className="w-16 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50" type="number" min={1} max={limit} value={sets} onChange={(e) => setSets(Math.max(1, Math.min(limit, Math.round(Number(e.target.value) || 1))))} aria-label={panel === 'combine' ? 'Orbs to create' : 'Random orbs to create'} />
-          </label>
-          <span>
-            {panel === 'combine' ? (
-              <>
-                Uses <strong className="text-marble-50">{sets * per}</strong> of {balanceOf(purse, 'fragment')} fragments → <strong className="text-marble-50">{sets}</strong> Orb{sets === 1 ? '' : 's'} of Renewal
-              </>
-            ) : (
-              <>
-                Uses <strong className="text-marble-50">{sets * tPer}</strong> fragments. Rolled on the server: Renewal {odds(0)} · Augmentation {odds(1)} · Ascension {odds(2)}.
-              </>
-            )}
-          </span>
-          <button type="submit" className="btn btn-gold px-2 py-0.5">
-            {panel === 'combine' ? 'Combine' : 'Transmute'}
-          </button>
-          <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setPanel(null)}>
-            Cancel
-          </button>
-        </form>
-      )}
-    </section>
   );
 }
 
@@ -298,6 +118,7 @@ export function ItemInspect({
             {item.itemLevel !== undefined && <span> · Item level {item.itemLevel}</span>}
           </div>
         </div>
+        <ItemIcon item={item} size={58} />
         {onClose && (
           <button className="text-marble-500 hover:text-gold-200" aria-label="Close details" onClick={onClose}>
             ✕

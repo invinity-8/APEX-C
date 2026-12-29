@@ -11,8 +11,8 @@ import type { DispatchResult, GameApi } from '../state/gameApi';
 import { BAG_COLS, bestSlot, heightOf, packBag, type Cell } from '../game/bag';
 import { SLOT_LABEL, activeSlots, deriveStats, equipmentOf, slotAccepts, slotOfItem, wornItems, type EquipSlot } from '../game/equipment';
 import { DEFAULT_ITEM_RULES } from '../game/items/rules';
-import { balanceOf, currencyLabel, type CurrencyId } from '../game/items/currency';
-import { canSalvage, salvageReward } from '../game/items/loot';
+import { CURRENCIES, balanceOf, currencyLabel, type CurrencyId } from '../game/items/currency';
+import { canAscend, canAugment, canIdentify, canReroll, canSalvage, salvageReward } from '../game/items/loot';
 import { sellOffer, type Merchant } from '../game/items/merchant';
 import { carryLoad, strengthScore } from '../game/items/weight';
 import { useOf } from '../game/potions';
@@ -21,8 +21,10 @@ import { gearLook } from '../game/gearLook';
 import { newEntryId } from '../game/sheet';
 import { api } from '../online/api';
 import { DEFAULT_CONTAINERS, INVENTORY_LIMITS } from '../game/inventory';
-import { ItemIcon } from './items/ItemIcon';
-import { CurrencyBar, CurrencyIcon, ItemInspect } from './items/ItemUi';
+import { ItemIcon, paperOf } from './items/ItemIcon';
+import { CurrencyIcon, ItemInspect } from './items/ItemUi';
+import { OrbCase } from './items/OrbCase';
+import { orbOf, orbProblem, haveOrbs, type NewOrb } from '../game/items/orbs';
 import { itemSortKeys, RARITY_STYLE } from './itemPresentation';
 import { ItemRow, carryBonusLb } from './InventoryPanel';
 import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet, type Worn } from './EquipmentPanel';
@@ -38,9 +40,9 @@ const load = (id: string): Record<string, Cell> => { try { return JSON.parse(loc
 interface Hover { item: Item; x: number; y: number }
 
 /** One grid of items (pack or chest). */
-function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropItem, dim, label, testId, price, tone }: {
+function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropItem, dim, label, testId, price, tone, flash }: {
   items: Item[]; at: Record<string, Cell>; onPlace?: (id: string, c: Cell) => void; onContext: (i: Item, other: boolean) => void; onPick: (i: Item) => void; picked: string | null;
-  onHover: (h: Hover | null) => void; onDropItem?: (id: string, c: Cell) => void; dim?: (i: Item) => boolean; /** price tag (null: not for sale) */ price?: (i: Item) => { amount: number; currency: CurrencyId } | null; /** salvage: what may go */ tone?: (i: Item) => 'go' | 'stay' | null; label: string; testId: string;
+  onHover: (h: Hover | null) => void; onDropItem?: (id: string, c: Cell) => void; dim?: (i: Item) => boolean; /** price tag (null: not for sale) */ price?: (i: Item) => { amount: number; currency: CurrencyId } | null; /** salvage: what may go */ tone?: (i: Item) => 'go' | 'stay' | null; /** just changed by an orb */ flash?: string | null; label: string; testId: string;
 }) {
   const { placed, rows } = useMemo(() => packBag(items, at), [items, at]);
   const cellOf = (e: React.DragEvent<HTMLDivElement>): Cell => { const r = e.currentTarget.getBoundingClientRect(); return { x: Math.max(0, Math.min(BAG_COLS - 1, Math.floor(((e.clientX - r.left) / r.width) * BAG_COLS))), y: Math.max(0, Math.min(rows - 1, Math.floor(((e.clientY - r.top) / r.height) * rows))) }; };
@@ -49,8 +51,8 @@ function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropIt
       onDragOver={(e) => { if (e.dataTransfer.types.includes(DND)) e.preventDefault(); }}
       onDrop={(e) => { const id = e.dataTransfer.getData(DND); if (!id) return; e.preventDefault(); const c = cellOf(e); if (items.some((i) => i.id === id)) onPlace?.(id, c); else onDropItem?.(id, c); }}>
       {placed.map(({ item, x, y, h }) => (
-        <button key={item.id} type="button" role="gridcell" data-bag-item={item.id} data-rarity={item.rarity ?? 'normal'} aria-label={item.name} aria-pressed={picked === item.id}
-          data-tone={tone?.(item) ?? undefined} className={`bag-item ${picked === item.id ? 'bag-item-on' : ''} ${dim?.(item) ? 'opacity-25' : ''}`} style={{ gridColumn: x + 1, gridRow: `${y + 1} / span ${h}`, '--rarity': RARITY_STYLE[item.rarity ?? 'normal'].color } as React.CSSProperties}
+        <button key={item.id} type="button" role="gridcell" data-bag-item={item.id} data-rarity={item.rarity ?? 'normal'} data-paper={paperOf(item)} aria-label={item.name} aria-pressed={picked === item.id}
+          data-tone={tone?.(item) ?? undefined} className={`bag-item ${flash === item.id ? 'bag-item-flash' : ''} ${picked === item.id ? 'bag-item-on' : ''} ${dim?.(item) ? 'opacity-25' : ''}`} style={{ gridColumn: x + 1, gridRow: `${y + 1} / span ${h}`, '--rarity': RARITY_STYLE[item.rarity ?? 'normal'].color } as React.CSSProperties}
           draggable onDragStart={(e) => { e.dataTransfer.setData(DND, item.id); onHover(null); }}
           onContextMenu={(e) => { e.preventDefault(); onHover(null); onContext(item, e.shiftKey); }} onClick={() => onPick(item)}
           onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); onHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => onHover(null)}>
@@ -89,12 +91,13 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const [pick, setPick] = useState<string | null>(null), [hover, setHover] = useState<Hover | null>(null), [q, setQ] = useState('');
   const [over, setOver] = useState<EquipSlot | null>(null), [dragId, setDragId] = useState<string | null>(null);
   const [said, setSaid] = useState(''), [ask, setAsk] = useState<Ask>(null), [numbers, setNumbers] = useState(false), [wish, setWish] = useState(false), [props, setProps] = useState<Item | null>(null);
-  const [side0, setSide] = useState<Side>(openSide);
+  const [side0, setSide] = useState<Side>(openSide), [orb, setOrb] = useState<CurrencyId | null>(null), [changed, setChanged] = useState<string | null>(null);
+  useEffect(() => { if (!orb) return; const off = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOrb(null); } }; window.addEventListener('keydown', off, true); return () => window.removeEventListener('keydown', off, true); }, [orb]);
   const side: Side = (side0 === 'chest' && !atHome) || (side0 === 'shop' && !merchant) ? null : side0;
-  useEffect(() => { setAsk(null); setSaid(''); setPick(null); }, [side]);
+  useEffect(() => { setAsk(null); setSaid(''); setPick(null); if (side) setOrb(null); }, [side]);
   const look = useMemo(() => { const own = d?.appearanceFigure ?? token.figure; return d?.figureGear ? gearLook(own, wornItems({ inventory: items, equipment: d?.equipment })) : { ...DEFAULT_LOOK, ...(own ?? {}) }; }, [d?.appearanceFigure, d?.figureGear, d?.equipment, token.figure, items]);
   if (!d) return <p className="p-4 text-sm text-marble-500">This inventory is not visible.</p>;
-  const purse = { currency: d.currency }, me = { equipment: d.equipment }, actor = isGm ? ({ role: 'gm' } as const) : ({ role: 'player', tokenId: token.id } as const);
+  const purse = { currency: d.currency, inventory: items }, me = { equipment: d.equipment }, actor = isGm ? ({ role: 'gm' } as const) : ({ role: 'player', tokenId: token.id } as const);
   const keep = (next: Record<string, Cell>) => { setAt(next); try { localStorage.setItem(KEY(token.id), JSON.stringify(next)); } catch { /* private mode */ } };
   const bag = items.filter((i) => !wornIds.has(i.id)), picked = pick ? byId.get(pick) : undefined;
   const derived = sheet ? deriveStats(sheet, { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules) : null;
@@ -136,7 +139,20 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
     const go = () => { setAsk(null); void tell(run({ type: 'itemSalvageAll', tokenId: token.id, rarity })); };
     if (rarity === 'normal') go(); else setAsk({ text: `Salvage all ${list.length} ${word} items: ${list.map((i) => i.name).slice(0, 6).join(', ')}${list.length > 6 ? ' …' : ''}?`, yes: 'Salvage all', go });
   };
+  // ---- orbs: pick one, then the item it shall change; it stays in the hand until Esc
+  const orbReason = (i: Item): string | null => {
+    if (!orb) return null; const c = orb === 'seal' ? canIdentify(purse, i) : orb === 'orb' ? canReroll(purse, i) : orb === 'augment' ? canAugment(purse, i) : orb === 'ascend' ? canAscend(purse, i) : null;
+    return c ? (c.ok ? null : c.reason) : orbProblem(orb as NewOrb, i);
+  };
+  const applyTo = (i: Item) => {
+    if (!orb) return; const why = orbReason(i); if (why) { setSaid(why); return; }
+    const at0 = { tokenId: token.id, itemId: i.id, rev: i.rev ?? 0 };
+    void (async () => { const ok = await tell(run(orb === 'seal' ? { type: 'itemIdentify', ...at0 } : orb === 'orb' ? { type: 'itemReroll', ...at0 } : orb === 'augment' ? { type: 'itemAugment', ...at0 } : orb === 'ascend' ? { type: 'itemAscend', ...at0 } : { type: 'itemOrb', ...at0, orb: orb as NewOrb })); if (ok) { setChanged(i.id); setTimeout(() => setChanged(null), 900); if (haveOrbs(purse, orb) <= 1) setOrb(null); } })();
+  };
   const context = (item: Item, other: boolean) => {
+    const as = orbOf(item);
+    if (!side && as && as !== 'fragment') { setOrb(orb === as ? null : as); return; }
+    if (!side && item.identified === false && haveOrbs(purse, 'seal') > 0) { void tell(run({ type: 'itemIdentify', tokenId: token.id, itemId: item.id, rev: item.rev ?? 0 })); return; }
     if (side === 'chest') { store(item); return; }
     if (side === 'shop') { sell(item); return; }
     if (side === 'salvage') { salvage(item); return; }
@@ -150,12 +166,12 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const socket = (slot: EquipSlot, area: string) => {
     const item = eq.slots[slot] ? byId.get(eq.slots[slot]!) : undefined, one = ['ring1', 'ring2', 'amulet', 'belt'].includes(slot);
     return (
-      <button key={slot} type="button" data-socket={slot} className={`bag-socket ${one ? 'bag-socket-1' : ''} ${item ? 'bag-socket-full' : ''} ${over === slot ? 'bag-socket-over' : ''} ${item && !active.has(slot) ? 'opacity-60' : ''}`}
+      <button key={slot} type="button" data-socket={slot} data-paper={item ? paperOf(item) : undefined} data-tone={orb && item ? (orbReason(item) ? 'stay' : 'go') : undefined} className={`bag-socket ${one ? 'bag-socket-1' : ''} ${item ? 'bag-socket-full' : ''} ${over === slot ? 'bag-socket-over' : ''} ${item && !active.has(slot) ? 'opacity-60' : ''}`}
         style={{ gridArea: area, '--rarity': RARITY_STYLE[item?.rarity ?? 'normal'].color } as React.CSSProperties} aria-label={`${SLOT_LABEL[slot]}: ${item?.name ?? 'empty'}`} title={item ? undefined : SLOT_LABEL[slot]}
         onDragOver={(e) => { if (e.dataTransfer.types.includes(DND)) { e.preventDefault(); setOver(slot); } }} onDragLeave={() => setOver(null)}
         onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData(DND), i = byId.get(id); if (i && slotAccepts(slot, i.equip)) equip(id, slot); }}
         draggable={!!item} onDragStart={(e) => { if (item) e.dataTransfer.setData(DND, item.id); setHover(null); }}
-        onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => setPick(item && pick !== item.id ? item.id : null)}
+        onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => { if (orb && item) { applyTo(item); return; } setPick(item && pick !== item.id ? item.id : null); }}
         onMouseEnter={(e) => { if (!item) return; const r = e.currentTarget.getBoundingClientRect(); setHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => setHover(null)}>
         {item ? <ItemIcon item={item} size={44} bare /> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
       </button>
@@ -208,23 +224,23 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         {tab('salvage', '⚒ Salvage', 'Break equipment up into Arcane Fragments')}
         <button type="button" className={`btn px-2.5 py-1 text-xs ${wish ? 'btn-active' : 'btn-ghost'}`} aria-pressed={wish} onClick={() => setWish(!wish)} data-testid="bag-wish">{isGm ? '＋ New thing' : '＋ Ask for a thing'}</button>
       </div>
+      {orb && <div className="bag-note orb-hand" data-testid="orb-hand"><ItemIcon item={{ baseId: `orb-${orb}`, name: CURRENCIES[orb].name, kind: 'misc' }} bare size={34} /><span className="flex-1"><b style={{ color: CURRENCIES[orb].color }}>{CURRENCIES[orb].name}</b> ({haveOrbs(purse, orb)}) – {CURRENCIES[orb].purpose} Click an item.</span><button type="button" className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => setOrb(null)}>Put it back (Esc)</button></div>}
       {side === 'salvage' && <div className="bag-note" data-testid="salvage-bar"><span className="flex-1">Click what shall be broken up. Worn, locked and bound things are safe.</span>{([['normal', 'common'], ['magic', 'magic'], ['rare', 'rare']] as const).map(([r, w]) => <button key={r} type="button" className="btn btn-ghost px-2 py-0.5 text-xs" style={{ color: RARITY_STYLE[r].color }} onClick={() => salvageAll(r, w)} data-testid={`salvage-${r}`}>All {w}</button>)}</div>}
       {wish && <WishForm isGm={isGm} onDone={() => setWish(false)} send={(x) => tell(isGm ? run({ type: 'invAddItem', tokenId: token.id, itemId: newEntryId('itm'), ...x }) : run({ type: 'invRequestItem', tokenId: token.id, requestId: newEntryId('req'), ...x }))} />}
       {!!d.itemRequests?.length && <ul className="flex flex-wrap gap-2 text-[11px] text-marble-300" aria-label="Your item requests">{d.itemRequests.map((r) => <li key={r.id} className="rounded border border-ink-600 px-2 py-0.5"><b>{r.name}</b> · {r.status}</li>)}</ul>}
       {ask && <div className="bag-note bag-ask" role="alertdialog" aria-label={ask.text}><span className="flex-1">{ask.text}</span><button type="button" autoFocus className="btn btn-gold px-3 py-0.5" onClick={ask.go} data-testid="bag-yes">{ask.yes}</button><button type="button" className="btn btn-ghost px-3 py-0.5" onClick={() => setAsk(null)}>No</button></div>}
       {said && <p role="status" className="text-sm text-gold-200">{said}</p>}
-      <div className={`bag-grids ${side === 'chest' || side === 'shop' ? 'bag-grids-2' : ''}`}>
-        <section aria-label="Backpack"><h3 className="bag-title">Backpack{side === 'shop' && merchant ? <small> right-click to sell · can pay {merchant.gold} gold</small> : side === 'chest' ? <small> right-click to store <button type="button" className="underline" onClick={() => void chest({ action: 'stashUnworn' })}>store all</button></small> : null}</h3>
-          <div className="bag-scroll"><Grid items={bag} at={at} testId="bag" label="Backpack" picked={pick} dim={dim} onHover={setHover} price={side === 'shop' ? offer : undefined} tone={side === 'salvage' ? (i) => (maySalvage(i) ? 'go' : 'stay') : undefined}
-            onPick={(i) => (side === 'salvage' ? salvage(i) : setPick(pick === i.id ? null : i.id))} onContext={context} onPlace={(id, c) => keep({ ...at, [id]: c })}
+      <div className={`bag-grids ${side === 'chest' || side === 'shop' ? 'bag-grids-2' : 'bag-grids-case'}`}>
+        <section aria-label="Backpack"><h3 className="bag-title">Backpack <span className="bag-gold" title="Gold pieces"><CurrencyIcon id="gold" size={15} /><b data-testid="balance-gold">{balanceOf(purse, 'gold')}</b></span>{side === 'shop' && merchant ? <small> right-click to sell · can pay {merchant.gold} gold</small> : side === 'chest' ? <small> right-click to store <button type="button" className="underline" onClick={() => void chest({ action: 'stashUnworn' })}>store all</button></small> : null}</h3>
+          <div className="bag-scroll"><Grid items={bag} at={at} testId="bag" label="Backpack" picked={pick} dim={dim} onHover={setHover} price={side === 'shop' ? offer : undefined} tone={side === 'salvage' ? (i) => (maySalvage(i) ? 'go' : 'stay') : orb ? (i) => (orbOf(i) ? null : orbReason(i) ? 'stay' : 'go') : undefined} flash={changed}
+            onPick={(i) => (side === 'salvage' ? salvage(i) : !side && orbOf(i) && orbOf(i) !== 'fragment' ? setOrb(orb === orbOf(i) ? null : orbOf(i)) : orb ? applyTo(i) : setPick(pick === i.id ? null : i.id))} onContext={context} onPlace={(id, c) => keep({ ...at, [id]: c })}
             onDropItem={(id, c) => { const slot = slotOfItem(eq, id); keep({ ...at, [id]: c }); if (slot) void run({ type: 'unequipSlot', tokenId: token.id, slot }); else { const s = stash.find((x) => x.id === id), m = merchant?.stock.find((x) => x.item.id === id); if (s) fetchIt(s); else if (m) buy(m.item); } }} /></div></section>
         {side === 'chest' && <section aria-label="Chest"><h3 className="bag-title">Chest <small>right-click to take</small></h3><div className="bag-scroll"><Grid items={stash} at={{}} testId="stash" label="Chest" picked={null} dim={dim} onHover={setHover} onPick={fetchIt} onContext={fetchIt} onDropItem={(id) => { const i = byId.get(id); if (i) store(i); }} /></div></section>}
         {side === 'shop' && merchant && <section aria-label={merchant.name}><h3 className="bag-title">{merchant.name} <small>click to buy</small></h3><div className="bag-scroll"><Grid items={merchant.stock.map((s) => s.item)} at={{}} testId="shop" label={merchant.name} picked={null} dim={dim} onHover={setHover} price={(i) => { const s = merchant.stock.find((x) => x.item.id === i.id); return s ? { amount: s.price, currency: s.currency } : null; }} onPick={buy} onContext={buy} onDropItem={(id) => { const i = byId.get(id); if (i) sell(i); }} /></div>{!merchant.stock.length && <p className="text-xs text-marble-500">Nothing for sale right now.</p>}</section>}
+        {side !== 'chest' && side !== 'shop' && <OrbCase currency={d.currency} inventory={items} rules={rules} using={orb} onUse={(id) => { setSide(null); setOrb(id); setPick(null); }} onStore={() => void tell(run({ type: 'orbsStore', tokenId: token.id }))} onTake={(id, n) => void tell(run({ type: 'orbsTake', tokenId: token.id, orb: id, amount: n, key: newEntryId('orb') }))}
+          onForge={(kind, sets) => void tell(run({ type: kind === 'combine' ? 'combineFragments' : 'transmuteFragments', tokenId: token.id, sets, currencyRev: d.currencyRev ?? 0 }))} />}
       </div>
-      <CurrencyBar currency={d.currency} currencyRev={d.currencyRev ?? 0} rules={rules} lastTransmute={d.lastTransmute}
-        onCombine={async (sets, currencyRev) => (await run({ type: 'combineFragments', tokenId: token.id, sets, currencyRev })).ok}
-        onTransmute={async (sets, currencyRev) => (await run({ type: 'transmuteFragments', tokenId: token.id, sets, currencyRev })).ok} />
-      {!side && <p className="text-[11px] text-marble-500">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Drag to arrange.</p>}
+      {!side && <p className="text-[11px] text-marble-500">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Click an orb, then the item it shall change. Drag to arrange.</p>}
       {picked && !side && (
         <section className="bag-detail" aria-label={`Selected: ${picked.name}`} data-testid="bag-detail">
           <div className="mb-2 flex flex-wrap gap-2">
