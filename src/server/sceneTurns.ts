@@ -25,7 +25,7 @@ import { orderParticipants } from '../game/sceneOperations.js';
 import type { GameState } from '../game/types.js';
 import type { AuthUser, Repo } from './repo.js';
 import { sceneContext } from './sceneRuntime.js';
-import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, sheetOf, gearOf, visionFor, type SceneViewContext } from './sceneLocal.js';
+import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, partyEyes, sheetOf, gearOf, visionFor, type SceneViewContext } from './sceneLocal.js';
 import { spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
 import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
@@ -55,9 +55,10 @@ import { afterMove, afterStrike, alertOf, alertRequest, listen, tense } from './
 import { NEAR_LABEL, TEMPERS, nearness, type Heard } from '../game/alertness.js';
 import { consumeReady, prepareReady, readyOffer, readyOnAttack, readyOnMove, releaseReady } from './readyAction.js';
 import type { ReadiedAction } from '../game/ready.js';
-import { STOREY_FT, ceilingOver, cutAt, floorUnder, stairsAt, stairsBetween, storeyAt, storeysOf } from '../campaign/storeys.js';
+import { STOREY_FT, ceilingOver, cutAt, floorKey, floorUnder, stairsAt, stairsBetween, storeyAt, storeysOf } from '../campaign/storeys.js';
 import { findBuildings } from '../campaign/rooms.js';
-import { sightRules } from '../campaign/hexVision.js';
+import { sceneVision, sightRules } from '../campaign/hexVision.js';
+import { sensesFromText } from '../game/senses.js';
 import { distance, hexKey, type Axial, parseKey } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
 import { battleFeatures, inspirationDie, rageDamage, spendUse } from '../game/classFeatures.js';
@@ -415,7 +416,7 @@ export async function rememberCurrentVision(user: AuthUser, repo: Repo, sceneId:
     const local = await repo.sceneMotion.localSnapshot(user.campaignId, sceneId, p.userId, tokenIds);
     const positions = tokenIds.map((id) => local.tokens.find((t) => t.tokenId === id) ?? (a.spawn_x !== null && a.spawn_y !== null ? { tokenId: id, x: a.spawn_x, y: a.spawn_y } : null)).filter((x): x is { tokenId: string; x: number; y: number } => !!x);
     const pcs = ctx.pcs ? await ctx.pcs(sceneId, map) : [];
-    if (positions.length) await repo.sceneMotion.rememberVision(user.campaignId, sceneId, p.userId, [...(await visionFor(ctx, map, clock, positions.map((x) => pcs.find((q) => q.tokenId === x.tokenId) ?? x), ctx.state ? carriedLights(ctx.state, sceneId, pcs) : [], sceneId))]);
+    if (positions.length) await repo.sceneMotion.rememberVision(user.campaignId, sceneId, p.userId, [...(await visionFor(ctx, map, clock, ctx.state ? partyEyes(ctx.state, sceneId, pcs, positions.map((x) => pcs.find((q) => q.tokenId === x.tokenId) ?? x)) : positions, ctx.state ? carriedLights(ctx.state, sceneId, pcs) : [], sceneId))]);
   }
 }
 
@@ -861,6 +862,8 @@ export const groundFt = (map: SceneMap) => { const h = heightLookup(map); return
 export const feetBetween = (map: SceneMap) => { const ground = groundFt(map); return (a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }) => distance3d(distance(hexAt(map, a), hexAt(map, b)) * 5, a.z ?? ground(a), b.z ?? ground(b)); };
 
 /** Visual feedback of one attack roll (APEX 1.6). */
+/** APEX 3.9 – a Sneak Attack or a Smite is called by its name when it lands. */
+const named = <T extends { name: string }>(strike: T, dice: Array<{ label?: string }> | undefined, hit: boolean): T => { const x = hit ? dice?.map((d) => d.label ?? '').filter((l) => /^(sneak attack|divine smite)/i.test(l)) ?? [] : []; return x.length ? { ...strike, name: `${strike.name} + ${x.join(' + ')}` } : strike; };
 const strikeFx = (strike: Pick<Strike, 'name' | 'kind' | 'damageType' | 'reachFt'>, attacker: Side | undefined, target: string, roll: { hit: boolean; crit?: boolean; damage: number }): Omit<SceneFx, 'id' | 'at'> => ({
   kind: roll.hit ? (roll.crit ? 'crit' : 'hit') : 'miss', ...(attacker ? { from: actorOf(attacker) } : {}), to: target, ...(roll.hit ? { amount: roll.damage } : {}),
   label: strike.name, element: elementOf(`${strike.damageType ?? ''} ${strike.name}`, strike.kind === 'spell'), ranged: strike.kind === 'ranged' || strike.kind === 'spell' || strike.reachFt > 10,
@@ -1069,7 +1072,7 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
         const st = r.ok ? r.state : structuredClone(s);
         if (shielded) { spendOn(st, sceneId, e.id, `slot${slotFor(e, npcSpell('shield')!) ?? 1}`); addEffect(st, sceneId, targetActor, shieldEffect(targetActor, e.name)); pushFx(st, sceneId, [{ kind: 'buff', to: targetActor, label: 'Shield!', element: 'force' }]); }
         if (shielded || dodged) useReaction(st, sceneId, e.id);
-        pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]);
+        pushFx(st, sceneId, [strikeFx(named(strike, o.extraDice, roll.hit), o.attacker, targetActor, roll)]);
         const after = enemiesOf(st, sceneId).find((x) => x.id === e.id);
         if (conc?.broken || after?.defeated) endConcentration(st, sceneId, targetActor);
         if (!o.quiet) logCombat(st, sceneId, text + (after?.defeated ? ` ${e.name} is defeated.` : ''));
@@ -1108,7 +1111,7 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
   const hp = roll.hit ? await damagePc(user, repo, ctx, target.tokenId, roll.damage, { type: strike.damageType, blow: true, crit: roll.crit, by: attackerName }) : '';
   const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
   const text = roll.text + hp + extraText + (conc?.text ?? '');
-  return { text, hit: roll.hit, damage: roll.damage, apply: (s) => { const st = structuredClone(s); if (wouldFell) dropMercy(st, sceneId, target.tokenId); pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
+  return { text, hit: roll.hit, damage: roll.damage, apply: (s) => { const st = structuredClone(s); if (wouldFell) dropMercy(st, sceneId, target.tokenId); pushFx(st, sceneId, [strikeFx(named(strike, o.extraDice, roll.hit), o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
 }
 
 export const positionOf = (figures: Figure[], s: Side) => figures.find((f) => (s.kind === 'pc' ? f.kind === 'pc' && f.id === s.tokenId : f.kind === 'npc' && f.id === s.id));
@@ -2536,6 +2539,15 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
       const lit = f.kind === 'pc' ? torchesOf(state, sceneId).includes(f.id) : (() => { const e = enemiesOf(state, sceneId).find((x) => x.id === f.id); return !!e && enemyCarriesLight(e, statBlock(state, e.templateId)?.type); })();
       others.push({ id: key, name: f.name, side, x: f.x, y: f.y, alt: (f.z ?? ground(f)) - ground(f), hp, ...(down ? { down: true } : {}), ...(hidden && (hidden.value ?? 0) > passive ? { unseen: true } : {}), ...(lit ? { light: true } : {}), ...(concentrating(state, sceneId, key) ? { focus: true } : {}), fx: effectsOf(state, sceneId, key).map((e) => e.key) });
     }
+    let lost: { x: number; y: number; ft: number } | null = null;
+    // APEX 3.9 – fair play: it only knows who its side sees right now (light, darkvision and walls count), who stands near
+    // enough to be heard, or whoever hurt it a moment ago; the rest is unknown to it
+    {
+      const list = enemiesOf(state, sceneId).filter((e) => !e.defeated && (e.side ?? 'enemy') === (npc.side ?? 'enemy') && !incapacitated(state, sceneId, npcActor(e.id))), pcsHere = figures.filter((f) => f.kind === 'pc').map((f) => ({ tokenId: f.id, userId: '', stored: false, x: f.x, y: f.y }));
+      const eyes = list.map((e) => { const se = sensesFromText(statBlock(state, e.templateId)?.senses); return { at: { x: e.x, y: e.y }, darkvisionFt: Math.max(e.darkvisionFt ?? 0, statBlock(state, e.templateId)?.darkvisionFt ?? 0, se.darkvisionFt), blindFt: se.blindFt, altFt: altitudeOf(state, sceneId, npcActor(e.id)) }; });
+      const view = sceneVision(map, clockFor(state, sceneId), eyes, carriedLights(state, sceneId, pcsHere));
+      for (const f of others) if (f.side !== (npc.side === 'ally' ? 'party' : 'enemy') && !f.unseen) { const k = hexKeyAt(map, f), ft = distance(hexAt(map, f), hexAt(map, npc)) * (map.unitsPerCell || 5); if (!view.has(floorKey(k, storeyAt(map, k, f.alt))) && ft > passive * 3) { f.unseen = true; if (!lost || ft < lost.ft) lost = { x: f.x, y: f.y, ft }; } }
+    }
     const b = budgetOf(enc, actor);
     const speeds = npcSpeeds(npc, effectsOf(state, sceneId, actor));
     const base = speedZero(state, sceneId, actor) ? 0 : effectiveSpeed(state, sceneId, actor, speeds.fly ? Math.max(speeds.fly, 0) : npc.speedFt) * (b.dash ? 2 : 1);
@@ -2555,6 +2567,7 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
     };
     // APEX 3.8 – the class: spells with a slot left, what is unspent
     const tal = npc.talent, spentOf = (k: string) => npc.spent?.[k] ?? 0, mine2 = effectsOf(state, sceneId, actor);
+    if (lost) { const l = lost as { x: number; y: number }; me.rumour = { x: l.x, y: l.y }; }
     me.round = enc.round; me.fx = mine2.map((e) => e.key);
     if (tal) {
       Object.assign(me, { dc: tal.dc, toHit: tal.toHit, concentrating: concentrating(state, sceneId, actor), slotCast: npc.spent?.castSerial === (enc.turnSerial ?? 0) + 1 });
@@ -2643,13 +2656,14 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   if (!target) return { status: 422, body: { error: `Choose a target for ${item.name}.` } };
   const figures = await battleFigures(ctx, scene.id, map), mine = positionOf(figures, me), at = positionOf(figures, target);
   if (!mine || !at) return { status: 404, body: { error: 'Target not on the map.' } };
-  const far = feetBetween(map)(mine, at), limit = use.kind === 'throw' ? 20 : 5;
+  // APEX 3.9 – a healing potion can be thrown over: 20 ft, half of it finds the mouth
+  const thrown = v.thrown === true && use.kind === 'heal' && actorOf(target) !== actor, far = feetBetween(map)(mine, at), limit = use.kind === 'throw' || thrown ? 20 : 5;
   if (far > limit) return { status: 422, body: { error: `${at.name} is ${far} ft away – ${item.name} reaches ${limit} ft.` } };
   // healing goes to friends; a drink is quick for those with Fast Hands
   const quick = !!(await sheetOf(ctx, me.tokenId)).abilities.some((x) => /fast hands/i.test(x.name)), kind = quick && !budgetOf(activeEncounter(ctx.state, scene.id), actor).bonus ? 'bonus' as const : 'action' as const;
   const pre = useEconomy(activeEncounter(structuredClone(ctx.state), scene.id), actor, kind, { gm: user.role === 'gm', haste: kind === 'action' && hasted(ctx.state, scene.id, actor) });
   if (pre) return { status: 409, body: { error: pre } };
-  const rolled = use.dice ? rollDice(parseDamage(use.dice)!).total : 0;
+  const full = use.dice ? rollDice(parseDamage(use.dice)!).total : 0, rolled = thrown ? Math.max(1, Math.ceil(full / 2)) : full;
   // the item goes first: a second click finds it gone
   let text = '';
   const done = await mutate(user, repo, (s) => {
@@ -2661,7 +2675,7 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     if (err) return { ok: false, error: err };
     if (e?.status === 'active') { spend(e, actor, { last: item.name }); e.version++; }
     const self = actorOf(target) === actor;
-    text = `${token.name} ${use.kind === 'throw' ? `throws ${item.name} at ${at.name}: ${rolled} ${use.type} damage` : use.kind === 'heal' ? `${self ? 'drinks' : `gives ${at.name}`} ${item.name}: +${rolled} hit points` : `uses ${item.name}${self ? '' : ` on ${at.name}`}`}`;
+    text = `${token.name} ${use.kind === 'throw' ? `throws ${item.name} at ${at.name}: ${rolled} ${use.type} damage` : use.kind === 'heal' ? `${self ? 'drinks' : thrown ? `throws ${at.name}` : `gives ${at.name}`} ${item.name}: +${rolled} hit points${thrown ? ` (half of ${full})` : ''}` : `uses ${item.name}${self ? '' : ` on ${at.name}`}`}`;
     if (target.kind === 'npc' && rolled) { const w = updateEnemy(st, scene.id, target.id, { hpDelta: use.kind === 'throw' ? -rolled : rolled }); if (w.ok) Object.assign(st, w.state); }
     pushFx(st, scene.id, [{ kind: use.kind === 'throw' ? 'hit' : 'heal', from: actor, to: actorOf(target), ...(rolled ? { amount: rolled } : {}), label: item.name, element: use.kind === 'throw' ? elementOf(use.type) : 'heal', ranged: far > 5 }]);
     if (use.kind === 'throw' && reveal(st, scene.id, actor)) text += ' (no longer hidden)';

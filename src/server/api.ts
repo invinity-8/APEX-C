@@ -81,6 +81,9 @@ import { runtimeRequest, sceneContext, sceneSnapshot } from './sceneRuntime.js';
 import { withRequestCache, type CachedRepo } from './requestCache.js';
 import { sceneTurnRequest } from './sceneTurns.js';
 import { settleFallen } from './dying.js';
+import { restRequest } from './rest.js';
+import { SLOT_RE } from '../game/resources.js';
+import { keepSpent } from '../game/rest.js';
 import { levelGate, levelReached, partyLevelRequest } from './partyLevel.js';
 import { assetRequest } from './sceneAssets.js';
 import { motionRequest } from './sceneMotion.js';
@@ -256,6 +259,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'sanctuary') return await sanctuaryRequest(user, req.method, req.body, repo);
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
     if (req.op === 'party-level') return await partyLevelRequest(user, req.method, req.body, repo);
+    if (req.op === 'rest') return await restRequest(user, req.method, req.body, repo);
     if (req.op === 'downtime') return await downtimeRequest(user, req.method, req.body, repo);
     if (req.op === 'theme' && req.method === 'POST') {
       // APEX 2.13 – the GM sets the campaign's colours and fonts for everybody
@@ -1028,6 +1032,8 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
   // APEX 3.4 – inside the Obelisk nobody heals or refills by hand: only potions, spells and rests of the trial count
   const trial = user.role !== 'gm' && !!state!.obelisk?.runs?.[user.id]?.tokenIds.includes(tokenId);
   const gain = body.action === 'heal' || body.action === 'tempHp' || (body.action === 'adjust' && Number(body.delta) > 0) || String(body.action).startsWith('import') || (body.action === 'save' && body.reason !== undefined && body.reason !== 'edit');
+  // APEX 3.9 – hit points and spell slots come back by rests, magic, potions – or the GM's hand, never by the player's own
+  if (user.role !== 'gm' && (body.action === 'heal' || (body.action === 'adjust' && Number(body.delta) > 0 && body.target === 'hp'))) throw new HttpError(403, 'Only the Game Master gives hit points back by hand. Rest, drink a potion or ask a healer.', 'rejected');
   if (trial && gain) throw new HttpError(409, 'Not inside the Obelisk – use a potion, a spell or a feature.', 'rejected');
 
   if (body.action === 'save') {
@@ -1063,7 +1069,8 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       // APEX 3.8 – levels are the GM's gift
       const gate = levelGate(state!, tokenId, before, parsed.sheet); if (gate) throw new HttpError(422, gate, 'rejected');
     }
-    const safeSheet = { ...parsed.sheet, spellEffects: currentParsed?.ok ? currentParsed.sheet.spellEffects : [], ...(trial && currentParsed?.ok ? { hitPoints: currentParsed.sheet.hitPoints, resources: currentParsed.sheet.resources, attributes: currentParsed.sheet.attributes, attacks: currentParsed.sheet.attacks, spells: currentParsed.sheet.spells } : {}) };
+    const kept = user.role !== 'gm' && reason === 'edit' && currentParsed?.ok ? keepSpent(currentParsed.sheet, parsed.sheet) : parsed.sheet;
+    const safeSheet = { ...kept, spellEffects: currentParsed?.ok ? currentParsed.sheet.spellEffects : [], ...(trial && currentParsed?.ok ? { hitPoints: currentParsed.sheet.hitPoints, resources: currentParsed.sheet.resources, attributes: currentParsed.sheet.attributes, attacks: currentParsed.sheet.attacks, spells: currentParsed.sheet.spells } : {}) };
     const v = await repo.saveSheet(cid, tokenId, safeSheet, body.expectedVersion, user.id);
     if (v === null) {
       throw new HttpError(409, 'This character sheet was changed on another device. The latest version has been loaded – please check it and save again.', 'sheet_conflict', undefined, {
@@ -1089,6 +1096,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       if (target === 'resource') {
         const r = sheet.resources.find((x) => x.id === body.resourceId);
         if (!r) throw new HttpError(404, 'This resource no longer exists.', 'gone');
+        if (user.role !== 'gm' && delta > 0 && SLOT_RE.test(r.name.trim())) throw new HttpError(403, 'Spell slots return with a long rest – or from the Game Master.', 'rejected');
         r.current = Math.max(0, Math.min(r.max ?? 100000, r.current + delta));
       } else {
         if (!sheet.hitPoints) throw new HttpError(400, 'This character sheet has no hit points.');

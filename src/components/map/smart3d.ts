@@ -5,6 +5,8 @@
  */
 import * as THREE from 'three';
 import { hexKey, neighbors, parseKey, type HexKey } from '../../game/hex';
+import { isRail, isWay, wayOf, wayPoints, type Way } from '../../campaign/ways';
+import { prop32 } from './props32';
 import { beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
 import { masonry } from './propMats';
 import { propsReady } from './kitProps';
@@ -92,6 +94,20 @@ function arch(): THREE.BufferGeometry {
 }
 
 /** The joined version of a tile's prop, already turned the right way; null = the tile stands alone (use the plain prop). */
+/** Rails on sleepers, or planks on beams, along the curve of a way. */
+function wayPiece(id: string, w: Way, rnd: Rnd): THREE.Group {
+  const g = new THREE.Group(), rail = isRail(id), dark = std(0x5a3d22), wood = std(0x96693c), pale = std(0x8a5f36), iron = std(0x6a6866, { metalness: 0.65, roughness: 0.45 }), high = id === 'boardwalk' ? 0.09 : 0;
+  const side = (p: { x: number; y: number; a: number }, z: number) => ({ x: p.x - Math.sin(p.a) * z, y: p.y + Math.cos(p.a) * z });
+  const run = (pts: ReturnType<typeof wayPoints>, z: number, y: number, h: number, d: number, m: THREE.Material) => { for (let i = 0; i + 1 < pts.length; i++) { const a = side(pts[i], z), b = side(pts[i + 1], z), l = Math.hypot(b.x - a.x, b.y - a.y); put(g, new THREE.BoxGeometry(l + 0.03, h, d), m, (a.x + b.x) / 2, y, (a.y + b.y) / 2, -Math.atan2(b.y - a.y, b.x - a.x)); } };
+  for (let br = 0; br < w.ends.length - 1; br++) {
+    const pts = wayPoints(w, br, 8), long = pts.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0), count = Math.max(2, Math.round(long / (rail ? 0.36 : 0.217)));
+    for (let i = 0; i < count; i++) { const f = ((i + 0.5) / count) * 8, a = pts[Math.floor(f)], b = pts[Math.min(8, Math.floor(f) + 1)], t = f % 1, p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, a: a.a + Math.atan2(Math.sin(b.a - a.a), Math.cos(b.a - a.a)) * t }; if (rail) put(g, new THREE.BoxGeometry(0.18, 0.07, 1.1), dark, p.x, 0.04, p.y, -p.a + (rnd(i + br * 9) - 0.5) * 0.08); else put(g, new THREE.BoxGeometry(0.2, 0.09, 1.45), i % 2 ? wood : pale, p.x, 0.05 + high + rnd(i) * 0.015, p.y, -p.a); }
+    if (rail) for (const z of [-0.34, 0.34]) run(pts, z, 0.12, 0.08, 0.06, iron);
+    else if (id === 'boardwalk') for (const z of [-0.5, 0.5]) run(pts, z, 0.05, 0.1, 0.1, dark);
+    else if (!br) for (const z of [-0.72, 0.72]) { run(pts, z, 0.85, 0.09, 0.09, dark); for (const i of [1, 7]) { const p = side(pts[i], z); put(g, new THREE.CylinderGeometry(0.06, 0.07, 1.5, 6), dark, p.x, 0.2, p.y); } }
+  }
+  return g;
+}
 export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
   if (id === 'timberwall' || id === 'logwall') return woodRun(id, lean(look, k), rnd);
   if (id === 'bars') return barsRun(look, k);
@@ -99,6 +115,13 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
   if (id === 'celldoor') { const g = cellDoor(); g.rotation.y = -(linksOf(look, k).angle ?? 0); return g; }
   if (OPENINGS.includes(id) && propsReady()) { const g = opening(id, wallKind(look, k), rnd); g.rotation.y = -(linksOf(look, k).angle ?? 0); return g; }
   if (isThinWall(id, look, k)) return wallRun(look, k, rnd);
+  // APEX 3.9 – rails, bridges and boardwalks lie on the line of the way, not on the zigzag of the hexes
+  if (isWay(id) && id !== 'steppingstones') {
+    const w = wayOf(look, k); if (!w) return id === 'bridge' || id === 'pier' ? wayPiece(id, { mid: { x: 0, y: 0 }, ends: [{ x: -APOTHEM, y: 0 }, { x: APOTHEM, y: 0 }], angle: 0 }, rnd) : null;
+    const g = wayPiece(id, w, rnd), extra = id === 'minecart' ? 'minecartonly' : id === 'minebeam' ? 'minebeam' : null;
+    if (extra) { const p = prop32(extra, rnd, { crowns: [], flames: [] }); if (p) { const at = wayPoints(w)[4]; p.position.set(at.x, 0, at.y); p.rotation.y = -at.a; g.add(p); } }
+    return g;
+  }
   // a canal has one kerb along its banks, not one round every hex
   if (id === 'canalwater') {
     const g = new THREE.Group(), m = std(0xa39a8a, { roughness: 1 });
@@ -106,13 +129,12 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
     return g.children.length ? g : Object.assign(g, { userData: { empty: true } });
   }
   // passages and ways turned the right way; the model itself comes from the tile library
-  if (['fencegate', 'hedgearch', 'watergate', 'rails', 'minecart', 'boardwalk', 'minebeam', 'steppingstones'].includes(id)) { const { angle: a } = linksOf(look, k); return a === null ? null : Object.assign(new THREE.Group(), { userData: { turn: -a } }); }
-  if (!['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier'].includes(id)) return null;
+  if (['fencegate', 'hedgearch', 'watergate', 'steppingstones'].includes(id)) { const { angle: a } = linksOf(look, k); return a === null ? null : Object.assign(new THREE.Group(), { userData: { turn: -a } }); }
+  if (!['fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate'].includes(id)) return null;
   const { links, angle } = linksOf(look, k);
   const g = new THREE.Group();
   const dark = std(0x5a3d22), wood = std(0x96693c), stone = std(0xa89f90, { roughness: 1, flatShading: true });
   if (id === 'gate') { if (angle === null) return null; return Object.assign(g, { userData: { turn: -angle } }); }
-  if (id === 'pier') return angle === null ? null : Object.assign(g, { userData: { turn: -angle } });
   if (id === 'door') {
     const turn = new THREE.Group(); turn.rotation.y = -(angle ?? 0); g.add(turn);
     put(turn, arch(), masonry(), 0, 0, 0);
@@ -123,12 +145,6 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
     for (const y of [0.45, 1.6]) put(leaf, new THREE.BoxGeometry(1.0, 0.12, 0.14), dark, 0.5, y, 0);
     put(leaf, new THREE.SphereGeometry(0.06, 6, 5), std(0xd8b25a, { metalness: 0.8 }), 0.86, 1.05, 0.1);
     put(turn, new THREE.BoxGeometry(1.1, 0.08, 1.3), std(0x9a9184, { roughness: 1 }), 0, 0.04, 0);
-    return g;
-  }
-  if (id === 'bridge') {
-    const turn = new THREE.Group(); turn.rotation.y = -(angle ?? 0); g.add(turn);
-    for (let i = 0; i < 8; i++) put(turn, new THREE.BoxGeometry(0.2, 0.09, 1.45), i % 2 ? wood : std(0x8a5f36), -APOTHEM + 0.11 + i * 0.2165, 0.05 + rnd(i) * 0.015, 0);
-    for (const z of [-0.72, 0.72]) { put(turn, new THREE.BoxGeometry(APOTHEM * 2, 0.09, 0.09), dark, 0, 0.85, z); for (const x of [-0.6, 0.6]) put(turn, new THREE.CylinderGeometry(0.06, 0.07, 1.5, 6), dark, x, 0.2, z); }
     return g;
   }
   const arms = links.length ? links.map(dirAngle) : [0, Math.PI];

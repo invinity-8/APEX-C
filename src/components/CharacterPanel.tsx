@@ -8,6 +8,7 @@
  * - Players edit their own character; the GM edits every character.
  */
 import { LevelButtons } from './PartyLevel';
+import { RestButtons } from './Rest';
 import { CLASS_LIST, CLASS_STYLE, classLook, classVars, setClassLook, type ClassLook } from '../ui/classArt';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
@@ -210,6 +211,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
         <span />
         {!editing ? (
           <>
+            {game.mode === 'online' && !isGm && token.kind === 'player' && <RestButtons game={game} tokenId={token.id} />}
             {game.mode === 'online' && data && (sheetEmpty(sheet) || !classesOf(sheet).length ? <button className="btn btn-gold" onClick={() => setBuilding('new')} data-testid="hero-new">✦ Create character</button> : <LevelButtons game={game} tokenId={token.id} isGm={isGm} onLevel={() => setBuilding('level')} onRespec={() => setBuilding('new')} />)}
             <button className="btn btn-ghost" onClick={() => setImporting(true)} disabled={!data} title="A quick start from a PDF. From then on the app keeps all numbers itself.">⤒ Import character sheet</button>
             <button className="btn btn-ghost" onClick={() => void exportPdf()} disabled={!data} title="A PDF with everything as it is now, worn gear and backpack included" data-testid="sheet-export">⤓ Export character sheet</button>

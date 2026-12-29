@@ -1,13 +1,15 @@
-import { playFx } from '../audio/sound';
+import { play, playFx } from '../audio/sound';
 import { Suspense, lazy, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { SceneSnapshot } from '../server/sceneRuntime';
 import { api } from '../online/api';
-import { hexCorners } from '../game/hex';
+import { hexCorners, hexKey, hexesInRange, parseKey } from '../game/hex';
 import type { SceneMap } from '../campaign/maps';
 import { useMapZoom } from './map/MapStage';
 import { HexSceneMap, type SceneToken } from './map/HexSceneMap';
-import { hexReach } from '../campaign/hexScene';
-import { stealthWatch } from '../game/stealth';
+import { hexAt, hexReach } from '../campaign/hexScene';
+import type { Lighting } from '../campaign/hexVision';
+import { stealthWatch, type StealthFigure } from '../game/stealth';
+import { hideSpot, watchersOf, watchField } from '../game/watchField';
 import { NEAR_LABEL } from '../game/alertness';
 import { TimeDial, useWorldMinute } from './TimeDial';
 import { hourOf, weatherMix } from '../game/worldTime';
@@ -53,6 +55,8 @@ export interface SceneInteraction {
   /** APEX 3.2 – the short menu of a creature (which attack?); null = act at once. */
   tokenMenu?: (id: string) => MapMenuItem[] | null;
   menuAt?: (hex: string, point: { x: number; y: number; alt?: number }) => MapMenuItem[] | null;
+  /** APEX 3.9 – the acting character's Stealth: its bonus, and the total it sneaks with now */
+  stealth?: { bonus: number; total: number | null };
 }
 export interface MapIntent { /** APEX 3.2 – advantage or disadvantage, with the reasons. */ edge?: 'adv' | 'dis' | null; note?: string; icon: string; label: string; tone?: 'move' | 'attack' | 'spell' | 'dash' | 'bad' | 'menu' }
 export interface MapMenuItem { icon: string; label: string; run: () => void; edge?: 'adv' | 'dis' | null; note?: string; /** ★ standard attack: is it, and make it so */ star?: { on: boolean; toggle: () => void } }
@@ -66,6 +70,7 @@ function memoLast<A extends unknown[], R>(key: (...a: A) => string, fn: (...a: A
 const placeHint = (m: { x: number; y: number }, width: number, own: number) => `translate(${Math.max(6, Math.min(m.x + 18, width - Math.min(own, 380) - 8))}px, ${m.y + 16}px)`;
 const mapSig = (m: { hex?: { terrain: string; heights?: string; fine?: string; tall?: string; turns?: string } }) => `${m.hex?.terrain.length}:${m.hex?.terrain}:${m.hex?.heights ?? ''}:${m.hex?.tall ?? ''}:${m.hex?.turns ?? ''}:${m.hex?.fine ?? ''}`;
 const memoReach = memoLast((m: Parameters<typeof hexReach>[0], o: { x: number; y: number }, b: number, mode?: { fly?: boolean; climb?: boolean }) => `${mapSig(m as never)}|${o.x},${o.y}|${b}|${mode?.fly ? 1 : 0}${mode?.climb ? 1 : 0}`, hexReach);
+const memoField = memoLast((m: Pick<SceneMap, 'hex' | 'width' | 'height' | 'unitsPerCell'>, f: StealthFigure[], l: Lighting, lit: boolean, fog: string) => `${mapSig(m as never)}|${l}|${lit}|${fog.length}:${fog.split('.').length}|${JSON.stringify(f.map((x) => [x.id, x.x, x.y, x.alt, x.condition, x.perception, (x.effects ?? []).map((e) => e.key)]))}`, (m, f, l, lit, fog) => { const w = watchersOf(m, f, l, lit), keys = m.hex ? new Set(hexesInRange({ q: 0, r: 0 }, m.hex.radius).map(hexKey).filter((_, i) => !fog || fog[i] !== '.')) : new Set<string>(); return { watchers: w, field: watchField(m, w, (k) => keys.has(k)) }; });
 const memoWatch = memoLast((m: Parameters<typeof stealthWatch>[0], f: Parameters<typeof stealthWatch>[1], l: Parameters<typeof stealthWatch>[2]) => `${mapSig(m as never)}|${l}|${JSON.stringify(f.map((x) => [x.id, x.x, x.y, x.alt, x.condition, x.perception, (x.effects ?? []).filter((e) => e.key === 'hidden').map((e) => e.value ?? e.name)]))}`, stealthWatch);
 
 /** The same filtered renderer is used by assigned players and exact GM player previews. */
@@ -140,6 +145,16 @@ export function SceneSurface({ cutOpen, snapshot: real, tokenId, name = 'You', c
     el.addEventListener('wheel', wheel, { passive: false, capture: true });
     return () => el.removeEventListener('wheel', wheel, { capture: true } as EventListenerOptions);
   });
+  // blades are drawn: everybody hears and sees that the fight begins (not when one only opens the page)
+  const fightId = fight?.id ?? null, sceneNow = snapshot.scene?.id ?? null, wasFight = useRef<{ scene: string | null; fight: string | null } | null>(null), [called, setCalled] = useState(0);
+  useEffect(() => { const was = wasFight.current; wasFight.current = { scene: sceneNow, fight: fightId }; if (!was || was.scene !== sceneNow || was.fight === fightId || !fightId) return; play('clash'); setCalled(Date.now()); const t = window.setTimeout(() => setCalled(0), 2200); return () => window.clearTimeout(t); }, [fightId, sceneNow]);
+  // Alt: hold it to see where the enemies look; the eye button keeps it on
+  const [altDown, setAltDown] = useState(false), [eyes, setEyes] = useState(false);
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => { if (e.key === 'Alt' && frameRef.current?.offsetParent) { e.preventDefault(); if (!e.repeat) setAltDown(true); } }, up = (e: KeyboardEvent) => { if (e.key === 'Alt') { e.preventDefault(); setAltDown(false); } }, off = () => setAltDown(false);
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', off);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', off); };
+  }, []);
   const setView3d = (on: boolean) => { setView3dState(on); try { localStorage.setItem('apex.map.view3d', on ? '1' : '0'); } catch { /* private mode */ } };
   const id = snapshot.scene?.map.playerBackgroundAsset;
   useEffect(() => { let live = true; setUrl(null); if (id) api.mapImage(id).then(r => { if (live) setUrl(r.url); }).catch(() => undefined); return () => { live = false; }; }, [id]);
@@ -180,14 +195,16 @@ export function SceneSurface({ cutOpen, snapshot: real, tokenId, name = 'You', c
     const tokens: SceneToken[] = [...own, ...figures.map(figureToken)].map((t) => {
       // the viewer's own characters: effects from `self`, hit points from `vitals`
       const mine = snapshot.self?.[t.tokenId];
-      return { ...t, ...(snapshot.rise?.includes(t.tokenId) ? { rise: true } : {}), ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
+      return { ...t, ...(!t.enemy && (snapshot.dying?.[t.tokenId] || (snapshot.vitals?.[t.tokenId] && snapshot.vitals[t.tokenId].hp <= 0 && !snapshot.vitals[t.tokenId].form)) ? { down: true } : {}), ...(snapshot.rise?.includes(t.tokenId) ? { rise: true } : {}), ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
     });
     // APEX 2.4 – sneaking: awareness rings of the opponents (everyone), spotted / heard marks (GM only)
     const watch = category === 'battle' && snapshot.clock ? memoWatch(map, figures.map((f) => ({ ...f, effects: f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) })), snapshot.clock.lighting) : null;
+    // APEX 3.9 – where the enemies look: with Alt held (or the eye switched on), and always while the own character sneaks
+    const ownSneak = !gm && !!tokenId && !!snapshot.self?.[tokenId]?.effects.some((e) => e.key === 'hidden'), field = category === 'battle' && snapshot.clock && (altDown || eyes || ownSneak) ? memoField(map, figures, snapshot.clock.lighting, !gm && !!snapshot.torch, snapshot.fog ?? '') : null;
     const levels = gm && !fight ? snapshot.alert?.level ?? {} : {};
     const wary = figures.flatMap((f) => (f.kind === 'enemy' && levels[f.id] ? [{ id: f.id, x: f.x, y: f.y, ...(f.alt ? { alt: f.alt } : {}), level: levels[f.id], temper: snapshot.alert?.temper[f.id] ?? ('watchful' as const) }] : []));
     const heard = category === 'battle' ? snapshot.heard ?? [] : [];
-    const stealth = (watch && watch.rings.length) || heard.length || wary.length ? { rings: watch?.rings ?? [], ...(gm && watch ? { marks: watch.marks } : {}), ...(heard.length ? { heard } : {}), ...(wary.length ? { wary } : {}) } : null;
+    const stealth = field || (watch && watch.rings.length) || heard.length || wary.length ? { ...(field ? { field: { ...field.field, eyes: field.watchers } } : {}), rings: watch?.rings ?? [], ...(gm && watch ? { marks: watch.marks } : {}), ...(heard.length ? { heard } : {}), ...(wary.length ? { wary } : {}) } : null;
     const reachOrigin = interaction.reachFrom ?? point;
     const reachArea = reachOrigin && reachBudget !== null && reachBudget > 0 ? memoReach(map, reachOrigin, reachBudget, interaction.moveMode) : null;
     // Scene-local light: region night like the Arena; battle lighting dim/dark.
@@ -204,8 +221,19 @@ export function SceneSurface({ cutOpen, snapshot: real, tokenId, name = 'You', c
         {category === 'battle' && snapshot.clock?.world && <div className="scene-clock-badge" data-testid="scene-clock"><TimeDial world={snapshot.clock.world} weather={snapshot.clock.weather} weatherFx={snapshot.clock.weatherFx} size={96} /></div>}
         {category === 'battle' && stage.caption && !(!gm && stage.caption.who === name && /^Death save/.test(stage.caption.verb ?? '')) && <div key={stage.caption.id} className={`stage-caption is-${stage.caption.tone}${stage.caption.foe ? ' is-foe' : ''}`} role="status" aria-label={stage.caption.text} data-testid="stage-caption"><b>{stage.caption.who ?? ''}</b> <span>{stage.caption.verb}</span>{stage.caption.target && <> <b className="stage-target">{stage.caption.target}</b></>}{stage.caption.pending ? <i className="stage-dots" aria-hidden /> : stage.caption.result && <em className={stage.caption.good ? 'is-good' : ''}>{stage.caption.result}</em>}</div>}
         {!!heard.length && <div className="heard-legend" role="status" data-testid="heard-legend">👂 {heard.slice(0, 3).map((h, i) => <span key={i}><b>{h.sound}</b> <i>({NEAR_LABEL[h.near]})</i></span>)}</div>}
-        {!!stealth?.rings.length && <div className="stealth-legend" data-testid="stealth-legend">🥷 Sneaking – rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = it would notice your Stealth when it sees you · <b style={{ color: '#f3dc9a' }}>dashed</b> = you beat its passive Perception</div>}
+        {!!called && <div key={called} className="fight-call" role="status" data-testid="fight-call"><b>Initiative!</b></div>}
+        {field && (() => {
+          const at = hoverHex ? parseKey(hoverHex) : reachOrigin ? hexAt(map, reachOrigin) : null, sneak = interaction.stealth, spot = at && !gm ? hideSpot(map, field.watchers, at, sneak?.bonus ?? 0) : null, total = sneak?.total ?? null;
+          const caught = spot && total !== null ? spot.careBy.filter((w) => total <= w.passive) : [];
+          return <div className="stealth-legend" role="status" data-testid="stealth-legend">{!field.watchers.length ? <span>👁 No enemy in sight that could notice you.</span> : <>
+            {spot && <b className={`hide-verdict is-${total !== null ? (caught.length ? 'bad' : spot.careBy.length ? 'fair' : 'good') : !spot.seenBy.length ? 'good' : spot.careBy.length ? 'bad' : 'fair'}`} data-testid="hide-verdict">{hoverHex ? 'There' : 'Here'}: {total !== null
+              ? caught.length ? `${caught.map((w) => w.name).join(', ')} would notice you (your Stealth ${total}, passive ${Math.max(...caught.map((w) => w.passive))})` : spot.careBy.length ? `in view, but your Stealth ${total} beats them` : 'nobody is watching'
+              : !spot.seenBy.length ? 'out of sight – you can hide' : `in view of ${spot.seenBy.slice(0, 3).join(', ')}${spot.seenBy.length > 3 ? ' …' : ''} – ${fight ? 'no hiding here' : `sneaking works ${Math.round(spot.chance * 100)} % of the time`}`}</b>}
+            <span><i style={{ background: '#ff241499' }} /> notices a Stealth up to its passive Perception</span><span><i style={{ background: '#ff3a2240' }} /> in plain view</span></>}
+          </div>; })()}
+        {!field && !!stealth?.rings.length && <div className="stealth-legend" data-testid="stealth-legend">🥷 Rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = notices the sneaking one in sight</div>}
         {category === 'battle' && (aimAlt > 0 || snapshot.movement?.fly) && <div className="aim-level" data-testid="aim-level" title="Shift + mouse wheel: aim height for flying and spell centres">⇕ Aim {aimAlt} ft{aimAlt ? '' : ' (ground)'} <small>Shift+wheel</small>{aimAlt > 0 && <button type="button" onClick={() => setAimAlt(0)} aria-label="Back to the ground">×</button>}</div>}
+        {category === 'battle' && <button type="button" className="map-eye-toggle" aria-pressed={eyes || altDown} onClick={() => setEyes(!eyes)} data-testid="toggle-eyes" title="Where the enemies look, in red. Hold Alt for a glance, click to keep it on.">👁</button>}
         {category === 'battle' && <button type="button" className="map-view-toggle" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="toggle-3d" title={view3d ? 'Back to the 2D map' : '3D view: hold the middle mouse button to orbit and tilt'}>{view3d ? '⬢ 2D' : '⛰ 3D'}</button>}
         {view3d && category === 'battle' ? (
           <Suspense fallback={<p className="p-4 text-marble-300">Loading 3D view…</p>}>

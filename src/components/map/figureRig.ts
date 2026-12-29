@@ -48,17 +48,27 @@ export class Mover {
   constructor(private rig: RigData, private bones: THREE.Bone[], private rest: THREE.Vector3, private hip0: number, idle: string, private lean: Map<number, THREE.Quaternion> = new Map(), phase = 0) {
     this.loopName = rig.clips[idle] ? idle : 'Idle_Loop'; this.loop = rig.clips[this.loopName]; this.t = (phase % 1) * this.loop.duration; this.apply();
   }
-  get playing() { return !!this.once; }
+  get playing() { return !!this.once || (!!this.after && this.blow < 1); }
+  /** APEX 3.9 – leads the arms after the recorded movement (long weapons in both hands, polePose.ts). */
+  after: ((strike: number | null, n: number, weight: number) => void) | null = null;
+  private blows = 0; private grip = 1; private blow = 1;
   /** The movement that repeats (standing, walking, sneaking …). */
   setLoop(name: string, speed = 1, fade = 0.22) { this.speed = speed; if (name === this.loopName || !this.rig.clips[name]) return; this.freeze(fade); this.loopName = name; this.loop = this.rig.clips[name]; this.t = 0; }
   /** A movement that plays once; `hold` stays in its last pose (falling). */
-  play(name: string, o: { speed?: number; hold?: boolean; from?: number } = {}) { const c = this.rig.clips[name]; if (!c) return; this.freeze(0.1); this.once = { clip: c, t: (o.from ?? 0) * c.duration, speed: o.speed ?? 1, hold: !!o.hold, out: 0.22 }; }
+  play(name: string, o: { speed?: number; hold?: boolean; from?: number } = {}) { const c = this.rig.clips[name]; if (!c) return; this.freeze(0.1); this.once = { clip: c, t: (o.from ?? 0) * c.duration, speed: o.speed ?? 1, hold: !!o.hold, out: 0.22 }; this.onceName = name; if (/^(Sword|Punch)/.test(name) && name !== 'Sword_Block') { this.blows++; this.blow = 0; } }
+  private onceName = '';
   private freeze(dur: number) { this.fade = { q: this.bones.map((b) => b.quaternion.clone()), hip: this.bones[0].position.clone(), t: 0, dur }; }
   update(dt: number) {
     this.t = (this.t + dt * this.speed) % this.loop.duration;
     if (this.once) { this.once.t += dt * this.once.speed; if (this.once.t >= this.once.clip.duration - (this.once.hold ? 0 : this.once.out)) { if (this.once.hold) this.once.t = this.once.clip.duration; else { this.freeze(this.once.out); this.once = null; } } }
     if (this.fade) { this.fade.t += dt; if (this.fade.t >= this.fade.dur) this.fade = null; }
-    this.apply();
+    this.apply(); this.lead(dt);
+  }
+  /** Both hands on the pole – not while falling, casting, throwing or drinking. */
+  lead(dt = 1) {
+    if (!this.after) return; const free = !!this.once && !/^(Sword|Punch|Hit)/.test(this.onceName); if (free) this.blow = 1;
+    // a blow with a long pole takes its time, longer than the recorded cut
+    this.blow = Math.min(1, this.blow + dt / 0.72); this.grip += Math.max(-dt * 7, Math.min(dt * 5, (free ? 0 : 1) - this.grip)); this.after(this.blow < 1 ? this.blow : null, this.blows, this.grip * this.grip * (3 - 2 * this.grip));
   }
   private apply() {
     const c = this.once?.clip ?? this.loop, t = this.once ? this.once.t : this.t, f = Math.min(c.frames - 1.0001, (t / c.duration) * (c.frames - 1)), i = Math.max(0, Math.floor(f)), k = f - i, n = this.bones.length, a = i * n * 4, b = (i + 1) * n * 4;

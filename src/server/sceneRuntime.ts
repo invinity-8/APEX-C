@@ -15,7 +15,7 @@ import { targetAc } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneCategory, SceneResult } from './scenes.js';
-import { carriedLights, clockFor, figuresFor, fogMap, motionShape, movementFor, parseStoredSheet, sheetOf, gearOf, visionFor, withArrivalSlots, type SceneFigure, type SceneViewContext, type ViewerMovement } from './sceneLocal.js';
+import { carriedLights, clockFor, figuresFor, fogMap, motionShape, partyEyes, movementFor, parseStoredSheet, sheetOf, gearOf, visionFor, withArrivalSlots, type SceneFigure, type SceneViewContext, type ViewerMovement } from './sceneLocal.js';
 import { ENEMY_TEMPLATES, enemiesOf, torchesOf, type CombatLogEntry } from '../game/sceneCombat.js';
 import { fxFor, recentFx, type SceneFx } from '../game/sceneFx.js';
 import { hiddenOf } from '../game/combatEffects.js';
@@ -124,7 +124,8 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     let visible: Set<string> | null = null, floorNow = 0;
     if (full.hex) {
       // Server-side fog: unknown hexes are removed from the map before it leaves the server.
-      visible = await visionFor(ctx, full, clock, positions, carriedLights(ctx.state, s.id, pcs), s.id);
+      // APEX 3.9 – the party shares what it sees: everybody on the scene who is awake looks for everybody (the own ones always)
+      visible = await visionFor(ctx, full, clock, partyEyes(ctx.state, s.id, pcs, positions), carriedLights(ctx.state, s.id, pcs), s.id);
       const lead = positions[0], view = lead ? storeyAt(full, hexKeyAt(full, lead), altitudeOf(ctx.state, s.id, `pc-${lead.tokenId}`)) : 0; floorNow = view;
       if (storeysOf(full)) { extra.floor = { now: view, of: storeysOf(full), ...(lead ? { up: stairsBetween(full, hexKeyAt(full, lead), view, view + 1), down: stairsBetween(full, hexKeyAt(full, lead), view, view - 1) } : {}) }; }
       const fogged = fogMap(full, visible, [...local.seen, ...(ctx.state.sceneUpper?.[s.id] ?? [])], view);
@@ -138,7 +139,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     // Allies and enemies only where the player can see them.
     // hidden enemies are only seen when one of the viewer's characters notices them (passive Perception)
     let passive = 0;
-    for (const id of user.tokenIds) passive = Math.max(passive, pcPassivePerception(await gearOf(ctx, id)));
+    for (const id of new Set([...user.tokenIds, ...pcs.map((p) => p.tokenId)])) passive = Math.max(passive, pcPassivePerception(await gearOf(ctx, id)));
     extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive }, floorNow);
     extra.reactions = reactionsOf(ctx.state, s.id).filter((r) => r.reactor.kind === 'pc' && user.tokenIds.includes(r.reactor.id));
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
@@ -150,7 +151,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     // APEX 3.0: thrown weapons on hexes in sight (own ones always), and the viewer's newest action that can be taken back
     const items = groundItems(ctx.state, s.id).filter((g) => !visible || (g.owner && user.tokenIds.includes(g.owner)) || visible.has(hexKeyAt(full, g))).map((g) => groundView(g, user.tokenIds));
     if (items.length) extra.items = items;
-    const heard = heardView(ctx.state, s.id, full, positions, visible, new Set(extra.figures.map((f) => f.id)));
+    const heard = heardView(ctx.state, s.id, full, positions, visible, new Set(extra.figures.map((f) => f.id)), passive);
     if (heard.length) extra.heard = heard;
     const mine = undoRecords(ctx.state, s.id).filter((r) => r.by === user.id).at(-1);
     if (mine) extra.undo = [undoView(mine)];

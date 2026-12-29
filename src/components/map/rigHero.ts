@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import type { BeastHead, FigureLook } from '../../game/figure';
+import { polePose, poleOf } from './polePose';
 import type { OutfitPart } from '../../game/outfit';
 import { beastsReady, borrow, type BaseId } from './beastRig';
 import { BONES, Mover, boneIndex, rigData, type BoneName, type RigBody } from './figureRig';
@@ -41,7 +42,7 @@ export const canRig = (look: FigureLook) => !!rigData() && look.body !== 'skelet
 export interface RigFigure extends LowPolyFigure { mover: Mover; /** movements for this figure's weapon */ moves: { idle: string; guard: string; walk: string; strike: string[]; shoot: string; cast: string } }
 
 /** What is the same for everybody with this look (kept, so a wound does not mean sewing all clothes again). */
-interface Pattern { meshes: Array<[THREE.BufferGeometry, THREE.Material]>; bind: THREE.Matrix4[]; inverse: THREE.Matrix4[]; scale: number; height: number; headUp: number; pelvis0: number }
+interface Pattern { meshes: Array<[THREE.BufferGeometry, THREE.Material]>; bind: THREE.Matrix4[]; inverse: THREE.Matrix4[]; scale: number; height: number; headUp: number; pelvis0: number; hold: Record<'l' | 'r', THREE.Matrix4> }
 const patterns = new Map<string, Pattern>(); const KEEP = 48;
 
 export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
@@ -56,6 +57,7 @@ export function buildRigHero(look: FigureLook, seed = 0): RigFigure {
   const group = new THREE.Group(); group.add(body);
   const moves = movesFor(look, seed), mover = new Mover(rig, bones, new THREE.Vector3().setFromMatrixPosition(p.bind[0]), p.pelvis0, moves.idle, new Map(), (Math.abs(seed) % 97) / 97);
   group.updateMatrixWorld(true);
+  const pole = look.body === 'zombie' ? null : poleOf(look.main, look.off); if (pole) { mover.after = polePose(pole, bones, body, p.hold); mover.lead(); }
   const head = new THREE.Object3D(); head.position.set(0, p.headUp, 0); bones[boneIndex('Head')].add(head);
   return { group, height: p.height, head, mover, moves };
 }
@@ -297,6 +299,6 @@ function sew(look: FigureLook): Pattern {
     meshes.push([g, m]);
   }
   const scale = anc.s * (1 + (shp.height ?? 0) * 0.07) * UNIT, headUp = H.hr * hs * 0.78;
-  return { meshes, bind, inverse: bind.map((m) => m.clone().invert()), scale, headUp, pelvis0: pelvis.y, height: (headBone.y + headUp + H.hatH) * scale };
+  return { meshes, bind, inverse: bind.map((m) => m.clone().invert()), scale, headUp, pelvis0: pelvis.y, hold: src.hold, height: (headBone.y + headUp + H.hatH) * scale };
 }
 export type { HeroParts };

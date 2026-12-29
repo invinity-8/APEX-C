@@ -11,7 +11,7 @@
  */
 import type { SceneMap } from '../campaign/maps.js';
 import { decodeTiles, hexAt, hexCentre } from '../campaign/hexScene.js';
-import { ORIGIN, distance, hexKey, hexesInRange, type Axial, type HexKey } from './hex.js';
+import { ORIGIN, distance, hexKey, hexesInRange, neighbors, parseKey, type Axial, type HexKey } from './hex.js';
 import { crXp } from './encounters.js';
 import { findBlock, type StatBlock } from './bestiary.js';
 
@@ -128,16 +128,26 @@ export function parseGroup(v: unknown, blocks: StatBlock[]): EnemyGroup | null {
  * Free passable hexes nearest to a spawn marker for `count` creatures (ring by ring, the marker's hex first).
  * Returns hex centres in scene pixels.
  */
+/**
+ * APEX 3.9 – where a creature is put: open ground that belongs to the walkable map. Not in a doorway, not in a niche with
+ * walls on five sides, not in a hollow inside the rock that nobody can reach. `strict` false: anything passable (when the
+ * map has nothing better).
+ */
+export function roomy(map: SceneMap): (k: HexKey) => boolean {
+  if (!map.hex) return () => false; const tiles = decodeTiles(map.hex), open = (k: HexKey) => { const t = tiles.get(k); return !!t && (t.cost !== null || /door|gate/.test(t.id)); }, size = new Map<HexKey, number>();
+  for (const k of tiles.keys()) { if (size.has(k) || !open(k)) continue; const part: HexKey[] = [k], seen = new Set([k]); for (let i = 0; i < part.length; i++) for (const n of neighbors(parseKey(part[i]))) { const x = hexKey(n); if (!seen.has(x) && open(x)) { seen.add(x); part.push(x); } } for (const x of part) size.set(x, part.length); }
+  return (k) => { const t = tiles.get(k); return !!t && t.cost !== null && !/door|gate|archway|curtainway|window|stairs|ladder/.test(t.id) && (size.get(k) ?? 0) >= 10 && neighbors(parseKey(k)).filter((n) => { const x = tiles.get(hexKey(n)); return !x || x.cost === null; }).length <= 4; };
+}
 export function spotsAround(map: SceneMap, at: { x: number; y: number }, count: number, occupied: Set<HexKey>): Array<{ x: number; y: number }> {
   if (!map.hex) return [];
   const tiles = decodeTiles(map.hex);
   const c = hexAt(map, at);
-  const out: Axial[] = [];
-  for (let ring = 0; ring <= map.hex.radius * 2 && out.length < count; ring++) {
+  const out: Axial[] = [], good = roomy(map);
+  for (const strict of [true, false]) for (let ring = 0; ring <= map.hex.radius * 2 && out.length < count; ring++) {
     for (const h of hexesInRange(c, ring)) {
       if (distance(h, c) !== ring || out.length >= count) continue;
       const k = hexKey(h), t = tiles.get(k);
-      if (!t || t.cost === null || occupied.has(k)) continue;
+      if (!t || t.cost === null || occupied.has(k) || (strict ? !good(k) : out.some((x) => hexKey(x) === k))) continue;
       out.push(h);
     }
   }

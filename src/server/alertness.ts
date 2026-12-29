@@ -18,7 +18,7 @@ import { sightRules } from '../campaign/hexVision.js';
 import { distance, hexKey, parseKey, type Axial, type HexKey } from '../game/hex.js';
 import { pushFx } from '../game/sceneFx.js';
 import { npcPassivePerception, npcStealth, pcPassivePerception, pcStealth } from '../game/perception.js';
-import { LIMIT, WARY, attention, hears, nearness, nextLevel, rimOf, soundOf, temperOf, type Heard, type HeardView, type SceneAlert, type Temper } from '../game/alertness.js';
+import { LIMIT, WARY, attention, hears, nearness, nextLevel, rimOf, sensed, soundOf, temperOf, type Heard, type HeardView, type SceneAlert, type Temper } from '../game/alertness.js';
 import { clockFor, gearOf } from './sceneLocal.js';
 import { sceneContext } from './sceneRuntime.js';
 import { aiProfileOf, battleFigures, mutate, personalityFor, startFight, type Scene } from './sceneTurns.js';
@@ -132,21 +132,27 @@ export async function afterStrike(user: AuthUser, repo: Repo, scene: Scene, map:
     const knows = (level[n.id] ?? 0) >= WARY || pcs.some((f) => (f.id === attacker.id ? !wasHidden : !hiddenOf(state, scene.id, `pc-${f.id}`)) && sees(hexAt(map, n), hexAt(map, f)));
     if (!knows) surprised.push(`npc-${n.id}`);
   } else for (const f of pcs) {
-    const knows = heard.some((h) => h.by === f.id) || npcs.some((n) => (n.id === attacker.id ? !wasHidden : !hiddenOf(state, scene.id, `npc-${n.id}`)) && sees(hexAt(map, f), hexAt(map, n)));
+    // APEX 3.9 – whoever felt the danger (within 60 ft, not perfectly hidden) is ready for it: no lost turn
+    const own = hexAt(map, f), passive = pcPassivePerception(await gearOf(ctx, f.id));
+    const knows = npcs.some((n) => { const h = hiddenOf(state, scene.id, `npc-${n.id}`); return sensed(passive, h ? h.value ?? 0 : null, distance(own, hexAt(map, n)) * (map.unitsPerCell || 5)); }) || heard.some((h) => h.by === f.id) || npcs.some((n) => (n.id === attacker.id ? !wasHidden : !hiddenOf(state, scene.id, `npc-${n.id}`)) && sees(hexAt(map, f), hexAt(map, n)));
     if (!knows) surprised.push(`pc-${f.id}`);
   }
   return startFight(user, repo, scene, { text: 'The first blow has fallen – initiative!', surprised, opened: `${attacker.kind}-${attacker.id}` });
 }
 
-/** The noises of the player's own characters as their map shows them (sources they see by now are left out). */
-export function heardView(state: GameState, sceneId: string, map: SceneMap, own: Array<{ tokenId: string; x: number; y: number }>, visible: Set<HexKey> | null, seenIds: Set<string>): HeardView[] {
-  if (!visible || activeEncounter(state, sceneId)) return [];
-  const out = new Map<string, HeardView>();
-  for (const h of alertOf(state, sceneId).heard ?? []) {
+/**
+ * The noises of the player's own characters as their map shows them (sources they see by now are left out). APEX 3.9: what is
+ * within 60 ft shows without any roll, before and in a fight – a red mist where the sight ends, never the hex itself.
+ */
+export function heardView(state: GameState, sceneId: string, map: SceneMap, own: Array<{ tokenId: string; x: number; y: number }>, visible: Set<HexKey> | null, seenIds: Set<string>, passive = 10): HeardView[] {
+  if (!visible || alertOf(state, sceneId).off) return [];
+  const out = new Map<string, HeardView>(), fight = !!activeEncounter(state, sceneId), unit = map.unitsPerCell || 5;
+  const near: Heard[] = own.flatMap((me) => foes(state, sceneId).filter((e) => !seenIds.has(e.id)).flatMap((e): Heard[] => { const at = hexAt(map, e), ft = distance(hexAt(map, me), at) * unit, h = hiddenOf(state, sceneId, `npc-${e.id}`); return sensed(passive, h ? h.value ?? 0 : null, ft) ? [{ by: me.tokenId, from: e.id, at: hexKey(at), ft, sound: soundOf(e.name, statBlock(state, e.templateId)?.type ?? ''), t: 0 }] : []; }));
+  for (const h of [...(fight ? [] : alertOf(state, sceneId).heard ?? []), ...near]) {
     const me = own.find((p) => p.tokenId === h.by); if (!me || seenIds.has(h.from)) continue;
     const rim = rimOf(hexAt(map, me), parseKey(h.at), (k) => visible.has(k), seedOf(h.from + h.at)); if (!rim.length) continue;
-    const id = `${rim[0]}|${h.sound}`, was = out.get(id), near = nearness(h.ft);
-    if (!was || was.near < near) out.set(id, { rim, near, sound: h.sound, ...(h.search ? { search: true } : {}) });
+    const id = `${rim[0]}|${h.sound}`, was = out.get(id), close = nearness(h.ft);
+    if (!was || was.near < close) out.set(id, { rim, near: close, sound: h.sound, ...(h.search ? { search: true } : {}) });
   }
   return [...out.values()].slice(0, 8);
 }

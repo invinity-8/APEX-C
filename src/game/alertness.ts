@@ -90,6 +90,10 @@ export const nextLevel = (level: number, gain: number) => (gain ? Math.min(100, 
 export function hears(total: number, quiet: number, ft: number, open: boolean): boolean {
   return ft <= 150 && total - Math.max(0, Math.floor((ft - 20) / 10)) - (open ? 0 : 2) >= quiet;
 }
+/** APEX 3.9 – whoever goes about armed on a battle map is on guard: what is this near is felt, even without a good ear. */
+export const SENSE_FT = 60;
+/** Whether a creature nobody sees gives itself away by being near: always, unless it hides well (5 better than the passive Perception). */
+export const sensed = (passive: number, hidden: number | null, ft: number): boolean => ft <= SENSE_FT && (hidden === null || passive + 5 >= hidden);
 export const soundOf = (name: string, type: string): string => {
   const t = `${name} ${type}`.toLowerCase(), has = (re: RegExp) => re.test(t);
   if (has(/zombie|ghoul|ghast|mummy/)) return 'shuffling and a low moan';

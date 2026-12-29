@@ -1050,7 +1050,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               interaction={{ ...withThings(battle.interaction), ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
             />
               {!/^Obelisk · /.test(shownScene.name) && <GmMercy danger={danger} dying={snapshot.dying ?? {}} spared={snapshot.mercy ?? []} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} busy={busy} act={(input) => { setDanger(null); sceneTurn(input); }} />}
-              {snapshot.dying && <div className="fallen-corner"><FallenFriends gm dying={snapshot.dying} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} near={() => false} canAct={!busy} act={sceneTurn} /></div>}</>}
+              {snapshot.dying && <div className="fallen-corner"><FallenFriends gm dying={snapshot.dying} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} canAct={!busy} act={sceneTurn} /></div>}</>}
               dock={(bar) => <>
                 {snapshot.extend && <div role="alertdialog" aria-label="Extend the map" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-xs text-gold-100" data-testid="extend-ask">
                   <span className="flex-1">🗺 <b>{snapshot.extend.name}</b> wants to walk off the map. Let the land go on?</span>

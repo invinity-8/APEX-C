@@ -14,16 +14,18 @@ import type { ReadyAction } from './PlayerCombat';
 import { areaHexes, parseArea } from '../campaign/hexArea';
 import { hexAt, hexCentre, hexMovementCost, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
 import { CHECK_ICON, climbFt, modeFor, wayText } from '../campaign/climbing';
-import { pcAthletics } from '../game/perception';
+import { pcAthletics, pcStealth } from '../game/perception';
+import { stealthOf } from '../game/stealth';
+import { hideSpot, watchersOf } from '../game/watchField';
 import { jumpPlan } from '../campaign/jumping';
 import { damageRange } from '../game/potions';
-import { attackChoices, edgeText, previewEdge, sameStandard, type AttackChoice, type Standard } from './attackChoice';
+import { attackChoices, edgeText, previewEdge, sameStandard, sneakView, type AttackChoice, type Standard } from './attackChoice';
 import type { Item } from '../game/types';
-import { sightRules } from '../campaign/hexVision';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
 import { budgetOf, characterLevel, planSpell, spellRangeFt } from '../game/sceneActions';
+import { helpOptions } from './helpFallen';
 import { spellCount, spellEffectOf, spellHealing, supportive } from '../game/spellEffects';
 
 /** Attack roll, saving throw or damage: a spell for enemies, not friends (unless the table says otherwise). */
@@ -38,8 +40,7 @@ export const offHandNow = (attack: { id: string } | undefined, b: { attackAction
 export function canHideFrom(snap: SceneSnapshot, me: { x: number; y: number } | null, figures: NonNullable<SceneSnapshot['figures']>): string[] {
   const map = snap.scene?.map;
   if (!map?.hex || !me) return [];
-  const sight = sightRules(map), at = hexAt(map, me);
-  return figures.filter((f) => f.kind !== 'pc' && f.side !== 'ally' && f.condition !== 'down' && sight.line(hexAt(map, f), at)).map((f) => f.name);
+  return hideSpot(map, watchersOf(map, figures, snap.clock?.lighting ?? 'bright', !!snap.torch), hexAt(map, me), 0).seenBy;
 }
 
 /** Free hex in reach of `target` with the cheapest path from `from` within `budget` feet (null: none). */
@@ -68,6 +69,8 @@ export interface PcInteractionInput {
   acting: boolean;
   /** APEX 3.2 – the attack a right-click uses when nothing is in hand, and how to choose it. */
   standard?: Standard | null;
+  /** APEX 3.9 – the player keeps the Sneak Attack for a later attack. */
+  sneakHeld?: boolean;
   setStandard?: (s: Standard | null) => void;
   token?: { inventory: Item[] } | null;
   /** The running initiative (APEX 3.1: the off-hand weapon strikes as the bonus action). */
@@ -169,7 +172,19 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return !!b.action && !b.attackAction && !b.hasted; };
   /** The attack a right-click makes at once: the standard one while it reaches, or the only one there is. */
   const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 ? ok[0] : null); };
-  const note = (c: AttackChoice) => [c.hurt, c.walk ? `walk ${c.walk.cost} ft` : '', ...edgeText(c)].filter(Boolean).join(' · ');
+  // APEX 3.9 – what a Sneak Attack would do here, and whether the player lets it happen
+  const sneakOf = (f: (typeof figures)[number], c: AttackChoice) => sneakView({ snapshot: i.snapshot, tokenId: i.tokenId, attacks: i.attacks, sheet: i.sheet, token: (i.token ?? null) as never, used: !!budgetOf(i.encounter ?? null, `pc-${i.tokenId}`).sneak }, f, c);
+  const sneakText = (f: (typeof figures)[number], c: AttackChoice) => { const x = sneakOf(f, c); return !x ? '' : x.ok ? (i.sneakHeld ? `🗡 Sneak Attack held back (${x.dice})` : `🗡 +${x.dice} Sneak Attack (${x.why})`) : `no Sneak Attack: ${x.why}`; };
+  const note = (c: AttackChoice, f?: (typeof figures)[number]) => [f ? sneakText(f, c) : '', c.hurt, c.walk ? `walk ${c.walk.cost} ft` : '', ...edgeText(c)].filter(Boolean).join(' · ');
+  // APEX 3.9 – a friend on the ground: every way to help, walking up first where that is needed
+  const fallen = (tokenId: string) => { const x = i.snapshot.dying?.[tokenId]; return x && !x.dead ? x : null; };
+  const helpMenu = (f: (typeof figures)[number]) => {
+    const ft = distance(hexAt(map, pos), hexAt(map, f)) * 5, list = helpOptions({ me: i.tokenId, target: f.tokenId!, name: f.name, feet: ft, items: i.token?.inventory ?? [], sheet: i.sheet, stable: fallen(f.tokenId!)?.stable });
+    return list.flatMap((x) => {
+      const spot = x.ok && ft > x.reachFt && i.canMove ? approachHex(map, pos, f, x.reachFt, occupied(), i.remaining) : null; if (!x.ok || (ft > x.reachFt && !spot)) return [];
+      return [{ icon: `${spot ? '👣' : ''}${x.icon}`, label: x.label, note: `${spot ? `walk ${spot.cost} ft · ` : ''}${x.note}`, run: () => { if (spot) void i.move(spot.x, spot.y).then((ok) => { if (ok) void i.act(x.input); }); else void i.act(x.input); } }];
+    });
+  };
   const jumping = i.ready?.kind === 'jump', shoving = i.ready?.kind === 'shove' ? i.ready.mode : null, flask = i.ready?.kind === 'item' ? i.ready : null;
   const leaping = readySpell ? spellEffectOf(readySpell)?.teleport : undefined;
   const leapTo = (k: string) => {
@@ -206,6 +221,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) };
       const friendly = f.kind === 'pc' || f.side === 'ally';
       if (readySpell) return friendly && harmful(readySpell) ? { icon: '⛔', label: `${readySpell.name} would harm ${f.name}`, tone: 'bad' } : !friendly || !harmful(readySpell) ? { icon: '✨', label: `${readySpell.name} → ${f.name}`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) } : null;
+      if (friendly && f.tokenId && fallen(f.tokenId)) return { icon: '✚', label: `Help ${f.name} …`, tone: 'menu' };
       if (friendly) return null;
       if (readyAttack && atkRange) {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
@@ -217,7 +233,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
       if (spent(f)) return { icon: '☰', label: `Action used – options against ${f.name}`, tone: 'menu' };
       const one = direct(f), list = choicesFor(f), c = one ?? list.find((x) => x.ok);
       if (!c) return { icon: '⛔', label: `${f.name}: ${list[0]?.why ?? 'nothing to attack with'}`, tone: 'bad' };
-      return { icon: `${c.walk ? '👣' : ''}${c.icon}`, label: one ? `${c.name} → ${f.name}` : `Attack ${f.name} … (${c.name}?)`, tone: c.what.k === 'spell' ? 'spell' : 'attack', edge: c.edge, note: note(c) };
+      return { icon: `${c.walk ? '👣' : ''}${c.icon}`, label: one ? `${c.name} → ${f.name}` : `Attack ${f.name} … (${c.name}?)`, tone: c.what.k === 'spell' ? 'spell' : 'attack', edge: c.edge, note: note(c, f) };
     }
     if (readyArea && readySpell) return { icon: '✨', label: `${readySpell.name} here`, tone: 'spell', ...(spellHurt() ? { note: spellHurt() } : {}) };
     if (!i.canMove) return null;
@@ -248,12 +264,14 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
   };
   return {
     moveMode,
+    ...(i.sheet?.skills ? { stealth: { bonus: pcStealth(i.sheet), total: stealthOf({ effects: i.snapshot.self?.[i.tokenId]?.effects as never }) } } : {}),
     tokenMenu: (id) => {
       const f = figOf(id);
+      if (i.acting && !i.ready && f?.kind === 'pc' && f.tokenId && f.tokenId !== i.tokenId && fallen(f.tokenId)) return helpMenu(f);
       if (!i.acting || i.ready || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f)) return null;
       const ok = choicesFor(f).filter((c) => c.ok);
       if (!ok.length) return null;
-      return [...ok.slice(0, 6).map((c) => ({ icon: c.icon, label: c.name, edge: c.edge, note: note(c), run: () => doChoice(c, f), ...(i.setStandard ? { star: { on: sameStandard(c.what, i.standard), toggle: () => i.setStandard!(sameStandard(c.what, i.standard) ? null : c.what) } } : {}) })),
+      return [...ok.slice(0, 6).map((c) => ({ icon: c.icon, label: c.name, edge: c.edge, note: note(c, f), run: () => doChoice(c, f), ...(i.setStandard ? { star: { on: sameStandard(c.what, i.standard), toggle: () => i.setStandard!(sameStandard(c.what, i.standard) ? null : c.what) } } : {}) })),
         { icon: '☰', label: 'All options …', run: () => i.openTargetMenu(f.id) }];
     },
     intentAt,

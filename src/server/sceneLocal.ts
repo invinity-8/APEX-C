@@ -186,6 +186,13 @@ export async function visionFor(ctx: SceneViewContext, map: SceneMap, clock: Sce
   return sceneVision(map, clock, viewers, carried);
 }
 
+/** APEX 3.9 – whose eyes the party has: every character on the scene that is awake, plus the viewer's own. */
+export function partyEyes<T extends { tokenId: string; x: number; y: number }>(state: GameState, sceneId: string, pcs: PcPosition[], own: T[]): Array<{ tokenId: string; x: number; y: number }> {
+  const out = (id: string) => !!state.sceneDying?.[sceneId]?.[id] || (state.sceneEffects?.[sceneId]?.[`pc-${id}`] ?? []).some((e) => e.key === 'unconscious' || e.key === 'blinded');
+  const awake = pcs.filter((p) => !out(p.tokenId)), all = [...own.filter((p) => !out(p.tokenId)), ...awake.filter((p) => !own.some((o) => o.tokenId === p.tokenId))];
+  return all.length ? all : own;
+}
+
 /** Player map: terrain masked to visible + remembered hexes, and the fog string for the renderer. */
 export function fogMap(source: SceneMap, visible: Set<HexKey>, seen: string[], view = 0): { hex: NonNullable<SceneMap['hex']>; fog: string } | null {
   const full = source, tall = storeysOf(full) ? heightsOfHouses(full.hex!) : undefined, floors = !!tall, map = floors ? cutAt(full, view) : full;

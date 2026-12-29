@@ -37,7 +37,8 @@ import {
   type ReliefStyle,
 } from '../campaign/hexScene';
 import { HistoryButtons, type EditHistory } from '../state/editHistory';
-import { smartPaint } from '../campaign/smartTiles';
+import { linksOf, smartPaint } from '../campaign/smartTiles';
+import { GATES } from '../campaign/ways';
 import { loadPictureForSampling } from '../campaign/pictureSampling';
 import { ORIGIN, hexKey, hexesInRange, parseKey, type HexKey } from '../game/hex';
 import type { SceneDefinition } from '../server/scenes';
@@ -213,8 +214,8 @@ export function HexSceneEditor({
   }
   /** APEX 3.7 – turns what stands on a hex by thirty degrees; from where it looks now. */
   function turnBy(key: HexKey, by: number | null) {
-    if (!map.hex) return; const t = tilesNow.get(key); if (!t || isWallish(t.id) || tileDef(set, t.id as TileId)?.cost === 1 && !/chair|bench|bed|rug/.test(t.id)) return setMessage('Nothing to turn stands on this hex.');
-    const h = parseKey(key), v = Math.sin(h.q * 73.1 + h.r * 19.7 + 77 * 12.9898) * 43758.5453, roll = v - Math.floor(v), now = facing(t.id, (k) => tilesNow.get(k) as never, key, roll) ?? roll * Math.PI * 2;
+    if (!map.hex) return; const t = tilesNow.get(key); if (!t || !GATES.has(t.id) && (isWallish(t.id) || tileDef(set, t.id as TileId)?.cost === 1 && !/chair|bench|bed|rug/.test(t.id))) return setMessage('Nothing to turn stands on this hex.');
+    const h = parseKey(key), v = Math.sin(h.q * 73.1 + h.r * 19.7 + 77 * 12.9898) * 43758.5453, roll = v - Math.floor(v), now = GATES.has(t.id) ? -(linksOf((k) => tilesNow.get(k) as never, key).angle ?? 0) : facing(t.id, (k) => tilesNow.get(k) as never, key, roll) ?? roll * Math.PI * 2;
     change({ hex: turnThing(map.hex, key, by, now / (Math.PI / 6)) }); setMessage(by === null ? 'It looks where it wants again.' : `${tileDef(set, t.id as TileId)?.label ?? 'It'} turned. Click again to turn it further.`);
   }
   function nodeChange(patch: Partial<MapNode>) {

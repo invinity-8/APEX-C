@@ -7,6 +7,7 @@
 import type { SceneMap } from '../campaign/maps.js';
 import { decodeTiles, heightLookup, hexAt, hexCentre } from '../campaign/hexScene.js';
 import { ORIGIN, distance, hexKey, hexesInRange, neighbors, parseKey, type Axial, type HexKey } from './hex.js';
+import { roomy } from './groups.js';
 import type { StatBlock } from './bestiary.js';
 
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'deadly';
@@ -113,7 +114,7 @@ export function placeEncounter(map: SceneMap, situation: Situation, count: numbe
   const r = rng(seed * 104729 + count);
   const p = hexAt(map, party);
   const free = (h: Axial) => { const t = tiles.get(hexKey(h)); return !!t && t.cost !== null && !occupied.has(hexKey(h)); };
-  const all = hexesInRange(ORIGIN, map.hex.radius).filter(free);
+  const good = roomy(map), wide = hexesInRange(ORIGIN, map.hex.radius).filter(free), roomyOnes = wide.filter((h) => good(hexKey(h))), all = roomyOnes.length >= count ? roomyOnes : wide;
   const cover = (h: Axial) => neighbors(h).filter((n) => { const t = tiles.get(hexKey(n)); return !!t && (t.blocksSight || t.cost === null); }).length;
   const take: Axial[] = [];
   const pick = (score: (h: Axial) => number, n: number) => {

@@ -23,8 +23,13 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
   } else if (what === 'outfits') {
     // the same person in other gear: “outfits <out> name+name,name …” (bases by name, * = splendid)
     const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'), G = await import('../src/game/gearLook'), E = await import('../src/game/equipment'), I = await import('../src/game/items/bases'); await new Promise<void>((ok) => { R.loadRig(ok); });
+    const act = ids.find((x) => x.startsWith('@'))?.slice(1); ids = ids.filter((x) => !x.startsWith('@'));
     for (const id of ids) { const worn = id.split('+').map((n) => { const fine = n.startsWith('*'), b = I.BASE_ITEMS.find((x) => x.name.toLowerCase() === n.replace('*', '').toLowerCase()); if (!b?.equip) { console.log('no', n); return null as never; } const slot = E.EQUIP_SLOTS.find((q) => E.slotAccepts(q, b.equip))!; return { slot, active: true, item: { name: b.name, baseId: b.id, equip: b.equip, rarity: fine ? 'rare' : 'normal' } }; }).filter(Boolean);
-      const f = buildLowPoly(G.gearLook({ ...F.DEFAULT_LOOK }, worn as never)); items.push({ name: id.slice(0, 40), obj: f.group }); }
+      const f = buildLowPoly(G.gearLook({ ...F.DEFAULT_LOOK }, worn as never)); if (act && f.mover) { const [mv, sec] = act.split(':'); f.mover.play(mv, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(sec) / 20); } items.push({ name: id.slice(0, 40), obj: f.group }); }
+  } else if (what === 'shields') {
+    const G = await import('../src/components/map/gear3d'), K = await import('../src/components/map/kit3d'), c = ['#7a2a26', '#2d4f8f', '#2f6b3a', '#5a2a6e', '#8a6a2a', '#e6dcc4'], t = ['#d8b25a', '#e6dcc4', '#b87333', '#c9a24a', '#8e2f2f', '#2d4f8f'];
+    const M = (x: string, surface: 'metal' | 'leather' | 'cloth' | 'wood', glow = 0) => K.skin(x, { surface, ...(surface === 'metal' ? { metal: 0.75, rough: 0.4 } : {}), ...(glow ? { glow } : {}) });
+    for (const id of ids) for (let i = 0; i < 6; i++) { const o = G.offModel(id as never, { cut: i, fine: i % 3, metal: M('#aab0b8', 'metal'), metalD: M('#6c7078', 'metal'), leather: M('#6b4a2b', 'leather'), leatherD: M('#4a3220', 'leather'), prim: M(c[i], 'leather'), sec: M(t[i], 'cloth'), gold: M('#c9a24a', 'metal'), wood: M('#7a5636', 'wood'), glow: M('#ffb347', 'metal', 1.4), flame: M('#ffb347', 'metal'), bone: M('#e0d6bc', 'leather'), dark: M('#222222', 'metal') } as never)!, g = new THREE.Group(); o.position.y = 1; g.add(o); g.userData.h = 1.1; g.userData.close = true; items.push({ name: `${id} ${i}`, obj: g }); }
   } else if (what === 'heads') {
     // faces close up: “heads <out> villager,noble 8” – eight faces per figure
     const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); });
@@ -55,7 +60,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
     { const B = await import('../src/components/map/beastRig'); await new Promise<void>((ok) => { B.loadBeasts(ok); }); }
     const list = FIGURE_PRESETS.filter((p) => !ids.length || ids.includes(p.id));
-    for (const p of list) { const f = buildLowPoly(lookFromPreset(p, 7)); if (move && f.mover) { f.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(at ?? 1) / 20); } items.push({ name: p.id, obj: f.group }); }
+    for (const p of list) { const f = buildLowPoly({ ...lookFromPreset(p, 7), ...JSON.parse((globalThis as { LOOK?: string }).LOOK ?? '{}') }); if (move && f.mover) { f.mover.play(move, { hold: true }); for (let i = 0; i < 20; i++) f.mover.update(Number(at ?? 1) / 20); } items.push({ name: p.id, obj: f.group }); }
   }
   if (turn) for (const it of items) { const g = new THREE.Group(); if (it.obj) g.add(it.obj); g.rotation.y = turn * Math.PI / 180; g.userData = { ...it.obj?.userData }; it.obj = g; }
   const cols = columns || Math.ceil(Math.sqrt(items.length * 1.5)), rows = Math.ceil(items.length / cols);

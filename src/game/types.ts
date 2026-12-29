@@ -473,6 +473,8 @@ export interface GameState {
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;
   /** APEX 3.8 – the party's level as the GM set it (enemies with a class follow it; levelling up is allowed up to it). */
   party?: import('../server/partyLevel.js').PartyLevels;
+  /** APEX 3.9 – the vote on a rest, the last one granted, Hit Dice spent */
+  rest?: import('./rest.js').RestState;
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */
   sceneUpper?: Record<string, string[]>;
   /** APEX 1.9 – altitude above the ground per scene and creature (flying). */

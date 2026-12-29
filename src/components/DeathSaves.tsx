@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { Dying } from '../game/dying';
+import { inReach, type HelpOption } from './helpFallen';
 import { activeActors } from '../game/sceneActions';
 import type { SceneEncounter } from '../game/types';
 
@@ -42,29 +43,30 @@ export function DeathSaves({ dying, name, tokenId, encounter, pending, act, endT
   const last = x.last?.d ? x.last : undefined, up = encounter?.participants.find((p) => activeActors(encounter).includes(p.id));
   if (x.dead) return <div className="death-stage is-dead" role="alertdialog" aria-label="Dead" data-testid="death-stage"><div><span className="death-skull" aria-hidden>☠</span><h2>{name} is dead</h2><p>{x.last?.text}</p><p>Only magic that raises the dead – or the Game Master – can bring {name} back. You can go on watching the fight.</p><Pips x={x} /></div></div>;
   if (x.stable) return <div className="death-stage is-stable" role="status" data-testid="death-stage"><div><h2>{name} is stable</h2><p>No more death saves. You sleep at 0 hit points until somebody heals you; your turns pass by themselves.</p><Pips x={x} /></div></div>;
-  return (
-    <div className={`death-stage${mine ? ' is-turn' : ''}${x.last ? '' : ' is-fresh'}`} role="alertdialog" aria-label="Death saving throw" data-testid="death-stage">
-      <div>
-        <h2>{name} is dying</h2>
-        <p>{x.by ? <>Felled by <b>{x.by}</b>. </> : null}Every turn you roll a d20: <b>10 or more</b> is a success. Three successes save you, three failures end it. Any healing wakes you at once.</p>
-        <Pips x={x} />
-        <D20 rolling={rolling || (pending && asked.current)} value={done && last ? last.d : null} tone={rolling || !done || !last ? 'idle' : last.d >= 10 ? 'ok' : 'fail'} />
-        {done && last && !rolling ? <><p className={`death-word ${last.d >= 10 ? 'is-ok' : 'is-fail'}`} data-testid="death-word">{last.text}</p>{live && <button type="button" className="btn btn-ghost" disabled={pending} onClick={endTurn}>End turn now</button>}</>
-          : mine ? <button type="button" className="btn btn-gold death-roll" disabled={pending || rolling} onClick={() => { asked.current = true; act({ action: 'deathSave', tokenId }); }} data-testid="death-roll">{rolling ? 'The die rolls …' : 'Roll your death save'}</button>
-          : <p className="death-wait">{up ? <><b>{up.name}</b> is on turn. </> : null}Your death save comes on your next turn. {x.last?.kind === 'hurt' ? x.last.text : 'Friends next to you can steady you (Medicine) or heal you.'}</p>}
-      </div>
-    </div>
-  );
+  // not my turn: a narrow strip, the fight stays in view
+  if (!mine) return <div className={`death-stage is-waiting${x.last ? '' : ' is-fresh'}`} role="status" data-testid="death-stage"><div>
+    <h2>{name} is down</h2><Pips x={x} /><p className="death-wait">{up ? <><b>{up.name}</b> is on turn. </> : null}{x.last?.kind === 'hurt' ? `${x.last.text} ` : ''}You roll a death save on your next turn. Friends can heal you, give or throw a potion, or stop the bleeding.</p></div></div>;
+  // my turn: one shield in the middle of the map, one thing to do
+  const said = done && last && !rolling ? last : null, tone = !said ? 'idle' : said.d >= 10 ? 'ok' : 'fail', spin = rolling || (pending && asked.current);
+  return <div className="death-stage is-turn" role="alertdialog" aria-label="Death saving throw" data-testid="death-stage"><div>
+    <button type="button" className={`death-shield is-${tone}`} disabled={spin || !!said || pending} onClick={() => { asked.current = true; act({ action: 'deathSave', tokenId }); }} data-testid="death-roll">
+      <svg viewBox="0 0 220 260" aria-hidden><path className="rim" d="M110 6 C76 28 42 34 12 32 C8 128 26 204 110 254 C194 204 212 128 208 32 C178 34 144 28 110 6 Z" /><path className="face" d="M110 24 C82 41 54 47 28 47 C27 128 44 190 110 233 C176 190 193 128 192 47 C166 47 138 41 110 24 Z" /><path className="cross" d="M110 24 V233 M28 92 H192" /></svg>
+      <span className="death-shield-in">{spin || said ? <D20 rolling={spin} value={said ? said.d : null} tone={tone} /> : <><i aria-hidden>☠</i><b>Roll Death Save</b><small>10 or more saves you</small></>}</span>
+    </button>
+    <Pips x={x} />
+    {said ? <><p className={`death-word ${said.d >= 10 ? 'is-ok' : 'is-fail'}`} data-testid="death-word">{said.text}</p>{live && <button type="button" className="btn btn-ghost" disabled={pending} onClick={endTurn}>End turn now</button>}</> : <p>{spin ? 'The die rolls …' : <>Three successes and you are stable, three failures are the end.{x.by ? ` Felled by ${x.by}.` : ''}</>}</p>}
+  </div></div>;
 }
 
-/** For the others: who lies there, how it stands, and what they can do. */
-export function FallenFriends({ dying, names, near, canAct, act, gm = false, mine }: { dying: Record<string, Dying>; names: (id: string) => string; /** within 5 ft of the viewer's hero */ near: (id: string) => boolean; canAct: boolean; act: (input: Record<string, unknown>) => void; gm?: boolean; mine?: string }) {
+/** For the others: who lies there, how it stands, and everything they can do from where they stand. */
+export function FallenFriends({ dying, names, help, canAct, act, gm = false, mine }: { dying: Record<string, Dying>; names: (id: string) => string; /** what the viewer's hero could do, and how far off the friend lies */ help?: (id: string) => { feet: number; list: HelpOption[] } | null; canAct: boolean; act: (input: Record<string, unknown>) => void; gm?: boolean; mine?: string }) {
   const list = Object.entries(dying).filter(([id]) => id !== mine); if (!list.length) return null;
-  return <ul className="fallen-list" aria-label="Fallen heroes" data-testid="fallen-list">{list.map(([id, x]) => <li key={id} data-dead={x.dead || undefined}>
-    <b>{x.dead ? '☠' : x.stable ? '💤' : '💔'} {names(id)}</b><Pips x={x} /><small>{x.dead ? 'dead' : x.stable ? 'stable' : 'dying'}</small>
-    {!gm && !x.dead && !x.stable && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={!near(id) || !canAct} title={near(id) ? 'Your action: Medicine check, DC 10' : `Stand next to ${names(id)} first`} onClick={() => act({ action: 'stabilise', tokenId: mine, target: id })} data-testid="stabilise">Steady (Medicine)</button>}
+  return <ul className="fallen-list" aria-label="Fallen heroes" data-testid="fallen-list">{list.map(([id, x]) => { const h = gm || x.dead ? null : help?.(id), can = h?.list.filter((o) => inReach(o, h.feet)) ?? []; return <li key={id} data-dead={x.dead || undefined}>
+    <b>{x.dead ? '☠' : x.stable ? '💤' : '💔'} {names(id)}</b><Pips x={x} /><small>{x.dead ? 'dead' : x.stable ? 'stable' : 'dying'}{h ? ` · ${h.feet} ft away` : ''}</small>
+    {can.map((o) => <button key={o.key} type="button" className="btn btn-ghost px-2 py-0.5" disabled={!canAct} title={o.note} onClick={() => act(o.input)} data-testid={`help-${o.key}`}>{o.icon} {o.label}</button>)}
+    {h && can.length < h.list.length && <small>Right-click {names(id)} on the map to walk over and help.</small>}
     {gm && <button type="button" className="btn btn-ghost px-2 py-0.5" title="Back with 1 hit point" onClick={() => act({ action: 'raise', target: id })}>{x.dead ? 'Return to life' : 'Wake with 1 HP'}</button>}
-  </li>)}</ul>;
+  </li>; })}</ul>;
 }
 
 export interface Danger { id: string; kind: 'down' | 'death'; tokenId: string; name: string; by: string; what: string; until: number }
