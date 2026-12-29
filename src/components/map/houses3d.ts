@@ -123,16 +123,22 @@ function raiseRoof(g: THREE.Group, group: HexKey[], loops: P2[][], sides: Side[]
   return { rise };
 }
 interface Side { a: P2; b: P2; len: number }
+const insideOf = (loops: P2[][], p: P2) => { let hit = false; for (const l of loops) for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = l[i], b = l[j]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) hit = !hit; } return hit; };
 /** APEX 3.7 – the outside of the floors above the one that is shown, with windows, and a roof or a parapet on top. */
 export function buildTall(group: HexKey[], from: number, top: number, open: boolean, seed: number, timber: boolean): THREE.Group {
   const g = open ? new THREE.Group() : buildRoof(group, top, seed), loops = outline(group), wall = timber ? std('#d9c8a4', { roughness: 0.95 }) : masonry(), beam = std(timber ? '#5b4029' : '#6f695f', { roughness: 1 }), glass = std('#2b3440', { roughness: 0.3 }), glow = std('#f2c873', { emissive: new THREE.Color('#e8a548'), emissiveIntensity: 0.7 });
+  const shutter = std(['#5f7a56', '#7a3b34', '#3f5f78', '#7d6a3e'][Math.abs(seed) % 4], { roughness: 1 }), leaf = std('#4f7a34', { roughness: 1 }), flowers = ['#c9474a', '#e2b04a', '#d98ac0'].map((c) => std(c, { roughness: 1 }));
   const step = STOREY_LEVELS * LEVEL, rows: number[] = []; for (let y = top - (open ? 0 : step * 0.95); y > from - step * 0.5; y -= step) rows.push(y);
   let n = seed; const rnd = () => { n = (n * 48271 + 7) % 2147483647; return Math.abs(n / 2147483647); };
   for (const l of loops) l.forEach((a, i) => {
     const b = l[(i + 1) % l.length], len = Math.hypot(b.x - a.x, b.z - a.z), ry = -Math.atan2(b.z - a.z, b.x - a.x), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; if (len < 0.05) return; const h = top - from;
     { const wg = new THREE.BoxGeometry(len, h, 0.3); if (!timber) { const uv = wg.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setXY(q, uv.getX(q) * len / 2, uv.getY(q) * h / 1.7); } const wm = new THREE.Mesh(wg, wall); wm.position.set(mx, from + h / 2, mz); wm.rotation.y = ry; wm.castShadow = wm.receiveShadow = true; g.add(wm); } for (const y of rows) if (y > from + 0.1) box(g, beam, len + 0.1, 0.16, 0.4, mx, y, mz, ry); box(g, beam, 0.34, h, 0.42, a.x, from + h / 2, a.z, ry);
     if (timber) for (let w = 1, m = Math.max(1, Math.round(len / 1.05)); w < m; w++) { const t = w / m; box(g, beam, 0.13, h, 0.36, a.x + (b.x - a.x) * t, from + h / 2, a.z + (b.z - a.z) * t, ry); }
-    const count = Math.max(len > 1.4 ? 1 : 0, Math.floor(len / 2.1)); for (let f = 0; f < Math.max(1, Math.round(h / step)); f++) for (let w = 0; w < count; w++) { if (rnd() < 0.2) continue; const t = (w + 0.5) / count, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = from + step * (f + 0.55); if (y > top - 0.4) continue; box(g, beam, 0.86, 1.06, 0.38, x, y, z, ry); box(g, rnd() < 0.4 ? glow : glass, 0.62, 0.82, 0.42, x, y, z, ry); }
+    const count = Math.max(len > 1.4 ? 1 : 0, Math.floor(len / 2.1)); for (let f = 0; f < Math.max(1, Math.round(h / step)); f++) for (let w = 0; w < count; w++) { if (rnd() < 0.2) continue; const t = (w + 0.5) / count, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = from + step * (f + 0.55); if (y > top - 0.4) continue; box(g, beam, 0.86, 1.06, 0.38, x, y, z, ry); box(g, rnd() < 0.4 ? glow : glass, 0.62, 0.82, 0.42, x, y, z, ry);
+      // shutters, a cross of lead, flowers, now and then a lantern or washing
+      const nx = Math.sin(ry), nz = Math.cos(ry), out = toWall({ x: x + nx * 0.4, z: z + nz * 0.4 }, loops) > 0.3 && !insideOf(loops, { x: x + nx * 0.4, z: z + nz * 0.4 }) ? 1 : -1, ax = Math.cos(ry), az = -Math.sin(ry), put = (m: THREE.Material, w2: number, h2: number, d2: number, along: number, up: number, off: number, rz = 0) => box(g, m, w2, h2, d2, x + ax * along + nx * out * off, y + up, z + az * along + nz * out * off, ry, rz);
+      put(beam, 0.04, 0.82, 0.03, 0, 0, 0.22); put(beam, 0.62, 0.04, 0.03, 0, 0.05, 0.22); if (timber || rnd() < 0.35) for (const s of [-1, 1]) { put(shutter, 0.3, 0.94, 0.05, s * 0.6, 0, 0.21); for (const q of [-0.28, 0, 0.28]) put(beam, 0.24, 0.03, 0.03, s * 0.6, q, 0.245); }
+      put(beam, 0.98, 0.07, 0.22, 0, -0.55, 0.24); if (timber && rnd() < 0.6) { put(beam, 0.86, 0.16, 0.2, 0, -0.44, 0.33); for (let q = 0; q < 6; q++) put(rnd() < 0.55 ? leaf : flowers[Math.floor(rnd() * 3)], 0.12, 0.13, 0.12, -0.36 + q * 0.145, -0.32 + rnd() * 0.06, 0.33 + (rnd() - 0.5) * 0.08, rnd() * 3); } }
     if (open) { box(g, beam, len, 0.5, 0.34, mx, top + 0.25, mz, ry); const m = Math.max(1, Math.round(len / 1.2)); for (let w = 0; w < m; w += 2) { const t = (w + 0.5) / m; box(g, wall, len / m, 0.45, 0.36, a.x + (b.x - a.x) * t, top + 0.7, a.z + (b.z - a.z) * t, ry); } }
   });
   if (open) for (const l of loops) { const s = new THREE.Shape(); l.forEach((p, i) => (i ? s.lineTo(p.x, -p.z) : s.moveTo(p.x, -p.z))); const f = new THREE.Mesh(new THREE.ShapeGeometry(s), std('#8b867c', { roughness: 1, side: THREE.DoubleSide })); f.rotation.x = -Math.PI / 2; f.position.y = top; f.receiveShadow = true; g.add(f); }
@@ -142,7 +148,7 @@ export function buildTall(group: HexKey[], from: number, top: number, open: bool
 export function buildRoof(group: HexKey[], eave: number, seed: number): THREE.Group {
   const g = new THREE.Group(), loops = outline(group), sides: Side[] = loops.flatMap((l) => l.map((a, i) => { const b = l[(i + 1) % l.length]; return { a, b, len: Math.hypot(b.x - a.x, b.z - a.z) }; }));
   const [kind, colour] = ([['tile', '#a4543a'], ['thatch', '#b8965a'], ['slate', '#5b6670'], ['shingle', '#6b5a4a'], ['tile', '#8a5f46']] as Array<[Roof, string]>)[Math.abs(seed) % 5];
-  const wood = std('#5b4029', { roughness: 1 }), { rise } = raiseRoof(g, group, loops, sides, eave, 0.8, kind, surf(kind, colour), wood, 0.12);
+  const wood = std('#5b4029', { roughness: 1 }), { rise } = raiseRoof(g, group, loops, sides, eave + 0.1, 0.8, kind, surf(kind, colour), wood, 0.2);
   if (group.length > 9) { const w = worldOf(group.reduce((b, k) => (toWall(worldOf(k), loops) > toWall(worldOf(b), loops) ? k : b), group[0])), y = rise(w); box(g, std('#8f8678', { roughness: 1, flatShading: true }), 0.55, 1.5, 0.55, w.x + 0.5, y + 0.25, w.z + 0.3); }
   return g;
 }

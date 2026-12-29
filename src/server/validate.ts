@@ -461,7 +461,6 @@ export function parseCommand(raw: unknown): ParseResult {
       const out: Record<string, unknown> = { type: 'invRequestItem', tokenId: c.tokenId, requestId: c.requestId, name: c.name, quantity: c.quantity, description: c.description };
       if (c.notes !== undefined) { if (!isText(c.notes, INVENTORY_LIMITS.notes)) return bad('notes'); out.notes = c.notes; }
       if (c.container !== undefined) { if (!isId(c.container)) return bad('container'); out.container = c.container; }
-      if (c.weightKg !== undefined) { if (typeof c.weightKg !== 'number' || !Number.isFinite(c.weightKg) || c.weightKg < 0 || c.weightKg > 2000) return bad('weightKg'); out.weightKg = c.weightKg; }
       return { ok: true, command: out as Command };
     }
     case 'gmReviewItemRequest': {
@@ -474,7 +473,6 @@ export function parseCommand(raw: unknown): ParseResult {
           const value = c.edits[key]; if (value !== undefined) { if (!isText(value, max)) return bad(key); edits[key] = value; }
         }
         if (c.edits.quantity !== undefined) { if (!isInt(c.edits.quantity, INVENTORY_LIMITS.quantity) || (c.edits.quantity as number) < 1) return bad('quantity'); edits.quantity = c.edits.quantity; }
-        if (c.edits.weightKg !== undefined) { if (typeof c.edits.weightKg !== 'number' || !Number.isFinite(c.edits.weightKg) || c.edits.weightKg < 0 || c.edits.weightKg > 2000) return bad('weightKg'); edits.weightKg = c.edits.weightKg; }
         if (c.edits.container !== undefined) { if (!isId(c.edits.container)) return bad('container'); edits.container = c.edits.container; }
         if (!Object.keys(edits).length) edits = undefined;
       }
@@ -507,10 +505,6 @@ export function parseCommand(raw: unknown): ParseResult {
       if (c.container !== undefined) {
         if (!isId(c.container)) return bad('container');
         out.container = c.container;
-      }
-      if (c.weightKg !== undefined) {
-        if (typeof c.weightKg !== 'number' || !Number.isFinite(c.weightKg) || c.weightKg < 0 || c.weightKg > 2000) return bad('weightKg');
-        out.weightKg = c.weightKg;
       }
       return { ok: true, command: out as Command };
     }

@@ -2,6 +2,23 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 3.7 (Stand in 3.8)
+
+| Beobachtung | Stand |
+|---|---|
+| Gegner sollen Klassen haben und klug zaubern | erledigt, Stärke am Tisch prüfen |
+| Death Saves unklar | eigene Animation, der Spieler würfelt selbst |
+| GM will vor dem Tod gefragt werden | stille Gnade, nicht im Obelisken |
+| Zufallskampf nutzt Biome und Gruppen nicht | eine gemeinsame Quelle mit dem Obelisken |
+| Game-Tab friert ein | behoben |
+| Stockwerke, Dächer, Gebäude | ein bis fünf Etagen, immer ein Dach |
+| Gemeinsames Versteck, Dinge schicken | erledigt |
+| Aufstieg nur mit Freigabe des GM | erledigt, mit Respec-Bitte |
+| Ausrüstung liegt doppelt über der Puppe | Puppe leer und blass, Slots neu geordnet, Schultern neu |
+| Carrying Capacity | entfernt |
+| Jeder Gegenstand soll an der Figur zu sehen sein | erledigt |
+| Appearance überladen, Köpfe zu breit, Ohren zu klein | aufgeräumt, neu geformt |
+
 ## Rückmeldung zu 3.6 (Stand in 3.7)
 
 | Beobachtung | Stand |

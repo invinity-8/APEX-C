@@ -11,6 +11,7 @@
  *
  * This module is pure (no I/O): tiers, proposals, records, loot, the wipe and the restore.
  */
+import { proposeLiving, type LivingProposal } from './living.js';
 import type { Difficulty } from './encounters.js';
 import { THEMES } from './encounters.js';
 import type { StatBlock } from './bestiary.js';
@@ -87,6 +88,17 @@ const SITUATIONS = ['camp', 'patrol', 'lair', 'ambush'] as const;
 const TAME = /^(cat|jackal|deer|goat|lion-cub|eagle|raven|sheep|cow|bull|riding-horse|warhorse|pony|mule|camel|mastiff|elk|commoner)$/;
 export const obeliskFoes = (blocks: StatBlock[]) => blocks.filter((b) => b.cr.trim() !== '0' && !TAME.test(b.id));
 
+/** APEX 3.8 – the trial as a living place: a land, something that happens there, and the people of it, measured to the tier. */
+export function obeliskLiving(tier: number, members: number, seed: number, all: StatBlock[]): LivingProposal & { budget: number } {
+  const p = tierPlan(tier, members), blocks = obeliskFoes(all), mix = (x: number) => { x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); x = Math.imul(x ^ (x >>> 16), 0x45d9f3b); return (x ^ (x >>> 16)) >>> 0; };
+  const found = Array.from({ length: 14 }, (_, i) => proposeLiving({ biome: 'any', sit: 'any', group: 'any', difficulty: p.difficulty, partySize: p.partySize, partyLevel: p.partyLevel, seed: mix((seed >>> 0) + i * 0x9e3779b1) & 0x7fffffff, blocks, radius: 12, bands: 1 }))
+    .filter((x) => x.entries.length && !x.entries.some((e) => TAME.test(e.templateId) || e.cr === '0')).map((x) => { const a = x.rating.adjusted / Math.max(1, x.budget); return { x, score: a > 1.1 ? 1 + a : a > 1 ? (a - 1) * 3 : 1 - a }; }).sort((a, b) => a.score - b.score);
+  const good = found.filter((f) => f.score <= Math.max(0.25, found[0].score + 0.05)), x = good.length ? good[mix(seed ^ 0x2545f491) % good.length].x : undefined;
+  // the oldest rule of the Obelisk: nobody meets what they cannot stand against
+  const old = !x || found[0].score > 0.35 ? obeliskProposal(tier, members, seed, all) : null;
+  if (!old) return x!; const place = x ?? proposeLiving({ biome: 'any', sit: 'any', group: 'any', difficulty: 'easy', partySize: 1, partyLevel: 1, seed, blocks, radius: 12, bands: 1 });
+  return { ...place, entries: old.plan.entries.map((e) => ({ ...e, spot: 0 })), budget: old.budget, rating: old.plan.rating };
+}
 export function obeliskProposal(tier: number, members: number, seed: number, all: StatBlock[]): EncounterProposal & { budget: number } {
   const p = tierPlan(tier, members);
   const blocks = obeliskFoes(all);

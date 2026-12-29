@@ -2,7 +2,7 @@
  * APEX 1.0 – one source for the character's numbers at the table.
  *
  * The app reckons (ownNumbers.ts), equipment (worn items in active slots) comes on top and makes the numbers
- * players actually use: Armor Class, walking speed (item bonus and encumbrance), initiative, maximum hit points,
+ * players actually use: Armor Class, walking speed (with item bonuses), initiative, maximum hit points,
  * ability scores, resistances and the attacks of the equipped weapons. The character sheet overview, party
  * widgets, scene combat (enemy attacks against the character, player attacks with equipped weapons), scene and
  * Arena movement all read these values, so changing armour in the inventory changes AC everywhere.
@@ -11,7 +11,7 @@ import type { CharacterSheet, SheetAttack } from './sheet.js';
 import type { Token } from './types.js';
 import { deriveStats, type CalcStep, type DerivedStats } from './equipment.js';
 import { DEFAULT_ITEM_RULES, type ItemRules } from './items/rules.js';
-import { carryLoad, encumberedSpeed, strengthScore, type CarryLoad, type EncumbranceMode } from './items/weight.js';
+import { pace } from './items/pace.js';
 import { walkingSpeed } from './resources.js';
 import { ELEMENTS, type Element } from './items/modifiers.js';
 import { initiativeBonus } from './sceneTurns.js';
@@ -28,16 +28,14 @@ export interface EffectiveStats {
   maxHp: { base: number | null; bonus: number; value: number | null };
   resistances: Array<{ element: Element; points: number; reduction: number; capped: boolean }>;
   abilities: DerivedStats['abilityScores'];
-  load: CarryLoad;
   derived: DerivedStats;
 }
 
 export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: ItemRules = DEFAULT_ITEM_RULES, nowMs = Date.now()): EffectiveStats {
   const derived = deriveStats(sheet, token, rules, nowMs);
   const b = derived.bonuses;
-  const load = carryLoad({ inventory: token.inventory, currency: token.currency }, strengthScore(sheet), b.carry.value, rules.encumbranceVariant);
   const sheetSpeed = walkingSpeed(sheet);
-  const speed = encumberedSpeed(token.speedFt ?? sheetSpeed ?? 30, b.speed.value, load.state, rules.encumbranceVariant as EncumbranceMode);
+  const speed = pace(token.speedFt ?? sheetSpeed ?? 30, b.speed.value);
   const sheetInit = initiativeBonus(sheet);
   // Dexterity raised by an item also raises initiative (5e: initiative = Dex check) when the sheet value is Dex-based
   const dexGain = (derived.abilityScores.dex?.bonus ?? 0) ? Math.floor((derived.abilityScores.dex!.value - 10) / 2) - Math.floor((derived.abilityScores.dex!.base - 10) / 2) : 0;
@@ -53,7 +51,6 @@ export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: 
       maxHp: { base: sheet.wildShape.maxHp, bonus: 0, value: sheet.wildShape.maxHp },
       resistances: ELEMENTS.map((element) => ({ element, points: 0, reduction: 0, capped: false })),
       abilities: derived.abilityScores,
-      load,
       derived,
     };
   }
@@ -64,7 +61,6 @@ export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: 
     maxHp: { base: hpMax, bonus: b.maxHp.value, value: hpMax === null ? null : hpMax + b.maxHp.value },
     resistances: ELEMENTS.map((element) => ({ element, points: b.resistances[element].value, reduction: b.resistances[element].reduction, capped: b.resistances[element].total > b.resistances[element].value })),
     abilities: derived.abilityScores,
-    load,
     derived,
   };
 }

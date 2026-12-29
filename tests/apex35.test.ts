@@ -59,9 +59,9 @@ describe('lands, armour, salvage, pictures', () => {
     expect(new Set(TILESETS.battle.map((t) => t.code)).size).toBe(TILESETS.battle.length); expect(TILES35.length).toBe(30);
     for (const l of LAYOUTS35) for (const seed of [1, 42]) { const d = generateBattleScene(l.id, 10, seed), m = hexSceneMap(emptyMap('battle'), d), ids = new Set([...decodeTiles(d).values()].map((t) => t.id)); expect(validHexData(d), l.id).toBe(true); expect(ids.size, l.id).toBeGreaterThan(3); expect([...decodeTiles(d).keys()].filter((k) => passable(m, parseKey(k))).length, l.id).toBeGreaterThan(40); }
   });
-  it('a full set gives 16 · 17 · 18 as armour and 15 · 16 · 18 as evasion', () => {
-    const ac = (type: 'heavy' | 'light', drop: number, dex: number) => combinePieces(PIECE_SLOTS.map((slot) => ({ slot, defence: pieceDefence(slot, type, drop) })), dex).ac;
-    expect([1, 8, 16].map((d) => ac('heavy', d, 0))).toEqual([16, 17, 18]); expect([[1, 3], [8, 4], [16, 5]].map(([d, x]) => ac('light', d, x))).toEqual([15, 16, 18]);
+  it('a full set gives 16 · 17 · 18 as armour and 15 · 16 · 18 as evasion; shoulders (3.8) are one point on top', () => {
+    const ac = (type: 'heavy' | 'light', drop: number, dex: number, shoulders = false) => combinePieces((shoulders ? PIECE_SLOTS : PIECE_SLOTS.filter((x) => x !== 'shoulders')).map((slot) => ({ slot, defence: pieceDefence(slot, type, drop) })), dex).ac;
+    expect([1, 8, 16].map((d) => ac('heavy', d, 0))).toEqual([16, 17, 18]); expect([1, 8, 16].map((d) => ac('heavy', d, 0, true))).toEqual([17, 18, 19]); expect([[1, 3], [8, 4], [16, 5]].map(([d, x]) => ac('light', d, x))).toEqual([15, 16, 18]);
   });
   it('salvage: one, all of a rarity (worn, locked and unidentified stay), uniques only when confirmed', () => {
     const s = createDemoState({ radius: 6, seed: 3 }), P = { role: 'player' as const, tokenId: 'sinna' }, t = s.tokens.sinna, thing = (id: string, x: Partial<Item>): Item => ({ id, name: id, kind: 'misc', description: '', quantity: 1, rev: 0, baseId: 'srd-dagger', equip: baseItem('srd-dagger')!.equip, ...x });

@@ -7,7 +7,7 @@ import { STRUCTURES, placeStructure, structureReach } from '../src/campaign/stru
 import { findBuildings, roofsSeen } from '../src/campaign/rooms';
 import { FAMILIES, familyOf, suggestGroup } from '../src/game/families';
 import { BUILTIN_GROUPS, groupTemplates, singleGroup } from '../src/game/groups';
-import { BUILTIN_BESTIARY } from '../src/game/bestiary';
+import { bestiary, BUILTIN_BESTIARY } from '../src/game/bestiary';
 import { DEFAULT_LOOK, FACES, faceOf, parseLook } from '../src/game/figure';
 import { ORIGIN, hexKey, hexesInRange, neighbors, parseKey } from '../src/game/hex';
 import { battleSetup } from './battleSetup';
@@ -48,7 +48,7 @@ describe('filling an area', () => {
 });
 describe('enemy library', () => {
   it('every creature has a family; every group consists of known creatures; suggestions work', () => {
-    const fam = new Set(FAMILIES.map((f) => f.id)), known = new Set(BUILTIN_BESTIARY.map((b) => b.id)); expect(known.size).toBe(BUILTIN_BESTIARY.length);
+    const fam = new Set(FAMILIES.map((f) => f.id)), all = bestiary({}), known = new Set(all.map((b) => b.id)); expect(known.size).toBe(all.length);
     for (const b of BUILTIN_BESTIARY) { expect(fam.has(familyOf(b)), b.id).toBe(true); for (const id of groupTemplates(suggestGroup(b, BUILTIN_BESTIARY))) expect(known.has(id), id).toBe(true); }
     for (const g of BUILTIN_GROUPS) for (const id of groupTemplates(g)) expect(known.has(id), `${g.id}: ${id}`).toBe(true);
     expect(groupTemplates(singleGroup('one-wolf', BUILTIN_BESTIARY, 3)!)).toEqual(['wolf', 'wolf', 'wolf']); expect(singleGroup('one-nothing', BUILTIN_BESTIARY)).toBeNull();

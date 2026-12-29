@@ -65,7 +65,11 @@ export class SightFog {
   /** Makes a material of this scene react to sight (in place). */
   patch<M extends THREE.Material>(m: M, glass = false): M {
     if (m.userData.sight) return m;
-    m.userData.sight = true; if (glass && !m.transparent) { m.userData.glass = true; m.transparent = this.glass; }
+    m.userData.sight = true; if (glass && !m.transparent) {
+      // APEX 3.8 – blending is always on (with an alpha of 1), so turning to glass only changes the drawing order. Before,
+      // every zoom across the threshold gave all materials another program and the page stood still while they compiled.
+      m.userData.glass = true; m.transparent = this.glass; m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.forceSinglePass = true;
+    }
     const clear = !!m.userData.glass, caps = glass || !!m.userData.snowy;
     const inner = m.onBeforeCompile, key = m.customProgramCacheKey();
     m.onBeforeCompile = (sh, r) => {
@@ -89,18 +93,24 @@ export class SightFog {
         }` : ''}
 `).replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         { vec2 skyUv = vSightW.xz / (uSightHalf * 2.0) + 0.5; float open = ${m.userData.roof ? '1.0' : '1.0 - texture2D(uSightB, clamp(skyUv, 0.0, 1.0)).g'}; vec3 upW = normalize(cross(dFdx(vSightW), dFdy(vSightW)));
+          ${caps ? `// APEX 3.8 – nothing that was built is one even colour: slow stains, a little grain, damp and dirt near the ground
+          float worn = sin(vSightW.x * 1.7 + sin(vSightW.y * 2.3 + vSightW.z * 1.1) * 1.6) * sin(vSightW.z * 1.9 + sin(vSightW.y * 1.7 - vSightW.x) * 1.4);
+          float grain = fract(sin(dot(floor(vSightW * 26.0), vec3(12.99, 78.23, 37.72))) * 43758.5);
+          diffuseColor.rgb *= 1.0 + worn * 0.085 + (grain - 0.5) * 0.07; float wall = 1.0 - smoothstep(0.35, 0.8, abs(upW.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.76, 0.66), wall * (1.0 - smoothstep(0.35, 1.5, vSightW.y + worn * 0.35)) * 0.6);` : ''}
           diffuseColor.rgb *= 1.0 - 0.3 * uWetness * open;
           ${caps ? `float drift = sin(vSightW.x * 5.1 + sin(vSightW.z * 3.7)) * sin(vSightW.z * 4.3) * 0.11 + sin(vSightW.x * 17.0 + vSightW.z * 13.0) * 0.04;
           float cap = smoothstep(0.72 - uSnowCap * 0.4, 0.9 - uSnowCap * 0.32, upW.y + drift) * open * smoothstep(0.02, 0.3, uSnowCap);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.90, 0.96), cap * 0.96);` : ''}
         }`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor *= 1.0 - 0.45 * uWetness;`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        roughnessFactor *= 1.0 - 0.45 * uWetness;`).replace('#include <opaque_fragment>', `${clear ? 'diffuseColor.a = 1.0;' : ''}
+        #include <opaque_fragment>
         vec2 sightUv = vSightW.xz / (uSightHalf * 2.0) + 0.5;
         float sight = all(greaterThan(sightUv, vec2(0.0))) && all(lessThan(sightUv, vec2(1.0))) ? mix(texture2D(uSightA, sightUv).r, texture2D(uSightB, sightUv).r, uSightMix) : 1.0;
         gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;
         gl_FragColor.a *= 1.0 - glassy;`);
     };
-    m.customProgramCacheKey = () => `${key}|sight5${clear ? 'g' : ''}${caps ? 's' : ''}${m.userData.roof ? 'r' : ''}`;
+    m.customProgramCacheKey = () => `${key}|sight7${clear ? 'g' : ''}${caps ? 's' : ''}${m.userData.roof ? 'r' : ''}`;
     m.needsUpdate = true;
     return m;
   }

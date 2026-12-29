@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import type { MapNode } from '../campaign/maps';
-import type { StatBlock } from '../game/bestiary';
+import { findBlock, type StatBlock } from '../game/bestiary';
 import { groupXp, type EnemyGroup } from '../game/groups';
 
 export interface WhoShelfProps {
@@ -13,11 +13,11 @@ export interface WhoShelfProps {
   howMany: number; setHowMany: (n: number) => void; compose: () => void; composeCount: number; setComposeCount: (n: number) => void; where: string | null; busy: boolean;
 }
 export function WhoShelf(p: WhoShelfProps) {
-  const [q, setQ] = useState(''), term = q.trim().toLowerCase(), members = (g: EnemyGroup) => g.members.map((m) => `${m.count > 1 ? `${m.count}× ` : ''}${p.blocks.find((b) => b.id === m.templateId)?.name ?? m.templateId}`).join(', ');
+  const [q, setQ] = useState(''), term = q.trim().toLowerCase(), members = (g: EnemyGroup) => g.members.map((m) => `${m.count > 1 ? `${m.count}× ` : ''}${findBlock(p.blocks, m.templateId)?.name ?? m.templateId}`).join(', ');
   const flag = p.selected ?? (p.flags.length === 1 ? p.flags[0].id : null), at = p.flags.find((f) => f.id === flag);
   const take = (id: string) => { p.choose(id); if (flag || !p.flags.length) p.appoint(id, flag); };
   const card = (g: EnemyGroup) => <button key={g.id} type="button" role="radio" aria-checked={at ? at.group === g.id : p.chosen === g.id} disabled={p.busy} draggable onDragStart={(e) => { e.dataTransfer.setData('text/apex-group', g.id); e.dataTransfer.effectAllowed = 'copy'; p.choose(g.id); }} onClick={() => take(g.id)} className="group-card" title={g.note} data-testid="group-card"><span className="group-icon" style={{ background: g.color }} aria-hidden>{g.icon}</span><span className="min-w-0"><b>{g.name}{g.source === 'custom' ? ' ✦' : ''}</b><small>{members(g)} · {groupXp(g, p.blocks)} XP</small></span></button>;
-  const best = p.recommended.map((id) => p.groups.find((g) => g.id === id)).filter((g): g is EnemyGroup => !!g), rest = p.groups.filter((g) => (term ? `${g.name} ${members(g)}`.toLowerCase().includes(term) : !best.includes(g))), creatures = p.blocks.filter((b) => `${b.name} ${b.type} ${b.cr}`.toLowerCase().includes(term));
+  const best = p.recommended.map((id) => p.groups.find((g) => g.id === id)).filter((g): g is EnemyGroup => !!g), rest = p.groups.filter((g) => (term ? `${g.name} ${members(g)}`.toLowerCase().includes(term) : !best.includes(g))), creatures = p.blocks.filter((b) => !/--[a-z]+-[lb]$/.test(b.id)).filter((b) => `${b.name} ${b.type} ${b.cr}`.toLowerCase().includes(term));
   return (
     <div className="shelf-page" data-testid="group-picker">
       <div className="flag-row" role="group" aria-label="Foes on this map">

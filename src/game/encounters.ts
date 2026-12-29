@@ -17,7 +17,7 @@ const THRESHOLDS: Array<[number, number, number, number]> = [
   [800, 1600, 2400, 3600], [1000, 2000, 3000, 4500], [1100, 2200, 3400, 5100], [1250, 2500, 3800, 5700], [1400, 2800, 4300, 6400],
   [1600, 3200, 4800, 7200], [2000, 3900, 5900, 8800], [2100, 4200, 6300, 9500], [2400, 4900, 7300, 10900], [2800, 5700, 8500, 12700],
 ];
-const XP: Record<string, number> = { '0': 10, '1/8': 25, '1/4': 50, '1/2': 100, '1': 200, '2': 450, '3': 700, '4': 1100, '5': 1800, '6': 2300, '7': 2900, '8': 3900, '9': 5000, '10': 5900, '11': 7200, '12': 8400, '13': 10000, '14': 11500, '15': 13000, '16': 15000, '17': 18000, '18': 20000, '19': 22000, '20': 25000 };
+const XP: Record<string, number> = { '0': 10, '1/8': 25, '1/4': 50, '1/2': 100, '1': 200, '2': 450, '3': 700, '4': 1100, '5': 1800, '6': 2300, '7': 2900, '8': 3900, '9': 5000, '10': 5900, '11': 7200, '12': 8400, '13': 10000, '14': 11500, '15': 13000, '16': 15000, '17': 18000, '18': 20000, '19': 22000, '20': 25000, '21': 33000, '22': 41000, '23': 50000, '24': 62000, '25': 75000, '26': 90000, '27': 105000, '28': 120000, '29': 135000, '30': 155000 };
 export const crXp = (cr: string) => XP[cr.trim()] ?? 0;
 const DIFFS: Difficulty[] = ['easy', 'medium', 'hard', 'deadly'];
 export const partyThreshold = (size: number, level: number, d: Difficulty) => THRESHOLDS[Math.max(1, Math.min(20, Math.round(level))) - 1][DIFFS.indexOf(d)] * Math.max(1, size);
@@ -38,23 +38,23 @@ export function rate(xps: number[], partySize: number, level: number): { raw: nu
   return { raw, adjusted, difficulty };
 }
 
-export interface Theme { id: string; label: string; leaders: string[]; troops: string[]; support?: string[]; match?: RegExp }
+export interface Theme { id: string; label: string; leaders: string[]; troops: string[]; support?: string[]; /** APEX 3.8 – fighters with a class among the troops */ special?: string[]; match?: RegExp }
 export const THEMES: Theme[] = [
-  { id: 'cultists', label: 'Cultist cell', leaders: ['thug'], troops: ['cultist'], support: ['giant-bat'], match: /cult|fanatic|acolyte/i },
-  { id: 'orcs', label: 'Orc war band', leaders: ['orc-bloodcaller'], troops: ['orc'], support: ['wolf'], match: /orc/i },
-  { id: 'bandits', label: 'Bandit gang', leaders: ['thug'], troops: ['bandit', 'archer'], support: ['blood-hawk'], match: /bandit|thug|brigand/i },
-  { id: 'goblins', label: 'Goblin raiders', leaders: ['ogre'], troops: ['goblin'], support: ['wolf'], match: /goblin|hobgoblin|bugbear/i },
-  { id: 'undead', label: 'Restless dead', leaders: ['zombie'], troops: ['skeleton'], support: ['giant-bat'], match: /skeleton|zombie|ghoul|undead/i },
+  { id: 'cultists', label: 'Cultist cell', leaders: ['cultist--warlock-l', 'cultist--cleric-l', 'cultist--sorcerer-l', 'cult-fanatic', 'thug'], troops: ['cultist'], special: ['cultist--cleric-p', 'cultist--rogue-p', 'cultist--sorcerer-p'], support: ['giant-bat'], match: /cult|fanatic|acolyte/i },
+  { id: 'orcs', label: 'Orc war band', leaders: ['orc-bloodcaller', 'orc--barbarian-l', 'orc--druid-l', 'orc--fighter-l'], troops: ['orc'], special: ['orc--ranger-p', 'orc--cleric-p', 'orc--barbarian-p'], support: ['wolf'], match: /orc/i },
+  { id: 'bandits', label: 'Bandit gang', leaders: ['bandit--rogue-l', 'bandit--fighter-l', 'bandit--sorcerer-l', 'thug'], troops: ['bandit', 'archer'], special: ['bandit--ranger-p', 'bandit--bard-p', 'thug--monk-p'], support: ['blood-hawk'], match: /bandit|thug|brigand/i },
+  { id: 'goblins', label: 'Goblin raiders', leaders: ['goblin-boss', 'goblin--druid-l', 'goblin--ranger-l', 'goblin--warlock-l', 'ogre'], troops: ['goblin'], special: ['goblin--ranger-p', 'goblin--rogue-p', 'goblin--druid-p'], support: ['wolf'], match: /goblin|hobgoblin|bugbear/i },
+  { id: 'undead', label: 'Restless dead', leaders: ['skeleton--fighter-l', 'skeleton--wizard-l', 'zombie'], troops: ['skeleton'], special: ['skeleton--ranger-p', 'skeleton--fighter-p'], support: ['giant-bat'], match: /skeleton|zombie|ghoul|undead/i },
   { id: 'beasts', label: 'Wild beasts', leaders: ['bear'], troops: ['wolf', 'spider'], support: ['blood-hawk', 'giant-bat'], match: /wolf|bear|spider|boar|beast/i },
   // APEX 2.9 – more bands for the random encounter creator
   { id: 'wolves', label: 'Wolf pack with an alpha', leaders: ['dire-wolf'], troops: ['wolf'], support: ['worg'] },
-  { id: 'hobgoblins', label: 'Hobgoblin warband', leaders: ['bugbear'], troops: ['hobgoblin', 'goblin'], support: ['wolf'] },
-  { id: 'gnolls', label: 'Gnoll hunting party', leaders: ['gnoll'], troops: ['gnoll'], support: ['jackal'] },
-  { id: 'lizardfolk', label: 'Lizardfolk tribe', leaders: ['lizardfolk'], troops: ['lizardfolk'], support: ['giant-lizard', 'crocodile'] },
-  { id: 'pirates', label: 'Pirate crew', leaders: ['bandit-captain'], troops: ['pirate', 'bandit'], support: ['archer'] },
+  { id: 'hobgoblins', label: 'Hobgoblin warband', leaders: ['hobgoblin--fighter-l', 'hobgoblin--wizard-l', 'hobgoblin-captain', 'bugbear--barbarian-l', 'bugbear'], troops: ['hobgoblin', 'goblin'], special: ['hobgoblin--cleric-p', 'hobgoblin--wizard-p', 'goblin--ranger-p'], support: ['wolf'] },
+  { id: 'gnolls', label: 'Gnoll hunting party', leaders: ['gnoll--barbarian-l', 'gnoll--warlock-l', 'gnoll'], troops: ['gnoll'], special: ['gnoll--ranger-p'], support: ['jackal'] },
+  { id: 'lizardfolk', label: 'Lizardfolk tribe', leaders: ['lizardfolk--druid-l', 'lizardfolk--barbarian-l', 'lizardfolk'], troops: ['lizardfolk'], special: ['lizardfolk--ranger-p', 'lizardfolk--druid-p'], support: ['giant-lizard', 'crocodile'] },
+  { id: 'pirates', label: 'Pirate crew', leaders: ['bandit-captain', 'bandit--rogue-l', 'bandit--bard-l'], troops: ['pirate', 'bandit'], special: ['thug--monk-p', 'bandit--fighter-p'], support: ['archer'] },
   { id: 'spiders', label: 'Spider brood', leaders: ['phase-spider'], troops: ['spider', 'giant-wolf-spider'], support: ['giant-centipede'] },
-  { id: 'kobolds', label: 'Kobolds and their wyrmling', leaders: ['red-dragon-wyrmling'], troops: ['kobold'], support: ['giant-lizard'] },
-  { id: 'mercenaries', label: 'Mercenary company', leaders: ['knight'], troops: ['guard', 'veteran'], support: ['archer'] },
+  { id: 'kobolds', label: 'Kobolds and their wyrmling', leaders: ['kobold--sorcerer-l', 'red-dragon-wyrmling'], troops: ['kobold'], special: ['kobold--rogue-p', 'kobold--ranger-p'], support: ['giant-lizard'] },
+  { id: 'mercenaries', label: 'Mercenary company', leaders: ['knight', 'guard--fighter-l', 'guard--paladin-l'], troops: ['guard', 'veteran'], special: ['guard--wizard-p', 'guard--cleric-p'], support: ['archer'] },
   { id: 'giants', label: 'Hill giant and ogres', leaders: ['hill-giant'], troops: ['ogre'], support: ['goblin'] },
 ];
 export type Situation = 'camp' | 'ambush' | 'siege' | 'patrol' | 'lair';
@@ -76,19 +76,21 @@ export function planEncounter(o: { theme: string; situation: Situation; difficul
   const theme = THEMES.find((t) => t.id === o.theme) ?? THEMES[0];
   const byId = new Map(o.blocks.map((b) => [b.id, b]));
   // custom library creatures that fit the theme join the pools
-  const custom = o.blocks.filter((b) => !['goblin', 'bandit', 'archer', 'wolf', 'skeleton', 'zombie', 'orc', 'cultist', 'spider', 'bear', 'thug', 'ogre', 'giant-bat', 'blood-hawk', 'orc-bloodcaller'].includes(b.id) && theme.match?.test(`${b.name} ${b.type}`));
+  const custom = o.blocks.filter((b) => !b.id.includes('--') && !['goblin', 'bandit', 'archer', 'wolf', 'skeleton', 'zombie', 'orc', 'cultist', 'spider', 'bear', 'thug', 'ogre', 'giant-bat', 'blood-hawk', 'orc-bloodcaller'].includes(b.id) && theme.match?.test(`${b.name} ${b.type}`));
   const pool = (ids: string[]) => [...ids.map((id) => byId.get(id)).filter((b): b is StatBlock => !!b)];
   const leaders = [...pool(theme.leaders), ...custom.filter((b) => b.elite)];
   const troops = [...pool(theme.troops), ...custom.filter((b) => !b.elite)];
-  const support = pool(theme.support ?? []);
+  const support = pool(theme.support ?? []), special = pool(theme.special ?? []);
   const budget = partyThreshold(o.partySize, o.partyLevel, o.difficulty);
   const r = rng(o.seed * 7919 + o.theme.length * 31 + o.difficulty.length);
   const entries: EncounterEntry[] = [];
   const fits = (b: StatBlock) => rate([...entries.map((e) => e.xp), crXp(b.cr)], o.partySize, o.partyLevel).adjusted <= budget * 1.1;
   const add = (b: StatBlock, role: EncounterEntry['role']) => entries.push({ templateId: b.id, name: b.name, cr: b.cr, xp: crXp(b.cr), role });
   // a leader for medium and harder fights (if it fits)
-  if (o.difficulty !== 'easy' && leaders.length) { const l = leaders[Math.floor(r() * leaders.length)]; if (fits(l)) add(l, 'leader'); }
+  if (o.difficulty !== 'easy' && leaders.length) { const ok = leaders.filter(fits), named = ok.filter((b) => b.talent), from = named.length && r() < 0.8 ? named : ok, l = from[Math.floor(r() * from.length)]; if (l) add(l, 'leader'); }
   for (let guard = 0; guard < 40 && entries.length < 12; guard++) {
+    // one in three or four knows more than swinging a blade – the rest are foot soldiers (four heroes cannot answer twelve spells)
+    if (special.length && entries.length >= 1 && entries.filter((e) => e.templateId.includes('--')).length < 1 + Math.floor(entries.length / 3) && r() < 0.5) { const c = special.filter(fits); if (c.length) { add(c[Math.floor(r() * c.length)], 'support'); continue; } }
     const fromSupport = support.length && r() < 0.22;
     const list = fromSupport ? support : troops.length ? troops : support;
     if (!list.length) break;

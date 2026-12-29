@@ -3,11 +3,11 @@
  * accent colour, marker style – with a live preview. Purely cosmetic: saved through the server like
  * any other change of the own character, never affects rules or permissions.
  */
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { Command } from '../game/commands';
 import { MARKER_STYLES, type MarkerStyle } from '../game/types';
 import type { TokenView } from '../game/visibility';
-import type { FigureLook } from '../game/figure';
+import { civil, type FigureLook } from '../game/figure';
 import type { DispatchResult, GameApi } from '../state/gameApi';
 import { CharacterPortrait, MARKER_LABEL, MarkerPreview } from './CharacterVisuals';
 import { Spinner } from './brand';
@@ -22,10 +22,9 @@ interface Props {
   token: TokenView;
   run: (cmd: Command) => Promise<DispatchResult>;
   notify: (msg: string, kind?: 'error' | 'info') => void;
-  isGm?: boolean;
 }
 
-export function AppearanceEditor({ game, token, run, notify, isGm = false }: Props) {
+export function AppearanceEditor({ game, token, run, notify }: Props) {
   const [title, setTitle] = useState(token.title);
   const [color, setColor] = useState(token.color);
   const [accent, setAccent] = useState(token.accent ?? '#c09b58');
@@ -46,6 +45,8 @@ export function AppearanceEditor({ game, token, run, notify, isGm = false }: Pro
     if (r.ok) notify('Appearance saved – visible on the map and on character cards.', 'info');
   };
 
+  // the person without what is worn: with the gear shown, `figure` is the dressed one
+  const saved = token.details?.figureGear ? token.details.appearanceFigure : token.figure, own = useMemo(() => saved && civil(saved), [saved]);
   const [figureBusy, setFigureBusy] = useState(false);
   const saveFigure = async (look: FigureLook | null) => {
     setFigureBusy(true);
@@ -57,7 +58,7 @@ export function AppearanceEditor({ game, token, run, notify, isGm = false }: Pro
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       <div className="lg:col-span-2">
-        <FigureEditor key={token.id} value={token.details?.appearanceFigure ?? token.figure} onSave={saveFigure} gm={isGm} busy={figureBusy} title={`3D figure of ${token.name}`} ring={accent} />
+        <FigureEditor key={token.id} value={own} onSave={saveFigure} busy={figureBusy} title={`3D figure of ${token.name}`} ring={accent} />
       </div>
       <section className="panel space-y-3 p-3">
         <h3 className="panel-title">Portrait</h3>

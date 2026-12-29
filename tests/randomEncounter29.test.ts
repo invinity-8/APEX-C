@@ -1,7 +1,8 @@
 /** APEX 2.9: random encounter creator – proposals and quest characters placed with the party. */
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/campaign/hexScene';
-import { BUILTIN_BESTIARY } from '../src/game/bestiary';
+import { bestiary } from '../src/game/bestiary';
+const BUILTIN_BESTIARY = bestiary({});
 import { THEMES, rate } from '../src/game/encounters';
 import { proposeEncounter, SITES_FOR, SITE_CHOICES } from '../src/game/randomEncounter';
 

@@ -6,6 +6,7 @@ import { play } from '../audio/sound';
 import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
 import { hexAt, tileLookup } from '../campaign/hexScene';
+import { distance } from '../game/hex';
 import { hexKey } from '../game/hex';
 import { noteInfo } from '../state/actionFeed';
 import { combatAttacks } from '../game/effectiveStats';
@@ -20,6 +21,8 @@ import type { GameApi } from '../state/gameApi';
 import { CharacterPortrait } from './CharacterVisuals';
 import { api, ApiError } from '../online/api';
 import { SceneSurface } from './SceneSurface';
+import { DeathSaves, FallenFriends } from './DeathSaves';
+import { GroupHome } from './GroupHome';
 import { WorldTravel } from './WorldTravel';
 import type { SanctuarySettings } from '../server/sanctuary';
 import type { SceneFigure } from '../server/sceneLocal';
@@ -211,7 +214,11 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
       <BattleLayout label={scene.scene.name}
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
+        map={<><SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+          {/^(Hideout ·|Group hideout)/.test(scene.scene.name) && <div className="group-top"><GroupHome game={game} /></div>}
+          <DeathSaves dying={scene.dying?.[me.id]} name={me.name} tokenId={me.id} encounter={liveEncounter} pending={pending} act={(input) => void sceneAction(input)} endTurn={() => void endTurn()} woke={(scene.vitals?.[me.id]?.hp ?? 0) > 0} />
+          {scene.dying && Object.keys(scene.dying).some((id) => id !== me.id) && <div className="fallen-corner"><FallenFriends dying={scene.dying} mine={me.id} names={(id) => (scene.figures ?? []).find((f) => f.tokenId === id)?.name ?? 'A friend'} near={(id) => { const f = (scene.figures ?? []).find((x) => x.tokenId === id), a = scene.motion?.tokens.find((t) => t.tokenId === me.id), m = scene.scene?.map; return !!f && !!a && !!m && distance(hexAt(m, a), hexAt(m, f)) <= 1; }} canAct={!pending && (free || myTurn)} act={(input) => void sceneAction(input)} /></div>}
+        </>}
         dock={(bar) => <>
           <PlayerCombat again={again} standard={standard} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
@@ -278,13 +285,11 @@ function useNpcPictures(participants: Array<{ id: string }>, figures: SceneFigur
   useEffect(() => {
     if (!want.length) return;
     let live = true;
-    void import('./map/figureSnapshot').then(({ figurePortrait }) => {
-      const out: Record<string, string> = {};
+    void import('./map/figureSnapshot').then(async ({ figurePortrait }) => {
       for (const f of want) {
-        const url = figurePortrait({ tokenId: f.id, x: 0, y: 0, name: f.name, color: f.color, enemy: { icon: f.icon ?? '?', condition: 'healthy', size: f.size, build: f.build, look: f.look, breed: f.breed, creature: f.creature, sex: f.sex, seed: f.seed } }, tone);
-        if (url) out[`npc-${f.id}`] = url;
+        const url = await figurePortrait({ tokenId: f.id, x: 0, y: 0, name: f.name, color: f.color, enemy: { icon: f.icon ?? '?', condition: 'healthy', size: f.size, build: f.build, look: f.look, breed: f.breed, creature: f.creature, sex: f.sex, seed: f.seed } }, tone);
+        if (!live) return; if (url) setPics((o) => (o[`npc-${f.id}`] === url ? o : { ...o, [`npc-${f.id}`]: url }));
       }
-      if (live) setPics(out);
     }).catch(() => undefined);
     return () => { live = false; };
   }, [sig, tone]); // eslint-disable-line react-hooks/exhaustive-deps

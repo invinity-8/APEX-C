@@ -12,7 +12,7 @@ const w = (slot: EquipSlot, name: string, equip?: object) => ({ slot, item: { na
 describe('gear look', () => {
   it('armour, helmet, boots, cloak, weapons and shield come from the slots; clothes and face stay', () => {
     const base = { ...DEFAULT_LOOK, torso: 'robe' as const, hair: 'braids' as const, hairColor: '#a33a22', main: 'staff' as const, hat: 'wizard' as const };
-    const plate = gearLook(base, [w('chest', 'Full Plate'), w('head', 'Great Helm'), w('main1', 'Longsword'), w('off1', 'Tower Shield')]);
+    const plate = gearLook(base, [w('chest', 'Full Plate'), w('shoulders', 'Steel Pauldrons'), w('boots', 'Steel Sabatons'), w('head', 'Great Helm'), w('main1', 'Longsword'), w('off1', 'Tower Shield')]);
     expect(plate).toMatchObject({ torso: 'plate', shoulders: 'plate', legs: 'greaves', boots: 'armored', hat: 'greathelm', main: 'longsword', off: 'towershield', hair: 'braids', hairColor: '#a33a22' });
     const leather = gearLook(base, [w('chest', 'Studded Leather'), w('main1', 'Longbow', { kind: 'weapon', properties: ['two-handed', 'ranged'] }), w('cloak', 'Cloak of Elvenkind')]);
     expect(leather).toMatchObject({ torso: 'studded', main: 'bow', off: 'none', back: 'quiver', cloak: 'long', hat: 'wizard' });

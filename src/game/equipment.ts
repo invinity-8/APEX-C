@@ -21,10 +21,10 @@ import { combinePieces, halves, defenceOf, type Defence, type PieceInput, type P
 import { baseItem } from './items/bases.js';
 import { featsOf, trainedWeapon } from './feats.js';
 
-export type EquipSlot = 'head' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2';
-export const EQUIP_SLOTS: EquipSlot[] = ['head', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2'];
-export type ItemKind = 'head' | 'armor' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring' | 'weapon' | 'shield' | 'focus';
-export const ITEM_KINDS: ItemKind[] = ['weapon', 'shield', 'armor', 'head', 'gloves', 'boots', 'cloak', 'amulet', 'belt', 'ring', 'focus'];
+export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2';
+export const EQUIP_SLOTS: EquipSlot[] = ['head', 'shoulders', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2'];
+export type ItemKind = 'head' | 'shoulders' | 'armor' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring' | 'weapon' | 'shield' | 'focus';
+export const ITEM_KINDS: ItemKind[] = ['weapon', 'shield', 'armor', 'head', 'shoulders', 'gloves', 'boots', 'cloak', 'amulet', 'belt', 'ring', 'focus'];
 export type ArmorType = 'light' | 'medium' | 'heavy';
 export type WeaponProperty = 'finesse' | 'light' | 'heavy' | 'two-handed' | 'versatile' | 'reach' | 'thrown' | 'ranged' | 'loading' | 'ammunition';
 export const WEAPON_PROPERTIES: WeaponProperty[] = ['finesse', 'light', 'heavy', 'two-handed', 'versatile', 'reach', 'thrown', 'ranged', 'loading', 'ammunition'];
@@ -76,8 +76,9 @@ export const equipmentOf = (t: Pick<Token, 'equipment'>): Equipment => t.equipme
 
 export const SLOT_LABEL: Record<EquipSlot, string> = {
   head: 'Head',
+  shoulders: 'Shoulders',
   chest: 'Armor',
-  gloves: 'Gloves',
+  gloves: 'Gloves and arm guards',
   boots: 'Boots',
   cloak: 'Cloak',
   amulet: 'Amulet',
@@ -92,6 +93,7 @@ export const SLOT_LABEL: Record<EquipSlot, string> = {
 
 const SLOT_KINDS: Record<EquipSlot, ItemKind[]> = {
   head: ['head'],
+  shoulders: ['shoulders'],
   chest: ['armor'],
   gloves: ['gloves'],
   boots: ['boots'],
@@ -275,7 +277,6 @@ export interface ItemBonuses {
   energyShield: BonusLine;
   initiative: BonusLine;
   speed: BonusLine;
-  carry: BonusLine;
   saves: Partial<Record<SaveAbility, BonusLine>>;
   /** APEX 0.7 */
   spellAttack: BonusLine;
@@ -307,7 +308,6 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     energyShield: line(Infinity),
     initiative: line(rules.initiativeCap),
     speed: line(rules.speedCap),
-    carry: line(Infinity),
     saves: {},
     skills: {},
     powers: {},
@@ -337,7 +337,6 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
       else if (e.type === 'energyShield') addTo(b.energyShield, item.name, m.value);
       else if (e.type === 'initiative') addTo(b.initiative, item.name, m.value);
       else if (e.type === 'speed') addTo(b.speed, item.name, m.value);
-      else if (e.type === 'carry') addTo(b.carry, item.name, m.value);
       else if (e.type === 'save') addTo((b.saves[e.ability] ??= line(rules.saveCap)), item.name, m.value);
       else if (e.type === 'skill') addTo((b.skills[e.skill] ??= line(rules.skillCap)), item.name, m.value);
       else if (e.type === 'spellAttack') addTo(b.spellAttack, item.name, m.value);
@@ -351,7 +350,7 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
     finish(r);
     r.reduction = resistanceReduction(r.value, rules.resistanceCap);
   }
-  [b.ac, b.maxHp, b.initiative, b.speed, b.carry, b.spellAttack, b.spellDc, b.thorns, ...Object.values(b.saves), ...Object.values(b.skills), ...Object.values(b.abilities), ...Object.values(b.powers)].forEach((l) => l && finish(l));
+  [b.ac, b.maxHp, b.initiative, b.speed, b.spellAttack, b.spellDc, b.thorns, ...Object.values(b.saves), ...Object.values(b.skills), ...Object.values(b.abilities), ...Object.values(b.powers)].forEach((l) => l && finish(l));
   return b;
 }
 
@@ -419,7 +418,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     .map((s) => ({ slot: s, item: eq.slots[s] ? items.get(eq.slots[s]!) : undefined }))
     .filter((x): x is { slot: EquipSlot; item: Item } => !!x.item?.equip);
   const pieceOf = (slot: EquipSlot, kind: ItemKind) => worn.find((w) => w.slot === slot && w.item.equip!.kind === kind)?.item;
-  const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
+  const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['shoulders', pieceOf('shoulders', 'shoulders')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
     .map(([slot, item]) => ({ slot, name: item?.name, defence: item ? defenceOf(slot, item.equip, baseItem(item.baseId)?.equip) : null }));
   // arcane cloth is no armour: Mage Armor lasts under it
   const armor = !!pieces[0].name && pieces[0].defence?.kind !== 'es';

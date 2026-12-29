@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 
 export interface BarPrefs { rows: 0 | 1 | 2 | 3; size: 's' | 'm' | 'l'; labels: boolean; keys: boolean; targets: boolean; again: boolean; side: 'left' | 'center' | 'right' }
-export const BAR_DEFAULTS: BarPrefs = { rows: 0, size: 'm', labels: true, keys: true, targets: true, again: true, side: 'center' };
+export const BAR_DEFAULTS: BarPrefs = { rows: 0, size: 'm', labels: true, keys: true, targets: true, again: true, side: 'left' };
 const KEY = 'apex.barPrefs';
 const load = (): BarPrefs => { try { return { ...BAR_DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<BarPrefs>) }; } catch { return { ...BAR_DEFAULTS }; } };
 export function useBarPrefs(): [BarPrefs, (c: Partial<BarPrefs>) => void] {

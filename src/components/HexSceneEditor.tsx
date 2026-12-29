@@ -43,7 +43,7 @@ import { ORIGIN, hexKey, hexesInRange, parseKey, type HexKey } from '../game/hex
 import type { SceneDefinition } from '../server/scenes';
 import { HexSceneMap } from './map/HexSceneMap';
 import { FILL_THEMES, fillMap, fillTheme, roomAt, type FillTheme } from '../campaign/fill';
-import { STRUCTURES, encloseArea, placeStructure, planStructure, structure, type Structure } from '../campaign/structures';
+import { STRUCTURES, encloseArea, floorsOf, placeStructure, planStructure, refloor, structure, withFloors, type Structure } from '../campaign/structures';
 import { MovablePanel } from './MovablePanel';
 import { TileShelf, TilePicture } from './TileShelf';
 import { biomeDef, biomeOfMap, rebiome } from '../campaign/biomes';
@@ -58,15 +58,15 @@ import { facing, isWallish } from '../campaign/smartTiles';
 
 const HexScene3D = lazy(() => import('./map/HexScene3D'));
 
-type Tool = 'brush' | 'height' | 'house' | 'fill' | 'turn' | 'select' | 'spawn' | 'location' | 'label' | 'light' | 'enemies' | 'fauna';
+type Tool = 'brush' | 'height' | 'house' | 'fill' | 'turn' | 'floors' | 'select' | 'spawn' | 'location' | 'label' | 'light' | 'enemies' | 'fauna';
 /** The shelves of the library under the map. */
-type Shelf = 'land' | 'scene' | 'light' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
+type Shelf = 'more' | 'land' | 'scene' | 'light' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
 const SHELF: Record<Shelf, { label: string; tool: Tool; hint: string }> = {
   land: { label: '1 · 🗺 Biome', tool: 'select', hint: 'In which land? Pick a biome – the map moves there – or build a landscape of it.' }, scene: { label: '2 · 🎭 What happens', tool: 'select', hint: 'What is going on here? Builds the whole map for it, in the land chosen before.' },
   enemies: { label: '3 · ⚔ Who is there', tool: 'enemies', hint: 'The red flags are your foes: pick a flag, then who stands there. They stay hidden until you let them appear.' }, light: { label: '🎨 Colours & light', tool: 'select', hint: 'What things are made of here, in which colours and in which light.' },
   tiles: { label: '🧱 Tiles', tool: 'brush', hint: 'Pick a tile and paint it on the map.' }, houses: { label: '🏠 Buildings', tool: 'house', hint: 'Pick a building, turn it and click where it stands.' },
   fill: { label: '🪄 Fill', tool: 'fill', hint: 'Click a room – or mark an area first – and it gets furnished.' }, height: { label: '⛰ Ground', tool: 'height', hint: 'Raise and lower the ground, or give the whole map a shape.' },
-  fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
+  fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, more: { label: '📥 Import & notes', tool: 'select', hint: 'A picture as a map, and your own notes to this scene.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
 };
 
 export function HexSceneEditor({
@@ -76,6 +76,7 @@ export function HexSceneEditor({
   busy,
   setMessage,
   player = false,
+  shared = false,
   history,
   actions,
 }: {
@@ -86,17 +87,19 @@ export function HexSceneEditor({
   setMessage: (m: string) => void;
   /** APEX 2.12 – a player shaping their hideout: no enemy groups, no spawn moving. */
   player?: boolean;
+  /** APEX 3.8 – several people shape this map at once: nothing that replaces or resizes the whole land. */
+  shared?: boolean;
   /** APEX 3.0 – undo / redo of the draft. */
   history: EditHistory;
   /** APEX 3.3 – save and publish, at the right end of the top bar. */
   actions?: React.ReactNode;
 }) {
   const set0 = tileSetOf(map.hex);
-  const [storeyWish, setStoreyWish] = useState(0), [raising, setRaising] = useState(false), [clearing, setClearing] = useState(false);
+  const [storeyWish, setStoreyWish] = useState(-1), [wantFloors, setWantFloors] = useState<number | null>(null), [clearing, setClearing] = useState(false);
   const [tool, setTool] = useState<Tool>('select'), [thing, setThing] = useState<HexKey | null>(null);
   // APEX 3.6 – situation × biome × colours × relief (SceneShelf.tsx)
   const [biome, setBiome] = useState(''), [sit, setSit] = useState<string | null>(null);
-  const [shelf, setShelf] = useState<Shelf>(set0 === 'battle' ? 'land' : 'tiles');
+  const [shelf, setShelf] = useState<Shelf>(set0 === 'battle' && !shared ? 'land' : 'tiles');
   // APEX 3.3 – buildings and furnished areas
   const [house, setHouse] = useState('cottage'), [turn, setTurn] = useState(0), [people, setPeople] = useState(true);
   const [themeId, setThemeId] = useState('witch'), [density, setDensity] = useState(1), [lay, setLay] = useState(true), [variant, setVariant] = useState(1);
@@ -156,13 +159,13 @@ export function HexSceneEditor({
     setMessage(`Placed ${spots.map((s) => s.group.name).join(' and ')} for this layout (seed ${seed}). Earlier enemy markers were replaced.`);
   }
   const radius = map.hex?.radius ?? 8;
-  const floors = storeysOf(map), storey = Math.min(storeyWish, floors + (raising ? 1 : 0)), shownMap = useMemo(() => { if (!map.hex || !(floors || storey)) return map; const cut = cutAt(map, storey); return { ...cut, hex: { ...cut.hex!, tall: heightsOfHouses(map.hex) } }; }, [map, floors, storey]);
+  const floors = storeysOf(map), storey = Math.max(0, Math.min(storeyWish, floors)), shownMap = useMemo(() => { if (!map.hex || !(floors || storey)) return map; const cut = cutAt(map, storey); return { ...cut, hex: { ...cut.hex!, tall: heightsOfHouses(map.hex) } }; }, [map, floors, storey]);
   /** The land the map stands in: as chosen, else what the tiles say. */
   const land = useMemo(() => biome || (map.hex ? biomeOfMap(map.hex) : null), [biome, map.hex]);
 
   const brushAt = (key: HexKey) => (brush === 2 ? hexesInRange(parseKey(key), 2).map(hexKey) : brush ? [key, ...neighbourKeys(key)] : [key]);
-  const theme = fillTheme(themeId) ?? FILL_THEMES[0], building = structure(house) ?? STRUCTURES[0], tilesNow = useMemo(() => (shownMap.hex ? decodeTiles(shownMap.hex) : new Map<HexKey, { id: string; cost: number | null }>()), [shownMap.hex]);
-  const footprint = useMemo(() => [...planStructure(building, turn, 1).keys()].map(parseKey), [building, turn]);
+  const theme = fillTheme(themeId) ?? FILL_THEMES[0], building = withFloors(structure(house) ?? STRUCTURES[0], wantFloors ?? floorsOf(structure(house) ?? STRUCTURES[0])), tilesNow = useMemo(() => (shownMap.hex ? decodeTiles(shownMap.hex) : new Map<HexKey, { id: string; cost: number | null }>()), [shownMap.hex]);
+  const footprint = useMemo(() => [...planStructure(building, turn, 1).keys()].map(parseKey), [house, turn]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Who lives here: a hidden marker in the middle of a building or a filled area. */
   const inhabit = (hex: SceneMap['hex'], keys: HexKey[], group: string | undefined): MapNode[] => {
     const gr = people && !player && battleScene ? groups.find((x) => x.id === group) : undefined; if (!gr || !hex) return [];
@@ -221,6 +224,7 @@ export function HexSceneEditor({
     const at = map.nodes.find((n) => hexKey(hexAt(map, n)) === key);
     if (tool === 'select') return setSelected(at?.id ?? null);
     if (tool === 'brush' || tool === 'height' || tool === 'house' || tool === 'fill') return;
+    if (tool === 'floors') { if (!map.hex) return; const n = wantFloors ?? 2, r = refloor(map.hex, key, n, variant); if (!r) return setMessage('There is no house here. Click inside one.'); change({ hex: r.hex }); setVariant((v) => v + 1); setStoreyWish(-1); return setMessage(`This house has ${r.floors} floor${r.floors > 1 ? 's' : ''} now.`); }
     if (tool === 'turn') { setThing(key); return turnBy(key, 1); }
     if (!passable(shownMap, parseKey(key)) && tool !== 'label' && tool !== 'light') return setMessage(`Impassable hexes cannot hold a ${tool}. Paint passable terrain first.`);
     const p = hexCentre(map, parseKey(key));
@@ -265,7 +269,7 @@ export function HexSceneEditor({
     const spawn = map.nodes.find((x) => x.kind === 'spawn'), keep = map.nodes.filter((x) => x.kind !== 'spawn' && x.kind !== 'enemies' && x.kind !== 'fauna' && x.kind !== 'light');
     const foes = gr ? plan.foes.slice(0, 1).map((h) => mark(h, { kind: 'enemies', group: gr.id, label: gr.name, description: s0.note })) : [];
     for (const l of plan.above ?? []) { const g2 = people && !player && battleScene ? groups.find((g) => g.id === l.group) : undefined; if (g2) foes.push(mark(l.at, { kind: 'enemies', group: g2.id, label: g2.name, up: l.up, description: 'On the top floor.' })); }
-    setStoreyWish(0);
+    setStoreyWish(-1);
     change({ ...next, land: undefined, craft: craftOf(land), palette: paletteFor(land), nodes: [...keep, { ...(spawn ?? mark(plan.start, { kind: 'spawn', label: 'Arrival' })), ...hexCentre(next, plan.start) }, ...foes] }, true);
     setSit(id); setSeed(n); setMessage(`${s0.label} – ${biomeDef(land)?.label}. ${s0.note}${foes.length ? ` ${foes[0].label} wait there (hidden).` : ''} Undo takes it back.`);
   }
@@ -290,7 +294,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers') && !(player && x === 'enemies'));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies') && !(shared && (x === 'land' || x === 'scene' || x === 'more')));
   const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
@@ -313,27 +317,26 @@ export function HexSceneEditor({
       </div>
     )}
     <div className="editor-stage" data-testid="editor-stage">
-      <div className="editor-top" role="toolbar" aria-label="Hex map tools">
-        <HistoryButtons history={history} disabled={busy} />
-        <label className="editor-radius" title={`${3 * radius * (radius + 1) + 1} hexes · 1 hex = ${map.unitsPerCell} ${map.unit}`}>Map radius <button type="button" disabled={busy || radius <= MIN_HEX_RADIUS} aria-label="Smaller map" onClick={() => change(resizeHexScene(map, radius - 1), true)}>−</button><input type="range" disabled={busy} min={MIN_HEX_RADIUS} max={MAX_HEX_RADIUS} value={radius} aria-label="Hex radius" onChange={(e) => change(resizeHexScene(map, Number(e.target.value)), true)} data-testid="editor-radius" /><button type="button" disabled={busy || radius >= MAX_HEX_RADIUS} aria-label="Larger map" onClick={() => change(resizeHexScene(map, radius + 1), true)}>+</button><b>{radius}</b></label>
-        {(paints || tool === 'fill') && brushes}
-        {tool === 'brush' && <span className="editor-chosen"><TilePicture tile={tileDef(set, terrain) ?? TILESETS[set][0]} set={set} size={30} />{tileDef(set, terrain)?.label}</span>}
-        {tool === 'brush' && set === 'battle' && <label className="editor-check" title="A path through a wall becomes a door, over water a bridge, up a hill a ramp; a wall across a path leaves a door"><input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} data-testid="smart-brush" /> Smart neighbours</label>}
-        {set === 'battle' && <button type="button" className="editor-view" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="editor-toggle-3d" title={view3d ? 'Back to the flat map' : '3D view'}>{view3d ? '🗺 2D' : '🧊 3D'}</button>}
-        {actions && <span className="editor-actions">{actions}</span>}
-      </div>
       <div className="editor-map">
-          {set === 'battle' && <FloorChip now={storey} of={floors + (raising && floors < MAX_STOREYS ? 1 : 0)} see={(n) => { setStoreyWish(n); if (n && (tool === 'house' || tool === 'height')) setTool('brush'); if (n <= floors) setRaising(false); }} add={floors < MAX_STOREYS && !raising ? () => { setRaising(true); setStoreyWish(floors + 1); setTool('brush'); setShelf('tiles'); setMessage(`Floor ${floors + 1}: paint walls, floors and furniture. Put stairs on the same hex of both floors to connect them.`); } : undefined} />}
+          {set === 'battle' && floors > 0 && <FloorChip now={storey} of={floors} whole={storeyWish < 0} see={(n) => { setStoreyWish(n); if (n > 0 && (tool === 'house' || tool === 'height')) { setTool('brush'); setShelf('tiles'); } }} />}
           {view3d && set === 'battle' ? (
             <Suspense fallback={<p className="p-4 text-sm text-marble-400">Loading 3D…</p>}>
-              <HexScene3D map={shownMap} storey={storey} label={`${scene.name} editor`} gm phase="day" paintDrag={paints} reach={lit} areaAt={paints || acts ? preview : null} onHexClick={busy ? undefined : (k) => (paints || acts ? paint(k) : clickHex(k))} />
+              <HexScene3D map={shownMap} storey={storey} whole={storeyWish < 0 && !marking} label={`${scene.name} editor`} gm phase="day" paintDrag={paints} reach={lit} areaAt={paints || acts ? preview : null} onHexClick={busy ? undefined : (k) => (paints || acts ? paint(k) : clickHex(k))} />
             </Suspense>
           ) : (
             <HexSceneMap map={shownMap} label={`${scene.name} editor`} gm selectedHex={current ? hexKey(hexAt(map, current)) : null} reach={lit as never} areaAt={paints || acts ? preview : null} onDropHex={battleScene && !busy ? (_k, p, data) => placeGroup(data, p) : undefined} onPaint={paints && !busy ? paint : undefined} onHexClick={!paints && !busy ? (k) => (acts ? paint(k) : clickHex(k)) : undefined} />
           )}
           <p className="editor-hint">{SHELF[shelf].hint}{view3d && set === 'battle' ? paints ? ' Left button paints, right button moves the map, middle button turns it.' : ' Drag moves the map, middle button turns it, wheel zooms.' : ''}</p>
       </div>
-      <MovablePanel id="library" title="Library" start={{ dock: 'bottom', h: 300 }} extra={<span className="shelf-tabs" role="tablist" aria-label="Library shelves">{shelves.map((x) => <button key={x} type="button" role="tab" aria-selected={shelf === x} disabled={busy} onClick={() => go(x)} data-testid={`shelf-${x}`}>{SHELF[x].label}</button>)}</span>}>
+      <MovablePanel id="library" title="Library" start={{ dock: 'right', w: 620, h: 320 }} head={<><div className="editor-tools" role="toolbar" aria-label="Hex map tools">
+        <HistoryButtons history={history} disabled={busy} />
+        <label className="editor-radius" hidden={shared} title={`${3 * radius * (radius + 1) + 1} hexes · 1 hex = ${map.unitsPerCell} ${map.unit}`}>Map radius <button type="button" disabled={busy || radius <= MIN_HEX_RADIUS} aria-label="Smaller map" onClick={() => change(resizeHexScene(map, radius - 1), true)}>−</button><input type="range" disabled={busy} min={MIN_HEX_RADIUS} max={MAX_HEX_RADIUS} value={radius} aria-label="Hex radius" onChange={(e) => change(resizeHexScene(map, Number(e.target.value)), true)} data-testid="editor-radius" /><button type="button" disabled={busy || radius >= MAX_HEX_RADIUS} aria-label="Larger map" onClick={() => change(resizeHexScene(map, radius + 1), true)}>+</button><b>{radius}</b></label>
+        {(paints || tool === 'fill') && brushes}
+        {tool === 'brush' && <span className="editor-chosen"><TilePicture tile={tileDef(set, terrain) ?? TILESETS[set][0]} set={set} size={30} />{tileDef(set, terrain)?.label}</span>}
+        {tool === 'brush' && set === 'battle' && <label className="editor-check" title="A path through a wall becomes a door, over water a bridge, up a hill a ramp; a wall across a path leaves a door"><input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} data-testid="smart-brush" /> Smart neighbours</label>}
+        {set === 'battle' && <button type="button" className="editor-view" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="editor-toggle-3d" title={view3d ? 'Back to the flat map' : '3D view'}>{view3d ? '🗺 2D' : '🧊 3D'}</button>}
+        {actions && <span className="editor-actions">{actions}</span>}
+      </div><span className="shelf-tabs" role="tablist" aria-label="Library shelves">{shelves.map((x) => <button key={x} type="button" role="tab" aria-selected={shelf === x} disabled={busy} onClick={() => go(x)} data-testid={`shelf-${x}`}>{SHELF[x].label}</button>)}</span></>}>
         {(shelf === 'land' || shelf === 'scene' || shelf === 'light' || shelf === 'height') && <SceneShelf page={shelf === 'land' ? 'land' : shelf === 'scene' ? 'what' : shelf === 'light' ? 'light' : 'relief'} go={(x) => go(x === 'land' ? 'land' : x === 'what' ? 'scene' : 'enemies')} map={map} set={set} busy={!!busy || importing} player={player} biome={biome} onBiome={moveTo} onSituation={(id) => situate(id)} onLayout={(id) => generate(id)} again={() => { const n = (seed + 1) >>> 0; if (sit) situate(sit, biome || 'meadow', n); else generate(preset, biome, n); }}
           preset={preset} situation={sit} seed={seed} setSeed={setSeed} people={people} setPeople={setPeople} animals={withFauna} setAnimals={setWithFauna} change={(x) => change(x)}
           relief={relief} setRelief={setRelief} strength={reliefStrength} setStrength={setReliefStrength} onRelief={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((x) => x.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }}
@@ -344,10 +347,12 @@ export function HexSceneEditor({
           <div className="shelf-page" data-testid="structure-library">
             <div className="shelf-options">
               <span>Turn <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setTurn((x) => (x + 5) % 6)} aria-label="Turn left">↺</button> <b className="tabular-nums">{turn * 60}°</b> <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setTurn((x) => (x + 1) % 6)} aria-label="Turn right">↻</button></span>
+              <span className="floor-pick" role="radiogroup" aria-label="Floors">Floors {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={floorsOf(building) === n} disabled={building.open} onClick={() => setWantFloors(n)} data-testid={`floors-${n}`}>{n}</button>)}</span>
+              <button type="button" className={`btn ${tool === 'floors' ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} aria-pressed={tool === 'floors'} onClick={() => setTool(tool === 'floors' ? 'house' : 'floors')} title="Click a house that already stands: it gets this many floors" data-testid="floors-tool">⇧ Standing house</button>
               {!player && battleScene && <label className="editor-check"><input type="checkbox" checked={people} onChange={(e) => setPeople(e.target.checked)} /> With the people who belong there</label>}
               <span className="text-marble-500">Every building comes furnished; all of it is made of ordinary tiles you can repaint.</span>
             </div>
-            {[...new Set(STRUCTURES.map((x) => x.family))].map((f) => <section key={f} className="tile-group"><h4>{f}</h4><div className="card-row">{STRUCTURES.filter((x) => x.family === f).map((x: Structure) => <button key={x.id} type="button" role="radio" aria-checked={house === x.id} className="house-card" title={x.note} onClick={() => { setHouse(x.id); setTool('house'); }}><span className="house-pic" style={housePic(x.id)} aria-hidden /><b>{x.icon} {x.label}</b><small>{x.note}</small></button>)}</div></section>)}
+            {[...new Set(STRUCTURES.map((x) => x.family))].map((f) => <section key={f} className="tile-group"><h4>{f}</h4><div className="card-row">{STRUCTURES.filter((x) => x.family === f).map((x: Structure) => <button key={x.id} type="button" role="radio" aria-checked={house === x.id} className="house-card" title={x.note} onClick={() => { setWantFloors(null); setHouse(x.id); setTool('house'); }}><span className="house-pic" style={housePic(x.id)} aria-hidden /><b>{x.icon} {x.label}</b><small>{x.note}</small></button>)}</div></section>)}
           </div>
         )}
         {shelf === 'fill' && (
@@ -450,9 +455,7 @@ export function HexSceneEditor({
         )}
           </div>
         )}
-      </MovablePanel>
-      <MovablePanel id="scene" title="Import & notes" start={{ dock: 'right' }}>
-        <div className="scene-editor-inspector" aria-label="Hex map settings">
+        {shelf === 'more' && <div className="scene-editor-inspector" aria-label="Hex map settings">
         {!player && <fieldset disabled={busy || importing} className="scene-generator-panel">
           <legend>Import picture or PDF</legend>
           <p>A map picture (PNG, JPG, WebP) or the first page of a PDF is sampled into hex terrain by colour. Nothing is uploaded.</p>
@@ -471,7 +474,7 @@ export function HexSceneEditor({
           <p className="text-xs text-marble-400">Scale: {set === 'battle' ? '1 hex = 5 ft (one square in 5e).' : '1 hex = 3 miles · 8 hexes per day at speed 30 (Arena scale).'}</p>
           <label>GM notes <textarea maxLength={20000} value={map.gmNotes} onChange={(e) => change({ gmNotes: e.target.value })} /></label>
         </fieldset>
-        </div>
+        </div>}
       </MovablePanel>
     </div>
     </>

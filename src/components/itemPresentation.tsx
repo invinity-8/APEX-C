@@ -16,7 +16,7 @@ const meta = (i: Item) => ({ ...i, category: baseItem(i.baseId)?.category as str
 export function itemCategory(i: Item): ItemCategory {
   const k = i.equip?.kind ?? meta(i).category ?? i.kind;
   if (k === 'weapon' || k === 'focus') return 'weapon';
-  if (k === 'armor' || k === 'shield' || k === 'head' || k === 'gloves' || k === 'boots') return 'armor';
+  if (k === 'armor' || k === 'shield' || k === 'head' || k === 'shoulders' || k === 'gloves' || k === 'boots') return 'armor';
   if (k === 'ring' || k === 'amulet' || k === 'cloak' || k === 'belt') return 'accessory';
   if (k === 'consumable' || k === 'currency') return 'consumable';
   return 'other';

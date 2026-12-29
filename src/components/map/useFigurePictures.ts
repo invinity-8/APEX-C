@@ -17,13 +17,14 @@ export function useFigurePictures(tokens: SceneToken[], tone?: string, whole = f
     let live = true, cancel = () => {};
     void import('./figureSnapshot').then(async ({ figurePortrait, portraitsReady }) => {
       await portraitsReady();
-      const next = (i: number) => {
+      const next = async (i: number) => {
         if (!live || i >= want.length) return;
-        const url = figurePortrait(want[i], tone, whole ? 150 : undefined, whole);
+        const url = await figurePortrait(want[i], tone, whole ? 150 : undefined, whole);
+        if (!live) return;
         if (url) setPics((p) => (p[want[i].tokenId] === url ? p : { ...p, [want[i].tokenId]: url }));
-        cancel = idle(() => next(i + 1));
+        cancel = idle(() => void next(i + 1));
       };
-      if (live) cancel = idle(() => next(0));
+      if (live) cancel = idle(() => void next(0));
     }).catch(() => undefined);
     return () => { live = false; cancel(); };
   }, [sig, tone]); // eslint-disable-line react-hooks/exhaustive-deps

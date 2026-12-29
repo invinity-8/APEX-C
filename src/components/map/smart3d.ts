@@ -57,10 +57,13 @@ function wallRun(look: Look, k: HexKey, rnd: Rnd): THREE.Object3D {
   // corners, ends and crossings: a pier; a straight run needs none
   if (!(links.length === 2 && (links[0] + 3) % 6 === links[1] % 6)) {
     const wide = links.length === 0 ? 1.5 : 1.02, turn = links.length ? -dirAngle(links[0]) : 0, up = 0.22;
-    put(g, stoneBlock(wide, WALL_H + up, wide), rock, 0, (WALL_H + up) / 2, 0, turn);
+    put(g, stoneBlock(wide, WALL_H, wide), rock, 0, WALL_H / 2, 0, turn);
     put(g, new THREE.BoxGeometry(wide + 0.14, 0.26, wide + 0.14), dark, 0, 0.13, 0, turn);
-    put(g, new THREE.BoxGeometry(wide + 0.18, 0.16, wide + 0.18), cope, 0, WALL_H + up + 0.08, 0, turn);
-    put(g, new THREE.ConeGeometry(wide * 0.66, 0.3, 4), cope, 0, WALL_H + up + 0.3, 0, turn + Math.PI / 4);
+    // what rises above the wall; under a roof HexScene3D takes it away, or it would come through the tiles
+    const crown = new THREE.Group(); crown.name = 'crown'; g.add(crown);
+    put(crown, stoneBlock(wide, up, wide), rock, 0, WALL_H + up / 2, 0, turn);
+    put(crown, new THREE.BoxGeometry(wide + 0.18, 0.16, wide + 0.18), cope, 0, WALL_H + up + 0.08, 0, turn);
+    put(crown, new THREE.ConeGeometry(wide * 0.66, 0.3, 4), cope, 0, WALL_H + up + 0.3, 0, turn + Math.PI / 4);
   }
   // ivy climbs the face that looks at something green
   for (const d of beside(look, k, isGreen)) {

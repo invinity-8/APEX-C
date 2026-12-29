@@ -17,7 +17,7 @@ const inBag = (t: Purse, id: CurrencyId) => (t.inventory ?? []).reduce((n, i) =>
 /** Orbs in the case and in the backpack together. */
 export const haveOrbs = (t: Purse, id: CurrencyId) => balanceOf(t, id) + (id === 'gold' ? 0 : inBag(t, id));
 export function orbItem(id: CurrencyId, quantity: number, key: string): Item {
-  return { id: key, baseId: `orb-${id}`, name: CURRENCIES[id].name, kind: 'misc', description: CURRENCIES[id].purpose, quantity, rev: 0, weightKg: 0.05 };
+  return { id: key, baseId: `orb-${id}`, name: CURRENCIES[id].name, kind: 'misc', description: CURRENCIES[id].purpose, quantity, rev: 0 };
 }
 const bump = (t: Token, id: CurrencyId, value: number) => { t.currency = { ...(t.currency ?? {}), [id]: Math.max(0, Math.min(MAX_CURRENCY, value)) }; t.currencyRev = (t.currencyRev ?? 0) + 1; };
 

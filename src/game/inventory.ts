@@ -71,7 +71,6 @@ export function canMerge(a: Item, b: Item, containers: readonly InventoryContain
     && a.kind === b.kind
     && a.baseId === b.baseId
     && a.itemLevel === b.itemLevel
-    && a.weightKg === b.weightKg
     && a.identified === b.identified
     && a.bound === b.bound
     && a.locked === b.locked

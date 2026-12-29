@@ -37,6 +37,7 @@ const CATEGORY_LABEL: Partial<Record<BaseCategory, string>> = {
   amulet: 'Amulets',
   cloak: 'Cloaks',
   head: 'Helmets',
+  shoulders: 'Shoulders',
   gloves: 'Gloves',
   boots: 'Boots',
   belt: 'Belts',
@@ -65,7 +66,7 @@ export function ArsenalPanel({ state, run }: { state: GameState; run: Run }) {
             <input className={input} aria-label={`Edit ${request.name} name`} value={edit.name ?? request.name} onChange={e => set({ name: e.target.value })} />
             <input className={input} aria-label={`Edit ${request.name} description`} placeholder="Description" value={edit.description ?? request.description} onChange={e => set({ description: e.target.value })} />
             <input className={input} aria-label={`Edit ${request.name} quantity`} type="number" min={1} value={edit.quantity ?? request.quantity} onChange={e => set({ quantity: Math.max(1, Math.round(Number(e.target.value) || 1)) })} />
-            <div className="flex gap-1"><button className="btn btn-gold px-2" onClick={() => void run({ type: 'gmReviewItemRequest', tokenId: token.id, requestId: request.id, decision: 'approve', edits: { name: edit.name ?? request.name, description: edit.description ?? request.description, notes: edit.notes ?? request.notes ?? '', quantity: edit.quantity ?? request.quantity, ...(request.weightKg !== undefined ? { weightKg: request.weightKg } : {}), ...(request.container ? { container: request.container } : {}) } })}>Approve</button><button className="btn btn-ghost px-2" onClick={() => void run({ type: 'gmReviewItemRequest', tokenId: token.id, requestId: request.id, decision: 'reject' })}>Reject</button></div>
+            <div className="flex gap-1"><button className="btn btn-gold px-2" onClick={() => void run({ type: 'gmReviewItemRequest', tokenId: token.id, requestId: request.id, decision: 'approve', edits: { name: edit.name ?? request.name, description: edit.description ?? request.description, notes: edit.notes ?? request.notes ?? '', quantity: edit.quantity ?? request.quantity, ...(request.container ? { container: request.container } : {}) } })}>Approve</button><button className="btn btn-ghost px-2" onClick={() => void run({ type: 'gmReviewItemRequest', tokenId: token.id, requestId: request.id, decision: 'reject' })}>Reject</button></div>
             <label className="text-xs text-marble-400 sm:col-start-2 sm:col-span-2">Notes<input className={`${input} mt-1 w-full`} aria-label={`Edit ${request.name} notes`} value={edit.notes ?? request.notes ?? ''} onChange={e => set({ notes: e.target.value })} /></label>
           </li>;
         })}</ul>
@@ -282,7 +283,6 @@ function BaseSummary({ base }: { base: BaseItem }) {
       {e?.armorBase && ` · AC ${e.armorBase}`}
       {e?.acBonus && ` · AC +${e.acBonus}`}
       {base.requirements?.str && ` · Str ${base.requirements.str}`}
-      {` · ${base.weight} lb`}
       {base.price !== undefined && ` · ${base.price} gp`}
       <span className="ml-1 text-marble-600">({base.source.name})</span>
     </div>
@@ -551,7 +551,7 @@ type AddKind = 'quest' | 'custom' | 'potion' | 'consumable' | 'seal' | 'orb' | '
 const ADDABLE: AddKind[] = ['quest', 'custom', 'potion', 'consumable', 'seal', 'orb', 'fragment', 'currency', 'weapon', 'armor', 'accessory'];
 const EQUIP_BASES: Record<'weapon' | 'armor' | 'accessory', (b: BaseItem) => boolean> = {
   weapon: (b) => b.category === 'weapon',
-  armor: (b) => ['armor', 'shield', 'head', 'gloves', 'boots'].includes(b.category),
+  armor: (b) => ['armor', 'shield', 'head', 'shoulders', 'gloves', 'boots'].includes(b.category),
   accessory: (b) => ['ring', 'amulet', 'cloak', 'belt'].includes(b.category) && canRollMods(b),
 };
 
@@ -836,7 +836,6 @@ function Balance({ state, run }: { state: GameState; run: Run }) {
     ['transmuteWeightRenewal', 'Transmutation weight: Renewal'],
     ['transmuteWeightAugment', 'Transmutation weight: Augmentation'],
     ['transmuteWeightAscension', 'Transmutation weight: Ascension'],
-    ['encumbranceVariant', 'Encumbrance (0 = SRD standard, 1 = SRD variant −10/−20 ft, 2 = APEX −25 %/−50 %)'],
     ['enemyGear', 'Enemies wear gear (0 = no, 1 = yes, 2 = generous)'],
     ['resistanceCap', 'Resistance cap (points)'],
     ['toHitCap', 'To-hit cap per weapon'],

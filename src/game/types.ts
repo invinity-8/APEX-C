@@ -97,7 +97,6 @@ export interface Item {
   /** APEX 0.7: container the item came from before it was equipped (it returns there when unequipped). */
   prevContainer?: string;
   /** APEX 0.7: weight per unit in kilograms (overrides the base item's SRD weight; free-text items default to 0). */
-  weightKg?: number;
   /** APEX 0.7: Bag of Holding contents while the bag is NOT in a character's inventory (tray / transfer). */
   held?: Item[];
   /** Free-text notes of the owner. */
@@ -142,7 +141,6 @@ export interface NarrativeItemRequest {
   description: string;
   notes?: string;
   quantity: number;
-  weightKg?: number;
   container?: string;
   createdDay: number;
   status: 'pending' | 'approved' | 'rejected';
@@ -223,7 +221,7 @@ export interface Token {
   cosmetics?: CharacterCosmetics;
   /** APEX 0.7: Sneak mode – each step costs double movement points. Not invisibility: being unseen still needs a Stealth check. */
   sneaking?: boolean;
-  /** APEX 2.9 – the 3D figure shows the equipped gear (true) instead of the Appearance tab's look (gearLook.ts). */
+  /** APEX 2.9 – the 3D figure shows the equipped gear (true; by default as soon as something is worn) or the Appearance tab's look (false; gearLook.ts). */
   figureGear?: boolean;
   /** APEX 2.9 – when this character wants to be asked for reactions (reactionPrefs.ts). */
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
@@ -473,6 +471,8 @@ export interface GameState {
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;
+  /** APEX 3.8 – the party's level as the GM set it (enemies with a class follow it; levelling up is allowed up to it). */
+  party?: import('../server/partyLevel.js').PartyLevels;
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */
   sceneUpper?: Record<string, string[]>;
   /** APEX 1.9 – altitude above the ground per scene and creature (flying). */
@@ -488,6 +488,11 @@ export interface GameState {
   /** APEX 1.3: concentration per scene and participant id. */
   sceneConcentration?: Record<string, Record<string, import('./combatEffects.js').Concentration>>;
   /** APEX 1.3: attacks waiting for a defensive reaction (Shield) per scene. */
+  /** APEX 3.8 – heroes at 0 hit points: death saves. The GM's quiet mercy (never sent to players). */
+  sceneDying?: Record<string, Record<string, import('./dying.js').Dying>>;
+  sceneMercy?: Record<string, import('../server/dying.js').Mercy>;
+  /** APEX 3.8 – enemy spells that wait for a Counterspell. */
+  scenePendingCasts?: Record<string, import('../server/npcCast.js').PendingCast[]>;
   scenePendingHits?: Record<string, import('./sceneActions.js').PendingHit[]>;
   /** APEX 1.3: readied actions per scene and participant id. */
   sceneReadied?: Record<string, Record<string, import('./sceneActions.js').ReadiedAction>>;

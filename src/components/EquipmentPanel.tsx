@@ -58,7 +58,6 @@ function BonusSummary({ b }: { b: ItemBonuses }) {
     ['Max HP', b.maxHp, ''],
     ['Initiative', b.initiative, ''],
     ['Walking speed', b.speed, ' ft'],
-    ['Carrying capacity', b.carry, ' lb'],
   ];
   for (const [label, l, unit] of simple) if (l.total) rows.push({ key: label, label, detail: `+${l.value}${unit}${l.total > l.value ? ` (capped, ${l.total} total)` : ''}`, title: tip(l) });
   for (const [a, l] of Object.entries(b.saves)) if (l?.total) rows.push({ key: `save-${a}`, label: `${a.toUpperCase()} saves`, detail: `+${l.value}${l.total > l.value ? ' (capped)' : ''}`, title: tip(l) });
@@ -393,6 +392,7 @@ export function HeroFigure({ worn, body = 'masculine', cls = null }: { worn: Wor
 
 const SLOT_ICON: Record<string, string> = {
   head: 'M3 10 Q3 3 8 3 Q13 3 13 10 L13 12 L10 12 L10 8 L6 8 L6 12 L3 12 Z',
+  shoulders: 'M1 12 Q1 4 7 4 L7 8 Q4 9 4 13 Z M15 12 Q15 4 9 4 L9 8 Q12 9 12 13 Z',
   amulet: 'M4 2 Q8 9 12 2 M8 9 a2.5 2.5 0 1 0 0.01 0',
   cloak: 'M5 2 L11 2 L14 14 L2 14 Z',
   chest: 'M3 3 Q8 1 13 3 L12 11 L8 14 L4 11 Z',

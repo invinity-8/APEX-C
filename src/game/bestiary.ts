@@ -12,6 +12,8 @@
 import { parseLook, parseSex, type FigureLook, type FigureSex } from './figure.js';
 import { parsePersonality, type PersonalityOverride } from './morale.js';
 import { parseCreature, type CreatureChoice } from './creatures.js';
+import { npcSpell } from './npcSpells.js';
+import { born, CLASSED, classedId, NPC_CLASSES, talentOf, rankLevel, withClass } from './npcClasses.js';
 import { EXTRA_BESTIARY } from './bestiaryExtra.js';
 import { MORE_BESTIARY } from './bestiaryMore.js';
 export type AbilityKey = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
@@ -99,6 +101,8 @@ export interface StatBlock {
   creature?: CreatureChoice;
   /** APEX 2.8 – the figures as men, women or mixed (absent: automatic from the preset / the name). */
   sex?: FigureSex;
+  /** APEX 3.8 – class, level, spells and features (npcClasses.ts). */
+  talent?: import('./npcClasses.js').NpcTalent;
   /** APEX 2.9 – morale style and personality traits the GM changed (the rest is preset, see morale.ts). */
   personality?: PersonalityOverride;
 }
@@ -113,7 +117,7 @@ const melee = (name: string, bonus: number, damage: string, damageType: string, 
 const ranged = (name: string, bonus: number, damage: string, damageType: string, rangeFt: number, longRangeFt: number): NpcAttack => ({ name, kind: 'ranged', bonus, damage, damageType, reachFt: 5, rangeFt, longRangeFt });
 const SRD = 'SRD 5.1' as const;
 
-export const BUILTIN_BESTIARY: StatBlock[] = [
+const BOOK: StatBlock[] = [
   { id: 'goblin', name: 'Goblin', size: 'Small', type: 'humanoid (goblinoid)', ac: 15, acNote: 'leather armor, shield', hp: 7, hitDice: '2d6', speedFt: 30, abilities: ab(8, 14, 10, 10, 8, 8), senses: 'darkvision 60 ft., passive Perception 9', darkvisionFt: 60, languages: 'Common, Goblin', cr: '1/4', attacks: [melee('Scimitar', 4, '1d6+2', 'slashing'), ranged('Shortbow', 4, '1d6+2', 'piercing', 80, 320)], multiattack: 1, traits: [{ name: 'Nimble Escape', text: 'Disengage or Hide as a bonus action on each of its turns.' }], color: '#6f8a3a', icon: 'Gb', source: SRD },
   { id: 'bandit', name: 'Bandit', size: 'Medium', type: 'humanoid', ac: 12, acNote: 'leather armor', hp: 11, hitDice: '2d8+2', speedFt: 30, abilities: ab(11, 12, 12, 10, 10, 10), senses: 'passive Perception 10', darkvisionFt: 0, languages: 'Common', cr: '1/8', attacks: [melee('Scimitar', 3, '1d6+1', 'slashing'), ranged('Light crossbow', 3, '1d8+1', 'piercing', 80, 320)], multiattack: 1, traits: [], color: '#8a5a3a', icon: 'Bd', source: SRD },
   { id: 'archer', name: 'Bandit archer', size: 'Medium', type: 'humanoid', ac: 12, acNote: 'leather armor', hp: 11, hitDice: '2d8+2', speedFt: 30, abilities: ab(11, 12, 12, 10, 10, 10), senses: 'passive Perception 10', darkvisionFt: 0, languages: 'Common', cr: '1/8', attacks: [ranged('Light crossbow', 3, '1d8+1', 'piercing', 80, 320), melee('Dagger', 3, '1d4+1', 'piercing')], multiattack: 1, traits: [], color: '#7a6a3a', icon: 'Ar', source: SRD },
@@ -140,13 +144,20 @@ export const BUILTIN_BESTIARY: StatBlock[] = [
   ...EXTRA_BESTIARY,
   ...MORE_BESTIARY,
 ];
+export const BUILTIN_BESTIARY: StatBlock[] = BOOK.map(born);
 
 /** The library of a campaign: built-in creatures plus the GM's own (same id replaces a built-in). */
-export function bestiary(state: { enemyLibrary?: StatBlock[] }): StatBlock[] {
-  const own = state.enemyLibrary ?? [];
-  return [...BUILTIN_BESTIARY.filter((b) => !own.some((o) => o.id === b.id)), ...own];
+type LibraryState = { enemyLibrary?: StatBlock[]; party?: { level: number } };
+export function bestiary(state: LibraryState): StatBlock[] {
+  const own = state.enemyLibrary ?? [], plain = [...BUILTIN_BESTIARY.filter((b) => !own.some((o) => o.id === b.id)), ...own];
+  return [...plain, ...CLASSED.map((id) => classedBlock(plain, id, partyLevel(state))).filter((b): b is StatBlock => !!b)];
 }
-export const statBlock = (state: { enemyLibrary?: StatBlock[] }, id: string) => bestiary(state).find((b) => b.id === id);
+/** APEX 3.8 – the level enemies with a class are measured by (the GM's party level, else 3). */
+export const partyLevel = (state: { party?: { level: number } }) => state.party?.level || 3;
+function classedBlock(plain: StatBlock[], id: string, party: number): StatBlock | undefined { const c = classedId(id), b = c && plain.find((x) => x.id === c.base); return b && c ? withClass(b, c.cls, rankLevel(c.level, party), typeof c.level === 'number' ? (c.boss ? 'nb' : undefined) : c.level) : undefined; }
+/** A block of the list – or, for `goblin--ranger-6`, the one its id describes. */
+export const findBlock = (blocks: StatBlock[], id: string): StatBlock | undefined => blocks.find((b) => b.id === id) ?? (id.includes('--') ? classedBlock(blocks, id, 3) : undefined);
+export const statBlock = (state: LibraryState, id: string): StatBlock | undefined => { const own = state.enemyLibrary?.find((b) => b.id === id) ?? BUILTIN_BESTIARY.find((b) => b.id === id); return own ?? (id.includes('--') ? classedBlock([...(state.enemyLibrary ?? []), ...BUILTIN_BESTIARY], id, partyLevel(state)) : undefined); };
 
 const DICE = /^\d{1,2}d\d{1,3}([+-]\d{1,3})?$|^\d{1,3}$/;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -197,6 +208,10 @@ export function parseStatBlock(raw: unknown): { ok: true; block: StatBlock } | {
     buffs.push(b);
   }
   const traits = (Array.isArray(o.traits) ? o.traits : []).slice(0, 8).map((t) => ({ name: str((t as Record<string, unknown>).name, 40), text: str((t as Record<string, unknown>).text, 400) })).filter((t) => t.name);
+  // APEX 3.8 – a class: worked out from class and level; own spells replace the usual ones
+  const w = o.talent as { cls?: unknown; level?: unknown; spells?: unknown } | undefined, cls = NPC_CLASSES.find((c) => c === w?.cls), lvl = int(w?.level, 1, 20);
+  let talent: StatBlock['talent'];
+  if (cls && lvl) { talent = talentOf(cls, lvl, abilities, traits); const wish = Array.isArray(w?.spells) ? [...new Set(w.spells as unknown[])].filter((x): x is string => typeof x === 'string' && !!npcSpell(x)).slice(0, 20) : []; if (wish.length && talent.slots.length) talent.spells = wish; }
   const color = typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color.toLowerCase() : '#7a3a3a';
   const icon = str(o.icon, 3) || name.slice(0, 2);
   return {
@@ -205,7 +220,7 @@ export function parseStatBlock(raw: unknown): { ok: true; block: StatBlock } | {
       id, name, ...(o.elite === true ? { elite: true } : {}), ...(str(o.title, 40) ? { title: str(o.title, 40) } : {}),
       size: str(o.size, 20) || 'Medium', type: str(o.type, 40) || 'humanoid', ac, ...(str(o.acNote, 40) ? { acNote: str(o.acNote, 40) } : {}), hp, ...(str(o.hitDice, 20) ? { hitDice: str(o.hitDice, 20) } : {}),
       speedFt, ...(int(o.flyFt ?? 0, 0, 240) ? { flyFt: int(o.flyFt, 0, 240)! } : {}), ...(int(o.climbFt ?? 0, 0, 120) ? { climbFt: int(o.climbFt, 0, 120)! } : {}), abilities, ...(Object.keys(saves).length ? { saves } : {}), senses: str(o.senses, 80), darkvisionFt, languages: str(o.languages, 80), cr: str(o.cr, 6) || '?',
-      attacks, multiattack, ...(areas.length ? { areas } : {}), ...(buffs.length ? { buffs } : {}), traits, color, icon, source: 'custom', ...(o.look && parseLook(o.look) ? { look: parseLook(o.look)! } : {}), ...(o.creature && parseCreature(o.creature) ? { creature: parseCreature(o.creature)! } : {}), ...(parseSex(o.sex) ? { sex: parseSex(o.sex)! } : {}), ...(o.personality && parsePersonality(o.personality) && Object.keys(parsePersonality(o.personality)!).length ? { personality: parsePersonality(o.personality)! } : {}),
+      attacks, multiattack, ...(areas.length ? { areas } : {}), ...(buffs.length ? { buffs } : {}), traits, color, icon, source: 'custom', ...(talent ? { talent } : {}), ...(o.look && parseLook(o.look) ? { look: parseLook(o.look)! } : {}), ...(o.creature && parseCreature(o.creature) ? { creature: parseCreature(o.creature)! } : {}), ...(parseSex(o.sex) ? { sex: parseSex(o.sex)! } : {}), ...(o.personality && parsePersonality(o.personality) && Object.keys(parsePersonality(o.personality)!).length ? { personality: parsePersonality(o.personality)! } : {}),
     },
   };
 }

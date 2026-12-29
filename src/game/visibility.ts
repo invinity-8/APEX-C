@@ -1,6 +1,6 @@
 import type { FigureLook } from './figure.js';
 import { wornItems, type Equipment } from './equipment.js';
-import { gearLook } from './gearLook.js';
+import { gearLook, showsGear } from './gearLook.js';
 /**
  * Fog of War, player knowledge and filtered views.
  *
@@ -167,8 +167,8 @@ export interface TokenDetails {
   /** APEX 3.1: kinds of ammunition the character ran out of. */
   ammoOut?: string[];
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
-  /** Effective server-computed arena allowance; speed encumbrance never trusts client edits. */
-  movementAllowance?: { maxMovePoints: number; remainingMovePoints: number; speedFt: number; loadState: import('./items/weight.js').LoadState };
+  /** Effective server-computed arena allowance; never trusts client edits. */
+  movementAllowance?: { maxMovePoints: number; remainingMovePoints: number; speedFt: number };
 }
 
 export interface TokenView {
@@ -218,6 +218,8 @@ export interface TrackerView {
 }
 
 export interface ViewModel {
+  /** APEX 3.8 – the party's level, who may rise (and how far), who may be made anew, the player's own request. */
+  party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
   /** APEX 2.13 – the campaign's colours and fonts, chosen by the GM for everybody. */
   uiTheme?: import('../ui/theme.js').UiTheme;
   role: 'gm' | 'player';
@@ -284,7 +286,7 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.sneaking ? { sneaking: true } : {}),
   ...(withInventory && t.reactionPrefs ? { reactionPrefs: { ...t.reactionPrefs } } : {}),
   ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
-  ...(withInventory && t.figureGear ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
+  ...(withInventory && showsGear(t) ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && t.chronicle?.length ? { chronicle: t.chronicle } : {}),
   ...(withInventory && t.chronicleVoice ? { chronicleVoice: t.chronicleVoice } : {}),
@@ -306,8 +308,8 @@ const tokenView = (t: Token, withDetails: boolean, withInventory = true, redact 
   ...(t.accent ? { accent: t.accent } : {}),
   ...(t.marker ? { marker: t.marker } : {}),
   ...(t.portrait ? { portraitV: t.portrait.v } : {}),
-  // APEX 2.9: in the equipped gear when the character chose so (everyone sees what it wears on the map)
-  ...(t.figureGear ? { figure: gearLook(t.figure, wornItems(t)) } : t.figure ? { figure: t.figure } : {}),
+  // APEX 2.9: in the equipped gear, unless the character chose its own clothes (everyone sees what it wears on the map)
+  ...(showsGear(t) ? { figure: gearLook(t.figure, wornItems(t)) } : t.figure ? { figure: t.figure } : {}),
   details: withDetails ? detailsOf(t, withInventory, redact) : undefined,
 });
 
@@ -362,6 +364,7 @@ export function buildGmView(state: GameState): ViewModel {
     customBeasts: state.customBeasts ?? [],
     lootRolls: lootRollsView(state, 'gm'),
     merchant: state.merchant ? structuredClone(state.merchant) : null,
+    party: partyView(state),
     sceneAnnouncements: structuredClone(state.sceneAnnouncements ?? []),
     sceneEncounter: null,
   };
@@ -379,6 +382,8 @@ function trackersOf(state: GameState): TrackerView[] {
       day: t.tracking!.day,
     }));
 }
+
+const partyView = (s: GameState): ViewModel['party'] => ({ level: s.party?.level || 0, rise: { ...(s.party?.allowed ?? {}) }, respec: { ...(s.party?.respec ?? {}) }, asks: Object.fromEntries(Object.entries(s.party?.asks ?? {}).map(([k, v]) => [k, v.kind])), ...(s.party?.cheer ? { cheer: s.party.cheer } : {}) });
 
 /**
  * Gefilterte Ansicht für eine Spielerfigur. Enthält ausschließlich Informationen,
@@ -499,6 +504,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     customBeasts: state.customBeasts ?? [],
     lootRolls: lootRollsView(state, [viewerId], sceneId),
     merchant: merchantView(state, redactItem),
+    party: partyView(state),
     sceneAnnouncements: sceneId ? (state.sceneAnnouncements ?? []).filter(a => a.sceneId === sceneId).slice(-20).map(a => ({ ...a })) : [],
     sceneEncounter: visibleEncounter,
   };

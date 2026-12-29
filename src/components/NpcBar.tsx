@@ -8,7 +8,7 @@ import { TEMPERS, TEMPER_LABEL, temperOf } from '../game/alertness';
 import { speedWith } from '../game/combatEffects';
 import { MOODS, MOOD_LABEL, TACTICS, TACTIC_LABEL, defaultProfile } from '../game/enemyAi';
 import { STYLE_LABEL, creaturePersonality, isLeader, moraleText, rallyAmount } from '../game/morale';
-import type { StatBlock } from '../game/bestiary';
+import { findBlock, type StatBlock } from '../game/bestiary';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SceneSnapshot } from '../server/sceneRuntime';
@@ -19,13 +19,18 @@ import { budgetOf, isActiveActor, reactionUsed } from '../game/sceneActions';
 import { TargetStrip } from './TargetStrip';
 import { ReadyPanel, type ReadyTarget, type ReadyWhat } from './ReadyPanel';
 import type { ReadiedAction } from '../game/ready';
+import { npcSpell, type NpcSpell } from '../game/npcSpells';
 
+/** APEX 3.8 – spells aimed at a spot use the same “hover, right-click” mode as area abilities: numbers from here on. */
+export const SPELL_AIM = 100;
+export const aimedSpell = (npc: Pick<SceneEnemy, 'talent'>, mode: number | null) => (mode !== null && mode >= SPELL_AIM ? npcSpell(npc.talent?.spells[mode - SPELL_AIM] ?? '') : undefined);
 export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, setAttack, areaMode, setAreaMode, onTarget, aiOn = false, library = [], readied }: {
   /** APEX 3.1 – what this creature has readied. */ readied?: ReadiedAction;
   target: HTMLElement | null; snapshot: SceneSnapshot; encounter: SceneEncounter | null; npc: SceneEnemy; busy: boolean; /** APEX 2.7 – enemy AI on this scene, and the stat blocks (default behaviour). */ aiOn?: boolean; library?: StatBlock[];
   act: (input: Record<string, unknown>) => void; attack: number; setAttack: (i: number) => void; areaMode: number | null; setAreaMode: (i: number | null) => void; onTarget: (id: string) => void;
 }) {
   const [readyOpen, setReadyOpen] = useState(false);
+  const [book, setBook] = useState(false), [spell, setSpell] = useState<NpcSpell | null>(null);
   const [shove, setShove] = useState<'push' | 'prone' | null>(null);
   if (!target) return null;
   const actor = `npc-${npc.id}`;
@@ -49,9 +54,13 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
     </button>
   );
   const orb = (label: string, used: boolean, cls: string) => <span className={`flex items-center gap-1 ${used ? 'text-marble-500 line-through' : 'text-marble-100'}`}><span aria-hidden className={`inline-block h-4 w-4 ${cls} ${used ? 'bg-ink-700' : ''}`} />{label}</span>;
+  const t = npc.talent, cast = (s: NpcSpell, targets?: unknown[]) => { act({ action: 'npcCast', id: npc.id, spell: s.id, ...(targets ? { targets } : {}) }); setSpell(null); setBook(false); };
+  const feature = (id: string, icon: string, label: string, left: number, cost: 'action' | 'bonus' | undefined, title: string) => (left > 0 ? slot(id, icon, label, { cost, badge: left > 1 ? left : undefined, gone: cost === 'bonus' ? bonusGone : cost === 'action' ? actionGone : false, disabled: !myTurn, tone: 'feature', title, onClick: () => act({ action: 'npcFeature', id: npc.id, feature: id }) }) : null);
+  const spent = (k: string) => npc.spent?.[k] ?? 0;
   const node = (
     <div className="battle-hotbar space-y-1.5 text-xs" data-testid="npc-bar">
-      {fig && <TargetStrip snapshot={snapshot} from={fig} fromAlt={fig.alt ?? 0} side={npc.side === 'ally' ? 'hostile' : 'party'} rangeFt={shove ? 5 : rangeFt} label={shove ? (shove === 'push' ? 'Shove: push' : 'Shove: prone') : 'Targets'} onPick={(id) => {
+      {fig && <TargetStrip snapshot={snapshot} from={fig} fromAlt={fig.alt ?? 0} side={(npc.side === 'ally') !== (spell?.kind === 'heal' || (spell?.kind === 'buff' && !spell.effect?.mods?.markDamage)) ? 'hostile' : 'party'} rangeFt={spell ? Math.max(5, spell.rangeFt) : shove ? 5 : rangeFt} label={spell ? spell.name : shove ? (shove === 'push' ? 'Shove: push' : 'Shove: prone') : 'Targets'} onPick={(id) => {
+        if (spell) { const f = (snapshot.figures ?? []).find((x) => (x.kind === 'pc' ? x.tokenId === id : x.id === id)); return cast(spell, [f?.kind === 'pc' ? { kind: 'pc', tokenId: id } : { kind: 'npc', id }]); }
         if (!shove) return onTarget(id);
         const f = (snapshot.figures ?? []).find((x) => (x.kind === 'pc' ? x.tokenId === id : x.id === id));
         act({ action: 'shove', attacker: { kind: 'npc', id: npc.id }, target: f?.kind === 'pc' ? { kind: 'pc', tokenId: id } : { kind: 'npc', id }, mode: shove });
@@ -64,9 +73,14 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
           : <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => act({ action: 'release', actor: { kind: 'npc', id: npc.id } })}>Do it now</button>}
       </div>}
       {readyOpen && live && !b.action && <ReadyPanel options={[...attacks.map((a, index): ReadyWhat => ({ kind: 'attack', index, label: a.name, rangeFt: a.kind === 'melee' ? a.reachFt : a.rangeFt ?? a.reachFt })), { kind: 'other', label: 'Something else', rangeFt: 60 }]} first={attack} foes={foes} pending={busy} onReady={(input) => act({ action: 'ready', actor: { kind: 'npc', id: npc.id }, ...input })} onClose={() => setReadyOpen(false)} />}
+      {book && t && <div className="npc-book" role="group" aria-label="Spells" data-testid="npc-book">
+        <small>{t.slots.map((n, i) => (n ? `Level ${i + 1}: ${n - spent(`slot${i + 1}`)}/${n}` : '')).filter(Boolean).join(' · ') || 'Cantrips only'}</small>
+        {t.spells.map((id, i) => { const s = npcSpell(id); if (!s) return null; const none = s.level > 0 && !t.slots.some((n, k) => k + 1 >= s.level && n > spent(`slot${k + 1}`)), auto = s.cost === 'reaction', aim = s.kind === 'area' || s.kind === 'step', gone = s.cost === 'bonus' ? bonusGone : actionGone;
+          return <button key={id} type="button" disabled={busy || auto || none || gone || !myTurn} aria-pressed={spell?.id === id || areaMode === SPELL_AIM + i} title={auto ? 'A reaction – it casts it by itself when it helps (AI on)' : aim ? `${s.sizeFt ?? s.rangeFt} ft – hover the map, right-click to cast` : 'Then pick the target in the strip above'} onClick={() => { if (aim) { setSpell(null); setAreaMode(SPELL_AIM + i); setBook(false); } else { setAreaMode(null); if (s.kind === 'buff' && s.rangeFt === 0) cast(s); else { setSpell(s); setBook(false); } } }}><b>{s.name}</b><i>{s.level ? `level ${s.level}` : 'cantrip'}{s.cost !== 'action' ? ` · ${s.cost}` : ''}{s.conc ? ' · ◎' : ''}</i></button>; })}
+      </div>}
       <div className="hotbar-frame">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <b className="font-display text-gold-200">{npc.name}</b>
+          <b className="font-display text-gold-200">{npc.name}</b>{t && <span className="text-gold-100">{t.cls} {t.level}</span>}
           <span className="text-marble-300">AC {npc.ac} · {npc.hp}/{npc.maxHp} HP{npc.tempHp ? ` +${npc.tempHp}` : ''} · {npc.speedFt} ft{npc.flyFt ? ` · fly ${npc.flyFt}` : ''}</span>
           <EnemyWorn gear={npc.gear} />
           {encounter && <>
@@ -92,7 +106,7 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
           {!myTurn && <span className="text-amber-300">not its turn</span>}
           {(() => {
             // APEX 2.7 – this creature's behaviour for the enemy AI
-            const block = library.find((b) => b.id === npc.templateId);
+            const block = findBlock(library, npc.templateId);
             const base = defaultProfile(block ?? { name: npc.name, type: '', attacks, areas: npc.areas, buffs: npc.buffs });
             const tactic = npc.ai?.tactic ?? base.tactic, mood = npc.ai?.mood ?? base.mood;
             return (
@@ -122,6 +136,12 @@ export function NpcBar({ target, snapshot, encounter, npc, busy, act, attack, se
         <div className="flex items-end gap-2">
           <div className="hotbar-slots">
             {attacks.map((a, i) => slot(`a${i}`, a.kind === 'melee' ? '⚔' : '🏹', a.name, { on: attack === i && areaMode === null, cost: 'action', gone: !attacksLeft, title: `${a.name} +${a.bonus} · ${a.damage} ${a.damageType} · ${a.kind === 'melee' ? `reach ${a.reachFt} ft` : `range ${a.rangeFt}/${a.longRangeFt} ft`} – right-click a target (or pick it above)`, onClick: () => { setAttack(i); setAreaMode(null); } }))}
+            {t && t.spells.length > 0 && slot('book', '✨', book ? 'Close' : 'Spells', { on: book || !!spell || (areaMode ?? 0) >= SPELL_AIM, tone: 'spell', title: `${t.cls} ${t.level} · DC ${t.dc} · +${t.toHit}`, onClick: () => { setBook(!book); setSpell(null); } })}
+            {t && feature('rage', '🔥', 'Rage', (t.rage ?? 0) - spent('rage'), 'bonus', 'Resists blows, hits harder (bonus action)')}
+            {t?.reckless && feature('reckless', '💢', 'Reckless', 1, undefined, 'Advantage on its attacks and on those against it until its next turn')}
+            {t && feature('surge', '⚡', 'Surge', actionGone || !encounter ? (t.surge ?? 0) - spent('surge') : 0, undefined, 'Action Surge: one more action this turn')}
+            {t && feature('secondWind', '💨', 'Second Wind', npc.hp < npc.maxHp ? (t.secondWind ?? 0) - spent('secondWind') : 0, 'bonus', `Heals 1d10+${t.level}`)}
+            {t && feature('layOnHands', '🤲', 'Lay on Hands', npc.hp < npc.maxHp ? (t.layOnHands ?? 0) - spent('layOnHands') : 0, 'action', 'Heals itself from its pool')}
             {(npc.areas ?? []).map((a, i) => { const left = a.uses ? a.uses - (npc.areaUsed?.[a.name] ?? 0) : undefined; return slot(`ar${i}`, '🔥', a.name, { on: areaMode === i, cost: 'action', gone: actionGone, badge: left, disabled: left === 0 || !myTurn, tone: 'spell', title: `${a.sizeFt}-ft ${a.shape} · DC ${a.dc} ${a.save.toUpperCase()} · ${a.damage} ${a.damageType} – hover the map, right-click to use`, onClick: () => setAreaMode(areaMode === i ? null : i) }); })}
             {(npc.buffs ?? []).map((bf, i) => slot(`b${i}`, '📯', bf.name, { cost: bf.cost === 'bonus' ? 'bonus' : 'action', gone: bf.cost === 'bonus' ? bonusGone : actionGone, disabled: !myTurn, tone: 'feature', title: `allies within ${bf.radiusFt} ft`, onClick: () => act({ action: 'npcBuff', id: npc.id, buff: i }) }))}
             {(['dash', 'disengage', 'dodge'] as const).map((id) => slot(id, id === 'dash' ? '🏃' : id === 'disengage' ? '↩' : '🛡', id[0].toUpperCase() + id.slice(1), { cost: 'action', gone: actionGone, on: id === 'dash' ? !!b.dash : id === 'disengage' ? !!b.disengage : !!b.dodge, disabled: !encounter || !myTurn || !!b.action, onClick: () => act({ action: 'standard', actor: { kind: 'npc', id: npc.id }, act: id }) }))}

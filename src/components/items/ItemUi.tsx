@@ -10,7 +10,6 @@ import { ItemIcon } from './ItemIcon';
 import { CURRENCIES, type CurrencyId } from '../../game/items/currency';
 import { modifier, modText, rollInfo, type ModDef } from '../../game/items/modifiers';
 import { uniqueDef } from '../../game/items/uniques';
-import type { CarryLoad } from '../../game/items/weight';
 import { formatReduction } from '../../game/items/resistance';
 import { DEFAULT_ITEM_RULES, RARITY_LABEL, type ItemRules } from '../../game/items/rules';
 import type { Item } from '../../game/types';
@@ -38,7 +37,7 @@ export function baseStatLines(item: Item): string[] {
   const base = baseItem(item.baseId);
   const out: string[] = [];
   if (e?.kind === 'weapon') out.push(`${e.damage ?? '?'} ${e.damageType ?? ''}`.trim() + (e.properties?.length ? ` · ${e.properties.join(', ')}` : ''));
-  const slot = e && ({ armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' } as Partial<Record<string, 'body' | 'head' | 'hands' | 'feet'>>)[e.kind], own = slot && e ? defenceOf(slot, e, base?.equip) : null;
+  const slot = e && ({ armor: 'body', head: 'head', shoulders: 'shoulders', gloves: 'hands', boots: 'feet' } as Partial<Record<string, 'body' | 'head' | 'shoulders' | 'hands' | 'feet'>>)[e.kind], own = slot && e ? defenceOf(slot, e, base?.equip) : null;
   if (own) out.push(own.kind === 'armour' ? `${own.value} Armour (no Dexterity)` : own.kind === 'evasion' ? `${own.value} Evasion (with your Dexterity)` : `${own.value} Energy Shield`);
   if (e?.acBonus) out.push(`AC ${fmt(e.acBonus)}`);
   if (e?.attackBonus) out.push(`${fmt(e.attackBonus)} to attack and damage`);
@@ -213,47 +212,6 @@ export function ItemInspect({
 }
 
 export const EQUIP_ORDER = EQUIP_SLOTS;
-
-// ---------------------------------------------------------------- carry weight gauge (APEX 0.7)
-
-const LOAD_TONE: Record<CarryLoad['state'], { color: string; label: string }> = {
-  ok: { color: '#7cc98a', label: 'Unburdened' },
-  encumbered: { color: '#e3c25b', label: 'Encumbered (−10 ft)' },
-  heavily: { color: '#e08a4a', label: 'Heavily encumbered (−20 ft, disadvantage)' },
-  over: { color: '#e05252', label: 'Overburdened' },
-};
-
-/** Compact vertical gauge: current load / capacity in kg, percentage and state. */
-export function CarryGauge({ load }: { load: CarryLoad }) {
-  const pct = load.pct === null ? 0 : Math.min(100, load.pct);
-  const tone = { ...LOAD_TONE[load.state] };
-  if (load.mode === 2 && load.state === 'encumbered') tone.label = 'Encumbered (speed −25 %)';
-  if (load.mode === 2 && load.state === 'heavily') tone.label = 'Heavily encumbered (speed −50 %)';
-  if (load.state === 'over') tone.label = 'Overburdened – cannot move';
-  return (
-    <div className="flex items-stretch gap-2 rounded-lg border border-ink-600 bg-ink-900/60 p-2" aria-label="Carry weight" data-testid="carry-gauge" data-state={load.state}>
-      <div className="relative w-3.5 overflow-hidden rounded-full border border-ink-500 bg-ink-800" style={{ minHeight: 76 }} role="meter" aria-valuemin={0} aria-valuemax={load.capacityKg ?? 0} aria-valuenow={load.loadKg} aria-label="Carried weight">
-        <div className="absolute inset-x-0 bottom-0 transition-[height] duration-500 motion-reduce:transition-none" style={{ height: `${pct}%`, background: tone.color }} />
-        {load.encumberedAtKg && load.capacityKg ? <div className="absolute inset-x-0 border-t border-dashed border-gold-200/60" style={{ bottom: `${(load.encumberedAtKg / load.capacityKg) * 100}%` }} /> : null}
-        {load.heavilyAtKg && load.capacityKg ? <div className="absolute inset-x-0 border-t border-dashed border-amber-300/70" style={{ bottom: `${(load.heavilyAtKg / load.capacityKg) * 100}%` }} /> : null}
-      </div>
-      <div className="flex flex-col justify-between text-[11px] leading-tight">
-        <span className="text-[10px] uppercase tracking-wider text-marble-500">Carry weight</span>
-        <span className="font-display text-base font-black tabular-nums text-marble-50" data-testid="carry-load">
-          {load.loadKg.toFixed(1)}
-          <span className="text-marble-400"> / {load.capacityKg === null ? '?' : load.capacityKg.toFixed(1)} kg</span>
-        </span>
-        <span className="tabular-nums text-marble-400">
-          {load.pct === null ? '–' : `${load.pct} %`}
-          {load.assumedStrength && <span title="The character sheet has no Strength score – capacity assumes STR 10."> · STR 10 assumed</span>}
-        </span>
-        {load.coinsKg > 0 && <span className="text-marble-500">incl. coins {load.coinsKg.toFixed(1)} kg</span>}
-        <span style={{ color: tone.color }}>{tone.label}</span>
-      </div>
-    </div>
-  );
-}
-
 
 /** APEX 3.6 – one modifier with its tier (T1 = best) and the range it was rolled in; the bar shows how lucky the roll was. */
 export function ModLine({ def, m, fixed, color }: { def: ModDef; m: { tier: number; value: number }; fixed?: boolean; color?: string }) {

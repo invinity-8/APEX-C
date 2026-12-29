@@ -19,8 +19,8 @@ import { CURRENCIES, CURRENCY_IDS } from './currency.js';
 import type { ArmorType, ItemEquip, ItemKind, WeaponProperty } from '../equipment.js';
 import { pieceDefence, suitDefence, type PieceSlot } from './armour.js';
 
-export type BaseCategory = 'weapon' | 'armor' | 'shield' | 'ring' | 'amulet' | 'cloak' | 'head' | 'gloves' | 'boots' | 'belt' | 'gear' | 'consumable' | 'material' | 'quest' | 'currency';
-export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'hands' | 'feet' | 'belt' | 'cloak' | 'arcane';
+export type BaseCategory = 'weapon' | 'armor' | 'shield' | 'ring' | 'amulet' | 'cloak' | 'head' | 'shoulders' | 'gloves' | 'boots' | 'belt' | 'gear' | 'consumable' | 'material' | 'quest' | 'currency';
+export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'shoulders' | 'hands' | 'feet' | 'belt' | 'cloak' | 'arcane';
 
 export interface ItemSource {
   name: 'SRD 5.1' | 'APEX';
@@ -36,7 +36,6 @@ export interface BaseItem {
   subtype: string;
   /** Equipment properties copied onto instances (absent for non-equipment). */
   equip?: ItemEquip;
-  weight: number;
   /** Price reference in gold pieces (SRD cost where available). */
   price?: number;
   requirements?: { str?: number };
@@ -139,7 +138,7 @@ const GENERIC: G[] = [
 // APEX 3.4: a piece has ONE defence – heavy and medium give armour, light evasion, arcane cloth Energy Shield. A higher
 // tier drops from a higher item level, protects a little better and is lighter, quieter or needs less Strength. Modifiers depend on the ITEM level, never on the base
 // tier – a great roll can land on a humble base.
-type P = [name: string, slot: 'armor' | 'head' | 'gloves' | 'boots', type: ArmorType | 'arcane', dropLevel: number, weight: number, price: number, stealth: boolean, str: number | undefined, description: string];
+type P = [name: string, slot: 'armor' | 'head' | 'shoulders' | 'gloves' | 'boots', type: ArmorType | 'arcane', dropLevel: number, weight: number, price: number, stealth: boolean, str: number | undefined, description: string];
 const PIECES: P[] = [
   // body
   ['Quilted Jerkin', 'armor', 'light', 1, 6, 5, false, undefined, 'Layers of quilted linen – light and quiet.'],
@@ -194,9 +193,22 @@ const PIECES: P[] = [
   ['Acolyte Slippers', 'boots', 'arcane', 1, 0.5, 3, false, undefined, 'Soft shoes from a temple school.'],
   ['Runewoven Slippers', 'boots', 'arcane', 8, 0.5, 60, false, undefined, 'They never quite touch the ground.'],
   ['Archmage Slippers', 'boots', 'arcane', 16, 0.5, 300, false, undefined, 'Every step leaves a ring of light.'],
+  // shoulders (APEX 3.8): a find of their own, no suit brings them along
+  ['Leather Shoulder Guards', 'shoulders', 'light', 4, 1, 12, false, undefined, 'Two layers of boiled leather on a strap.'],
+  ['Scout Mantle', 'shoulders', 'light', 8, 1, 30, false, undefined, 'A short collar of oiled hide that sheds the rain.'],
+  ['Shadowweave Mantle', 'shoulders', 'light', 16, 0.5, 120, false, undefined, 'It blurs the line between shoulder and night.'],
+  ['Bear Pelt Shoulders', 'shoulders', 'medium', 4, 3, 20, false, undefined, 'The bear had no further use for it.'],
+  ['Scaled Spaulders', 'shoulders', 'medium', 8, 3, 60, false, undefined, 'Bronze scales that lie over each other like feathers.'],
+  ['Lamellar Spaulders', 'shoulders', 'medium', 16, 2.5, 200, false, undefined, 'Laced lamellae, silent as cloth.'],
+  ['Iron Pauldrons', 'shoulders', 'heavy', 4, 5, 30, true, undefined, 'Two hammered bowls of iron with a rolled edge.'],
+  ['Spiked Pauldrons', 'shoulders', 'heavy', 8, 6, 110, true, undefined, 'An unmistakable answer to an embrace.'],
+  ['Praetorian Pauldrons', 'shoulders', 'heavy', 16, 5, 360, true, undefined, 'Gilded lions look out over both sides.'],
+  ['Acolyte Stole', 'shoulders', 'arcane', 4, 0.5, 8, false, undefined, 'A long cloth of the order, warded at the hems.'],
+  ['Runewoven Epaulets', 'shoulders', 'arcane', 8, 0.5, 80, false, undefined, 'Small runes glow when somebody lies.'],
+  ['Archmage Mantle', 'shoulders', 'arcane', 16, 0.5, 340, false, undefined, 'Two quiet stars circle it.'],
 ];
-const PIECE_SLOT: Record<P[1], PieceSlot> = { armor: 'body', head: 'head', gloves: 'hands', boots: 'feet' };
-const PIECE_TAGS: Record<P[1], ModTag[]> = { armor: ['armour'], head: ['head'], gloves: ['hands'], boots: ['feet'] };
+const PIECE_SLOT: Record<P[1], PieceSlot> = { armor: 'body', head: 'head', shoulders: 'shoulders', gloves: 'hands', boots: 'feet' };
+const PIECE_TAGS: Record<P[1], ModTag[]> = { armor: ['armour'], head: ['head'], shoulders: ['shoulders'], gloves: ['hands'], boots: ['feet'] };
 
 type I = [name: string, category: BaseCategory, subtype: string, weight: number, price: number | undefined, stackable: boolean, source: ItemSource, description: string];
 const OTHER: I[] = [
@@ -228,38 +240,35 @@ const OTHER: I[] = [
 const rating = (d: { kind: 'armour' | 'evasion' | 'es'; value: number }) => ({ [d.kind]: d.value }) as Partial<Record<'armour' | 'evasion' | 'es', number>>;
 
 export const BASE_ITEMS: BaseItem[] = [
-  ...WEAPONS.map(([name, subtype, price, damage, type, weight, props, versatile]): BaseItem => ({
+  ...WEAPONS.map(([name, subtype, price, damage, type, , props, versatile]): BaseItem => ({
     id: `srd-${slug(name)}`,
     name,
     category: 'weapon',
     subtype,
     equip: { kind: 'weapon', damage, ...(versatile ? { versatileDamage: versatile } : {}), damageType: type, properties: props },
-    weight,
     price,
     modTags: ['weapon', subtype.includes('ranged') ? 'ranged' : 'melee'],
     description: versatile ? `Versatile (${versatile}).` : undefined,
     source: SRD,
   })),
-  ...ARMOUR.map(([name, type, price, base, weight, stealth, str]): BaseItem => ({
+  ...ARMOUR.map(([name, type, price, base, , stealth, str]): BaseItem => ({
     id: `srd-${slug(name)}`,
     name,
     category: 'armor',
     subtype: `${type} armor`,
     equip: { kind: 'armor', armorType: type, armorBase: base, ...rating(suitDefence(type, base)) },
-    weight,
     price,
     requirements: str ? { str } : undefined,
     stealthDisadvantage: stealth,
     modTags: ['armour'],
     source: SRD,
   })),
-  ...PIECES.map(([name, slot, type, dropLevel, weight, price, stealth, str, description]): BaseItem => ({
+  ...PIECES.map(([name, slot, type, dropLevel, , price, stealth, str, description]): BaseItem => ({
     id: `apex-${slug(name.replace(/’/g, ''))}`,
     name,
     category: slot,
-    subtype: `${type} ${slot === 'armor' ? 'armour' : slot === 'head' ? 'helmet' : slot}`,
+    subtype: `${type} ${slot === 'armor' ? 'armour' : slot === 'head' ? 'helmet' : slot === 'shoulders' ? 'pauldrons' : slot}`,
     equip: { kind: slot, ...(type === 'arcane' ? {} : { armorType: type }), ...rating(pieceDefence(PIECE_SLOT[slot], type, dropLevel)) },
-    weight,
     price,
     dropLevel,
     requirements: str ? { str } : undefined,
@@ -269,27 +278,25 @@ export const BASE_ITEMS: BaseItem[] = [
     description,
     source: APEX,
   })),
-  { id: 'srd-shield', name: 'Shield', category: 'shield', subtype: 'shield', equip: { kind: 'shield', acBonus: 2 }, weight: 6, price: 10, modTags: ['shield', 'armour'], source: SRD },
-  { id: 'apex-buckler', name: 'Buckler', category: 'shield', subtype: 'light shield', equip: { kind: 'shield', acBonus: 1 }, weight: 2, price: 5, modTags: ['shield'], description: 'A small fist shield – +1 AC, light enough to keep a hand half free.', source: APEX },
-  { id: 'apex-scutum', name: 'Scutum', category: 'shield', subtype: 'tower shield', equip: { kind: 'shield', acBonus: 3 }, weight: 20, price: 30, dropLevel: 12, requirements: { str: 15 }, stealthDisadvantage: true, modTags: ['shield', 'armour'], description: 'The curved legion tower shield: +3 AC, but heavy, loud and only for the strong (STR 15).', source: APEX },
-  ...GENERIC.map(([name, category, kind, subtype, weight, price, tags, description]): BaseItem => ({
+  { id: 'srd-shield', name: 'Shield', category: 'shield', subtype: 'shield', equip: { kind: 'shield', acBonus: 2 }, price: 10, modTags: ['shield', 'armour'], source: SRD },
+  { id: 'apex-buckler', name: 'Buckler', category: 'shield', subtype: 'light shield', equip: { kind: 'shield', acBonus: 1 }, price: 5, modTags: ['shield'], description: 'A small fist shield – +1 AC, light enough to keep a hand half free.', source: APEX },
+  { id: 'apex-scutum', name: 'Scutum', category: 'shield', subtype: 'tower shield', equip: { kind: 'shield', acBonus: 3 }, price: 30, dropLevel: 12, requirements: { str: 15 }, stealthDisadvantage: true, modTags: ['shield', 'armour'], description: 'The curved legion tower shield: +3 AC, but heavy, loud and only for the strong (STR 15).', source: APEX },
+  ...GENERIC.map(([name, category, kind, subtype, , price, tags, description]): BaseItem => ({
     id: `apex-${slug(name)}`,
     name,
     category,
     subtype,
     equip: { kind },
-    weight,
     price,
     modTags: tags,
     description,
     source: APEX,
   })),
-  ...OTHER.map(([name, category, subtype, weight, price, stackable, source, description]): BaseItem => ({
+  ...OTHER.map(([name, category, subtype, , price, stackable, source, description]): BaseItem => ({
     id: `${source.name === 'APEX' ? 'apex' : 'srd'}-${slug(name)}`,
     name,
     category,
     subtype,
-    weight,
     price,
     stackable,
     modTags: [],
@@ -297,7 +304,7 @@ export const BASE_ITEMS: BaseItem[] = [
     source,
   })),
   // APEX 3.6 – orbs lie in the backpack as things (orbs.ts)
-  ...CURRENCY_IDS.filter((c) => c !== 'gold').map((c): BaseItem => ({ id: `orb-${c}`, name: CURRENCIES[c].name, category: 'currency', subtype: 'orb', weight: 0.1, price: { seal: 25, orb: 60, augment: 90, ascend: 220, upheaval: 80, perfection: 120, tempering: 200, cleansing: 40, fragment: 6, gold: 1 }[c], stackable: true, modTags: [], description: CURRENCIES[c].purpose, source: APEX })),
+  ...CURRENCY_IDS.filter((c) => c !== 'gold').map((c): BaseItem => ({ id: `orb-${c}`, name: CURRENCIES[c].name, category: 'currency', subtype: 'orb', price: { seal: 25, orb: 60, augment: 90, ascend: 220, upheaval: 80, perfection: 120, tempering: 200, cleansing: 40, fragment: 6, gold: 1 }[c], stackable: true, modTags: [], description: CURRENCIES[c].purpose, source: APEX })),
 ];
 
 const BY_ID = new Map(BASE_ITEMS.map((b) => [b.id, b]));

@@ -15,7 +15,6 @@ import type { FigureLook } from './figure.js';
 import { ITEM_RULE_LIMITS, type ItemRules } from './items/rules.js';
 import { executeLoot, LOOT_COMMANDS, type LootCommand } from './items/loot.js';
 import { executePartyLoot, PARTY_LOOT_COMMANDS, type PartyLootCommand } from './items/partyLoot.js';
-import { estimateWeightKg } from './items/weightGuess.js';
 import { executeMerchant, MERCHANT_COMMANDS, type MerchantCommand } from './items/merchant.js';
 import type { BeastForm } from './beasts.js';
 import { executeSceneOperation, SCENE_OPERATION_COMMANDS, type SceneOperationCommand } from './sceneOperations.js';
@@ -23,8 +22,7 @@ import { cosmetic, type CosmeticKind } from './cosmetics.js';
 
 /** APEX 0.7: sneaking doubles the movement-point cost of every step (= half speed). */
 export const sneakFactor = (t: { sneaking?: boolean; details?: { sneaking?: boolean } }) => (t.sneaking || t.details?.sneaking ? 2 : 1);
-import { bagItemCount, holdingRefusal, syncHolding } from './items/holding.js';
-import { isBagOfHolding } from './items/weight.js';
+import { bagItemCount, holdingRefusal, isBagOfHolding, syncHolding } from './items/holding.js';
 import { equals, hexKey, hexesInRange, type Axial, type HexKey } from './hex.js';
 import { addLog } from './log.js';
 import { findPath, type BlockCheck, type TerrainLookup } from './movement.js';
@@ -103,10 +101,10 @@ export type Command =
       identity?: { name: string; title: string; color?: string; accent?: string; marker?: MarkerStyle; initials?: string };
       equipment?: Pick<Equipment, 'slots' | 'twoHandedGrips' | 'activeSet' | 'resting' | 'restingKeep'>;
     }
-  | { type: 'invAddItem'; tokenId: string; itemId: string; weightKg?: number; name: string; quantity?: number; description?: string; notes?: string; container?: string }
-  | { type: 'invRequestItem'; tokenId: string; requestId: string; name: string; quantity: number; description: string; notes?: string; weightKg?: number; container?: string }
-  | { type: 'gmReviewItemRequest'; tokenId: string; requestId: string; decision: 'approve' | 'reject'; edits?: { name?: string; description?: string; notes?: string; quantity?: number; weightKg?: number; container?: string } }
-  | { type: 'invUpdateItem'; tokenId: string; itemId: string; rev: number; name?: string; quantity?: number; description?: string; notes?: string; container?: string; weightKg?: number }
+  | { type: 'invAddItem'; tokenId: string; itemId: string; name: string; quantity?: number; description?: string; notes?: string; container?: string }
+  | { type: 'invRequestItem'; tokenId: string; requestId: string; name: string; quantity: number; description: string; notes?: string; container?: string }
+  | { type: 'gmReviewItemRequest'; tokenId: string; requestId: string; decision: 'approve' | 'reject'; edits?: { name?: string; description?: string; notes?: string; quantity?: number; container?: string } }
+  | { type: 'invUpdateItem'; tokenId: string; itemId: string; rev: number; name?: string; quantity?: number; description?: string; notes?: string; container?: string }
   | { type: 'invRemoveItem'; tokenId: string; itemId: string; rev: number }
   | { type: 'invAddContainer'; tokenId: string; containerId: string; name: string }
   | { type: 'invRenameContainer'; tokenId: string; containerId: string; name: string }
@@ -525,7 +523,7 @@ export function executeCommand(prev: GameState, actor: Actor, cmd: Command): Com
     case 'setFigureGear': {
       const t = state.tokens[cmd.tokenId];
       if (!t) return fail(prev, 'Character unavailable.');
-      if (cmd.on) t.figureGear = true; else delete t.figureGear;
+      t.figureGear = !!cmd.on;
       return { ok: true, state };
     }
     case 'setReactionPref': {
@@ -617,7 +615,6 @@ function executeNarrativeItemRequest(prev: GameState, cmd: Extract<Command, { ty
       createdDay: state.day,
       status: 'pending',
       ...(cmd.notes?.trim() ? { notes: cmd.notes.trim().slice(0, INVENTORY_LIMITS.notes) } : {}),
-      ...(cmd.weightKg !== undefined ? { weightKg: Math.round(cmd.weightKg * 1000) / 1000 } : {}),
       ...(cmd.container ? { container: cmd.container } : {}),
     };
     requests.push(request);
@@ -638,7 +635,6 @@ function executeNarrativeItemRequest(prev: GameState, cmd: Extract<Command, { ty
   const description = text(cmd.edits?.description, request.description, INVENTORY_LIMITS.description);
   const notes = text(cmd.edits?.notes, request.notes ?? '', INVENTORY_LIMITS.notes);
   const quantity = clamp(Math.round(cmd.edits?.quantity ?? request.quantity), 1, INVENTORY_LIMITS.quantity);
-  const weightKg = cmd.edits?.weightKg ?? request.weightKg ?? estimateWeightKg(name);
   materializeInventory(token);
   const containers = token.containers!;
   const container = cmd.edits?.container ?? request.container ?? containers[0].id;
@@ -646,16 +642,15 @@ function executeNarrativeItemRequest(prev: GameState, cmd: Extract<Command, { ty
   const itemId = `req-${request.id}`;
   if (!token.inventory.some(i => i.id === itemId)) {
     if (token.inventory.length >= INVENTORY_LIMITS.items) return fail(prev, T.inventoryFull);
-    const bagRefusal = holdingRefusal(token, { id: itemId, quantity, weightKg }, container);
+    const bagRefusal = holdingRefusal(token, {}, container);
     if (bagRefusal) return fail(prev, bagRefusal);
-    token.inventory.push({ id: itemId, name, kind: 'misc', description, quantity, weightKg: Math.round(weightKg * 1000) / 1000, container, ...(notes ? { notes } : {}), rev: 0 });
+    token.inventory.push({ id: itemId, name, kind: 'misc', description, quantity, container, ...(notes ? { notes } : {}), rev: 0 });
   }
   request.status = 'approved';
   request.name = name;
   request.description = description;
   request.notes = notes || undefined;
   request.quantity = quantity;
-  request.weightKg = Math.round(weightKg * 1000) / 1000;
   request.container = container;
   return { ok: true, state };
 }
@@ -689,7 +684,7 @@ function executeInventory(prev: GameState, actor: Actor, cmd: InventoryCommand):
       if (t.inventory.some((i) => i.id === cmd.itemId)) return fail(prev, T.itemExists);
       if (!checkContainer(cmd.container)) return fail(prev, T.noSuchContainer);
       if (cmd.container) {
-        const bagRefusal = holdingRefusal(t, { id: cmd.itemId, quantity: clamp(Math.round(cmd.quantity ?? 1), 0, L.quantity), weightKg: cmd.weightKg }, cmd.container);
+        const bagRefusal = holdingRefusal(t, {}, cmd.container);
         if (bagRefusal) return fail(prev, bagRefusal);
       }
       t.inventory.push({
@@ -701,7 +696,6 @@ function executeInventory(prev: GameState, actor: Actor, cmd: InventoryCommand):
         notes: text(cmd.notes, L.notes) || undefined,
         container: cmd.container ?? containers[0].id,
         // no weight given → rough estimate from the name (SRD gear table), editable afterwards
-        weightKg: cmd.weightKg !== undefined ? Math.round(cmd.weightKg * 1000) / 1000 : estimateWeightKg(name),
         rev: 0,
       });
       break;
@@ -710,7 +704,7 @@ function executeInventory(prev: GameState, actor: Actor, cmd: InventoryCommand):
       const item = findItem(cmd.itemId, cmd.rev);
       if (typeof item === 'string') return fail(prev, item);
       // quest items: players may move them and keep notes, but not rewrite or duplicate them
-      if (item.quest && actor.role !== 'gm' && (cmd.name !== undefined || cmd.description !== undefined || cmd.quantity !== undefined || cmd.weightKg !== undefined)) return fail(prev, 'Quest items can only be changed by the Game Master.');
+      if (item.quest && actor.role !== 'gm' && (cmd.name !== undefined || cmd.description !== undefined || cmd.quantity !== undefined)) return fail(prev, 'Quest items can only be changed by the Game Master.');
       if (cmd.name !== undefined) {
         const name = text(cmd.name, L.name);
         if (!name) return fail(prev, T.itemNameRequired);
@@ -721,11 +715,6 @@ function executeInventory(prev: GameState, actor: Actor, cmd: InventoryCommand):
         const placement = wornPlacement(t, item, cmd.container) ?? holdingRefusal(t, item, cmd.container);
         if (placement) return fail(prev, placement);
         item.container = cmd.container;
-      }
-      if (cmd.weightKg !== undefined) item.weightKg = Math.round(cmd.weightKg * 1000) / 1000;
-      if ((cmd.quantity !== undefined || cmd.weightKg !== undefined) && item.container) {
-        const tooHeavy = holdingRefusal(t, { ...item, quantity: 0 }, item.container, clamp(Math.round(cmd.quantity ?? item.quantity), 0, L.quantity));
-        if (tooHeavy) return fail(prev, tooHeavy);
       }
       if (cmd.quantity !== undefined && (item.rarity || item.mods?.length) && Math.round(cmd.quantity) !== item.quantity) return fail(prev, T.itemQuantityFixed);
       if (cmd.quantity !== undefined) item.quantity = clamp(Math.round(cmd.quantity), 0, L.quantity);

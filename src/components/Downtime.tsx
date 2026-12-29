@@ -23,22 +23,22 @@ export function useDowntime(trigger: unknown) {
 }
 
 /** The terrain editor for the player's own hideout. */
-function HideoutEditor({ map: start, onClose, onSaved }: { map: SceneMap; onClose: () => void; onSaved: (m: string) => void }) {
+export function HideoutEditor({ map: start, onClose, onSaved, group = false }: { map: SceneMap; onClose: () => void; onSaved: (m: string) => void; /** APEX 3.8 – the shared one: only what one changed is sent on */ group?: boolean }) {
   const [map, setMap] = useState<SceneMap>(start);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const scene = { id: 'hideout', category: 'battle', name: 'Hideout', is_draft: false, is_legacy_arena: false, created_at: '', updated_at: '', revision: 1, archived: false, metadata: {} } as unknown as SceneDefinition;
   const history = useEditHistory(map, setMap);
   const change = (patch: Partial<SceneMap> | SceneMap, replace?: boolean) => { history.track(map); setMap((m) => (replace ? (patch as SceneMap) : { ...m, ...patch })); };
-  const save = async () => { setBusy(true); try { const r = await api.downtimeAction({ action: 'save', map }); onSaved(r.message ?? 'Saved.'); onClose(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
+  const save = async () => { setBusy(true); try { const r = await api.downtimeAction(group ? { action: 'saveGroup', base: start, map } : { action: 'save', map }); onSaved(r.message ?? 'Saved.'); onClose(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
   return createPortal(
-    <div className="fixed inset-0 z-[85] overflow-y-auto bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="Shape your hideout">
+    <div className="fixed inset-0 z-[85] overflow-y-auto bg-black/70 p-3" role="dialog" aria-modal="true" aria-label={group ? 'Shape the group hideout' : 'Shape your hideout'}>
       <div className="panel mx-auto max-w-6xl space-y-2 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><b className="font-display text-lg text-gold-200">Shape your hideout</b>
-          <span className="flex gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-gold" disabled={busy} onClick={() => void save()} data-testid="hideout-save">Save hideout</button></span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><b className="font-display text-lg text-gold-200">{group ? 'Shape the group hideout' : 'Shape your hideout'}{group && <small className="block font-sans text-xs font-normal text-marble-300">The common ground belongs to everybody, the fenced plots to their owners. Others can build at the same time.</small>}</b>
+          <span className="flex gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-gold" disabled={busy} onClick={() => void save()} data-testid="hideout-save">{group ? 'Save' : 'Save hideout'}</button></span></div>
         {note && <p role="alert" className="text-sm text-blood-300">{note}</p>}
         <Suspense fallback={<p className="text-sm text-marble-500">Loading the editor…</p>}>
-          <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setNote} player history={history} />
+          <HexSceneEditor scene={scene} map={map} change={change} busy={busy} setMessage={setNote} player shared={group} history={history} />
         </Suspense>
       </div>
     </div>, document.body);

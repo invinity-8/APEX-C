@@ -3,6 +3,7 @@
  * below as a grid ten fields wide. Right-click puts on, takes off or drinks; a click shows everything else that can be
  * done. The same page opens the chest (at camp and at home), the merchant's stall with prices, and the salvage table.
  */
+import { SendTo } from './GroupHome';
 import { combatAttacks } from '../game/effectiveStats';
 import { gearSheet } from '../game/gearSheet';
 import { HeroBoard } from './HeroBoard';
@@ -19,7 +20,6 @@ import { DEFAULT_ITEM_RULES } from '../game/items/rules';
 import { CURRENCIES, balanceOf, currencyLabel, type CurrencyId } from '../game/items/currency';
 import { canAscend, canAugment, canIdentify, canReroll, canSalvage, salvageReward } from '../game/items/loot';
 import { sellOffer, type Merchant } from '../game/items/merchant';
-import { carryLoad, strengthScore } from '../game/items/weight';
 import { useOf } from '../game/potions';
 import { DEFAULT_LOOK } from '../game/figure';
 import { gearLook } from '../game/gearLook';
@@ -31,8 +31,8 @@ import { CurrencyIcon, ItemInspect } from './items/ItemUi';
 import { OrbCase } from './items/OrbCase';
 import { orbOf, orbProblem, haveOrbs, type NewOrb } from '../game/items/orbs';
 import { itemSortKeys, RARITY_STYLE } from './itemPresentation';
-import { ItemRow, carryBonusLb } from './InventoryPanel';
-import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet, type Worn } from './EquipmentPanel';
+import { ItemRow } from './InventoryPanel';
+import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet } from './EquipmentPanel';
 
 
 type Run = (cmd: Command) => Promise<DispatchResult>;
@@ -71,7 +71,7 @@ function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropIt
 }
 
 const DOLL: Array<{ slot: EquipSlot; area: string }> = [
-  { slot: 'head', area: 'head' }, { slot: 'amulet', area: 'amulet' }, { slot: 'cloak', area: 'cloak' }, { slot: 'chest', area: 'chest' }, { slot: 'gloves', area: 'gloves' },
+  { slot: 'shoulders', area: 'shoulders' }, { slot: 'head', area: 'head' }, { slot: 'amulet', area: 'amulet' }, { slot: 'cloak', area: 'cloak' }, { slot: 'chest', area: 'chest' }, { slot: 'gloves', area: 'gloves' },
   { slot: 'belt', area: 'belt' }, { slot: 'boots', area: 'boots' }, { slot: 'ring1', area: 'ring1' }, { slot: 'ring2', area: 'ring2' },
 ];
 type Side = 'chest' | 'shop' | 'salvage' | null;
@@ -99,14 +99,13 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   useEffect(() => { if (!orb) return; const off = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOrb(null); } }; window.addEventListener('keydown', off, true); return () => window.removeEventListener('keydown', off, true); }, [orb]);
   const side: Side = (side0 === 'chest' && !atHome) || (side0 === 'shop' && !merchant) ? null : side0;
   useEffect(() => { setAsk(null); setSaid(''); setPick(null); if (side) setOrb(null); }, [side]);
-  const look = useMemo(() => { const own = d?.appearanceFigure ?? token.figure; return d?.figureGear ? gearLook(own, wornItems({ inventory: items, equipment: d?.equipment })) : { ...DEFAULT_LOOK, ...(own ?? {}) }; }, [d?.appearanceFigure, d?.figureGear, d?.equipment, token.figure, items]);
+  const look = useMemo(() => { const own = d?.figureGear ? d.appearanceFigure : token.figure; return d?.figureGear ? gearLook(own, wornItems({ inventory: items, equipment: d?.equipment })) : { ...DEFAULT_LOOK, ...(own ?? {}) }; }, [d?.appearanceFigure, d?.figureGear, d?.equipment, token.figure, items]);
   if (!d) return <p className="p-4 text-sm text-marble-500">This inventory is not visible.</p>;
   const purse = { currency: d.currency, inventory: items }, me = { equipment: d.equipment }, actor = isGm ? ({ role: 'gm' } as const) : ({ role: 'player', tokenId: token.id } as const);
   const keep = (next: Record<string, Cell>) => { setAt(next); try { localStorage.setItem(KEY(token.id), JSON.stringify(next)); } catch { /* private mode */ } };
   const bag = items.filter((i) => !wornIds.has(i.id)), picked = pick ? byId.get(pick) : undefined;
   const derived = sheet ? deriveStats(sheet, { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules) : null;
   const containers = d.containers?.length ? d.containers : DEFAULT_CONTAINERS.map((c) => ({ ...c }));
-  const weight = carryLoad({ inventory: items, currency: d.currency }, sheet ? strengthScore(sheet) : null, carryBonusLb(items, eq, rules), rules.encumbranceVariant);
   const needle = q.trim().toLowerCase(), dim = (i: Item) => !!needle && !`${i.name} ${i.description}`.toLowerCase().includes(needle);
   const tell = async (r: Promise<DispatchResult>) => { const x = await r; setSaid(x.ok ? (x as { message?: string }).message ?? '' : x.error ?? 'That did not work.'); return x.ok; };
   const equip = (id: string, slot: EquipSlot) => void run({ type: 'equipItem', tokenId: token.id, itemId: id, slot });
@@ -181,21 +180,19 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       </button>
     );
   };
-  const has = (s: EquipSlot) => active.has(s) && !!eq.slots[s], set = eq.activeSet, off = byId.get(eq.slots[set === 1 ? 'off1' : 'off2'] ?? '')?.equip?.kind;
-  const worn: Worn = { head: has('head'), cloak: has('cloak'), chest: has('chest'), gloves: has('gloves'), boots: has('boots'), amulet: has('amulet'), rings: has('ring1') || has('ring2'), main: has(set === 1 ? 'main1' : 'main2'), shield: off === 'shield', offWeapon: !!off && off !== 'shield' };
   const cls = ((sheet && classesOf(sheet)[0]) || classIn(token.title)) as ClassId | null;
   const tab = (id: Exclude<Side, null>, label: string, title: string) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id} title={title} onClick={() => setSide(side === id ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
     <div className="bag-window" data-testid="backpack">
       <div className="bag-top">
-        <HeroBoard game={game} token={token} look={look} weight={weight} canEdit={isGm || !!token.details} onNumbers={() => setNumbers(true)}>
+        <HeroBoard game={game} token={token} look={look} canEdit={isGm || !!token.details} onNumbers={() => setNumbers(true)}>
           <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setNumbers(true)} data-testid="bag-numbers">All bonuses</button>
           <button type="button" className={`btn px-2 py-1 text-xs ${eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.resting} title="Armour counts as taken off. Does not heal." onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}>☾ {eq.resting ? 'Armour is off' : 'Take armour off'}</button>
           <button type="button" className="btn btn-ghost px-2 py-1 text-xs" title="What your figure wears here and on the map" onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: !d.figureGear })}>{d.figureGear ? 'Shows: worn gear' : 'Shows: own clothes'}</button>
         </HeroBoard>
         <section className="bag-doll-side" aria-label={`Equipment of ${token.name}`}>
           <div className="bag-doll">
-            <div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={worn} body={d.bodyType} cls={cls} /></div>
+            {/* the drawing stays bare: what is worn shows in the slots and on the big figure, not twice */}<div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={{}} body={d.bodyType} cls={cls} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
           </div>
           <div className="bag-sets">
@@ -234,11 +231,12 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         {side !== 'chest' && side !== 'shop' && <OrbCase currency={d.currency} inventory={items} rules={rules} using={orb} onUse={(id) => { setSide(null); setOrb(id); setPick(null); }} onStore={() => void tell(run({ type: 'orbsStore', tokenId: token.id }))} onTake={(id, n) => void tell(run({ type: 'orbsTake', tokenId: token.id, orb: id, amount: n, key: newEntryId('orb') }))}
           onForge={(kind, sets) => void tell(run({ type: kind === 'combine' ? 'combineFragments' : 'transmuteFragments', tokenId: token.id, sets, currencyRev: d.currencyRev ?? 0 }))} />}
       </div>
-      {!side && <p className="text-[11px] text-marble-500">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Click an orb, then the item it shall change. Drag to arrange.</p>}
+      {!side && <p className="w-fit rounded-md bg-ink-950/85 px-2 py-1 text-[11px] text-marble-400">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Click an orb, then the item it shall change. Drag to arrange.</p>}
       {picked && !side && (
         <section className="bag-detail" aria-label={`Selected: ${picked.name}`} data-testid="bag-detail">
           <div className="mb-2 flex flex-wrap gap-2">
             {useOf(picked) && !isGm && <button type="button" className="btn btn-gold px-3 py-1" onClick={() => (useOf(picked)!.kind === 'other' ? setAsk({ text: `Use up ${picked.name}?`, yes: 'Use it', go: () => { setAsk(null); void use(picked); } }) : void use(picked))} data-testid="bag-use">Use · {useOf(picked)!.label}</button>}
+            {!isGm && <SendTo key={picked.id} tokenId={token.id} item={picked} refresh={() => game.online?.refresh()} done={(t) => { setSaid(t); setPick(null); }} />}
             {isGm && <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setProps(picked)}>✎ Properties …</button>}
           </div>
           <ul><ItemRow key={picked.id} game={game} token={token} container={containers[0]} items={[picked]} allInside={items} allItems={items} containers={containers} run={run} canDelete={false} reorderable={false} eqSlot={(id) => slotOfItem(eq, id)}
@@ -256,15 +254,14 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
 }
 
 /** A thing of the story: the GM makes it at once, a player asks for it. */
-function WishForm({ isGm, send, onDone }: { isGm: boolean; send: (x: { name: string; quantity: number; description: string; container: string; weightKg?: number }) => Promise<boolean>; onDone: () => void }) {
-  const [name, setName] = useState(''), [text, setText] = useState(''), [qty, setQty] = useState(1), [kg, setKg] = useState('');
+function WishForm({ isGm, send, onDone }: { isGm: boolean; send: (x: { name: string; quantity: number; description: string; container: string }) => Promise<boolean>; onDone: () => void }) {
+  const [name, setName] = useState(''), [text, setText] = useState(''), [qty, setQty] = useState(1);
   const field = 'rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-marble-50';
-  const go = async (e: FormEvent) => { e.preventDefault(); const w = kg.trim() === '' ? undefined : Number(kg); if (!name.trim() || (w !== undefined && !(w >= 0 && w <= 2000))) return; if (await send({ name: name.trim(), quantity: qty, description: text, container: 'backpack', ...(w !== undefined ? { weightKg: w } : {}) })) onDone(); };
+  const go = async (e: FormEvent) => { e.preventDefault(); if (!name.trim()) return; if (await send({ name: name.trim(), quantity: qty, description: text, container: 'backpack' })) onDone(); };
   return <form className="bag-note" onSubmit={go} data-testid="wish-form">
     <input className={`${field} min-w-[9rem] flex-1`} aria-label="Name" placeholder="e.g. Old iron key" value={name} maxLength={INVENTORY_LIMITS.name} onChange={(e) => setName(e.target.value)} />
     <input className={`${field} min-w-[9rem] flex-[2]`} aria-label="Description" placeholder="What it is" value={text} maxLength={INVENTORY_LIMITS.description} onChange={(e) => setText(e.target.value)} />
     <input className={`${field} w-16`} aria-label="Quantity" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Math.round(Number(e.target.value) || 1)))} />
-    <input className={`${field} w-16`} aria-label="Weight in kg" placeholder="kg" type="number" min={0} step={0.1} value={kg} onChange={(e) => setKg(e.target.value)} />
     <button className="btn btn-gold px-3 py-0.5" disabled={!name.trim()}>{isGm ? 'Add' : 'Ask the GM'}</button>
   </form>;
 }

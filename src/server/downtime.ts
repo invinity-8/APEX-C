@@ -14,7 +14,10 @@ import {
   CAMP_KEEP, DEFAULT_KEEP, KEEPSAKES, HIDEOUT_PRESETS, campPresetFor, downtimeOf, downtimePlace, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
   type DowntimeState, type Hideout, type Keepsake,
 } from '../game/downtime.js';
-import { recallAllTrials, update } from './obelisk.js';
+import { gmActor, recallAllTrials, update } from './obelisk.js';
+import { mergeHome, moveIn, moveOut, newGroupHome, PLOTS } from '../campaign/groupHome.js';
+import { giveItem } from '../game/groundItems.js';
+import { activeEncounter } from '../game/sceneTurns.js';
 import { placeArrivals } from './sceneTurns.js';
 
 const err = (status: number, error: string): SceneResult => ({ status, body: { error } });
@@ -97,12 +100,20 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
     // APEX 3.4 – a hideout from before gets its Obelisk the first time its owner looks at it
     const cur = sc && parseMap(sc.published_metadata), put = cur && withObelisk(cur);
     if (own && put && put !== cur) { await publish(repo, cid, own.sceneId, put); sc!.published_metadata = put as never; }
-    return { status: 200, body: { active: rests, mode: dt.mode, presets: HIDEOUT_PRESETS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime } };
+    return { status: 200, body: { active: rests, mode: dt.mode, presets: HIDEOUT_PRESETS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime, friends: friendsOf(stored.state, user), group: await groupView(repo, cid, dt, user, rests) } };
   }
   if (method !== 'POST') return err(405, 'Method not allowed.');
   const v = body as Record<string, unknown> | null;
   if (!v || typeof v.action !== 'string') return err(400, 'Invalid downtime action.');
   return user.role === 'gm' ? gmAction(user, repo, v, stored.state) : playerAction(user, repo, v, stored.state);
+}
+
+/** The other heroes one can send things to. */
+const friendsOf = (s: GameState, user: AuthUser) => Object.values(s.tokens).filter((t) => t.kind === 'player' && !user.tokenIds.includes(t.id)).map((t) => ({ tokenId: t.id, name: t.name }));
+async function groupView(repo: Repo, cid: string, dt: DowntimeState, user: AuthUser, rests: boolean) {
+  const g = dt.group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null, list = await players(repo, cid), names = new Map(list.map(({ p }) => [p.userId, p.displayName])), here = list.find(({ p }) => p.userId === user.id)?.a?.scene_id;
+  const live = sc && !sc.archived ? g : undefined, mine = live ? live.plots.indexOf(user.id) : -1;
+  return { open: rests && dt.mode === 'home', here: !!live && here === live.sceneId, plot: mine < 0 ? null : mine, plots: Array.from({ length: PLOTS }, (_, i) => { const id = live?.plots[i]; return id ? { name: names.get(id) ?? 'Somebody', there: list.some(({ p, a }) => p.userId === id && a?.scene_id === live!.sceneId) } : null; }), ...(live && here === live.sceneId ? { map: sc!.published_metadata } : {}) };
 }
 
 async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, state: GameState): Promise<SceneResult> {
@@ -115,7 +126,7 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
     if (dt.active && list.some(({ p, a }) => downtimePlace(dt, p.userId, a?.scene_id) !== 'away')) return err(409, 'Downtime is already running – end it first.');
     if (!list.length) return err(409, 'No active player profiles.');
     const from: Record<string, string | null> = Object.fromEntries(list.map(({ p, a }) => [p.userId, a?.scene_id ?? null]));
-    const next: DowntimeState = { ...emptyDowntime(), hideouts: { ...dt.hideouts }, active: true, mode: v.mode, since: new Date().toISOString(), from };
+    const next: DowntimeState = { ...emptyDowntime(), hideouts: { ...dt.hideouts }, ...(dt.group ? { group: dt.group } : {}), active: true, mode: v.mode, since: new Date().toISOString(), from };
     const failed: string[] = [];
     if (v.mode === 'road') {
       // the land the party stopped in: the scene most of them stand on
@@ -161,7 +172,7 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
     if (v.sceneId !== undefined && v.sceneId !== null && (typeof v.sceneId !== 'string' || !(await rt.scene(cid, v.sceneId)))) return err(400, 'Unknown scene.');
     await recallAllTrials(gm, repo);
     const list = await players(repo, cid);
-    const away = new Set([dt.campSceneId, ...Object.values(dt.hideouts).map((h) => h.sceneId)].filter(Boolean) as string[]);
+    const away = new Set([dt.campSceneId, dt.group?.sceneId, ...Object.values(dt.hideouts).map((h) => h.sceneId)].filter(Boolean) as string[]);
     for (const { p, a } of list) {
       if (!a || !a.scene_id || !away.has(a.scene_id)) continue; // the GM moved them meanwhile
       const target = v.sceneId !== undefined ? (v.sceneId as string | null) : dt.from[p.userId] ?? null;
@@ -226,6 +237,49 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     if (!spawn) return err(400, 'The hideout needs an arrival point.');
     const clean: SceneMap = withObelisk({ ...map, gmNotes: '', nodes: [...map.nodes.filter((n) => n.kind !== 'enemies' && n.kind !== 'spawn'), spawn], backgroundAsset: null, playerBackgroundAsset: null });
     return (await publish(repo, cid, own.sceneId, clean)) ? { status: 200, body: { ok: true, message: 'Hideout saved.' } } : err(409, 'The hideout changed meanwhile. Reload it.');
+  }
+  // ---- APEX 3.8: the group hideout
+  if (v.action === 'joinGroup' || v.action === 'goHome' || v.action === 'leaveGroup') {
+    if (dt.mode !== 'home' || !(await restsNow(repo, cid, user.id, state))) return err(409, 'The group hideout is open when the GM sends everyone home.');
+    const gm = await gmActor(user, repo); if (!gm) return err(503, 'The campaign has no active GM profile.');
+    const a = (await repo.sceneRuntime!.assignments(cid)).find((x) => x.user_id === user.id), scene = dt.group ? await repo.sceneCatalog!.get(cid, dt.group.sceneId) : null; let group = scene && !scene.archived ? dt.group : undefined, target: string;
+    if (v.action === 'joinGroup') {
+      const home = own ? parseMap((await repo.sceneCatalog!.get(cid, own.sceneId))?.published_metadata) : null;
+      if (!group) { const map = newGroupHome('meadow', rand32() % 100000), id = await createScene(repo, cid, 'Group hideout', map); if (!id) return err(409, 'The group hideout could not be founded.'); group = { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow' }; }
+      let plot = group.plots.indexOf(user.id);
+      if (plot < 0) {
+        plot = Number.isInteger(v.plot) && (v.plot as number) >= 0 && (v.plot as number) < PLOTS && !group.plots[v.plot as number] ? (v.plot as number) : group.plots.findIndex((x) => !x); if (plot < 0) return err(409, 'All six plots are taken.');
+        // the plot is taken first: two who arrive at once do not get the same one
+        let got = -1; const made = group; const r = await update(repo, cid, user.id, (s) => { const d = downtimeOf(s), g = d.group && d.group.sceneId === made.sceneId ? d.group : d.group && dt.group?.sceneId !== d.group.sceneId ? d.group : made; got = g.plots.indexOf(user.id); if (got < 0) got = g.plots[plot] ? g.plots.findIndex((x) => !x) : plot; if (got < 0) return 'All six plots are taken.'; group = { ...g, plots: g.plots.map((x, i) => (i === got ? user.id : x)) }; s.downtime = { ...d, group }; }); if (!r.ok) return err(409, r.error); plot = got;
+        const people = group.plots.filter(Boolean).length; for (let i = 0; i < 4; i++) { const cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex && (await publish(repo, cid, group.sceneId, moveIn(cur, plot, home, people)))) break; }
+      }
+      target = group.sceneId;
+    } else {
+      if (!own) return err(409, 'You have no hideout of your own yet.'); target = own.sceneId;
+      if (v.action === 'leaveGroup' && group && group.plots.includes(user.id)) { const plot = group.plots.indexOf(user.id), cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex) await publish(repo, cid, group.sceneId, moveOut(cur, plot)); await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, plots: d.group.plots.map((x) => (x === user.id ? null : x)) } }; }); }
+    }
+    if (a?.scene_id !== target) { const moved = await repo.sceneRuntime!.transition(gm, target, [{ userId: user.id, revision: a?.revision ?? 0 }], crypto.randomUUID()); if (!moved.ok) return err(409, moved.error ?? 'You could not be moved.'); await placeArrivals(gm, repo, target).catch(() => undefined); }
+    return { status: 200, body: { ok: true, message: v.action === 'joinGroup' ? 'Welcome to the group hideout. Your corner stands on your plot.' : v.action === 'goHome' ? 'Back in your own hideout.' : 'You moved out. Your plot is free again.' } };
+  }
+  if (v.action === 'saveGroup') {
+    const g = dt.group, base = parseMap(v.base), next = parseMap(v.map); if (!g || !g.plots.includes(user.id)) return err(403, 'Move in first.'); if (!base?.hex || !next?.hex) return err(400, 'Invalid map.');
+    for (let i = 0; i < 4; i++) {
+      const cur = parseMap((await repo.sceneCatalog!.get(cid, g.sceneId))?.published_metadata); if (!cur?.hex) return err(409, 'The group hideout is gone.');
+      const m = mergeHome(cur, base, next, g.plots.indexOf(user.id), new Set(g.plots.flatMap((x, n) => (x ? [n] : [])))); if (!m) return err(409, 'The hideout grew meanwhile. Close the editor and open it again.');
+      if (await publish(repo, cid, g.sceneId, withObelisk(m.map))) return { status: 200, body: { ok: true, message: `Group hideout saved.${m.refused ? ` ${m.refused} hex${m.refused === 1 ? '' : 'es'} on other people’s plots stayed as they are.` : ''}` } };
+    }
+    return err(409, 'Somebody else saved at the same moment. Try again.');
+  }
+  // ---- APEX 3.8: something for a friend, from pack to pack
+  if (v.action === 'sendItem') {
+    if (typeof v.tokenId !== 'string' || !user.tokenIds.includes(v.tokenId)) return err(403, 'This is not your character.'); if (typeof v.itemId !== 'string' || typeof v.to !== 'string') return err(400, 'Choose an item and somebody.');
+    const quantity = v.quantity === undefined ? 1 : Number(v.quantity); if (!Number.isSafeInteger(quantity) || quantity < 1) return err(400, 'Invalid quantity.'); let said = '';
+    const r = await update(repo, cid, user.id, (s, ob, own2) => {
+      const id = v.tokenId as string, to = v.to as string; if (s.tokens[to]?.kind !== 'player') return 'Choose another hero.'; if (Object.values(ob.runs ?? {}).some((x) => x.tokenIds?.includes(id))) return 'Not from inside the Obelisk.';
+      if (Object.keys(s.sceneEncounters ?? {}).some((k) => activeEncounter(s, k)?.participants.some((p) => p.tokenId === id))) return 'In a fight things go from hand to hand: stand next to each other and use “Give to”.';
+      own2(id); own2(to); const x = giveItem(s, id, to, v.itemId as string, quantity, () => `it-${crypto.randomUUID().slice(0, 8)}`); if (typeof x === 'string') return x; said = `${x.name} sent to ${s.tokens[to].name}.`;
+    });
+    return r.ok ? { status: 200, body: { ok: true, message: said } } : err(409, r.error);
   }
   return err(400, 'Invalid downtime action.');
 }

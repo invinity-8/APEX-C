@@ -20,7 +20,8 @@ import { areaHexes } from '../campaign/hexArea';
 import { altFor, approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
-import { NpcBar } from './NpcBar';
+import { VisionChip } from './VisionChip';
+import { NpcBar, aimedSpell } from './NpcBar';
 import { EncounterPanel, SpawnMarkers } from './EncounterPanel';
 import { RandomEncounterWizard } from './RandomEncounterWizard';
 import { sceneTone } from '../game/individual';
@@ -56,6 +57,7 @@ import {
   type DirectorPlayer,
 } from '../game/sceneDirector';
 import { SceneSurface } from './SceneSurface';
+import { FallenFriends, GmMercy, type Danger } from './DeathSaves';
 import { UndoPanel } from './UndoPanel';
 import { SceneThumbnail } from './SceneThumbnail';
 import { HexThumbnail } from './HexThumbnail';
@@ -63,7 +65,7 @@ import { GmLootRolls } from './LootRolls';
 import { SceneLiveControls } from './SceneLiveControls';
 import { WorldTravel } from './WorldTravel';
 import { FOE_STRENGTH, npcAttacks, type FoeStrength } from '../game/sceneCombat';
-import { bestiary } from '../game/bestiary';
+import { bestiary, findBlock } from '../game/bestiary';
 import { TimeDial } from './TimeDial';
 
 /** Kept for existing callers/tests: a short location label relative to a focused scene. */
@@ -223,7 +225,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     return () => window.clearTimeout(timer);
   }, [online?.campaignId, online?.version, loadPlayers]);
 
-  const shown = state.selected, [storey, setStorey] = useState(0);
+  const shown = state.selected, [floorWish, setStorey] = useState(-1), storey = Math.max(0, floorWish);
   // APEX 3.0 – own actions bring the focused scene along: show it at once and do not ask for the same version again
   const focusAt = useRef('');
   useEffect(() => {
@@ -256,7 +258,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       });
   }, [online?.campaignId, online?.version, shown, view, storey]);
   useEffect(() => {
-    setStorey(0);
+    setStorey(-1);
     setView('all');
     setSelected(null);
     setBattleMode(null);
@@ -511,7 +513,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const aiReaction = aiOn && (snapshot?.reactions ?? []).some((r) => r.reactor.kind === 'npc' && aiControlled(r.reactor.id));
   // APEX 3.1 – a hex picked for a character's readied move
   const [spotPick, setSpotPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
-  const [aiTick, setAiTick] = useState(0);
+  const [aiTick, setAiTick] = useState(0), [danger, setDanger] = useState<Danger | null>(null);
   const aiSceneId = shownScene?.id;
   useEffect(() => {
     if (!aiSceneId || shown === ARENA_ID || (!aiActor && !aiReaction)) return;
@@ -521,14 +523,14 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       if (busyRef.current) { setAiTick((n) => n + 1); return; }
       let wait = false;
       await guarded(async () => {
-        const r = (await api.sceneTurn({ sceneId: aiSceneId, action: 'aiStep' })) as SceneReply & { ai?: { wait?: boolean; idle?: boolean; morale?: string } };
-        wait = !!r.ai?.wait || !!r.ai?.idle;
+        const r = (await api.sceneTurn({ sceneId: aiSceneId, action: 'aiStep' })) as SceneReply & { ai?: { wait?: boolean; idle?: boolean; morale?: string; danger?: Danger } };
+        wait = !!r.ai?.wait || !!r.ai?.idle; setDanger(r.ai?.danger ?? null);
         // APEX 2.9: the hidden morale rolls are shown to the GM only
         if (r.message || r.ai?.morale) setNotice(`🤖 ${[r.ai?.morale ? `🎲 ${r.ai.morale}` : '', r.message ?? ''].filter(Boolean).join(' · ')}`);
         if (!r.synced) game.online?.refresh();
       });
       // nothing to do yet (a player still decides a reaction): look again in a moment
-      if (live) window.setTimeout(() => live && setAiTick((n) => n + 1), wait ? 2000 : 150);
+      if (live) window.setTimeout(() => live && setAiTick((n) => n + 1), wait ? 1200 : 150);
     }, 950);
     return () => { live = false; window.clearTimeout(timer); };
   }, [aiSceneId, aiActor, aiReaction, aiTick, shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -552,7 +554,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
         {wizard && createPortal(
           <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-black/60 p-3" onClick={(e) => { if (e.target === e.currentTarget) setWizard(false); }}>
             <div className="w-full max-w-3xl">
-              <RandomEncounterWizard library={enemyLibrary} busy={busy} partySizeDefault={players.length} onClose={() => setWizard(false)} onCreated={(id, message) => { setWizard(false); setNotice(message); void loadScenes(search).then(() => dispatch({ type: 'select', id })).catch((e) => setError(String(e))); }} />
+              <RandomEncounterWizard library={enemyLibrary} groups={game.gmState?.enemyGroups} levelDefault={game.gmState?.party?.level || 3} busy={busy} partySizeDefault={players.length} onClose={() => setWizard(false)} onCreated={(id, message) => { setWizard(false); setNotice(message); void loadScenes(search).then(() => dispatch({ type: 'select', id })).catch((e) => setError(String(e))); }} />
             </div>
           </div>, document.body)}
         <p className="text-xs text-marble-400">
@@ -867,7 +869,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const initiativeFigures: SceneFigure[] = gmEnemies.map((e) => {
     const seen = snapshot?.figures?.find((f) => f.kind === 'enemy' && f.id === e.id);
     if (seen) return seen;
-    const block = enemyLibrary.find((b) => b.id === e.templateId);
+    const block = findBlock(enemyLibrary, e.templateId);
     const t = `${block?.type ?? ''} ${block?.name ?? e.name}`;
     const build = /undead/i.test(t) ? 'undead' : e.flyFt ? 'flyer' : /spider|insect|vermin/i.test(t) ? 'spider' : /beast|monstrosity/i.test(t) ? 'beast' : 'humanoid';
     return { id: e.id, kind: 'enemy', name: e.name, color: e.color, icon: e.icon, x: e.x, y: e.y, condition: 'healthy', ...(e.elite ? { elite: true } : {}), ...(block ? { size: block.size, build, ...(e.look ?? block.look ? { look: e.look ?? block.look } : { breed: `${block.name} ${block.type}`.slice(0, 60), ...(block.creature ? { creature: block.creature } : {}) }) } : {}), ...((e.sex ?? block?.sex) ? { sex: e.sex ?? block?.sex } : {}), ...(e.seed ? { seed: e.seed } : {}) } as SceneFigure;
@@ -934,7 +936,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     const left = npc && gmEncounter ? Math.max(0, speedWith((fig.effects ?? []).map((x) => ({ mods: x.mods ?? {} })), npc.speedFt) * (b.dash ? 2 : 1) - (b.moved ?? 0)) : null;
     const attack = npc ? npcAttacks(npc)[npcAttack] : undefined;
     const range = attack ? (attack.kind === 'melee' ? attack.reachFt : attack.rangeFt ?? attack.reachFt) : null;
-    const area = npc && areaMode !== null ? npc.areas?.[areaMode] : undefined;
+    const area = npc && areaMode !== null ? (() => { const s = aimedSpell(npc, areaMode); return s ? { name: s.name, shape: s.shape ?? 'sphere', sizeFt: s.sizeFt ?? 5, rangeFt: s.fromSelf ? 0 : s.rangeFt, fromSelf: s.fromSelf } : npc.areas?.[areaMode]; })() : undefined;
     // APEX 2.5 – the same pointer hints, path colours and Dash choice as for characters
     const baseSpeed = npc ? speedWith((fig.effects ?? []).map((x) => ({ mods: x.mods ?? {} })), npc.speedFt) : 0;
     const npcDash = npc && gmEncounter && active && !b.dash && !b.action ? { action: true, bonus: false, speedFt: baseSpeed } : null;
@@ -986,7 +988,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       focus: gmEncounter && active ? { key: `${turnKey}:${actor}`, x: fig.x, y: fig.y } : null,
       onHexContext: (_k, p) => {
         if (!active) return setNotice(`It is not ${fig.name}'s turn – only the creature whose turn it is acts.`);
-        if (area && npc && areaMode !== null) { setAreaMode(null); return sceneTurn({ action: 'npcArea', id: npc.id, area: areaMode, point: p }); }
+        if (area && npc && areaMode !== null) { setAreaMode(null); const s = aimedSpell(npc, areaMode); return sceneTurn(s ? { action: 'npcCast', id: npc.id, spell: s.id, point: p } : { action: 'npcArea', id: npc.id, area: areaMode, point: p }); }
         battleMove(p.x, p.y, (p as { alt?: number }).alt);
       },
       onTokenContext: (id) => {
@@ -1028,10 +1030,12 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
           shownScene.category === 'battle' && shownScene.map.hex ? (
             // APEX 1.9: the map in the centre, turn order over its top, the selected character's action bar over its
             // bottom, the GM tools docked to the side of the GM's choice
-            <BattleLayout label={shownScene.name}
-              floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
+            <BattleLayout label={shownScene.name} alert={(snapshot.reactions ?? []).length + (snapshot.undo ?? []).filter((u) => u.asked).length + (snapshot.extend ? 1 : 0)}
+              corner={<VisionChip snapshot={snapshot} view={view} setView={setView} selected={selected} busy={busy} act={sceneTurn} aiOn={aiOn} />}
+              floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} whole={floorWish < 0} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
               top={gmEncounter && <InitiativeBar encounter={gmEncounter} tokens={game.view.tokens} myTokenId={null} figures={initiativeFigures} tone={sceneTone(shownScene?.map?.palette)} onSelect={(p: { id: string; tokenId?: string }) => setSelected(p.tokenId ? { kind: 'pc', id: p.tokenId } : { kind: 'npc', id: p.id.replace(/^npc-/, '') })} elites={new Set(gmEnemies.filter((e) => e.elite).map((e) => `npc-${e.id}`))} />}
-              map={<SceneSurface
+              map={<><SceneSurface
+              cutOpen={floorWish >= 0}
               compact
               snapshot={snapshot}
               tokenLabels={markers}
@@ -1044,7 +1048,9 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}
               interaction={{ ...withThings(battle.interaction), ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
-            />}
+            />
+              {!/^Obelisk · /.test(shownScene.name) && <GmMercy danger={danger} dying={snapshot.dying ?? {}} spared={snapshot.mercy ?? []} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} busy={busy} act={(input) => { setDanger(null); sceneTurn(input); }} />}
+              {snapshot.dying && <div className="fallen-corner"><FallenFriends gm dying={snapshot.dying} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} near={() => false} canAct={!busy} act={sceneTurn} /></div>}</>}
               dock={(bar) => <>
                 {snapshot.extend && <div role="alertdialog" aria-label="Extend the map" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-xs text-gold-100" data-testid="extend-ask">
                   <span className="flex-1">🗺 <b>{snapshot.extend.name}</b> wants to walk off the map. Let the land go on?</span>

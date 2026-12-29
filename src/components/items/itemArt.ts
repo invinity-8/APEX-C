@@ -79,6 +79,11 @@ const head = (id: string, n: string): string => {
     + (visor ? path('M12 38H36L34 62Q24 70 14 62Z', light(c, 0.12)) + path('M15 43h7v3.500h-7zM26 43h7v3.500h-7z', '#0b0a09') + rowsOf(51, 60, 4, (y) => line(`M19 ${y}H29`, '#0b0a09', 1.300)) : path('M16 40H32V64H27L26 48H22L21 64H16Z', '#100e0d') + path('M9 44L17 42L16 66L10 62Z', c) + path('M39 44L31 42L32 66L38 62Z', c))
     + line('M8 39Q24 33 40 39', gold ? '#8a6416' : light(c, 0.6), 2.200) + (gold ? dot(24, 34, 2.6, '#a5302a', GOLD) : '');
 };
+const shoulders = (n: string): string => {
+  const c = /acol/.test(n) ? '#b8aa8c' : /rune/.test(n) ? '#2f5a78' : /arch/.test(n) ? '#3b2f7d' : /shadow/.test(n) ? '#33304a' : /pelt/.test(n) ? '#6a4a34' : /praetor/.test(n) ? '#dcc486' : /scaled/.test(n) ? BRONZE : /lamellar/.test(n) ? '#8d99a6' : /spike/.test(n) ? STEEL : /iron/.test(n) ? IRON : LEATHER;
+  const one2 = 'M3 32Q2 14 20 12L22 24Q13 26 9 37Z', two = 'M45 32Q46 14 28 12L26 24Q35 26 39 37Z';
+  return path(one2, c) + path(two, c) + line('M6 26Q9 18 21 18M42 26Q39 18 27 18', light(c, 0.4), 1.5) + line('M20 14H28', dark(c, 0.4), 3) + line('M6 34Q9 25 21 24M42 34Q39 25 27 24', dark(c, 0.45), /stole|archmage|scout/.test(n) ? 4 : 1.2) + (/scout|shadow|stole|archmage/.test(n) ? path('M14 12Q24 4 34 12L40 30Q24 38 8 30Z', c) + dot(24, 18, 2.4, /arch/.test(n) ? GOLD : BRONZE) : '') + (/praetor|rune/.test(n) ? dot(11, 22, 3, GOLD) + dot(37, 22, 3, GOLD) : '') + (/spike/.test(n) ? path('M8 16L4 3L15 12Z', STEEL) + path('M40 16L44 3L33 12Z', STEEL) : '');
+};
 const gloves = (id: string, n: string): string => {
   const HAND = 'M13 82V50L9 40Q8 34 13 36L16 40V16Q17 12 20 16V12Q22 8 25 12V11Q28 7 30 12V15Q33 11 35 16V52L36 82Z', CUFF = 'M11 60H37L39 82H9Z';
   const arc = /acol|rune|arch/.test(n), c = /silk/.test(n) ? '#cfc6d8' : /acol/.test(n) ? '#b8aa8c' : /rune/.test(n) ? '#2f5a78' : /arch/.test(n) ? '#3b2f7d' : /praetor/.test(n) ? '#dcc486' : /iron/.test(n) ? IRON : /plated/.test(n) ? STEEL : /lamellar/.test(n) ? '#8d99a6' : /manica/.test(n) ? BRONZE : LEATHER;
@@ -181,6 +186,7 @@ export function itemArt(item: ArtItem, id: string): Art {
   switch (kind) {
     case 'armor': return tall(body(id, n + (item.equip?.armorType === 'heavy' && !base ? ' plate armor' : item.equip?.armorType === 'light' && !base ? ' leather' : '')));
     case 'head': return tall(head(id, n));
+    case 'shoulders': return one(shoulders(n));
     case 'gloves': return tall(gloves(id, n));
     case 'boots': return tall(boots(id, n));
     case 'cloak': return tall(cloak(id, n, cloth));

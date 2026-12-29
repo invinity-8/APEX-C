@@ -112,14 +112,14 @@ describe('API: own groups and spawning a marker', () => {
     const r = await request('gm', 'scene-turn', { sceneId: scene.id, action: 'encounter', op: 'spawnGroup', nodeId: 'm-cult' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const placed = enemiesOf(st(), scene.id);
-    expect(placed.map((e) => e.templateId).sort()).toEqual(['cultist', 'cultist', 'cultist', 'thug']);
-    expect(new Set(placed.map((e) => `${Math.round(e.x)},${Math.round(e.y)}`)).size).toBe(4);
+    expect(placed.map((e) => e.templateId).sort()).toEqual(['cultist', 'cultist', 'cultist', expect.stringMatching(/^cultist--cleric-\d+$/), 'thug']);
+    expect(new Set(placed.map((e) => `${Math.round(e.x)},${Math.round(e.y)}`)).size).toBe(5);
     const map = parseMap(scene.metadata)!;
     for (const e of placed) expect(distance(hexAt(map, e), { q: 3, r: -3 })).toBeLessThanOrEqual(1);
     // own group defined later, then spawn all
     await request('gm', 'command', { campaignId: cid, command: { type: 'enemyGroupSave', group: { id: 'river-gang', name: 'River gang', members: [{ templateId: 'bandit', count: 2 }] } } });
     expect((await request('gm', 'scene-turn', { sceneId: scene.id, action: 'encounter', op: 'spawnAll' })).status).toBe(200);
-    expect(enemiesOf(st(), scene.id).length).toBe(4 + 4 + 2);
+    expect(enemiesOf(st(), scene.id).length).toBe(5 + 5 + 2);
     // players: no marker, no spawning
     const pl = (await request('hannah', 'state')).body as PlayerPayload;
     expect(JSON.stringify(pl)).not.toContain('m-cult');

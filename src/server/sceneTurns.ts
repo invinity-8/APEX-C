@@ -29,9 +29,12 @@ import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, sheetOf, gearOf, v
 import { spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
 import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
-export { incapacitated };
+export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
+import { concentrating, counterDecision, enemyCounter, npcCast, npcFeature, npcShield, shieldEffect, slotFor, spendOn, useReaction } from './npcCast.js';
+import { deathSave, dropMercy, dyingOf, fell, helpFallen, idleTurn, mercyRequest, mustRoll, spared, struckDown, wake, type Threat } from './dying.js';
+import { npcSpell, spellDice } from '../game/npcSpells.js';
 import { areaHexes, parseArea, type AreaSpec } from '../campaign/hexArea.js';
 import { abilityMods } from '../game/equipment.js';
 import type { CharacterSheet } from '../game/sheet.js';
@@ -62,7 +65,7 @@ import { findBeast } from '../game/beastCatalog.js';
 import { elementOf, pushFx, type SceneFx } from '../game/sceneFx.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
 import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
-import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiStep } from '../game/enemyAi.js';
+import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiSpell, type AiStep } from '../game/enemyAi.js';
 import { sceneTone } from '../game/individual.js';
 import { offerFor } from '../game/reactionPrefs.js';
 import { creaturePersonality, isLeader, leaderBonus, rally, rollMorale, surrenders, type MoraleSituation, type Personality } from '../game/morale.js';
@@ -249,9 +252,9 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   }
   if (v.op !== 'apply' || !Array.isArray(v.entries)) return { status: 400, body: { error: 'Invalid encounter.' } };
   // APEX 2.9: entries may be quest characters – on the party's side (placed next to the party) and with a name
-  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string };
-  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
-    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}) })).slice(0, 24);
+  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string; /** APEX 3.8 – where it stands (the places of “What happens”) */ at?: { x: number; y: number }; up?: number };
+  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown; at?: { x?: unknown; y?: unknown }; up?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
+    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}), ...(typeof e.at?.x === 'number' && typeof e.at.y === 'number' && Number.isFinite(e.at.x) && Number.isFinite(e.at.y) ? { at: { x: e.at.x, y: e.at.y } } : {}), ...(Number.isInteger(e.up) && (e.up as number) > 0 ? { up: Math.min(8, e.up as number) } : {}) })).slice(0, 24);
   const foes = items.filter((x) => x.side === 'enemy'), friends = items.filter((x) => x.side === 'ally');
   if (!items.length) return { status: 422, body: { error: 'Nothing to place.' } };
   const pcs = await ctx.pcs!(scene.id, map);
@@ -263,9 +266,11 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   const allySpots = spotsAround(map, party, friends.length, new Set(occupied));
   for (const at of allySpots) occupied.add(hexKeyAt(map, at));
   const ranged = foes.map((x) => { const b = statBlock(ctx.state!, x.templateId)!; return b.attacks[0]?.kind === 'ranged'; });
-  const spots = placeEncounter(map, situation, foes.length, party, seed, occupied, ranged);
+  // those who have a place stand round it (on its floor), the others where the situation puts them
+  const homes = foes.map((x): { x: number; y: number; alt?: number; hidden?: boolean } | null => { if (!x.at) return null; const floor = x.up ? floorUnder(map, hexKeyAt(map, x.at), x.up) : 0, s = spotsAround(floor ? cutAt(map, floor) : map, x.at, 1, occupied)[0]; if (!s) return null; occupied.add(hexKeyAt(map, s)); const alt = floor ? floorUnder(map, hexKeyAt(map, s), floor) * STOREY_FT : 0; return { ...s, ...(alt ? { alt } : {}), ...(situation === 'ambush' ? { hidden: true } : {}) }; });
+  const rest = placeEncounter(map, situation, homes.filter((h) => !h).length, party, seed, occupied, ranged.filter((_, i) => !homes[i])), spots = homes.map((h) => h ?? rest.shift()).filter((h): h is NonNullable<typeof h> => !!h);
   if (spots.length < foes.length || allySpots.length < friends.length) return { status: 422, body: { error: `Only ${spots.length + allySpots.length} free spots for ${items.length} creatures on this map.` } };
-  const placed: Array<Item & { at: { x: number; y: number; hidden?: boolean } }> = [...foes.map((x, i) => ({ ...x, at: spots[i] })), ...friends.map((x, i) => ({ ...x, at: allySpots[i] }))];
+  const placed: Array<Item & { at: { x: number; y: number; hidden?: boolean; alt?: number } }> = [...foes.map((x, i) => ({ ...x, at: spots[i] })), ...friends.map((x, i) => ({ ...x, at: allySpots[i] }))];
   return mutate(user, repo, (s) => {
     let st = structuredClone(s);
     const names: string[] = [];
@@ -274,7 +279,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const r = addEnemy(st, scene.id, newId, item.templateId, item.at, item.name, d20(), item.side, sceneTone(map.palette));
       if (!r.ok) return r;
       st = r.state;
-      dress(st, scene.id, newId, seed32());
+      dress(st, scene.id, newId, seed32()); if (item.at.alt) setAltitude(st, scene.id, npcActor(newId), item.at.alt, undefined, item.at.alt);
       const e = enemiesOf(st, scene.id).find((x) => x.id === newId)!;
       names.push(item.side === 'ally' ? `${e.name} (with the party)` : e.name);
       if (item.at.hidden) addEffect(st, scene.id, npcActor(newId), hiddenEffect(die(20) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));
@@ -460,7 +465,7 @@ export async function beginInitiative(user: AuthUser, repo: Repo, scene: Scene, 
     // Living enemies on the map roll as well.
     const st = r.state === s ? structuredClone(s) : r.state;
     // APEX 2.9: a new fight starts with fresh nerves; APEX 3.3: and nobody listens for steps any more
-    if (fresh) { for (const enemy of enemiesOf(st, sceneId)) { delete enemy.morale; delete enemy.calm; } if (st.sceneAlert?.[sceneId]) st.sceneAlert = { ...st.sceneAlert, [sceneId]: st.sceneAlert[sceneId].off ? { off: true } : {} }; }
+    if (fresh) { for (const enemy of enemiesOf(st, sceneId)) { delete enemy.morale; delete enemy.calm; delete enemy.spent; } if (st.sceneAlert?.[sceneId]) st.sceneAlert = { ...st.sceneAlert, [sceneId]: st.sceneAlert[sceneId].off ? { off: true } : {} }; }
     const e = st.sceneEncounters?.[sceneId];
     if (e?.status === 'active') {
       for (const enemy of enemiesOf(st, sceneId).filter((x) => !x.defeated && !e.participants.some((p) => p.id === `npc-${x.id}`))) {
@@ -535,6 +540,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     // the GM's "Next turn" ends the whole turn (block); ending one figure's turn ends only its part
     const only = typeof v.actor === 'string' ? v.actor : undefined;
     let newRound = false;
+    // APEX 3.8 – a dying hero whose turn ends without the death save rolls it now
+    { const st0 = (await repo.loadState(user.campaignId))?.state; if (st0?.sceneDying?.[sceneId] && (activeEncounter(st0, sceneId)?.turnSerial ?? 0) === v.turnSerial) for (const id of mustRoll(st0, sceneId)) if (controls(id) && (!only || only === pcActor(id))) await deathSave(user, repo, scene, id); }
     const res = await mutate(user, repo, (s) => {
       const r = endTurn(s, sceneId, v.encounterId as string, v.turnSerial as number, controls, user.role === 'gm' && !only && v.force !== false, only);
       if (r.ok && (activeEncounter(r.state, sceneId)?.turnSerial ?? 0) !== (activeEncounter(s, sceneId)?.turnSerial ?? 0)) turnStartNpcs(r.state, sceneId);
@@ -542,6 +549,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
       return r;
     });
     if (res.status === 200) await turnStartSheets(user, repo, sceneId, v.turnSerial as number);
+    // APEX 3.8 – nobody waits for the turn of the stable and the dead
+    if (res.status === 200) { const now = (await repo.loadState(user.campaignId))?.state, e2 = now && activeEncounter(now, sceneId); if (now && e2 && (e2.turnSerial ?? 0) !== v.turnSerial && idleTurn(now, sceneId)) { const gm = { ...user, role: 'gm' as const }; await sceneTurnRequest(gm, 'POST', { sceneId, action: 'endTurn', encounterId: e2.id, turnSerial: e2.turnSerial ?? 0 }, repo); } }
     // APEX 3.6 – a new round: fire spreads and burns
     if (res.status === 200 && newRound) await burnOn(user, repo, scene);
     return res;
@@ -578,6 +587,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'cast') return castRequest(user, repo, scene, v);
   if (v.action === 'reaction') return reactionRequest(user, repo, scene, v);
   if (v.action === 'feature') return featureRequest(user, repo, scene, v);
+  if (v.action === 'deathSave' && typeof v.tokenId === 'string') return deathSave(user, repo, scene, v.tokenId);
+  if (v.action === 'stabilise' || v.action === 'raise') return helpFallen(user, repo, scene, v);
   if (v.action === 'hide') return hideRequest(user, repo, scene, v);
   if (v.action === 'useItem') return useItemRequest(user, repo, scene, v);
   if (v.action === 'jump') return jumpRequest(user, repo, scene, v);
@@ -676,6 +687,9 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     });
   }
   if (v.action === 'enemyAttack') return enemyAttackRequest(user, repo, scene, v);
+  if (v.action === 'mercy') return mercyRequest(user, repo, scene, v);
+  if (v.action === 'npcCast') return npcCast(user, repo, scene, v);
+  if (v.action === 'npcFeature') return npcFeature(user, repo, scene, v);
   if (v.action === 'npcArea') return npcAreaRequest(user, repo, scene, v);
   if (v.action === 'npcRally') {
     // APEX 2.9 – a leader steadies the wavering troops it can see (bonus action)
@@ -831,18 +845,18 @@ export function floorMove(full: SceneMap, from: { x: number; y: number }, to: { 
 /** Whether the sky is over a floor of a hex: no floor above it and no roofed room round it. */
 function openAbove(full: SceneMap, k: string, s: number): boolean { if (!storeysOf(full)) return true; return !ceilingOver(full, k, s) && (s === 0 && !ceilingOver(full, k, 0) || !findBuildings(decodeTiles(cutAt(full, s).hex!)).some((b) => b.roof && b.rooms.some((r) => r.includes(k)))); }
 /** Hexes an area covers on the floor of its point, and who of the figures is in it. */
-function areaOn(map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, area: Parameters<typeof areaHexes>[3]): { keys: Set<string>; has: (f: { x: number; y: number; z?: number }) => boolean } {
+export function areaOn(map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, area: Parameters<typeof areaHexes>[3]): { keys: Set<string>; has: (f: { x: number; y: number; z?: number }) => boolean } {
   if (!storeysOf(map)) { const keys = new Set(areaHexes(map, origin, point, area)); return { keys, has: (f) => keys.has(hexKeyAt(map, f)) }; }
   const g = groundFt(map), at = (p: { x: number; y: number; z?: number }) => storeyAt(map, hexKeyAt(map, p), (p.z ?? g(p)) - g(p)), s = area.fromSelf ? at(origin) : at(point), keys = new Set(areaHexes(cutAt(map, s), origin, point, area));
   return { keys, has: (f) => keys.has(hexKeyAt(map, f)) && floorUnder(map, hexKeyAt(map, f), s) === at(f) };
 }
 /** A point on the floor its maker stands on (where that floor reaches), `alt` feet above it. */
-const pointOn = (map: SceneMap, me: { x: number; y: number; z?: number } | null | undefined, p: { x: number; y: number }, alt: number) => { const g = groundFt(map), s = me ? storeyAt(map, hexKeyAt(map, me), (me.z ?? g(me)) - g(me)) : 0; return { x: p.x, y: p.y, z: g(p) + floorUnder(map, hexKeyAt(map, p), s) * STOREY_FT + alt }; };
+export const pointOn = (map: SceneMap, me: { x: number; y: number; z?: number } | null | undefined, p: { x: number; y: number }, alt: number) => { const g = groundFt(map), s = me ? storeyAt(map, hexKeyAt(map, me), (me.z ?? g(me)) - g(me)) : 0; return { x: p.x, y: p.y, z: g(p) + floorUnder(map, hexKeyAt(map, p), s) * STOREY_FT + alt }; };
 
 /** Cover of `to` against `from` with everybody else standing around (APEX 3.1). */
-const coverFor = (map: SceneMap, figures: Figure[], from: Figure | null, to: Figure): Cover => (from ? coverBetween(map, from, to, figures.filter((f) => f !== from && f !== to && !f.down)) : NO_COVER);
+export const coverFor = (map: SceneMap, figures: Figure[], from: Figure | null, to: Figure): Cover => (from ? coverBetween(map, from, to, figures.filter((f) => f !== from && f !== to && !f.down)) : NO_COVER);
 /** Ground height in feet under a point (5-ft levels). */
-const groundFt = (map: SceneMap) => { const h = heightLookup(map); return (p: { x: number; y: number }) => h(hexKeyAt(map, p)) * 5; };
+export const groundFt = (map: SceneMap) => { const h = heightLookup(map); return (p: { x: number; y: number }) => h(hexKeyAt(map, p)) * 5; };
 /** Feet between two points – 3D when they carry a height `z` (the larger of horizontal and vertical, APEX 1.9). */
 export const feetBetween = (map: SceneMap) => { const ground = groundFt(map); return (a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }) => distance3d(distance(hexAt(map, a), hexAt(map, b)) * 5, a.z ?? ground(a), b.z ?? ground(b)); };
 
@@ -881,7 +895,7 @@ export async function strikeOf(ctx: Ctx, attacker: Side, attackIndex: number | u
  * the log text and a state mutation (the NPC hit points) to run inside the compare-and-swap write.
  */
 /** Concentration check after damage (Constitution save, DC 10 or half the damage): text and whether it broke. */
-async function concentrationCheck(ctx: Ctx, actor: string, damage: number): Promise<{ text: string; broken: boolean } | null> {
+export async function concentrationCheck(ctx: Ctx, actor: string, damage: number): Promise<{ text: string; broken: boolean } | null> {
   const state = ctx.state!, sceneId = ctx.sceneId!;
   const c = concentrationOf(state, sceneId, actor);
   if (!c || damage <= 0) return null;
@@ -948,11 +962,16 @@ async function recordFx(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, f
 }
 
 /** Damage to a character's sheet (temporary HP, Wild Shape and hit points). */
-export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, o: { type?: string; /** a blow (wards of uniques weaken it) */ blow?: boolean } = {}): Promise<string> {
+export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, o: { type?: string; /** a blow (wards of uniques weaken it) */ blow?: boolean; crit?: boolean; by?: string } = {}): Promise<string> {
   if (amount <= 0) return '';
   const row = await repo.loadSheet(user.campaignId, tokenId);
   const sheet = row ? parseStoredSheet(row.data) : await sheetOf(ctx, tokenId), token = ctx.state?.tokens[tokenId], rules = ctx.state ? itemRulesOf(ctx.state) : undefined;
   if (!sheet.hitPoints) return ' (no hit points on the sheet – apply by hand)';
+  // APEX 3.8 – struck while down: a failed death save (unless the GM has mercy)
+  if (ctx.sceneId && ctx.state && !sheet.wildShape && sheet.hitPoints.current <= 0 && sheet.hitPoints.temp <= 0) {
+    if (spared(ctx.state, ctx.sceneId, tokenId)) return '';
+    const max = sheet.hitPoints.max; let said = ''; await mutate(user, repo, (s) => { const st = structuredClone(s); said = struckDown(st, ctx.sceneId!, tokenId, amount, max, o.crit); return { ok: true, state: st }; }); return said;
+  }
   // APEX 3.4 – what is worn: resistances of the element, the ward of a unique, then the Energy Shield
   const notes: string[] = [], powers = sheet.wildShape ? { names: [] } as ReturnType<typeof powersOf> : powersOf(token);
   // APEX 3.7 – the price of a legend: weak to an element, frail to blows
@@ -979,6 +998,8 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
     if (wardFx) { hurt = { ...hurt, sheet: { ...hurt.sheet, hitPoints: { ...hurt.sheet.hitPoints!, current: 1 } } }; notes.push('Death Ward'); await mutate(user, repo, (s) => { const st = structuredClone(s); removeEffect(st, ctx.sceneId!, pcActor(tokenId), wardFx.id); return { ok: true, state: st }; }); }
   }
   const stored = await repo.saveSheet(user.campaignId, tokenId, hurt.sheet, row?.version ?? 0, user.id);
+  // APEX 3.8 – down: dying, and everybody sees it
+  if (stored !== null && ctx.sceneId && ctx.state && !hurt.sheet.wildShape && (hurt.sheet.hitPoints?.current ?? 1) <= 0 && sheet.hitPoints.current > 0) { const over = Math.max(0, left - sheet.hitPoints.current - sheet.hitPoints.temp), max = sheet.hitPoints.max; await mutate(user, repo, (s) => { const st = structuredClone(s); fell(st, ctx.sceneId!, tokenId, { over, max, by: o.by }); return { ok: true, state: st }; }); }
   const reverted = sheet.wildShape && !hurt.sheet.wildShape ? ` – the ${sheet.wildShape.formName} drops to 0 hit points and ${token?.name ?? 'the druid'} reverts to normal form` : '';
   if (stored !== null && reverted) await recordFx(user, repo, ctx, tokenId, sheet.wildShape!.formName);
   const max = (hurt.sheet.hitPoints?.max ?? 0) + hpBonusOf(hurt.sheet, token, rules);
@@ -996,7 +1017,8 @@ async function pay(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, n: num
 /** Marks a once-per-fight power of a unique as used. */
 function markUsed(st: GameState, sceneId: string, key: string, fight: string) { st.sceneUsed = { ...(st.sceneUsed ?? {}), [sceneId]: { ...(st.sceneUsed?.[sceneId] ?? {}), [key]: fight } }; }
 /** Heals a character on its sheet, up to the maximum with the worn items. Returns “ (12/20 HP)” or ''. */
-export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, /** the wearer's own regeneration: “of Mending” does not add to it */ plain = false): Promise<string> {
+export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, /** the wearer's own regeneration: “of Mending” does not add to it */ plain = false, revive = false): Promise<string> {
+  if (ctx.sceneId && ctx.state && dyingOf(ctx.state, ctx.sceneId, tokenId)?.dead && !revive) return ' (dead – only magic that raises the dead helps now)';
   if (!plain && amount > 0) { const p = powersOf(ctx.state?.tokens[tokenId]); amount = Math.max(1, Math.floor((amount + (p.healPlus ?? 0)) * (1 - Math.min(0.9, p.healCut ?? 0)))); }
   const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null;
   if (!sheet?.hitPoints || amount <= 0) return '';
@@ -1020,7 +1042,7 @@ function shieldReady(state: GameState, sceneId: string, sheet: CharacterSheet, t
  * (advantage, Bless, Shield AC, resistance, extra dice) come in `o`; concentration of a damaged creature is checked.
  * A character that can still cast Shield gets a reaction prompt first – the damage waits for the decision.
  */
-async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: string, strike: Strike, target: Side, extraText = '', o: AttackOptions & { attacker?: Side; quiet?: boolean; cover?: Cover } = {}): Promise<{ text: string; apply: (s: GameState) => GameState; hit?: boolean; damage?: number } | string> {
+export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: string, strike: Strike, target: Side, extraText = '', o: AttackOptions & { attacker?: Side; quiet?: boolean; cover?: Cover } = {}): Promise<{ text: string; apply: (s: GameState) => GameState; hit?: boolean; damage?: number } | string> {
   const state = ctx.state!;
   const sceneId = ctx.sceneId!;
   const targetActor = actorOf(target);
@@ -1031,7 +1053,12 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
   if (target.kind === 'npc') {
     const e = enemiesOf(state, sceneId).find((x) => x.id === target.id && !x.defeated);
     if (!e) return 'Target not found.';
-    const roll = resolveAttack(attackerName, e.name, strike.name, strike.bonus, strike.damage, effectiveAc(state, sceneId, targetActor, e.ac, e.abilities ? Math.floor((e.abilities.dex - 10) / 2) : 0) + shelter, die, { ...o, halve });
+    const acNow = effectiveAc(state, sceneId, targetActor, e.ac, e.abilities ? Math.floor((e.abilities.dex - 10) / 2) : 0) + shelter;
+    const roll = resolveAttack(attackerName, e.name, strike.name, strike.bonus, strike.damage, acNow, die, { ...o, halve });
+    // APEX 3.8 – its own reactions: Shield when it turns the hit into a miss, a rogue's Uncanny Dodge against a heavy blow
+    const alert = aiControls(state, sceneId, e) && roll.hit, shielded = alert && roll.d20 !== 20 && !roll.crit && roll.total < acNow + 5 && npcShield(state, sceneId, e), dodged = alert && !shielded && !!e.talent?.uncanny && roll.damage >= Math.min(12, e.hp / 3) && !reactionUsed(activeEncounter(state, sceneId), targetActor) && !incapacitated(state, sceneId, targetActor);
+    if (shielded) { roll.hit = false; roll.damage = 0; roll.text += ` – ${e.name} casts Shield (AC ${acNow} → ${acNow + 5}): the blow glances off.`; }
+    if (dodged) { const n = Math.floor(roll.damage / 2); roll.text += ` – ${e.name} rolls with it (Uncanny Dodge): ${n} instead of ${roll.damage}.`; roll.damage = n; }
     const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
     const text = roll.text + extraText + (conc?.text ?? '');
     return {
@@ -1040,6 +1067,8 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
       apply: (s) => {
         const r = roll.hit ? updateEnemy(s, sceneId, e.id, { hpDelta: -roll.damage }) : { ok: true as const, state: structuredClone(s) };
         const st = r.ok ? r.state : structuredClone(s);
+        if (shielded) { spendOn(st, sceneId, e.id, `slot${slotFor(e, npcSpell('shield')!) ?? 1}`); addEffect(st, sceneId, targetActor, shieldEffect(targetActor, e.name)); pushFx(st, sceneId, [{ kind: 'buff', to: targetActor, label: 'Shield!', element: 'force' }]); }
+        if (shielded || dodged) useReaction(st, sceneId, e.id);
         pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]);
         const after = enemiesOf(st, sceneId).find((x) => x.id === e.id);
         if (conc?.broken || after?.defeated) endConcentration(st, sceneId, targetActor);
@@ -1052,7 +1081,10 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
   if (!token) return 'Target not found.';
   const sheet = await sheetOf(ctx, target.tokenId);
   const ac = effectiveAc(state, sceneId, targetActor, targetAc(sheet, token, itemRulesOf(state)), pcAbilityMod(sheet, /^dex/i)) + shelter;
-  const roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve });
+  let roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve });
+  // APEX 3.8 – the GM's quiet mercy: fate rolls again until the hero stays up
+  const spare = spared(state, sceneId, target.tokenId), life = (sheet.wildShape?.hp ?? 0) + (sheet.hitPoints ? sheet.hitPoints.current + sheet.hitPoints.temp : 999), wouldFell = spare && roll.hit && roll.damage >= life;
+  if (wouldFell) { for (let i = 0; i < 300 && roll.hit && roll.damage >= life; i++) roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve }); if (roll.hit && roll.damage >= life) roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, (n) => (n === 20 ? 1 : die(n)), { ...o, halve }); }
   // Shield: the hit would miss against AC + 5 – the character decides first
   if (roll.hit && roll.d20 !== 20 && roll.total < ac + 5 && shieldReady(state, sceneId, sheet, target.tokenId)) {
     const hitId = `hit-${crypto.randomUUID().slice(0, 8)}`;
@@ -1073,10 +1105,10 @@ async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: s
   }
   // APEX 3.6 – “of the Unbroken”: critical hits lose some of their sting
   const guard = roll.hit && roll.crit && !sheet.wildShape ? Math.min(Math.max(0, roll.damage - 1), powersOf(token).critGuard ?? 0) : 0; if (guard) { roll.damage -= guard; roll.text += ` (−${guard} critical guard)`; }
-  const hp = roll.hit ? await damagePc(user, repo, ctx, target.tokenId, roll.damage, { type: strike.damageType, blow: true }) : '';
+  const hp = roll.hit ? await damagePc(user, repo, ctx, target.tokenId, roll.damage, { type: strike.damageType, blow: true, crit: roll.crit, by: attackerName }) : '';
   const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
   const text = roll.text + hp + extraText + (conc?.text ?? '');
-  return { text, hit: roll.hit, damage: roll.damage, apply: (s) => { const st = structuredClone(s); pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
+  return { text, hit: roll.hit, damage: roll.damage, apply: (s) => { const st = structuredClone(s); if (wouldFell) dropMercy(st, sceneId, target.tokenId); pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
 }
 
 export const positionOf = (figures: Figure[], s: Side) => figures.find((f) => (s.kind === 'pc' ? f.kind === 'pc' && f.id === s.tokenId : f.kind === 'npc' && f.id === s.id));
@@ -1162,6 +1194,11 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   // thorns and burning shields strike back at melee attackers
   const sting = r.hit && melee ? await thornsOf(ctx, target) : 0;
   if (sting) after += ` ${from.name} takes ${sting} damage from ${to.name}’s thorns${attacker.kind === 'pc' ? await damagePc(user, repo, ctx, attacker.tokenId, sting) : ''}.`;
+  // APEX 3.8 – a monk's Stunning Strike
+  const monk = attacker.kind === 'npc' ? enemiesOf(ctx.state, scene.id).find((x) => x.id === attacker.id) : undefined, serialNow = (activeEncounter(ctx.state, scene.id)?.turnSerial ?? 0) + 1;
+  let stunned = false;
+  if (r.hit && melee && monk?.talent?.stun && (monk.spent?.stun ?? 0) < Math.ceil(monk.talent.level / 3) && monk.spent?.stunSerial !== serialNow) { const sv = await rollSave(ctx, target, 'con'), dc = 8 + monk.talent.prof + 3; stunned = sv.total < dc; after += ` Stunning Strike: ${sv.text} vs DC ${dc} → ${stunned ? `${to.name} is stunned until ${from.name}’s next turn` : 'shaken off'}.`; }
+  const stunTried = after.includes('Stunning Strike');
   // Divine Smite: the slot is spent only when the attack hits
   if (extras.smiteSlot && r.hit && attacker.kind === 'pc' && sheet) {
     const row = await repo.loadSheet(user.campaignId, attacker.tokenId);
@@ -1172,6 +1209,7 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     let st = r.apply(s);
     if (sting && attacker.kind === 'npc') { const w = updateEnemy(st, scene.id, attacker.id, { hpDelta: -sting }); if (w.ok) st = w.state; }
     if (after) logCombat(st, scene.id, after.trim());
+    if (stunTried && monk) { spendOn(st, scene.id, monk.id, 'stun'); const x = enemiesOf(st, scene.id).find((y) => y.id === monk.id); if (x) x.spent = { ...x.spent, stunSerial: serialNow }; if (stunned) { addEffect(st, scene.id, actorOf(target), { ...conditionEffect('stunned', { actor: npcActor(monk.id), name: monk.name }, () => `fx-${crypto.randomUUID().slice(0, 8)}`), untilStartOf: npcActor(monk.id) }); pushFx(st, scene.id, [{ kind: 'debuff', from: npcActor(monk.id), to: actorOf(target), label: 'Stunned!', element: 'arcane' }]); } }
     const err = useEconomy(st.sceneEncounters?.[scene.id]?.status === 'active' ? st.sceneEncounters[scene.id] : null, actorOf(attacker), econ, { gm: user.role === 'gm', attacksAllowed: allowed, haste: econ === 'attack' && hasted(st, scene.id, actorOf(attacker)) });
     if (err) return { ok: false, error: err };
     if (asReaction) {
@@ -1291,7 +1329,7 @@ const hasted = (state: GameState, sceneId: string, actor: string) => effectsOf(s
 const CONCENTRATION_SPELLS = new Set(['bless', 'bane', 'shield of faith', "hunter's mark", 'hex', 'hold person', 'hold monster', 'faerie fire', 'web', 'entangle', 'invisibility', 'blur', 'tasha’s hideous laughter', 'barkskin', 'haste', 'stoneskin', 'greater invisibility', 'heroism', 'divine favor', 'fly']);
 
 /** A saving throw with everything on it (Bless, Bane, Mind Sliver …). */
-async function rollSave(ctx: Ctx, who: Side, ability: AbilityKey, extra = 0): Promise<{ total: number; text: string }> {
+export async function rollSave(ctx: Ctx, who: Side, ability: AbilityKey, extra = 0): Promise<{ total: number; text: string }> {
   const b = (await saveOf(ctx, who, ability)) + extra, d = die(20), fx = effectsOf(ctx.state!, ctx.sceneId!, actorOf(who)).filter((e) => e.mods.saveDie);
   const dice = fx.map((e) => ({ name: e.name.replace(/ \(.*/, ''), n: rollBonusDie(e.mods.saveDie!, die) })), total = d + b + dice.reduce((n, x) => n + x.n, 0);
   return { total, text: `${ability.toUpperCase()} save d20 ${d} ${b >= 0 ? '+' : '−'} ${Math.abs(b)}${dice.map((x) => ` ${x.n >= 0 ? '+' : '−'} ${Math.abs(x.n)} ${x.name}`).join('')} = ${total}` };
@@ -1361,6 +1399,18 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   if (plan.slotLevel && !free) {
     const saved = await repo.saveSheet(user.campaignId, myId, spendSlot(sheet, plan.slotLevel), row?.version ?? 0, user.id);
     if (saved === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } };
+  }
+  // APEX 3.8 – an enemy caster in sight may break the spell
+  const broken = me && activeEncounter(ctx.state, scene.id) ? enemyCounter(ctx, map, figures, me, plan.slotLevel || plan.spell.level, (x) => aiControls(ctx.state!, scene.id, x)) : null;
+  if (broken) {
+    const line = `${ctx.state.tokens[myId].name} casts ${plan.spell.name} – ${broken.e.name} answers with Counterspell${broken.text}: ${broken.ok ? 'the spell fizzles out' : 'it holds'}.`;
+    const said = await mutate(user, repo, (s) => {
+      const st = structuredClone(s), e = st.sceneEncounters?.[scene.id]; spendOn(st, scene.id, broken.e.id, `slot${broken.slot}`); useReaction(st, scene.id, broken.e.id);
+      if (broken.ok) { const err = useEconomy(e?.status === 'active' ? e : null, casterActor, kind, { gm: user.role === 'gm' }); if (err) return { ok: false, error: err }; if (held) consumeReady(st, scene.id, casterActor); if (e) e.version++; }
+      pushFx(st, scene.id, [{ kind: 'act', from: casterActor, to: casterActor, label: `✨ ${plan.spell.name}`, element: elementOf(plan.spell.name, true) }, { kind: broken.ok ? 'debuff' : 'resist', from: npcActor(broken.e.id), to: casterActor, label: broken.ok ? 'Countered!' : 'Counterspell fails', element: 'force', ranged: true }]);
+      logCombat(st, scene.id, line); return { ok: true, state: st, message: line };
+    });
+    if (said.status !== 200 || broken.ok) return said;
   }
   const eff = effectiveStats(sheet, ctx.state.tokens[myId], itemRulesOf(ctx.state));
   const nums = spellNumbers(await gearOf(ctx, myId));
@@ -1484,7 +1534,8 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     for (const t of targets.length ? targets : [caster]) {
       const tname = nameOf(ctx.state, scene.id, t), n = def.revives ?? def.healFlat! + (def.healFlatPerSlot ?? 0) * upcast;
       if (def.revives && (await hpNow(t)) > 0) { lines.push(`${tname} is not dying.`); continue; }
-      const hp = t.kind === 'pc' ? await healPc(user, repo, ctx, t.tokenId, n) : '';
+      const hp = t.kind === 'pc' ? await healPc(user, repo, ctx, t.tokenId, n, false, !!def.revives) : '';
+      if (def.revives && t.kind === 'pc') { const id = t.tokenId; steps.push((st) => { wake(st, scene.id, id); return st; }); }
       if (t.kind === 'npc') steps.push((st) => { const w = updateEnemy(st, scene.id, t.id, { hpDelta: n }); return w.ok ? w.state : st; });
       lines.push(def.revives ? `${tname} comes back${hp}.` : `${tname} is healed${hp}.`);
       steps.push((st) => { pushFx(st, scene.id, [{ kind: 'heal', from: casterActor, to: actorOf(t), ...(n < 900 ? { amount: n } : {}), label: plan.spell.name, element: 'heal', ranged: true }]); for (const x of effectsOf(st, scene.id, actorOf(t)).filter((y) => (def.removes as string[] | undefined)?.includes(y.key))) removeEffect(st, scene.id, actorOf(t), x.id); return st; });
@@ -1742,6 +1793,7 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   const reactor: Side = offer.reactor.kind === 'pc' ? { kind: 'pc', tokenId: offer.reactor.id } : { kind: 'npc', id: offer.reactor.id };
   const target: Side = offer.target.kind === 'pc' ? { kind: 'pc', tokenId: offer.target.id } : { kind: 'npc', id: offer.target.id };
   if (!controls(user, reactor)) return { status: 403, body: { error: 'Only the reacting creature’s controller can decide.' } };
+  if (offer.kind === 'counter') return counterDecision(user, repo, ctx, scene, offer, v.accept);
   if (offer.kind === 'shield') return shieldDecision(user, repo, ctx, scene, offer, v.accept);
   if (v.accept && incapacitated(ctx.state, scene.id, actorOf(reactor))) return { status: 409, body: { error: `${offer.reactor.name} is incapacitated.` } };
   let result: SceneResult;
@@ -1807,13 +1859,13 @@ function pcSaveBonus(sheet: CharacterSheet, ability: AbilityKey): number {
 /** Protection from Energy and its like: half of elemental damage. */
 function energyHalved(state: GameState, sceneId: string, actor: string, type: string | undefined, dmg: number) { return /acid|cold|fire|lightning|thunder|force|necrotic|radiant|psychic|poison/i.test(type ?? '') && effectsOf(state, sceneId, actor).some((e) => e.mods.resistEnergy) ? Math.floor(dmg / 2) : dmg; }
 
-interface AreaEffect { name: string; area: AreaSpec; save: AbilityKey; dc: number; damage: string; damageType: string; source: string; condition?: ConditionId; sourceActor?: string; /** nothing on a successful save */ none?: boolean; plus?: number }
+interface AreaEffect { name: string; area: AreaSpec; save: AbilityKey; dc: number; damage: string; damageType: string; source: string; condition?: ConditionId; sourceActor?: string; /** APEX 3.8 – this side is spared, and the caster itself (npc id) */ spare?: 'party' | 'enemy'; self?: string; /** nothing on a successful save */ none?: boolean; plus?: number }
 
 /**
  * Resolves an area: one damage roll, every creature in the area saves (d20 + its save bonus vs DC): full damage on
  * a failure, half on a success. NPC hit points change on the scene, characters' on their sheets.
  */
-async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, fx: AreaEffect): Promise<{ lines: string[]; failed: Side[]; dealt: number; /** the hexes and the full damage (for the things in them) */ keys: Set<string>; total: number; apply: (s: GameState, quiet?: boolean) => GameState }> {
+export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, fx: AreaEffect): Promise<{ lines: string[]; failed: Side[]; dealt: number; /** the hexes and the full damage (for the things in them) */ keys: Set<string>; total: number; apply: (s: GameState, quiet?: boolean) => GameState }> {
   const failed: Side[] = []; let dealt = 0;
   const sceneId = ctx.sceneId!;
   const state = ctx.state!;
@@ -1823,9 +1875,13 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
   const ground = groundFt(map);
   const centreZ = fx.area.shape === 'sphere' && !fx.area.fromSelf ? point.z ?? ground(point) : origin.z ?? ground(origin);
   const reachUp = fx.area.sizeFt;
-  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => !f.down && zone.has(f) && Math.abs((f.z ?? ground(f)) - centreZ) <= reachUp);
+  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => (!f.down || (f.kind === 'pc' && !!dyingOf(state, sceneId, f.id) && !dyingOf(state, sceneId, f.id)!.dead)) && zone.has(f) && f.side !== fx.spare && !(fx.self && f.kind === 'npc' && f.id === fx.self && (fx.area.shape !== 'sphere' || fx.area.fromSelf)) && Math.abs((f.z ?? ground(f)) - centreZ) <= reachUp);
   const dice = parseDamage(fx.damage);
-  const rolled = dice ? rollDice({ ...dice, mod: dice.mod + (fx.plus ?? 0) }) : { rolls: [], total: 0 };
+  let rolled = dice ? rollDice({ ...dice, mod: dice.mod + (fx.plus ?? 0) }) : { rolls: [], total: 0 };
+  // APEX 3.8 – the GM's quiet mercy: a gentler fire, and a luckier leap aside
+  const lives = new Map<string, number>(); for (const f of figures) if (f.kind === 'pc' && dice && spared(state, sceneId, f.id)) { const hp = (await sheetOf(ctx, f.id)).hitPoints; if (hp && hp.current > 0) lives.set(f.id, hp.current + hp.temp); }
+  if (lives.size && !fx.none) for (let i = 0; i < 200 && Math.floor(rolled.total / 2) >= Math.min(...lives.values()); i++) rolled = rollDice({ ...dice!, mod: dice!.mod + (fx.plus ?? 0) });
+  const mercied: string[] = [];
   const lines = [`${fx.source}: ${fx.name} – ${fx.area.sizeFt}-ft ${fx.area.shape}, DC ${fx.dc} ${ABILITY_NAME[fx.save]} save${rolled.total ? `, ${rolled.total} ${fx.damageType} damage (${rolled.rolls.join('+')}${dice?.mod ? `+${dice.mod}` : ''})` : ''}${fx.condition ? `, ${fx.condition} on a failure` : ''}.${figures.length ? '' : ' Nobody is in the area.'}`];
   const blast = fx.area.shape === 'cone' || fx.area.shape === 'line' ? origin : point;
   const npcHits: Array<{ id: string; dmg: number }> = [];
@@ -1835,14 +1891,17 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
     const side: Side = f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id };
     // APEX 3.1: cover from the centre of the blast (or the caster of a cone / line) helps Dexterity saves
     const shelter = fx.save === 'dex' ? coverBetween(map, blast, f).ac : 0;
-    const roll = await rollSave(ctx, side, fx.save, shelter), saved = roll.total >= fx.dc;
+    let roll = await rollSave(ctx, side, fx.save, shelter); const life = lives.get(f.id);
+    if (life !== undefined && roll.total < fx.dc && rolled.total >= life) { mercied.push(f.id); for (let i = 0; i < 200 && roll.total < fx.dc; i++) roll = await rollSave(ctx, side, fx.save, shelter); }
+    const saved = roll.total >= fx.dc;
     if (!saved) failed.push(side);
-    const dmg = energyHalved(state, sceneId, actorOf(side), fx.damageType, saved ? (fx.none ? 0 : Math.floor(rolled.total / 2)) : rolled.total);
+    const evades = fx.save === 'dex' && f.kind === 'npc' && !!enemiesOf(state, sceneId).find((x) => x.id === f.id)?.talent?.evasion;
+    const dmg = energyHalved(state, sceneId, actorOf(side), fx.damageType, saved ? (fx.none || evades ? 0 : Math.floor(rolled.total / 2)) : evades ? Math.floor(rolled.total / 2) : rolled.total);
     dealt += dmg;
     let hp = '';
     if (f.kind === 'npc') npcHits.push({ id: f.id, dmg });
     else if (dmg > 0) {
-      hp = await damagePc(user, repo, ctx, f.id, dmg, { type: fx.damageType });
+      hp = await damagePc(user, repo, ctx, f.id, dmg, { type: fx.damageType, by: fx.source });
     }
     const noDamage = !dice || rolled.total === 0;
     hitsFx.push({ actor: f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id), dmg: noDamage ? 0 : dmg });
@@ -1853,6 +1912,7 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
     lines, failed, dealt, keys, total: rolled.total,
     apply: (s, quiet = false) => {
       let st = structuredClone(s);
+      for (const id of mercied) dropMercy(st, sceneId, id);
       for (const h of npcHits) {
         if (!h.dmg) continue;
         const r = updateEnemy(st, sceneId, h.id, { hpDelta: -h.dmg });
@@ -2026,6 +2086,7 @@ async function featureRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
       if (!from || !to || to.down && info.id === 'bardicInspiration') return { status: 404, body: { error: 'Target not on the map.' } };
       if (feetBetween(map)(from, to) > (info.rangeFt ?? 5)) return { status: 422, body: { error: `${to.name} is out of range (${info.rangeFt} ft).` } };
       if (info.id === 'layOnHands') {
+        if (target.kind === 'pc' && dyingOf(ctx.state, scene.id, target.tokenId)?.dead) return { status: 422, body: { error: `${to.name} is dead – this does not help any more.` } };
         const amount = Number.isSafeInteger(v.amount) ? Math.max(1, v.amount as number) : 5;
         next = spendUse(sheet, info, amount);
         if (typeof next === 'string') break;
@@ -2267,7 +2328,7 @@ async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
   let bonus = 0;
   let cunning = false;
   if (who.kind === 'pc') { const sh = await gearOf(ctx, who.tokenId); bonus = pcStealth(sh); cunning = sh.abilities.some((a) => /cunning action/i.test(a.name)); }
-  else { const e = enemiesOf(ctx.state, scene.id).find((x) => x.id === who.id); if (!e) return { status: 404, body: { error: 'Creature not found.' } }; bonus = npcStealth(e); cunning = /nimble escape/i.test(statBlock(ctx.state, e.templateId)?.traits.map((t) => t.name).join(' ') ?? ''); }
+  else { const e = enemiesOf(ctx.state, scene.id).find((x) => x.id === who.id); if (!e) return { status: 404, body: { error: 'Creature not found.' } }; bonus = npcStealth(e); cunning = !!e.talent?.nimble || /nimble escape/i.test(statBlock(ctx.state, e.templateId)?.traits.map((t) => t.name).join(' ') ?? ''); }
   const viaBonus = v.viaBonus === true;
   if (viaBonus && !cunning && user.role !== 'gm') return { status: 422, body: { error: 'Hiding as a bonus action needs Cunning Action.' } };
   // APEX 3.0 (SRD): nobody hides from a creature that sees them clearly
@@ -2319,7 +2380,7 @@ export function aiProfileOf(state: GameState, e: SceneEnemy): AiProfile {
   const base = block ? defaultProfile(block) : defaultProfile({ name: e.name, type: '', attacks: npcAttacks(e), areas: e.areas, buffs: e.buffs });
   return { tactic: e.ai?.tactic ?? base.tactic, mood: e.ai?.mood ?? base.mood };
 }
-const aiControls = (state: GameState, sceneId: string, e: SceneEnemy | undefined) => !!e && !e.defeated && !!state.sceneAi?.[sceneId]?.on && !e.ai?.off;
+export const aiControls = (state: GameState, sceneId: string, e: SceneEnemy | undefined) => !!e && !e.defeated && !!state.sceneAi?.[sceneId]?.on && !e.ai?.off;
 
 /** APEX 2.9 – a creature's personality: the stat block's preset plus what the GM changed in the library. */
 export function personalityFor(state: GameState, e: SceneEnemy): Personality {
@@ -2364,6 +2425,23 @@ function moraleSituation(state: GameState, sceneId: string, map: SceneMap, npc: 
  * an NPC whose turn it is). The GM's client calls `aiStep` while the AI is on; every step goes through the normal
  * rules (movement left, action economy, reach, range, line of sight), so the AI cannot do what the GM could not.
  */
+/** APEX 3.8 – could this step fell a hero, or kill one for good? (GM only: the client asks for mercy.) */
+const publicThreat = (t: Threat) => ({ id: t.id, kind: t.kind, tokenId: t.tokenId, name: t.name, by: t.by, what: t.what, until: t.until });
+async function threatOf(ctx: Ctx, map: SceneMap, npc: SceneEnemy, step: AiStep): Promise<Threat | null> {
+  if (npc.side === 'ally') return null;
+  const state = ctx.state!, sceneId = ctx.sceneId!, most = (d: string) => { const x = parseDamage(d); return x ? x.count * x.sides + x.mod : 0; };
+  let ids: string[] = [], dmg = 0, what = '';
+  if (step.kind === 'attack') { const a = npcAttacks(npc)[step.attackIndex]; ids = [step.target]; what = a?.name ?? 'attack'; dmg = a ? most(a.damage) + (npc.talent?.sneak ?? 0) * 6 + (npc.talent?.smite ? 16 : 0) : 0; }
+  else if (step.kind === 'cast') { const s = npcSpell(step.spell), d = s && npc.talent ? spellDice(s, step.slot, npc.talent.level, npc.talent.castMod) : null; if (!s || !d?.damage) return null; what = s.name; dmg = most(d.damage) * d.shots; if (s.kind === 'area') { const o = { x: npc.x, y: npc.y, z: groundFt(map)(npc) }, z = areaOn(map, o, { x: step.x!, y: step.y! }, { shape: s.shape!, sizeFt: s.sizeFt!, ...(s.fromSelf && s.shape === 'sphere' ? { fromSelf: true } : {}) } as never); ids = (await battleFigures(ctx, sceneId, map)).filter((f) => f.kind === 'pc' && z.has(f)).map((f) => pcActor(f.id)); } else ids = s.kind === 'heal' || s.kind === 'buff' ? [] : step.targets ?? []; }
+  else if (step.kind === 'area') { const a = npc.areas?.[step.area]; if (!a) return null; what = a.name; dmg = most(a.damage); const z = areaOn(map, { x: npc.x, y: npc.y, z: groundFt(map)(npc) }, { x: step.x, y: step.y }, { shape: a.shape, sizeFt: a.sizeFt }); ids = (await battleFigures(ctx, sceneId, map)).filter((f) => f.kind === 'pc' && z.has(f)).map((f) => pcActor(f.id)); }
+  let worst: Threat | null = null;
+  for (const id of ids.filter((x) => x.startsWith('pc-')).map((x) => x.slice(3))) {
+    const sheet = await sheetOf(ctx, id), hp = sheet.hitPoints, x = dyingOf(state, sceneId, id); if (!hp || sheet.wildShape || x?.dead || spared(state, sceneId, id)) continue;
+    const down = hp.current <= 0, life = hp.current + hp.temp, kind = down ? (x && x.fail >= 2 ? 'death' as const : null) : dmg >= life + hp.max ? 'death' as const : dmg >= life ? 'down' as const : null;
+    if (kind && (!worst || (kind === 'death' && worst.kind !== 'death'))) worst = { id: `thr-${crypto.randomUUID().slice(0, 8)}`, kind, tokenId: id, name: state.tokens[id]?.name ?? 'A hero', by: npc.name, what, until: Date.now() + (kind === 'death' ? 12000 : 4000) };
+  }
+  return worst;
+}
 async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
   if (user.role !== 'gm') return { status: 403, body: { error: 'Only the GM controls the enemy AI.' } };
   const sceneId = scene.id;
@@ -2408,14 +2486,20 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
   if (!actor) return idle('no AI creature is on turn');
   const npc = enemiesOf(state, sceneId).find((e) => npcActor(e.id) === actor)!;
   if (pausedMoveOf(state, sceneId, { kind: 'npc', id: npc.id })) return idle('waiting for an opportunity attack', true);
-  const end = (_why: string) => call({ action: 'endTurn', encounterId: enc.id, turnSerial: enc.turnSerial ?? 0, actor });
-  // runaway guard: a turn is at most 14 AI steps
+  // the last enemy gave up or fled: the fight is over, there is no turn left to end
+  const end = async (_why: string): Promise<SceneResult> => { const now = (await repo.loadState(user.campaignId))?.state; return now && !activeEncounter(now, sceneId) ? { status: 200, body: { ok: true } } : call({ action: 'endTurn', encounterId: enc.id, turnSerial: enc.turnSerial ?? 0, actor }); };
+  // APEX 3.8 – waiting for the GM's word (or for the moment to pass)
+  const waitFor = state.sceneMercy?.[sceneId]?.threat; if (waitFor && !waitFor.decided && Date.now() < waitFor.until && waitFor.turn === `${enc.id}:${enc.turnSerial ?? 0}:${actor}`) return { status: 200, body: { ok: true, ai: { idle: false, wait: true, why: 'the GM is warned', danger: publicThreat(waitFor) } } };
+  // runaway guard: a turn is at most 18 AI steps
   const turnKey = `${enc.id}:${enc.turnSerial ?? 0}:${actor}`;
   const steps = state.sceneAi[sceneId].turn === turnKey ? state.sceneAi[sceneId].steps ?? 0 : 0;
   await mutate(user, repo, (s) => { const st = structuredClone(s); if (st.sceneAi?.[sceneId]) st.sceneAi[sceneId] = { ...st.sceneAi[sceneId], turn: turnKey, steps: steps + 1 }; return { ok: true, state: st }; });
   let step: AiStep;
   let moraleNote = '';
-  if (steps >= 14 || incapacitated(state, sceneId, actor)) step = { kind: 'end', why: steps >= 14 ? 'out of ideas' : 'incapacitated' };
+  // APEX 3.8 – a warned blow: the GM had a moment to be merciful, now it falls
+  const warned = state.sceneMercy?.[sceneId]?.threat?.turn === turnKey ? state.sceneMercy[sceneId].threat! : null;
+  if (warned) { step = warned.step as AiStep; await mutate(user, repo, (s) => { const st = structuredClone(s); if (st.sceneMercy?.[sceneId]) delete st.sceneMercy[sceneId].threat; return { ok: true, state: st }; }); }
+  else if (steps >= 18 || incapacitated(state, sceneId, actor)) step = { kind: 'end', why: steps >= 18 ? 'out of ideas' : 'incapacitated' };
   else {
     // everybody on the map as the planner sees them
     const figures = await battleFigures(ctx, sceneId, map);
@@ -2450,7 +2534,7 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
       const side = f.side;
       if (side === (npc.side === 'ally' ? 'party' : 'enemy') && (hp < 1 || down)) friendHurt = true;
       const lit = f.kind === 'pc' ? torchesOf(state, sceneId).includes(f.id) : (() => { const e = enemiesOf(state, sceneId).find((x) => x.id === f.id); return !!e && enemyCarriesLight(e, statBlock(state, e.templateId)?.type); })();
-      others.push({ id: key, name: f.name, side, x: f.x, y: f.y, alt: (f.z ?? ground(f)) - ground(f), hp, ...(down ? { down: true } : {}), ...(hidden && (hidden.value ?? 0) > passive ? { unseen: true } : {}), ...(lit ? { light: true } : {}) });
+      others.push({ id: key, name: f.name, side, x: f.x, y: f.y, alt: (f.z ?? ground(f)) - ground(f), hp, ...(down ? { down: true } : {}), ...(hidden && (hidden.value ?? 0) > passive ? { unseen: true } : {}), ...(lit ? { light: true } : {}), ...(concentrating(state, sceneId, key) ? { focus: true } : {}), fx: effectsOf(state, sceneId, key).map((e) => e.key) });
     }
     const b = budgetOf(enc, actor);
     const speeds = npcSpeeds(npc, effectsOf(state, sceneId, actor));
@@ -2464,11 +2548,20 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
       profile: aiProfileOf(state, npc), attacks: npcAttacks(npc), attacksLeft, actionFree: !b.action, bonusFree: !b.bonus, dashed: !!b.dash, moveLeft: Math.max(0, base - (b.moved ?? 0)),
       ...(speeds.fly ? { flyFt: speeds.fly } : {}), ...(speeds.climb ? { climbFt: speeds.climb } : {}),
       areas: (npc.areas ?? []).map((a, index) => ({ ...a, index, left: used(a.name, a.uses) })), buffs: (npc.buffs ?? []).map((x, index) => ({ ...x, index, left: used(x.name, x.uses) })),
-      ...(/nimble escape|cunning action/i.test(traits) ? { nimble: true } : {}), provoked: friendHurt || npc.hp < npc.maxHp,
+      ...(/nimble escape|cunning action/i.test(traits) || npc.talent?.nimble ? { nimble: true } : {}), provoked: friendHurt || npc.hp < npc.maxHp,
       traits: pers.traits, lightShy: pers.lightShy, morale: npc.morale?.surrendered ? 'surrendered' : npc.morale?.broken ? 'broken' : (npc.morale?.fatigue ?? 0) > 0 ? 'shaken' : 'steady',
       ...(isLeader(pers) ? { rallyable: rallyTargets(state, sceneId, map, npc, true).length } : {}),
       ...(surrenders(pers, npc.abilities?.int ?? 10) ? { canSurrender: true } : {}),
     };
+    // APEX 3.8 – the class: spells with a slot left, what is unspent
+    const tal = npc.talent, spentOf = (k: string) => npc.spent?.[k] ?? 0, mine2 = effectsOf(state, sceneId, actor);
+    me.round = enc.round; me.fx = mine2.map((e) => e.key);
+    if (tal) {
+      Object.assign(me, { dc: tal.dc, toHit: tal.toHit, concentrating: concentrating(state, sceneId, actor), slotCast: npc.spent?.castSerial === (enc.turnSerial ?? 0) + 1 });
+      me.spells = tal.spells.flatMap((id): AiSpell[] => { const s = npcSpell(id), slot = s && s.cost !== 'reaction' ? slotFor(npc, s) : null; if (!s || slot === null) return []; const d = spellDice(s, slot, tal.level, tal.castMod), x = d.damage ? parseDamage(d.damage) : null; return [{ id: s.id, name: s.name, level: s.level, slot, kind: s.kind, cost: s.cost, rangeFt: s.rangeFt, dmg: x ? (x.count * (x.sides + 1)) / 2 + x.mod : 0, shots: d.shots, shape: s.shape, sizeFt: s.sizeFt, fromSelf: s.fromSelf, condition: s.condition, key: s.effect?.key, conc: s.conc, targets: s.targets, none: s.none }]; });
+      me.can = { rage: (tal.rage ?? 0) > spentOf('rage'), raging: mine2.some((e) => e.key === 'rage'), reckless: !!tal.reckless && !mine2.some((e) => e.key === 'reckless'), surge: (tal.surge ?? 0) > spentOf('surge') && !b.surged, secondWind: (tal.secondWind ?? 0) > spentOf('secondWind'), layOnHands: (tal.layOnHands ?? 0) - spentOf('layOnHands'), flurry: tal.flurry, hide: tal.nimble };
+    } else if (me.nimble) me.can = { hide: true };
+    if (me.can) Object.assign(me.can, { hidden: !!hiddenOf(state, sceneId, actor), readied: !!state.sceneReadied?.[sceneId]?.[actor] });
     const trial = Object.values(state.obelisk?.runs ?? {}).find((x) => x.sceneId === sceneId);
     if (trial?.extract) me.escape = trial.extract;
     const mineFloor = storeyAt(map, hexKeyAt(map, npc), me.alt), onFloor = (f: { x: number; y: number; alt: number }) => storeyAt(map, hexKeyAt(map, f), f.alt);
@@ -2490,10 +2583,17 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
     }
   }
   const side = (id: string) => (id.startsWith('pc-') ? { kind: 'pc', tokenId: id.slice(3) } : { kind: 'npc', id: id.slice(4) });
+  if (!warned && !obeliskScene(state, sceneId)) {
+    const threat = await threatOf(ctx, map, npc, step);
+    if (threat) { await mutate(user, repo, (s) => { const st = structuredClone(s); st.sceneMercy = { ...(st.sceneMercy ?? {}), [sceneId]: { ...(st.sceneMercy?.[sceneId] ?? {}), threat: { ...threat, step, turn: turnKey } } }; return { ok: true, state: st }; }); return { status: 200, body: { ok: true, ai: { idle: false, wait: true, why: 'the GM is warned', danger: publicThreat(threat) } } }; }
+  }
   let r: SceneResult;
   switch (step.kind) {
     case 'move': r = await call({ action: 'enemyMove', id: npc.id, x: step.x, y: step.y, ...(step.alt !== undefined ? { alt: step.alt } : {}), ...(step.storey !== undefined ? { storey: step.storey } : {}), careful: true }); break;
-    case 'attack': r = await call({ action: 'strike', attacker: { kind: 'npc', id: npc.id }, target: side(step.target), attackIndex: step.attackIndex }); break;
+    case 'attack': r = await call({ action: 'strike', attacker: { kind: 'npc', id: npc.id }, target: side(step.target), attackIndex: step.attackIndex, ...(step.viaBonus ? { bonus: true } : {}) }); break;
+    case 'cast': r = await call({ action: 'npcCast', id: npc.id, spell: step.spell, slot: step.slot, ...(step.targets ? { targets: step.targets.map(side) } : {}), ...(step.x !== undefined ? { point: { x: step.x, y: step.y } } : {}) }); break;
+    case 'feature': r = await call({ action: 'npcFeature', id: npc.id, feature: step.feature, ...(step.target ? { target: step.target.slice(4) } : {}) }); break;
+    case 'ready': r = await call({ action: 'ready', actor: { kind: 'npc', id: npc.id }, kind: 'attack', attackIndex: step.attackIndex, when: 'reach' }); break;
     case 'area': r = await call({ action: 'npcArea', id: npc.id, area: step.area, point: { x: step.x, y: step.y } }); break;
     case 'buff': r = await call({ action: 'npcBuff', id: npc.id, buff: step.buff }); break;
     case 'rally': r = await call({ action: 'npcRally', id: npc.id }); break;

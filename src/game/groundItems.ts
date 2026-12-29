@@ -4,8 +4,7 @@
  * second one costs the action (D&D 5e, “Use an Object”). Outside initiative it is free.
  */
 import type { GameState, Item, Token } from './types.js';
-import { bagItemCount } from './items/holding.js';
-import { isBagOfHolding } from './items/weight.js';
+import { bagItemCount, isBagOfHolding } from './items/holding.js';
 import { equipItem, reconcileEquipment, type EquipSlot } from './equipment.js';
 import { canMerge, INVENTORY_LIMITS, materializeInventory } from './inventory.js';
 

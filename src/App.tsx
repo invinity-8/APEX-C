@@ -6,6 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Chronicle } from './components/ActivityLog';
 import { LegendContent } from './components/map/Legend';
 import { ArenaTab, SitesList, TeamsTab } from './components/GmPanel';
+import { LevelBanner } from './components/PartyLevel';
 import { CharacterSummary, PartyHealth } from './components/PartyWidgets';
 import { VitalsPanel } from './components/ResourceOrbs';
 import { WidgetTabs } from './workspace/WidgetTabs';
@@ -430,6 +431,7 @@ export default function App({ game }: { game: GameApi }) {
 
   return (
     <div className="flex min-h-full flex-col lg:h-full">
+      {game.mode === 'online' && <LevelBanner game={game} />}
       <ActionFeed />
       {game.demo && (
         <div role="note" className="bg-arcane-500/25 px-4 py-1 text-center text-[12px] font-medium text-arcane-300">
@@ -565,19 +567,15 @@ function MovementPill({ token }: { token: import('./game/visibility').TokenView 
   const max = allowance?.maxMovePoints ?? d.maxMovePoints;
   const remaining = allowance?.remainingMovePoints ?? d.movePoints;
   const pct = max ? remaining / max : 0;
-  const blocked = allowance?.loadState === 'over';
   return (
-    <div className="apex-move-pill" role="status" aria-label={blocked ? 'Movement blocked: over carrying capacity' : `Movement: ${remaining} of ${max} points left today`} data-testid="movement-pill">
+    <div className="apex-move-pill" role="status" aria-label={`Movement: ${remaining} of ${max} points left today`} data-testid="movement-pill">
       <span className="text-marble-500">Movement</span>
       <span className="h-1.5 w-20 overflow-hidden rounded-full bg-ink-700">
         <span className="block h-full rounded-full bg-gold-400 transition-[width] duration-500" style={{ width: `${pct * 100}%` }} />
       </span>
       <b className="tabular-nums text-gold-200">
-        {blocked ? 'Blocked' : `${remaining}/${max}`}
+        {`${remaining}/${max}`}
       </b>
-      {allowance?.loadState === 'encumbered' && <span className="text-amber-200" title="Variant encumbrance reduces movement speed">Encumbered</span>}
-      {allowance?.loadState === 'heavily' && <span className="text-orange-200" title="Heavy encumbrance reduces movement speed further">Heavily encumbered</span>}
-      {blocked && <span className="text-red-300" title="Reduce carried weight below capacity to move">Over capacity</span>}
       {d.sneaking && (
         <span className="text-arcane-300" data-testid="sneak-indicator" title="Sneaking: each step costs double movement points">
           🥷 Sneaking

@@ -114,7 +114,6 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   // in the air the flying speed is the budget (feet already spent count against it)
   const mv = air?.mode.fly && mv0.flyAllowance !== undefined ? { ...mv0, allowance: mv0.flyAllowance } : mv0;
   if (v.action === 'move') {
-    if (mv.overloaded) return { status: 422, body: { error: `${token.name} is over carrying capacity; reduce the carried load before moving.` } };
     if (!mv.canMove) return { status: 409, body: { error: mv.reason ?? 'You cannot move right now.' } };
     if (mv.spent + checked.cost > mv.allowance + 1e-9) {
       const left = Math.max(0, mv.allowance - mv.spent);

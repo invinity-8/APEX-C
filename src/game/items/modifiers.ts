@@ -35,7 +35,6 @@ export type ModEffect =
   | { type: 'save'; ability: SaveAbility }
   | { type: 'skill'; skill: string }
   | { type: 'initiative' }
-  | { type: 'carry' }
   | { type: 'speed' }
   | { type: 'bane'; creature: Creature }
   | { type: 'critDamage' }
@@ -80,7 +79,7 @@ export interface ModDef {
 }
 
 const t = (tier: number, ilvl: number, min: number, max: number, weight: number): ModTier => ({ tier, ilvl, min, max, weight });
-const DEFENSIVE_SLOTS: ModTag[] = ['armour', 'shield', 'jewellery', 'cloak', 'head', 'hands', 'feet', 'belt'];
+const DEFENSIVE_SLOTS: ModTag[] = ['armour', 'shield', 'jewellery', 'cloak', 'head', 'shoulders', 'hands', 'feet', 'belt'];
 const RES_NAMES: Record<Element, string> = { fire: 'of Ash', cold: 'of the North Wind', lightning: 'of Grounding', poison: 'of the Antidote', necrotic: 'of the Living', radiant: 'of Shade' };
 const resistance = (e: Element): ModDef => ({
   id: `res-${e}`,
@@ -209,7 +208,7 @@ export const MODIFIERS: ModDef[] = [
       name,
       affix: 'suffix',
       family: 'skill',
-      tags: ['jewellery', 'head', 'hands', 'feet', 'cloak', 'belt'],
+      tags: ['jewellery', 'head', 'shoulders', 'hands', 'feet', 'cloak', 'belt'],
       tiers: [t(1, 1, 1, 1, 110), t(2, 15, 2, 2, 45)],
       effect: { type: 'skill', skill },
       text: `+{v} to ${skill}`,
@@ -240,17 +239,6 @@ export const MODIFIERS: ModDef[] = [
     description: 'Added once to the total damage of a critical hit (not doubled).',
   },
   {
-    id: 'carry',
-    name: 'of the Mule',
-    affix: 'suffix',
-    family: 'carry',
-    tags: ['belt', 'hands'],
-    tiers: [t(1, 1, 5, 15, 400), t(2, 8, 16, 30, 300), t(3, 15, 31, 45, 180), t(4, 22, 46, 60, 80)],
-    effect: { type: 'carry' },
-    text: '+{v} lb carrying capacity',
-    description: 'Adds to the carrying capacity shown for the character.',
-  },
-  {
     id: 'speed',
     name: 'of the March',
     affix: 'suffix',
@@ -259,7 +247,7 @@ export const MODIFIERS: ModDef[] = [
     tiers: [t(1, 12, 5, 5, 120), t(2, 22, 10, 10, 40)],
     effect: { type: 'speed' },
     text: '+{v} ft walking speed',
-    description: 'Walking speed in scenes, on the character sheet and in scene combat (Arena movement points stay a GM decision; encumbrance can still slow you).',
+    description: 'Walking speed in scenes, on the character sheet and in scene combat (Arena movement points stay a GM decision).',
   },
   // ---------- APEX 0.7 – additional families (rare, capped; see ITEMIZATION_BALANCE.md §14)
   {
@@ -291,7 +279,7 @@ export const MODIFIERS: ModDef[] = [
       affix: 'suffix',
       family: 'attribute',
       // APEX 1.0: attribute bonuses on every worn slot; +1 from item level 10, +2 from item level 24
-      tags: ['jewellery', 'belt', 'head', 'hands', 'feet', 'cloak', 'armour'],
+      tags: ['jewellery', 'belt', 'head', 'shoulders', 'hands', 'feet', 'cloak', 'armour'],
       tiers: [t(1, 10, 1, 1, 60), t(2, 24, 2, 2, 15)],
       effect: { type: 'ability', ability: a },
       text: `+{v} ${label}`,
@@ -336,29 +324,6 @@ export const MODIFIERS: ModDef[] = [
     ['clear-thought', 'of Clear Thought', 'suffix', 'focus', ['jewellery', 'head', 'arcane'], [t(1, 5, 1, 1, 170), t(2, 14, 2, 2, 80), t(3, 25, 3, 3, 25)], '+{v} to saving throws that keep concentration', 'At most 3 from all items.'],
   ] as Array<[string, string, 'prefix' | 'suffix', ModPower, ModTag[], ModTier[], string, string]>).map(([id, name, affix, power, tags, tiers, text, description]): ModDef => ({ id, name, affix, family: `power-${power}`, tags, tiers, effect: { type: 'power', power }, text, description, ...(tags.includes('weapon') ? { local: true } : {}) })),
   // ---------- APEX 0.7 flavour: low impact, common – more variety, fewer "perfect" rares
-  {
-    id: 'trailworn',
-    name: 'Trailworn',
-    affix: 'prefix',
-    family: 'carry-minor',
-    tags: ['feet', 'belt', 'cloak'],
-    tiers: [t(1, 1, 3, 5, 600)],
-    effect: { type: 'carry' },
-    text: '+{v} lb carrying capacity',
-    description: 'A small, always-on carrying bonus.',
-  },
-  {
-    id: 'featherweight',
-    name: 'Featherweight',
-    affix: 'prefix',
-    family: 'light-make',
-    tags: ['armour', 'shield', 'weapon'],
-    tiers: [t(1, 1, 10, 25, 500)],
-    effect: { type: 'situational' },
-    flavor: 'situational',
-    text: 'Weighs {v}% less (GM applies it to encumbrance)',
-    description: 'Lighter make. APEX does not track item weight automatically – the GM applies it.',
-  },
   {
     id: 'glimmering',
     name: 'Glimmering',

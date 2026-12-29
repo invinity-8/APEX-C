@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceOf, type FigureLook } from '../../game/figure';
 import { buildBeard, buildHair, type HeadShape } from './hair3d';
+import type { OutfitPart } from '../../game/outfit';
 import { faceAt, headGeometry, onFace, type FaceShape } from './head3d';
 import { mergeByMaterial } from './merge3d';
 import { buildCreature, wing } from './creatures3d';
@@ -134,6 +135,22 @@ function eyeOf(kind: FigureLook['eyes'], G: Genes, fem: boolean): { size: number
   if (kind === 'angry') { o.open *= 0.8; o.tilt += 0.2; } else if (kind === 'narrow') o.open *= 0.62; else if (kind === 'wide') { o.open *= 1.28; o.size *= 1.06; o.lid = 0.1; } else if (kind === 'sleepy') { o.open *= 0.5; o.lid = 1; o.tilt -= 0.08; } else if (kind === 'closed') o.open = 0;
   return o;
 }
+/**
+ * APEX 3.8 – an ear one can see: the shell with its rolled rim, the hollow, the small bump before the ear canal and a lobe. `r` is
+ * half its height, `out` how far its back edge stands off the head.
+ */
+const EAR_RIM: Array<[number, number]> = [[0.12, -0.62], [0.36, -0.36], [0.52, 0.05], [0.56, 0.5], [0.38, 0.88], [0.02, 1], [-0.3, 0.82], [-0.4, 0.5], [-0.34, 0.24]];
+function humanEar(head: THREE.Object3D, at: V3, side: number, r: number, out: number, skinM: THREE.Material, shade: THREE.Material) {
+  // drawn in the plane (back, up); its front edge lies on the head
+  const e = new THREE.Group(); e.position.set(at[0], at[1] + r * 0.1, at[2] + r * 0.15); e.rotation.y = side > 0 ? Math.PI / 2 - out : -Math.PI / 2 + out; head.add(e);
+  const f = side > 0 ? 1 : -1, p = (x: number, y: number, z = 0): V3 => [x * r * f, y * r, z * r];
+  const s = new THREE.Shape(); s.moveTo(-0.38 * r * f, -0.55 * r); s.bezierCurveTo(-0.1 * r * f, -1.12 * r, 0.3 * r * f, -0.98 * r, 0.32 * r * f, -0.52 * r); s.bezierCurveTo(0.62 * r * f, -0.1 * r, 0.76 * r * f, 0.86 * r, 0.02 * r * f, 1.02 * r); s.bezierCurveTo(-0.5 * r * f, 1.0 * r, -0.44 * r * f, 0.3 * r, -0.38 * r * f, -0.55 * r);
+  part(e, new THREE.ExtrudeGeometry(s, { depth: r * 0.1, bevelEnabled: true, bevelSize: r * 0.05, bevelThickness: r * 0.07, bevelSegments: 3, curveSegments: 14 }), skinM, [0, 0, -r * 0.06]);
+  tube(e, EAR_RIM.map(([x, y]) => p(x, y, 0.13)), (t) => r * (0.085 + Math.sin(t * 3.14) * 0.045), skinM, { sides: 8 });
+  tube(e, ([[0.18, -0.3], [0.26, 0.1], [0.12, 0.46], [-0.06, 0.62]] as Array<[number, number]>).map(([x, y]) => p(x, y, 0.1)), (t) => r * (0.05 + Math.sin(t * 3.14) * 0.035), skinM, { sides: 6 });
+  blob(e, [r * 0.19, r * 0.3, r * 0.05], shade, p(-0.04, 0.02, 0.1)); blob(e, [r * 0.1, r * 0.14, r * 0.1], skinM, p(-0.27, -0.06, 0.1)); blob(e, [r * 0.24, r * 0.26, r * 0.12], skinM, p(-0.03, -0.6, 0.03));
+}
+
 export interface HeroParts { head: THREE.Group; hr: number; main: THREE.Object3D | null; off: THREE.Object3D | null; anc: Anc; build: (typeof BUILD)[FigureLook['build']]; fem: boolean; W: number; mats: Record<'skin' | 'prim' | 'primD' | 'sec' | 'leather' | 'leatherD' | 'metal' | 'metalD' | 'chain' | 'scale' | 'gold' | 'fur' | 'torso' | 'sleeve' | 'fore' | 'leg' | 'boot' | 'hood', THREE.Material>; gear: GearMats; hatH: number }
 export function buildHero(look: FigureLook, opts: { mountScale?: number } = {}): LowPolyFigure { return hero(look, opts) as LowPolyFigure; }
 export function heroParts(look: FigureLook): HeroParts { return hero(look, { parts: true }) as HeroParts; }
@@ -165,6 +182,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const boneM = S('#d8d0b8', 'bone', { rough: 0.7 });
   const glowC = look.eyeColor === '#141210' ? '#7fd6ff' : look.eyeColor;
   const gear: GearMats = { metal, metalD, leather, leatherD, prim: S(look.primary, 'leather', { rough: 0.7 }), sec: S(look.secondary, 'cloth'), gold, wood: S('#5a3e26', 'wood', { rough: 0.8 }), glow: skin(glowC, { glow: 1.6 }), flame: skin('#ffb347', { glow: 1.8 }), bone: boneM, dark };
+  const armed = (o: OutfitPart | undefined): GearMats => (o ? { ...gear, metal: S(o.metal, 'metal', { metal: 0.75, rough: 0.5 - o.fine * 0.13 }), metalD: S(tone(o.metal, 0.6), 'metal', { metal: 0.65, rough: 0.55 }), gold: S(o.fine ? o.trim : tone(o.trim, 0.75), 'metal', { metal: 0.85, rough: 0.35 }), prim: S(o.cloth, 'leather', { rough: 0.7 }), ...(o.fine === 2 ? { glow: skin(o.trim, { glow: 1.6 }) } : {}) } : gear);
   // ---- skeleton of the figure (canonical human, scaled by the ancestry at the end)
   const L = a.leg * b.leg * (fem ? 0.97 : 1) * (1 + (shp.legs ?? 0) * 0.07);
   // APEX 2.12 – measured against real proportions (height H ≈ 1.9): hip joint ≈ 0.49 H, knee ≈ 0.27 H, shoulders
@@ -359,7 +377,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   // APEX 2.11 – a sculpted head (head3d.ts) for every face; skulls and snouts keep their own build
   const kind = look.body, brute = kind === 'orc' || kind === 'ogre';
   const F: FaceShape | null = a.snout || bone ? null : {
-    w: 0.8 * (1 + G.wide * 0.07) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: hs[1] * (brute ? 0.9 : 1) * (1 + G.tall * 0.06), d: 0.95 * hs[2],
+    w: 0.712 * (1 + G.wide * 0.055) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: 1.035 * hs[1] * (brute ? 0.9 : 1) * (1 + G.tall * 0.055), d: 0.97 * hs[2],
     jaw: (look.face === 'strongjaw' ? 0.88 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.3 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.13),
     brow: G.brow * 0.018 + (fem ? 0.025 : 0.055) + (brute ? 0.06 : kind === 'dwarf' || kind === 'goblin' ? 0.03 : 0) + (look.brows === 'bushy' ? 0.01 : 0),
     cheek: (kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03) + G.cheek * 0.022,
@@ -448,7 +466,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const ears = look.ears === 'normal' && ['elf', 'tiefling'].includes(look.body) ? 'pointed' : look.ears === 'normal' && (look.body === 'goblin' || look.body === 'orc') ? 'big' : look.ears;
   if (!a.snout && !bone && ears !== 'none') for (const sx of [-1, 1]) {
     const ep: V3 = F ? (() => { const q = faceAt(F, sx * 0.99, -0.05, -0.12).multiplyScalar(hr * 0.97); return [q.x, q.y, q.z] as V3; })() : [sx * hr * 0.86 * hs[0], -hr * 0.05, -hr * 0.05];
-    if (ears === 'normal') blob(head, [hr * 0.07, hr * 0.19 * (1 + G.ear * 0.25), hr * 0.12 * (1 + G.ear * 0.2)], skinM, ep, [sx, 0, 0.4]);
+    if (ears === 'normal') humanEar(head, ep, sx, hr * (0.33 + G.ear * 0.045), 0.5 + G.ear * 0.14, skinM, skinD);
     else ear(head, ep, [sx * 0.9, ears === 'big' ? 0.2 : 0.55, -0.35], hr * (ears === 'long' ? 0.42 : ears === 'big' ? 0.55 : 0.3), skinM, ears === 'long' ? 'long' : 'pointed', skinD);
   }
   // face marks
@@ -476,42 +494,44 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
     if (horns === 'long') horn(head, [sx * hr * 0.35, hr * 0.8, -hr * 0.2], [sx * 0.25, 0.7, -1], hr * 1.8, hr * 0.13, hornM, { curl: 0.6, axis: [sx, 0, 0], ridges: true });
   }
   // ---------------------------------------------------------------- headwear
+  // APEX 3.8 – a helmet of its own metal
+  const cap = look.outfit?.head, hatMetal = cap ? S(cap.metal, 'metal', { metal: 0.72, rough: 0.55 - cap.fine * 0.12 }) : metal, hatMetalD = cap ? S(tone(cap.metal, 0.62), 'metal', { metal: 0.65, rough: 0.58 }) : metalD, hatGold = cap ? S(cap.trim, 'metal', { metal: 0.85, rough: 0.35 }) : gold;
   const hatM = look.hat === 'hood' || look.hat === 'cowl' ? S(tone(quiet(look.primary), 0.7), 'cloth', { side: true }) : prim;
   const R = hr * 1.12;
   switch (look.hat) {
     case 'helmet': {
       // galea: a bowl, a brow ridge, a flared neck guard, cheek guards and a crest of horsehair
-      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > (d.z > 0.5 ? 0.24 : -0.08)), metal);
-      tube(head, [[-R * 0.95, hr * 0.12, 0], [0, hr * 0.3, R * 1.05], [R * 0.95, hr * 0.12, 0]], () => [hr * 0.06, hr * 0.03], metalD, { sides: 8 });
-      tube(head, [[-R * 0.9, hr * 0.05, -hr * 0.3], [0, -hr * 0.08, -R * 1.25], [R * 0.9, hr * 0.05, -hr * 0.3]], () => [hr * 0.03, hr * 0.2], metal, { sides: 8 });
-      for (const sx of [-1, 1]) tube(head, [[sx * R * 0.9, hr * 0.1, hr * 0.15], [sx * R * 0.92, -hr * 0.35, hr * 0.35], [sx * R * 0.75, -hr * 0.72, hr * 0.45]], (t) => [hr * 0.04, hr * (0.22 - t * 0.06)], metal, { sides: 8 });
+      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > (d.z > 0.5 ? 0.24 : -0.08)), hatMetal);
+      tube(head, [[-R * 0.95, hr * 0.12, 0], [0, hr * 0.3, R * 1.05], [R * 0.95, hr * 0.12, 0]], () => [hr * 0.06, hr * 0.03], hatMetalD, { sides: 8 });
+      tube(head, [[-R * 0.9, hr * 0.05, -hr * 0.3], [0, -hr * 0.08, -R * 1.25], [R * 0.9, hr * 0.05, -hr * 0.3]], () => [hr * 0.03, hr * 0.2], hatMetal, { sides: 8 });
+      for (const sx of [-1, 1]) tube(head, [[sx * R * 0.9, hr * 0.1, hr * 0.15], [sx * R * 0.92, -hr * 0.35, hr * 0.35], [sx * R * 0.75, -hr * 0.72, hr * 0.45]], (t) => [hr * 0.04, hr * (0.22 - t * 0.06)], hatMetal, { sides: 8 });
       const crest = S(look.secondary === '#d8b25a' ? '#8a1a14' : look.secondary, 'fur', { rough: 1 });
       tube(head, [[0, R * 1.0 + hr * 0.1, R * 0.7], [0, R * 1.35 + hr * 0.1, 0], [0, R * 1.05 + hr * 0.1, -R * 0.9]], (t) => [hr * 0.1, hr * (0.28 - Math.abs(t - 0.45) * 0.2)], crest, { sides: 10, steps: 18 });
       break;
     }
     case 'greathelm': {
       // APEX 3.6 – a real great helm: walls of plate that taper to a flat crown, a reinforcing cross, eye slits, breaths
-      const wall = new THREE.LatheGeometry([[0.9, -1.12], [1.0, -0.95], [1.06, -0.1], [1.05, 0.32], [0.88, 0.86], [0.55, 1.08], [0, 1.12]].map(([x, y]) => new THREE.Vector2(x * R, y * R)), 14); wall.scale(1, 1, 1.12); part(head, wall, metal, [0, hr * 0.02, hr * 0.02]);
-      part(head, new THREE.TorusGeometry(R * 1.055, hr * 0.045, 6, 28), metalD, [0, hr * 0.3, hr * 0.02], [Math.PI / 2, 0, 0], [1, 1.12, 1]); part(head, new THREE.BoxGeometry(hr * 0.15, R * 1.75, hr * 0.06), gold, [0, -hr * 0.12, R * 1.2]);
-      for (const sx of [-1, 1]) { part(head, new THREE.BoxGeometry(hr * 0.62, hr * 0.15, hr * 0.06), gold, [sx * hr * 0.42, hr * 0.1, R * 1.1], [0, sx * 0.42, 0]); part(head, new THREE.BoxGeometry(hr * 0.5, hr * 0.065, hr * 0.08), dark, [sx * hr * 0.4, hr * 0.1, R * 1.13], [0, sx * 0.42, 0]); for (let k = 0; k < 6; k++) blob(head, [hr * 0.03, hr * 0.03, hr * 0.02], dark, [sx * hr * (0.26 + (k % 3) * 0.16), -hr * (0.35 + Math.floor(k / 3) * 0.2), R * (1.14 - (k % 3) * 0.075)]); }
+      const wall = new THREE.LatheGeometry([[0.9, -1.12], [1.0, -0.95], [1.06, -0.1], [1.05, 0.32], [0.88, 0.86], [0.55, 1.08], [0, 1.12]].map(([x, y]) => new THREE.Vector2(x * R, y * R)), 14); wall.scale(1, 1, 1.12); part(head, wall, hatMetal, [0, hr * 0.02, hr * 0.02]);
+      part(head, new THREE.TorusGeometry(R * 1.055, hr * 0.045, 6, 28), hatMetalD, [0, hr * 0.3, hr * 0.02], [Math.PI / 2, 0, 0], [1, 1.12, 1]); part(head, new THREE.BoxGeometry(hr * 0.15, R * 1.75, hr * 0.06), hatGold, [0, -hr * 0.12, R * 1.2]);
+      for (const sx of [-1, 1]) { part(head, new THREE.BoxGeometry(hr * 0.62, hr * 0.15, hr * 0.06), hatGold, [sx * hr * 0.42, hr * 0.1, R * 1.1], [0, sx * 0.42, 0]); part(head, new THREE.BoxGeometry(hr * 0.5, hr * 0.065, hr * 0.08), dark, [sx * hr * 0.4, hr * 0.1, R * 1.13], [0, sx * 0.42, 0]); for (let k = 0; k < 6; k++) blob(head, [hr * 0.03, hr * 0.03, hr * 0.02], dark, [sx * hr * (0.26 + (k % 3) * 0.16), -hr * (0.35 + Math.floor(k / 3) * 0.2), R * (1.14 - (k % 3) * 0.075)]); }
       break;
     }
     case 'bascinet': {
       // a pointed bowl and a visor drawn out like a hound's muzzle
-      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > -0.35 && !(d.z > 0.35 && d.y < 0.3)), metal); horn(head, [0, R * 0.85, -hr * 0.2], [0, 1, -0.35], hr * 0.62, hr * 0.42, metal, { curl: 0.2, axis: [1, 0, 0] });
-      const v = new THREE.ConeGeometry(R * 0.86, R * 1.5, 14, 1, true); part(head, v, metal, [0, -hr * 0.16, R * 0.92], [Math.PI / 2 + 0.12, 0, 0], [1, 1, 0.92]); part(head, new THREE.TorusGeometry(R * 1.02, hr * 0.05, 6, 28), gold, [0, hr * 0.42, 0], [Math.PI / 2, 0, 0], [0.86, 0.98, 1]);
-      for (const sx of [-1, 1]) { part(head, new THREE.BoxGeometry(hr * 0.42, hr * 0.07, hr * 0.1), dark, [sx * hr * 0.36, hr * 0.2, R * 1.06], [0.4, sx * 0.55, 0]); blob(head, [hr * 0.12, hr * 0.12, hr * 0.06], metalD, [sx * R * 1.04, hr * 0.05, hr * 0.1], [sx, 0, 0]); for (let k = 0; k < 5; k++) blob(head, [hr * 0.028, hr * 0.028, hr * 0.028], dark, [sx * hr * 0.2, -hr * 0.26 + (k % 2) * hr * 0.14, R * (1.12 + k * 0.1)]); }
+      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > -0.35 && !(d.z > 0.35 && d.y < 0.3)), hatMetal); horn(head, [0, R * 0.85, -hr * 0.2], [0, 1, -0.35], hr * 0.62, hr * 0.42, hatMetal, { curl: 0.2, axis: [1, 0, 0] });
+      const v = new THREE.ConeGeometry(R * 0.86, R * 1.5, 14, 1, true); part(head, v, hatMetal, [0, -hr * 0.16, R * 0.92], [Math.PI / 2 + 0.12, 0, 0], [1, 1, 0.92]); part(head, new THREE.TorusGeometry(R * 1.02, hr * 0.05, 6, 28), hatGold, [0, hr * 0.42, 0], [Math.PI / 2, 0, 0], [0.86, 0.98, 1]);
+      for (const sx of [-1, 1]) { part(head, new THREE.BoxGeometry(hr * 0.42, hr * 0.07, hr * 0.1), dark, [sx * hr * 0.36, hr * 0.2, R * 1.06], [0.4, sx * 0.55, 0]); blob(head, [hr * 0.12, hr * 0.12, hr * 0.06], hatMetalD, [sx * R * 1.04, hr * 0.05, hr * 0.1], [sx, 0, 0]); for (let k = 0; k < 5; k++) blob(head, [hr * 0.028, hr * 0.028, hr * 0.028], dark, [sx * hr * 0.2, -hr * 0.26 + (k % 2) * hr * 0.14, R * (1.12 + k * 0.1)]); }
       drape(head, -hr * 0.5, -hr * 1.05, [R * 0.92, R * 0.95], [R * 1.4, R * 1.35], S('#8a8d92', 'metal', { side: true }), { folds: 6, depth: 0.02 }); break;
     }
     case 'winged': {
-      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > (d.z > 0.5 ? 0.26 : -0.05)), metal); part(head, new THREE.TorusGeometry(R * 1.0, hr * 0.06, 6, 28), gold, [0, hr * 0.3, hr * 0.02], [Math.PI / 2 + 0.08, 0, 0], [0.9, 1.0, 1]); tube(head, [[0, hr * 0.35, R * 1.04], [0, -hr * 0.18, R * 1.12]], () => [hr * 0.06, hr * 0.03], gold, { sides: 6 }); const feather = S('#f0ead8', 'fur', { rough: 1 });
+      part(head, headShell(surf ?? null, hr, 1.12, (d) => d.y > (d.z > 0.5 ? 0.26 : -0.05)), hatMetal); part(head, new THREE.TorusGeometry(R * 1.0, hr * 0.06, 6, 28), hatGold, [0, hr * 0.3, hr * 0.02], [Math.PI / 2 + 0.08, 0, 0], [0.9, 1.0, 1]); tube(head, [[0, hr * 0.35, R * 1.04], [0, -hr * 0.18, R * 1.12]], () => [hr * 0.06, hr * 0.03], hatGold, { sides: 6 }); const feather = S('#f0ead8', 'fur', { rough: 1 });
       for (const sx of [-1, 1]) for (let k = 0; k < 5; k++) tube(head, [[sx * R * 0.98, hr * 0.38, hr * 0.1 - k * hr * 0.05], [sx * R * (1.12 + k * 0.05), hr * (0.85 + (4 - k) * 0.12), -hr * (0.2 + k * 0.14)], [sx * R * (1.05 + k * 0.08), hr * (1.35 + (4 - k) * 0.2), -hr * (0.45 + k * 0.2)]], (t) => [hr * 0.025, hr * 0.13 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.15))], feather, { sides: 6 }); break;
     }
     case 'kabuto': {
       // bowl with ribs, a neck guard of lames, a crest like a crescent moon, a war mask below
-      part(head, headShell(surf ?? null, hr, 1.13, (d) => d.y > (d.z > 0.4 ? 0.3 : 0.02)), metal); for (let k = 0; k < 7; k++) { const a = -1.5 + k * 0.5; tube(head, [[Math.sin(a) * R * 1.02, hr * 0.3, Math.cos(a) * R * 1.02], [Math.sin(a) * R * 0.62, hr * 1.0, Math.cos(a) * R * 0.62], [0, R * 1.14, 0]], () => hr * 0.03, metalD, { sides: 5 }); }
-      for (let k = 0; k < 3; k++) { const c = new THREE.CylinderGeometry(R * (1.04 + k * 0.17), R * (1.2 + k * 0.17), hr * 0.26, 26, 1, true, Math.PI * 0.32, Math.PI * 1.36); part(head, c, k % 2 ? sec : prim, [0, hr * (0.12 - k * 0.24), -hr * 0.04]); } part(head, new THREE.CylinderGeometry(R * 1.05, R * 1.35, hr * 0.12, 26, 1, true, -0.9, 1.8), metalD, [0, hr * 0.42, 0]);
-      part(head, new THREE.TorusGeometry(hr * 0.75, hr * 0.06, 6, 26, 3.5), gold, [0, hr * 1.28, R * 0.82], [-0.12, 0, Math.PI - 0.18], [1, 1, 0.5]); part(head, headShell(surf ?? null, hr, 1.07, (d) => d.z > 0.15 && d.y < -0.3), S('#5a1712', 'metal')); break;
+      part(head, headShell(surf ?? null, hr, 1.13, (d) => d.y > (d.z > 0.4 ? 0.3 : 0.02)), hatMetal); for (let k = 0; k < 7; k++) { const a = -1.5 + k * 0.5; tube(head, [[Math.sin(a) * R * 1.02, hr * 0.3, Math.cos(a) * R * 1.02], [Math.sin(a) * R * 0.62, hr * 1.0, Math.cos(a) * R * 0.62], [0, R * 1.14, 0]], () => hr * 0.03, hatMetalD, { sides: 5 }); }
+      for (let k = 0; k < 3; k++) { const c = new THREE.CylinderGeometry(R * (1.04 + k * 0.17), R * (1.2 + k * 0.17), hr * 0.26, 26, 1, true, Math.PI * 0.32, Math.PI * 1.36); part(head, c, k % 2 ? sec : prim, [0, hr * (0.12 - k * 0.24), -hr * 0.04]); } part(head, new THREE.CylinderGeometry(R * 1.05, R * 1.35, hr * 0.12, 26, 1, true, -0.9, 1.8), hatMetalD, [0, hr * 0.42, 0]);
+      part(head, new THREE.TorusGeometry(hr * 0.75, hr * 0.06, 6, 26, 3.5), hatGold, [0, hr * 1.28, R * 0.82], [-0.12, 0, Math.PI - 0.18], [1, 1, 0.5]); part(head, headShell(surf ?? null, hr, 1.07, (d) => d.z > 0.15 && d.y < -0.3), S('#5a1712', 'metal')); break;
     }
     case 'skullhelm': {
       const bn = S('#d8ceb2', 'bone', { rough: 0.7 }); part(head, headShell(surf ?? null, hr, 1.13, (d) => d.y > (d.z > 0.4 ? 0.16 : -0.2)), bn); for (const sx of [-1, 1]) { blob(head, [hr * 0.2, hr * 0.17, hr * 0.08], dark, [sx * hr * 0.36, hr * 0.42, R * 0.93]); horn(head, [sx * R * 0.75, hr * 0.7, -hr * 0.1], [sx, 0.7, -0.2], hr * 1.3, hr * 0.16, S('#3a322a', 'bone'), { curl: -1.2, axis: [0, 0, sx], ridges: true }); tube(head, [[sx * hr * 0.55, hr * 0.2, R * 0.85], [sx * hr * 0.75, -hr * 0.3, R * 0.62], [sx * hr * 0.55, -hr * 0.78, R * 0.6]], () => [hr * 0.05, hr * 0.12], bn, { sides: 7 }); } for (let k = 0; k < 6; k++) blob(head, [hr * 0.05, hr * 0.1, hr * 0.04], bn, [hr * (-0.35 + k * 0.14), hr * 0.12, R * (1.0 - Math.abs(k - 2.5) * 0.03)]); break;
@@ -519,10 +539,10 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
     case 'plaguemask': {
       // leather over the face, round glasses, the long beak full of herbs, a flat hat
       const lm = S('#3b2f26', 'leather'); part(head, headShell(surf ?? null, hr, 1.07, (d) => d.z > -0.05 && d.y < 0.55), lm); tube(head, [[0, -hr * 0.12, fz], [0, -hr * 0.22, fz + hr * 0.75], [0, -hr * 0.62, fz + hr * 1.55]], (t) => hr * (0.36 * (1 - t * 0.88)), lm, { sides: 12 });
-      for (const sx of [-1, 1]) { part(head, new THREE.TorusGeometry(hr * 0.2, hr * 0.045, 6, 20), gold, [sx * hr * 0.4, hr * 0.12, fz + hr * 0.02], [0, sx * 0.4, 0]); blob(head, [hr * 0.17, hr * 0.17, hr * 0.05], skin('#8fb0a8', { glow: 0.35, rough: 0.1 }), [sx * hr * 0.4, hr * 0.12, fz + hr * 0.02], [sx * 0.4, 0, 1]); }
+      for (const sx of [-1, 1]) { part(head, new THREE.TorusGeometry(hr * 0.2, hr * 0.045, 6, 20), hatGold, [sx * hr * 0.4, hr * 0.12, fz + hr * 0.02], [0, sx * 0.4, 0]); blob(head, [hr * 0.17, hr * 0.17, hr * 0.05], skin('#8fb0a8', { glow: 0.35, rough: 0.1 }), [sx * hr * 0.4, hr * 0.12, fz + hr * 0.02], [sx * 0.4, 0, 1]); }
       drape(head, hr * 0.72, hr * 0.62, [R * 0.95, R * 0.95], [R * 1.85, R * 1.85], S('#1b1816', 'leather'), { folds: 1, depth: 0 }); part(head, new THREE.CylinderGeometry(R * 0.86, R * 0.98, hr * 0.62, 22), S('#1b1816', 'leather'), [0, hr * 1.02, 0]); part(head, new THREE.CylinderGeometry(R * 1.0, R * 1.0, hr * 0.13, 22), sec, [0, hr * 0.8, 0]); break;
     }
-    case 'horned': part(head, new THREE.SphereGeometry(R, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), metal, [0, hr * 0.12, -hr * 0.04]); tube(head, [[0, R, R * 0.4], [0, hr * -0.1, R * 1.05]], () => [hr * 0.05, hr * 0.03], metalD, { sides: 6 }); for (const sx of [-1, 1]) horn(head, [sx * R * 0.85, hr * 0.45, 0], [sx, 0.5, 0], hr * 1.5, hr * 0.15, ivory, { curl: -1.4, axis: [0, 0, sx] }); break;
+    case 'horned': part(head, new THREE.SphereGeometry(R, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), hatMetal, [0, hr * 0.12, -hr * 0.04]); tube(head, [[0, R, R * 0.4], [0, hr * -0.1, R * 1.05]], () => [hr * 0.05, hr * 0.03], hatMetalD, { sides: 6 }); for (const sx of [-1, 1]) horn(head, [sx * R * 0.85, hr * 0.45, 0], [sx, 0.5, 0], hr * 1.5, hr * 0.15, ivory, { curl: -1.4, axis: [0, 0, sx] }); break;
     case 'hood': case 'cowl': {
       part(head, hoodGeometry(R * 1.12), hatM, [0, hr * 0.05, -hr * 0.08]);
       if (look.hat === 'cowl') horn(head, [0, R * 0.9, -R * 0.6], [0, 0.4, -1], hr * 1.4, hr * 0.4, hatM, { curl: 1, axis: [1, 0, 0] });
@@ -585,9 +605,9 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
 
   // ---------------------------------------------------------------- gear in the hands
   const [mainHand, offHand] = hands;
-  const weapon = weaponModel(look.main, gear);
+  const weapon = weaponModel(look.main, armed(look.outfit?.main));
   if (weapon) { weapon.obj.rotation.x = weapon.tilt; weapon.obj.position.y = -weapon.grip * Math.cos(weapon.tilt); weapon.obj.position.z = -weapon.grip * Math.sin(weapon.tilt); mainHand.add(weapon.obj); }
-  const offItem = offModel(look.off, gear);
+  const offItem = offModel(look.off, armed(look.outfit?.off));
   if (offItem) offHand.add(offItem);
 
   if (opts.parts) {

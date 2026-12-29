@@ -27,7 +27,9 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   const face = ss(0.12, 0.72, z);
   const low = ss(-0.08, -0.95, y);
   let px = x * f.w * lerp(1, f.jaw, low * (0.55 + 0.45 * ss(-0.3, 0.6, z)));
-  let py = y * f.h * (y > 0 ? 1.03 : 1);
+  // a skull is no egg: the crown is flatter, the sides rise steeply before they turn over
+  let py = y * f.h * (y > 0 ? 1.03 - 0.115 * y * y : 1 + 0.045 * y * y);
+  px *= 1 + 0.075 * ss(0.15, 0.7, y) * (1 - ss(0.75, 1, y));
   let pz = z * f.d * (z < 0 ? 1.05 : 1);
   // the lower back of the head runs into the neck; the temples are a little flatter
   if (z < 0.25) pz *= lerp(1, 0.8, low * ss(0.25, -0.6, z));
@@ -42,6 +44,8 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   d += f.cheek * (g(x, y, 0.47, -0.08, 0.16, 0.11) + g(x, y, -0.47, -0.08, 0.16, 0.11)) * face;
   d -= f.gaunt * (g(x, y, 0.42, -0.4, 0.12, 0.12) + g(x, y, -0.42, -0.4, 0.12, 0.12)) * face;
   d += f.chubby * (g(x, y, 0.42, -0.32, 0.2, 0.16) + g(x, y, -0.42, -0.32, 0.2, 0.16)) * face;
+  // the corner of the jaw below the ear, a hollow between it and the cheekbone
+  const side = Math.abs(x); d += (f.jaw - 0.55) * 0.34 * g(side, y, 0.74, -0.56, 0.17, 0.17); d -= 0.022 * g(side, y, 0.66, -0.26, 0.13, 0.12) * ss(0, 0.5, z);
   // the mouth: a groove between the lips, a fuller lower lip, the dip above the chin
   d -= 0.016 * g(x, y, 0, -0.44, 0.17, 0.016) * face;
   d += f.lips * (0.8 * g(x, y, 0, -0.405, 0.14, 0.03) + g(x, y, 0, -0.475, 0.12, 0.033)) * face;

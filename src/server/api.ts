@@ -38,7 +38,7 @@ import { readSheet } from '../game/ownNumbers.js';
 import { castMageArmor, isWearingArmor } from '../game/spells.js';
 import { importSpellList } from '../game/spellImport.js';
 import { preparationLimitRaised, preparationViolation } from '../game/spellPreparation.js';
-import { characterMovementLoad } from '../game/items/weight.js';
+import { characterPace } from '../game/items/pace.js';
 import { applyDamage, applyHealing, convertSorcery, revert, setTempHp, transform, type AbilityResult } from '../game/abilities.js';
 import { findBeast } from '../game/beastCatalog.js';
 import { buildSnapshot, isSnapshot, restoreSheetParts, sheetLevel, SHEET_PARTS, type SheetPart } from '../game/progression.js';
@@ -80,6 +80,8 @@ import { journalRequest } from './journals.js';
 import { runtimeRequest, sceneContext, sceneSnapshot } from './sceneRuntime.js';
 import { withRequestCache, type CachedRepo } from './requestCache.js';
 import { sceneTurnRequest } from './sceneTurns.js';
+import { settleFallen } from './dying.js';
+import { levelGate, levelReached, partyLevelRequest } from './partyLevel.js';
 import { assetRequest } from './sceneAssets.js';
 import { motionRequest } from './sceneMotion.js';
 import { travelRequest } from './sceneTravel.js';
@@ -249,10 +251,11 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-motion') return req.method === 'POST' ? await sceneAction(user, req, cached, undo, (b) => motionRequest(user, 'POST', b, repo, req.query)) : await motionRequest(user, req.method, req.body, repo, req.query);
-    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, undo, (b) => sceneTurnRequest(user, req.method, b, repo));
+    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, undo, async (b) => { const r = await sceneTurnRequest(user, req.method, b, repo); if (r.status === 200) await settleFallen(user, repo).catch(() => undefined); return r; });
     if (req.op === 'scene-travel') return await travelRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'sanctuary') return await sanctuaryRequest(user, req.method, req.body, repo);
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
+    if (req.op === 'party-level') return await partyLevelRequest(user, req.method, req.body, repo);
     if (req.op === 'downtime') return await downtimeRequest(user, req.method, req.body, repo);
     if (req.op === 'theme' && req.method === 'POST') {
       // APEX 2.13 – the GM sets the campaign's colours and fonts for everybody
@@ -634,13 +637,12 @@ async function campaignPayload(user: AuthUser, repo: Repo, as?: string, stored?:
   const view = buildPlayerView(s.state, active, scene.kind === 'scene' ? scene.scene?.id : null);
   const savedSheet = await repo.loadSheet(user.campaignId, active);
   const parsedSheet = readSheet(savedSheet?.data ?? emptySheet());
-  const movement = characterMovementLoad(s.state, s.state.tokens[active], parsedSheet.ok ? parsedSheet.sheet : emptySheet());
+  const movement = characterPace(s.state, s.state.tokens[active], parsedSheet.ok ? parsedSheet.sheet : emptySheet());
   const ownToken = view.tokens.find(token => token.id === active);
   if (ownToken?.details) ownToken.details.movementAllowance = {
     maxMovePoints: movement.maxMovePoints,
     remainingMovePoints: movement.remainingMovePoints,
     speedFt: movement.speedFt,
-    loadState: movement.load.state,
   };
   if (scene.kind !== 'arena') {
     // Non-Arena screens keep only authorized persistent character data, never legacy map intel.
@@ -794,11 +796,10 @@ async function runCommand(user: AuthUser, body: unknown, repo: Repo): Promise<Ca
           if (token) {
             const savedSheet = await repo.loadSheet(user.campaignId, token.id);
             const parsedSheet = readSheet(savedSheet?.data ?? emptySheet());
-            const movement = characterMovementLoad(stored.state, token, parsedSheet.ok ? parsedSheet.sheet : emptySheet());
-            if (movement.load.state === 'over') throw new HttpError(422, `${token.name} is over carrying capacity; reduce the carried load before moving.`, 'rejected');
+            const movement = characterPace(stored.state, token, parsedSheet.ok ? parsedSheet.sheet : emptySheet());
             const check = validateMove(stored.state, actor, token.id, cmd.to);
             if (check.ok && check.cost > movement.remainingMovePoints + 1e-9) {
-              throw new HttpError(422, `Encumbrance leaves only ${movement.remainingMovePoints} movement point(s) today.`, 'rejected');
+              throw new HttpError(422, `Only ${movement.remainingMovePoints} movement points are left today.`, 'rejected');
             }
           }
         }
@@ -1059,6 +1060,8 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       if (reason === 'edit' && preparationLimitRaised(before, parsed.sheet)) throw new HttpError(422, 'Only the GM can change the spell preparation limit (or import it from the character PDF).');
       const violation = preparationViolation(before, parsed.sheet);
       if (violation) throw new HttpError(422, violation);
+      // APEX 3.8 – levels are the GM's gift
+      const gate = levelGate(state!, tokenId, before, parsed.sheet); if (gate) throw new HttpError(422, gate, 'rejected');
     }
     const safeSheet = { ...parsed.sheet, spellEffects: currentParsed?.ok ? currentParsed.sheet.spellEffects : [], ...(trial && currentParsed?.ok ? { hitPoints: currentParsed.sheet.hitPoints, resources: currentParsed.sheet.resources, attributes: currentParsed.sheet.attributes, attacks: currentParsed.sheet.attacks, spells: currentParsed.sheet.spells } : {}) };
     const v = await repo.saveSheet(cid, tokenId, safeSheet, body.expectedVersion, user.id);
@@ -1067,6 +1070,9 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
         current: await sheetPayload(repo, cid, tokenId, state!),
       });
     }
+    if (state!.party) await levelReached(user, repo, tokenId, sheetLevel(safeSheet)).catch(() => undefined);
+    // APEX 3.8 – hit points set by hand: down, or awake again
+    if (currentParsed?.ok && (currentParsed.sheet.hitPoints?.current ?? 0) > 0 !== (safeSheet.hitPoints?.current ?? 0) > 0) await settleFallen(user, repo, tokenId).catch(() => undefined);
     return sheetPayload(repo, cid, tokenId, state!);
   }
 
@@ -1178,6 +1184,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     if (!r.ok) throw new HttpError(422, r.error, 'rejected');
     const v = await repo.saveSheet(cid, tokenId, r.sheet, cur?.version ?? 0, user.id);
     if (v === null) throw new HttpError(409, 'The character sheet changed in the meantime – please try again.', 'sheet_conflict', undefined, { current: await sheetPayload(repo, cid, tokenId, state!) });
+    await settleFallen(user, repo, tokenId).catch(() => undefined);
     return { ...(await sheetPayload(repo, cid, tokenId, state!)), message: r.message };
   }
   throw new HttpError(400, 'Unknown sheet action.');
