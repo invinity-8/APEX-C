@@ -17,6 +17,7 @@ import type { GameState, Item, Token } from '../game/types.js';
 import { emptyMap } from '../campaign/maps.js';
 import { newHexScene } from '../campaign/hexScene.js';
 import { sceneTemplate } from '../campaign/templates.js';
+import { livingMap } from '../game/living.js';
 import { bestiary } from '../game/bestiary.js';
 import { enemiesOf } from '../game/sceneCombat.js';
 import { groundItems, takeGroundItem } from '../game/groundItems.js';
@@ -39,7 +40,7 @@ import { parseMap } from '../campaign/maps.js';
 import { hexAt, hexCentre, hexReach, paintHexes, passable } from '../campaign/hexScene.js';
 import { distance, hexKey, neighbors, parseKey } from '../game/hex.js';
 import {
-  afterClear, afterDeath, clampTier, climbOf, clockText, emptyRecord, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, obeliskProposal,
+  afterClear, afterDeath, clampTier, climbOf, clockText, emptyRecord, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, obeliskLiving, tierPlan,
   rankTime, recordOf, restoreLost, tierLevel, type ObeliskRecord, type ObeliskRun, type ObeliskState, type SheetSnap,
 } from '../game/obelisk.js';
 
@@ -169,17 +170,17 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
 
   // ---- the fight: proposal → scene → enemies → AI
   const seed = rand32();
-  const guard = boss ? guardianOf(tier) : null, found = obeliskProposal(tier, tokens.length, seed, bestiary(state));
-  const proposal = guard ? { ...found, name: `${guard.name}, ${guard.title}`, site: guard.land, radius: 11, situation: 'lair' as const, plan: { ...found.plan, entries: [{ templateId: guard.template }] } } : found;
+  const guard = boss ? guardianOf(tier) : null, found = obeliskLiving(tier, tokens.length, seed, bestiary({ ...state, party: { level: tierPlan(tier).partyLevel } }));
+  const proposal = guard ? { name: `${guard.name}, ${guard.title}`, entries: [{ templateId: guard.template, spot: -1 }] } : { name: found.name, entries: found.entries };
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  const { map, extract } = withExit(newHexScene(base, proposal.site, Math.min(12, proposal.radius), (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
+  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0), { map, extract } = withExit(live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 11, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
   const scene = await repo.sceneCatalog.update(user.campaignId, created.id, created.revision, { metadata: map, is_draft: false, published_metadata: map, published_revision: 1 });
   if (!scene) return err(409, 'The trial could not be prepared. Please try again.');
   const sceneId = scene.id;
   const scrap = async () => { const s2 = await repo.sceneCatalog!.get(user.campaignId, sceneId); if (s2) await repo.sceneCatalog!.update(user.campaignId, sceneId, s2.revision, { archived: true }).catch(() => null); };
-  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: proposal.situation, seed, entries: proposal.plan.entries.map((e) => ({ templateId: e.templateId, side: 'enemy' })) }, repo);
+  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e) => ({ templateId: e.templateId, side: 'enemy', ...(live?.spots[e.spot] ? { at: live.spots[e.spot], up: live.spots[e.spot].up } : {}) })) }, repo);
   if (placed.status !== 200) { await scrap(); return err(409, (placed.body as { error?: string }).error ?? 'The enemies could not be placed.'); }
   await sceneTurnRequest(gm, 'POST', { sceneId, action: 'ai', on: true }, repo);
   // a lone foe fights until it falls; a band may lose its nerve and run for the extraction obelisk. Guardians are crowned.

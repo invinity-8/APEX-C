@@ -252,9 +252,9 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   }
   if (v.op !== 'apply' || !Array.isArray(v.entries)) return { status: 400, body: { error: 'Invalid encounter.' } };
   // APEX 2.9: entries may be quest characters – on the party's side (placed next to the party) and with a name
-  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string };
-  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
-    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}) })).slice(0, 24);
+  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string; /** APEX 3.8 – where it stands (the places of “What happens”) */ at?: { x: number; y: number }; up?: number };
+  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown; at?: { x?: unknown; y?: unknown }; up?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
+    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}), ...(typeof e.at?.x === 'number' && typeof e.at.y === 'number' && Number.isFinite(e.at.x) && Number.isFinite(e.at.y) ? { at: { x: e.at.x, y: e.at.y } } : {}), ...(Number.isInteger(e.up) && (e.up as number) > 0 ? { up: Math.min(8, e.up as number) } : {}) })).slice(0, 24);
   const foes = items.filter((x) => x.side === 'enemy'), friends = items.filter((x) => x.side === 'ally');
   if (!items.length) return { status: 422, body: { error: 'Nothing to place.' } };
   const pcs = await ctx.pcs!(scene.id, map);
@@ -266,9 +266,11 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   const allySpots = spotsAround(map, party, friends.length, new Set(occupied));
   for (const at of allySpots) occupied.add(hexKeyAt(map, at));
   const ranged = foes.map((x) => { const b = statBlock(ctx.state!, x.templateId)!; return b.attacks[0]?.kind === 'ranged'; });
-  const spots = placeEncounter(map, situation, foes.length, party, seed, occupied, ranged);
+  // those who have a place stand round it (on its floor), the others where the situation puts them
+  const homes = foes.map((x): { x: number; y: number; alt?: number; hidden?: boolean } | null => { if (!x.at) return null; const floor = x.up ? floorUnder(map, hexKeyAt(map, x.at), x.up) : 0, s = spotsAround(floor ? cutAt(map, floor) : map, x.at, 1, occupied)[0]; if (!s) return null; occupied.add(hexKeyAt(map, s)); const alt = floor ? floorUnder(map, hexKeyAt(map, s), floor) * STOREY_FT : 0; return { ...s, ...(alt ? { alt } : {}), ...(situation === 'ambush' ? { hidden: true } : {}) }; });
+  const rest = placeEncounter(map, situation, homes.filter((h) => !h).length, party, seed, occupied, ranged.filter((_, i) => !homes[i])), spots = homes.map((h) => h ?? rest.shift()).filter((h): h is NonNullable<typeof h> => !!h);
   if (spots.length < foes.length || allySpots.length < friends.length) return { status: 422, body: { error: `Only ${spots.length + allySpots.length} free spots for ${items.length} creatures on this map.` } };
-  const placed: Array<Item & { at: { x: number; y: number; hidden?: boolean } }> = [...foes.map((x, i) => ({ ...x, at: spots[i] })), ...friends.map((x, i) => ({ ...x, at: allySpots[i] }))];
+  const placed: Array<Item & { at: { x: number; y: number; hidden?: boolean; alt?: number } }> = [...foes.map((x, i) => ({ ...x, at: spots[i] })), ...friends.map((x, i) => ({ ...x, at: allySpots[i] }))];
   return mutate(user, repo, (s) => {
     let st = structuredClone(s);
     const names: string[] = [];
@@ -277,7 +279,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const r = addEnemy(st, scene.id, newId, item.templateId, item.at, item.name, d20(), item.side, sceneTone(map.palette));
       if (!r.ok) return r;
       st = r.state;
-      dress(st, scene.id, newId, seed32());
+      dress(st, scene.id, newId, seed32()); if (item.at.alt) setAltitude(st, scene.id, npcActor(newId), item.at.alt, undefined, item.at.alt);
       const e = enemiesOf(st, scene.id).find((x) => x.id === newId)!;
       names.push(item.side === 'ally' ? `${e.name} (with the party)` : e.name);
       if (item.at.hidden) addEffect(st, scene.id, npcActor(newId), hiddenEffect(die(20) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));

@@ -76,6 +76,7 @@ export function HexSceneEditor({
   busy,
   setMessage,
   player = false,
+  shared = false,
   history,
   actions,
 }: {
@@ -86,6 +87,8 @@ export function HexSceneEditor({
   setMessage: (m: string) => void;
   /** APEX 2.12 – a player shaping their hideout: no enemy groups, no spawn moving. */
   player?: boolean;
+  /** APEX 3.8 – several people shape this map at once: nothing that replaces or resizes the whole land. */
+  shared?: boolean;
   /** APEX 3.0 – undo / redo of the draft. */
   history: EditHistory;
   /** APEX 3.3 – save and publish, at the right end of the top bar. */
@@ -96,7 +99,7 @@ export function HexSceneEditor({
   const [tool, setTool] = useState<Tool>('select'), [thing, setThing] = useState<HexKey | null>(null);
   // APEX 3.6 – situation × biome × colours × relief (SceneShelf.tsx)
   const [biome, setBiome] = useState(''), [sit, setSit] = useState<string | null>(null);
-  const [shelf, setShelf] = useState<Shelf>(set0 === 'battle' ? 'land' : 'tiles');
+  const [shelf, setShelf] = useState<Shelf>(set0 === 'battle' && !shared ? 'land' : 'tiles');
   // APEX 3.3 – buildings and furnished areas
   const [house, setHouse] = useState('cottage'), [turn, setTurn] = useState(0), [people, setPeople] = useState(true);
   const [themeId, setThemeId] = useState('witch'), [density, setDensity] = useState(1), [lay, setLay] = useState(true), [variant, setVariant] = useState(1);
@@ -291,7 +294,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies'));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies') && !(shared && (x === 'land' || x === 'what' || x === 'more')));
   const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
@@ -327,7 +330,7 @@ export function HexSceneEditor({
       </div>
       <MovablePanel id="library" title="Library" start={{ dock: 'right', w: 620, h: 320 }} head={<><div className="editor-tools" role="toolbar" aria-label="Hex map tools">
         <HistoryButtons history={history} disabled={busy} />
-        <label className="editor-radius" title={`${3 * radius * (radius + 1) + 1} hexes · 1 hex = ${map.unitsPerCell} ${map.unit}`}>Map radius <button type="button" disabled={busy || radius <= MIN_HEX_RADIUS} aria-label="Smaller map" onClick={() => change(resizeHexScene(map, radius - 1), true)}>−</button><input type="range" disabled={busy} min={MIN_HEX_RADIUS} max={MAX_HEX_RADIUS} value={radius} aria-label="Hex radius" onChange={(e) => change(resizeHexScene(map, Number(e.target.value)), true)} data-testid="editor-radius" /><button type="button" disabled={busy || radius >= MAX_HEX_RADIUS} aria-label="Larger map" onClick={() => change(resizeHexScene(map, radius + 1), true)}>+</button><b>{radius}</b></label>
+        <label className="editor-radius" hidden={shared} title={`${3 * radius * (radius + 1) + 1} hexes · 1 hex = ${map.unitsPerCell} ${map.unit}`}>Map radius <button type="button" disabled={busy || radius <= MIN_HEX_RADIUS} aria-label="Smaller map" onClick={() => change(resizeHexScene(map, radius - 1), true)}>−</button><input type="range" disabled={busy} min={MIN_HEX_RADIUS} max={MAX_HEX_RADIUS} value={radius} aria-label="Hex radius" onChange={(e) => change(resizeHexScene(map, Number(e.target.value)), true)} data-testid="editor-radius" /><button type="button" disabled={busy || radius >= MAX_HEX_RADIUS} aria-label="Larger map" onClick={() => change(resizeHexScene(map, radius + 1), true)}>+</button><b>{radius}</b></label>
         {(paints || tool === 'fill') && brushes}
         {tool === 'brush' && <span className="editor-chosen"><TilePicture tile={tileDef(set, terrain) ?? TILESETS[set][0]} set={set} size={30} />{tileDef(set, terrain)?.label}</span>}
         {tool === 'brush' && set === 'battle' && <label className="editor-check" title="A path through a wall becomes a door, over water a bridge, up a hill a ramp; a wall across a path leaves a door"><input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} data-testid="smart-brush" /> Smart neighbours</label>}

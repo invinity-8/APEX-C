@@ -28,6 +28,8 @@ export interface DowntimeState {
   campSceneId?: string;
   /** At home: every player's own hideout, kept between downtimes. */
   hideouts: Record<string, Hideout>;
+  /** APEX 3.8 – the hideout they share: who lives on which plot (campaign/groupHome.ts). */
+  group?: { sceneId: string; plots: Array<string | null>; biome: string };
 }
 
 export const HIDEOUT_PRESETS: Array<{ id: HexPreset; label: string }> = [
@@ -57,9 +59,9 @@ export const CAMP_KEEP: Keepsake[] = ['campfire', 'tent', 'tent', 'cart', 'crate
  * APEX 3.2 – where somebody really is: downtime counts only for those who stand in the camp or in their own hideout.
  * (The GM may send the party straight to a battle map; nobody is "at home" then, whatever the switch says.)
  */
-export function downtimePlace(dt: Pick<DowntimeState, 'active' | 'campSceneId' | 'hideouts'>, userId: string, sceneId: string | null | undefined): 'camp' | 'home' | 'away' {
+export function downtimePlace(dt: Pick<DowntimeState, 'active' | 'campSceneId' | 'hideouts' | 'group'>, userId: string, sceneId: string | null | undefined): 'camp' | 'home' | 'away' {
   if (!dt.active || !sceneId) return 'away';
-  return sceneId === dt.campSceneId ? 'camp' : sceneId === dt.hideouts[userId]?.sceneId ? 'home' : 'away';
+  return sceneId === dt.campSceneId ? 'camp' : sceneId === dt.hideouts[userId]?.sceneId || sceneId === dt.group?.sceneId ? 'home' : 'away';
 }
 export const emptyDowntime = (): DowntimeState => ({ active: false, mode: 'road', from: {}, hideouts: {} });
 export const downtimeOf = (s: { downtime?: DowntimeState }): DowntimeState => s.downtime ?? emptyDowntime();

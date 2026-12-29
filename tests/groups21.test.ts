@@ -119,7 +119,7 @@ describe('API: own groups and spawning a marker', () => {
     // own group defined later, then spawn all
     await request('gm', 'command', { campaignId: cid, command: { type: 'enemyGroupSave', group: { id: 'river-gang', name: 'River gang', members: [{ templateId: 'bandit', count: 2 }] } } });
     expect((await request('gm', 'scene-turn', { sceneId: scene.id, action: 'encounter', op: 'spawnAll' })).status).toBe(200);
-    expect(enemiesOf(st(), scene.id).length).toBe(4 + 4 + 2);
+    expect(enemiesOf(st(), scene.id).length).toBe(5 + 5 + 2);
     // players: no marker, no spawning
     const pl = (await request('hannah', 'state')).body as PlayerPayload;
     expect(JSON.stringify(pl)).not.toContain('m-cult');

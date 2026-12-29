@@ -3,6 +3,7 @@
  * below as a grid ten fields wide. Right-click puts on, takes off or drinks; a click shows everything else that can be
  * done. The same page opens the chest (at camp and at home), the merchant's stall with prices, and the salvage table.
  */
+import { SendTo } from './GroupHome';
 import { combatAttacks } from '../game/effectiveStats';
 import { gearSheet } from '../game/gearSheet';
 import { HeroBoard } from './HeroBoard';
@@ -239,6 +240,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         <section className="bag-detail" aria-label={`Selected: ${picked.name}`} data-testid="bag-detail">
           <div className="mb-2 flex flex-wrap gap-2">
             {useOf(picked) && !isGm && <button type="button" className="btn btn-gold px-3 py-1" onClick={() => (useOf(picked)!.kind === 'other' ? setAsk({ text: `Use up ${picked.name}?`, yes: 'Use it', go: () => { setAsk(null); void use(picked); } }) : void use(picked))} data-testid="bag-use">Use · {useOf(picked)!.label}</button>}
+            {!isGm && <SendTo key={picked.id} tokenId={token.id} item={picked} refresh={() => game.online?.refresh()} done={(t) => { setSaid(t); setPick(null); }} />}
             {isGm && <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setProps(picked)}>✎ Properties …</button>}
           </div>
           <ul><ItemRow key={picked.id} game={game} token={token} container={containers[0]} items={[picked]} allInside={items} allItems={items} containers={containers} run={run} canDelete={false} reorderable={false} eqSlot={(id) => slotOfItem(eq, id)}
