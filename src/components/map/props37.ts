@@ -33,13 +33,15 @@ export function shingles(k: Kit3, w: number, half: number, y: number, rise: numb
 const gable = (k: Kit3, x: number, half: number, y: number, rise: number, colour: string) => { const s = new THREE.Shape(); s.moveTo(-half, 0); s.lineTo(half, 0); s.lineTo(0, rise); s.closePath(); k.k(new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false }), colour, WOODY, x - 0.025, y, 0, Math.PI / 2); };
 
 /** A ridge tent: two walls of canvas over a pole, the door flaps thrown open. */
-function ridgeTent(k: Kit3, colour: string): void {
+function ridgeTent(k: Kit3, colour: string, band: string): void {
   const H = 1.72, W = 0.86, L = 0.8, sag = 0.1;
   const wall = (s: number) => (u: number, v: number): P3 => {
     const z = (u - 0.5) * 2 * L, ridge = H - sag * Math.sin(Math.PI * u), belly = Math.sin(Math.PI * v), hem = v > 0.9 ? Math.abs(Math.sin(u * TAU * 1.5)) * 0.045 : 0;
     return [s * (W * v - 0.09 * belly) + s * 0.014 * Math.sin(u * 17) * v, Math.max(0.02, ridge * (1 - v) - 0.07 * belly + hem), z + (v - 0.5) * 0.05 * Math.sin(u * 9)];
   };
   for (const s of [-1, 1]) cloth(k, colour, wall(s), 18, 9);
+  // a woven band along the ridge and above the hem
+  for (const s of [-1, 1]) for (const [v0, v1] of [[0.03, 0.1], [0.78, 0.86]]) cloth(k, band, (u, v) => { const [x, y, z] = wall(s)(u, v0 + (v1 - v0) * v); return [x + s * 0.014, y + 0.008, z]; }, 18, 2);
   // the closed back and the flaps of the door
   cloth(k, shade(colour, 0.93), (u, v) => { const w = (u - 0.5) * 2, y = (H - 0.02) * (1 - v); return [w * W * v * 0.97, Math.max(0.02, y), -L + 0.03 + 0.05 * Math.sin(u * 20) * v]; }, 14, 8);
   for (const s of [-1, 1]) cloth(k, shade(colour, 0.97), (u, v) => { const open = 0.34 + 0.6 * u, y = (H - 0.05) * (1 - v); return [s * (W * v) * open * 0.98 + s * 0.02 * Math.sin(v * 9), Math.max(0.03, y), L + (1 - u) * 0.3 * v + 0.035 * Math.sin(u * 14) * v]; }, 8, 9);
@@ -71,7 +73,7 @@ export function awning(k: Kit3, colour: string, w = 1.8, y1 = 2.92, y0 = 2.5, z1
 }
 
 export const RECIPES37: Record<string, (k: Kit3) => void> = {
-  tent: (k) => { const c = k.pick([...CANVAS, '#8a6d4a', '#6f7a54'], 1); if (k.r(4) > 0.3) ridgeTent(k, c); else bellTent(k, c, shade(c, 0.9), 0.74, 1.85, 0.8, 12, k.pick(DYES, 2)); },
+  tent: (k) => { const c = k.pick([...CANVAS, '#8a6d4a', '#6f7a54', ...DYES, '#b0683a', '#7f8f4a'], 1), band = k.pick([...DYES, '#c79a3c', '#e2d6b8'], 5); if (k.r(4) > 0.4) ridgeTent(k, c, band); else bellTent(k, c, k.r(6) > 0.45 ? '#e4d9bf' : shade(c, 0.88), 0.74, 1.85, 0.8, 12, band); },
   pavilion: (k) => bellTent(k, k.pick(DYES, 1), '#e8dfc8', 0.84, 2.7, 1.35, 12, k.pick(['#c79a3c', '#a83a2e', '#3a5578'], 3)),
   yurt: (k) => {
     const R = 0.86, E = 1.12, felt = k.pick(['#d8c9a4', '#cdbb93', '#c9b9a0'], 1), dye = k.pick(['#8c3a2e', '#35557a', '#5d6f38'], 2);

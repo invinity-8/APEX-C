@@ -93,6 +93,11 @@ export class SightFog {
         }` : ''}
 `).replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         { vec2 skyUv = vSightW.xz / (uSightHalf * 2.0) + 0.5; float open = ${m.userData.roof ? '1.0' : '1.0 - texture2D(uSightB, clamp(skyUv, 0.0, 1.0)).g'}; vec3 upW = normalize(cross(dFdx(vSightW), dFdy(vSightW)));
+          ${caps ? `// APEX 3.8 – nothing that was built is one even colour: slow stains, a little grain, damp and dirt near the ground
+          float worn = sin(vSightW.x * 1.7 + sin(vSightW.y * 2.3 + vSightW.z * 1.1) * 1.6) * sin(vSightW.z * 1.9 + sin(vSightW.y * 1.7 - vSightW.x) * 1.4);
+          float grain = fract(sin(dot(floor(vSightW * 26.0), vec3(12.99, 78.23, 37.72))) * 43758.5);
+          diffuseColor.rgb *= 1.0 + worn * 0.085 + (grain - 0.5) * 0.07; float wall = 1.0 - smoothstep(0.35, 0.8, abs(upW.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.76, 0.66), wall * (1.0 - smoothstep(0.35, 1.5, vSightW.y + worn * 0.35)) * 0.6);` : ''}
           diffuseColor.rgb *= 1.0 - 0.3 * uWetness * open;
           ${caps ? `float drift = sin(vSightW.x * 5.1 + sin(vSightW.z * 3.7)) * sin(vSightW.z * 4.3) * 0.11 + sin(vSightW.x * 17.0 + vSightW.z * 13.0) * 0.04;
           float cap = smoothstep(0.72 - uSnowCap * 0.4, 0.9 - uSnowCap * 0.32, upW.y + drift) * open * smoothstep(0.02, 0.3, uSnowCap);
@@ -105,7 +110,7 @@ export class SightFog {
         gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;
         gl_FragColor.a *= 1.0 - glassy;`);
     };
-    m.customProgramCacheKey = () => `${key}|sight6${clear ? 'g' : ''}${caps ? 's' : ''}${m.userData.roof ? 'r' : ''}`;
+    m.customProgramCacheKey = () => `${key}|sight7${clear ? 'g' : ''}${caps ? 's' : ''}${m.userData.roof ? 'r' : ''}`;
     m.needsUpdate = true;
     return m;
   }

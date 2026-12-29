@@ -44,6 +44,7 @@ import { growOn, GROWS, rockLook } from './flora3d';
 import { mergeByMaterial } from './merge3d';
 import { CHECK_ICON, climbFt, modeFor, riskOf, vaultable } from '../../campaign/climbing';
 import { buildMist } from './mist3d';
+import { foeFlag } from './flag3d';
 import { roleOf } from '../../campaign/biomes';
 import { buildHouse, buildRoof, buildTall, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
@@ -79,6 +80,8 @@ interface Props {
   turnIds?: string[];
   reach?: Map<HexKey, { cost: number }> | null;
   onTokenClick?: (tokenId: string) => void;
+  /** APEX 3.8 – true: every house with its roof, false: all cut open; absent: as the party stands */
+  whole?: boolean;
   /** APEX 3.7 – the floor of the houses that is shown */
   storey?: number;
   onHexClick?: (key: HexKey, point: { x: number; y: number }) => void;
@@ -252,7 +255,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
   const [kit, setKit] = useState(propsReady);
   useEffect(() => (kit ? undefined : loadProps(() => setKit(true))), [kit]);
   const [roofs, setRoofs] = useState<'auto' | 'on' | 'off'>(() => { try { const v = localStorage.getItem('apex.3d.roofs'); if (v === 'on' || v === 'off') return v; } catch { /* private mode */ } return 'auto'; });
-  const roofList = useRef<Array<{ obj: THREE.Object3D; inside: Set<HexKey> }>>([]);
+  const roofList = useRef<Array<{ obj: THREE.Object3D; inside: Set<HexKey>; /** foes' banners in the house: on the roof while it is on */ flags?: THREE.Object3D[] }>>([]);
   const [plants, setPlants] = useState(natureReady);
   useEffect(() => (plants ? undefined : loadNature(() => setPlants(true))), [plants]);
   const top = (k: HexKey) => BASE + height(k) * LEVEL;
@@ -858,13 +861,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
         const k = hexKey(hexAt(p.map, n));
         if (!tiles.has(k)) continue;
         const w = toWorld(center(parseKey(k)));
-        const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.12, 24), new THREE.MeshBasicMaterial({ color: 0xe5484d, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
-        ring.rotation.x = -Math.PI / 2; ring.position.set(w.x, top(k) + 0.05, w.z);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6), new THREE.MeshBasicMaterial({ color: 0x3a2a1a }));
-        pole.position.set(w.x, top(k) + 1.2, w.z);
-        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshBasicMaterial({ color: 0xb3261e, side: THREE.DoubleSide }));
-        flag.position.set(w.x + 0.42, top(k) + 2.1, w.z);
-        t.dynamic.add(ring, pole, flag);
+        const flag = foeFlag(); flag.position.set(w.x, top(k), w.z); flag.rotation.y = 0.35; t.dynamic.add(flag); const over = roofList.current.find((r) => r.inside.has(k)); if (over) { flag.userData.low = flag.position.y; flag.userData.high = new THREE.Box3().setFromObject(over.obj).max.y - 0.5; (over.flags ??= []).push(flag); } anim.current.crowns.push(flag.userData.cloth as THREE.Object3D);
         continue;
       }
       if ((n.kind === 'spawn' || n.kind === 'location') && p.gm) {
@@ -1028,9 +1025,9 @@ function Scene3D(p: Props & { onLost: () => void }) {
   const under = JSON.stringify((p.tokens ?? []).filter((tk) => !tk.enemy || tk.tokenId === p.selectedTokenId || p.turnIds?.includes(tk.tokenId)).map((tk) => hexKey(hexAt(p.map, tk))));
   useEffect(() => {
     const at = new Set(JSON.parse(under) as HexKey[]);
-    for (const r of roofList.current) r.obj.visible = roofs === 'on' || (roofs === 'auto' && p.paintDrag === undefined && ![...r.inside].some((k) => at.has(k) || (p.fog !== undefined && !p.gm && fogOf.get(k) === 'v')));
+    for (const r of roofList.current) { r.obj.visible = p.whole ?? (roofs === 'on' || (roofs === 'auto' && p.paintDrag === undefined && ![...r.inside].some((k) => at.has(k) || (p.fog !== undefined && !p.gm && fogOf.get(k) === 'v')))); for (const f of r.flags ?? []) f.position.y = (r.obj.visible ? f.userData.high : f.userData.low) as number; }
     dirty.current = true;
-  }, [under, roofs, fogOf, tiles, height, kit, roofsKey, plants, quality, nodesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.whole, under, roofs, fogOf, tiles, height, kit, roofsKey, plants, quality, nodesKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 3.0: last-seen figures (grey) and things on the ground
   const groundLayer = useRef<GroundLayer | null>(null);
   const groundKey = JSON.stringify([(p.ghosts ?? []).map((x) => [x.token.tokenId, Math.round(x.token.x), Math.round(x.token.y), x.ago]), p.items ?? []]);

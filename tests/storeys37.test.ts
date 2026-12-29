@@ -5,7 +5,7 @@ import { BIOMES, rebiome } from '../src/campaign/biomes';
 import { CRAFTS, craftOf, rollColours } from '../src/campaign/crafts';
 import { validPalette } from '../src/campaign/palette';
 import { SITUATIONS, buildSituation, recommendedGroups } from '../src/campaign/situations';
-import { STRUCTURES, placeStructure, planUpper, structure } from '../src/campaign/structures';
+import { STRUCTURES, placeStructure, planUpper, refloor, structure, withFloors } from '../src/campaign/structures';
 import { ceilingOver, cutAt, floorTile, floorUnder, heightsOfHouses, stairsAt, storeyAt, storeysOf } from '../src/campaign/storeys';
 import { sceneVision, sightRules, defaultSceneClock } from '../src/campaign/hexVision';
 import { parseMap, type SceneMap } from '../src/campaign/maps';
@@ -23,7 +23,7 @@ import type { SceneDefinition } from '../src/server/scenes';
 import type { SceneSnapshot } from '../src/server/sceneRuntime';
 
 const blank = (r = 10) => { const m = sceneTemplate('hex-battle', 'battle', 1)!; return resizeHexScene({ ...m, hex: encodeTiles(m.hex!.radius, 'battle', () => 'grass') }, r); };
-const withTower = (id = 'watchtower') => { const m = blank(), p = placeStructure(m.hex!, structure(id)!, '0,0', 0, 3); return { ...m, hex: p.hex } as SceneMap; };
+const withTower = (id = 'watchtower') => { const m = blank(), s = structure(id)!, /* an open platform on top is still possible, although the library builds roofs since 3.8 */ p = placeStructure(m.hex!, id === 'watchtower' ? { ...s, upper: [...s.upper!, { open: true, floor: 'stone', things: ['brazier', 'ammo'] }] } : s, '0,0', 0, 3); return { ...m, hex: p.hex } as SceneMap; };
 
 describe('floors above the ground', () => {
   it.each(STRUCTURES.filter((s) => s.upper).map((s) => s.id))('%s: every floor is reached by the stairs and stays valid', (id) => {
@@ -89,4 +89,11 @@ describe('API: up and down the stairs', () => {
 });
 describe('half-human creatures', () => {
   it('get a figure of their own instead of the stand-in for beasts', () => { for (const n of ['Medusa', 'Harpy', 'Centaur', 'Lamia', 'Drider']) { expect(creatureFor(`${n} monstrosity`), n).toBeNull(); expect(autoLook(`${n} monstrosity`, 's1'), n).toBeTruthy(); } expect(creatureFor('Hydra monstrosity')).toBeTruthy(); });
+});
+describe('as many floors as one likes (APEX 3.8)', () => {
+  it.each(['cottage', 'manor', 'wizardtower', 'longhouse'])('%s can be built with one to five floors and changed later', (id) => {
+    for (const n of [1, 2, 5]) { const m = resizeHexScene(blank(), 14), hex = placeStructure(m.hex!, withFloors(structure(id)!, n), '0,0', 0, 2).hex; expect(storeysOf({ hex }), `${id} ${n}`).toBe(n - 1); expect(validHexData(hex)).toBe(true); for (let f = 0; f < n - 1; f++) expect(stairsAt({ hex }, f)).toHaveLength(1);
+      const r = refloor(hex, '0,0', 3, 4)!; expect(r.floors).toBe(3); expect(storeysOf({ hex: r.hex })).toBe(2); expect(stairsAt({ hex: r.hex }, 0)).toHaveLength(1); expect(stairsAt({ hex: r.hex }, 1)).toHaveLength(1); expect(storeysOf({ hex: refloor(r.hex, '0,0', 1)!.hex })).toBe(0); }
+  });
+  it('every closed house has a roof and no open top', () => { for (const s of STRUCTURES) expect((s.upper ?? []).some((u) => u.open)).toBe(false); expect(refloor(blank().hex!, '0,0', 2)).toBeNull(); });
 });

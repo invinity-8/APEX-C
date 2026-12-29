@@ -224,7 +224,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     return () => window.clearTimeout(timer);
   }, [online?.campaignId, online?.version, loadPlayers]);
 
-  const shown = state.selected, [storey, setStorey] = useState(0);
+  const shown = state.selected, [floorWish, setStorey] = useState(-1), storey = Math.max(0, floorWish);
   // APEX 3.0 – own actions bring the focused scene along: show it at once and do not ask for the same version again
   const focusAt = useRef('');
   useEffect(() => {
@@ -257,7 +257,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       });
   }, [online?.campaignId, online?.version, shown, view, storey]);
   useEffect(() => {
-    setStorey(0);
+    setStorey(-1);
     setView('all');
     setSelected(null);
     setBattleMode(null);
@@ -1031,9 +1031,10 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
             // bottom, the GM tools docked to the side of the GM's choice
             <BattleLayout label={shownScene.name} alert={(snapshot.reactions ?? []).length + (snapshot.undo ?? []).filter((u) => u.asked).length + (snapshot.extend ? 1 : 0)}
               corner={<VisionChip snapshot={snapshot} view={view} setView={setView} selected={selected} busy={busy} act={sceneTurn} aiOn={aiOn} />}
-              floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
+              floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} whole={floorWish < 0} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
               top={gmEncounter && <InitiativeBar encounter={gmEncounter} tokens={game.view.tokens} myTokenId={null} figures={initiativeFigures} tone={sceneTone(shownScene?.map?.palette)} onSelect={(p: { id: string; tokenId?: string }) => setSelected(p.tokenId ? { kind: 'pc', id: p.tokenId } : { kind: 'npc', id: p.id.replace(/^npc-/, '') })} elites={new Set(gmEnemies.filter((e) => e.elite).map((e) => `npc-${e.id}`))} />}
               map={<SceneSurface
+              cutOpen={floorWish >= 0}
               compact
               snapshot={snapshot}
               tokenLabels={markers}

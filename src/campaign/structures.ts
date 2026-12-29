@@ -6,7 +6,8 @@
 import { hexKey, neighbors, parseKey, type Axial, type HexKey } from '../game/hex.js';
 import { decodeTiles, heightLookup, paintHexes, setHeights, type HexSceneData, type TileId } from './hexScene.js';
 import { fillArea, fillTheme } from './fill.js';
-import { paintFloor } from './storeys.js';
+import { MAX_STOREYS, cutAt, floorTile, floorUnder, paintFloor } from './storeys.js';
+import { INDOOR, findBuildings } from './rooms.js';
 
 type Range = [number, number];
 interface Shell { q: Range; r: Range; s: Range }
@@ -35,16 +36,24 @@ export const STRUCTURES: Structure[] = [
   { id: 'mausoleum', label: 'Mausoleum', icon: '⚰', family: 'Faith & lore', note: 'Tombs behind an iron door.', walls: 'wall', floor: 'stone', shell: hexa(3), rooms: ['crypt'], door: { side: 'r1', kind: 'irondoor' }, group: 'g-restless-dead' },
   { id: 'barracks', upper: [{ rooms: ['barracks'], floor: 'wood' }], label: 'Barracks', icon: '⚔', family: 'Fortified', note: 'Bunks and an armoury.', walls: 'wall', floor: 'stone', shell: hexa(6, 4, 6), cuts: [{ axis: 'q', at: 2, door: 0, opening: 'irondoor' }], rooms: ['barracks', 'armory'], door: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.2, group: 'g-guards' },
   { id: 'jail', label: 'Jail', icon: '⛓', family: 'Fortified', note: 'Guardroom and barred cells.', walls: 'wall', floor: 'stone', shell: hexa(6, 4, 6), cuts: [{ axis: 'r', at: -1, kind: 'bars', door: -1, opening: 'celldoor' }, { axis: 'q', at: 2, kind: 'bars', from: [-3, -2] }], rooms: ['barracks', 'prison', 'prison'], door: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.12, group: 'g-guards' },
-  { id: 'keep', upper: [{ rooms: ['noble', 'armory'], floor: 'wood', cuts: [{ axis: 'q', at: 3, door: 0 }] }, { open: true, floor: 'stone', things: ['brazier', 'ammo', 'ballista'] }], above: 'g-guards', label: 'Small keep', icon: '🏰', family: 'Fortified', note: 'Throne room, armoury and treasury.', walls: 'wall', floor: 'marble', shell: hexa(8, 6, 8), cuts: [{ axis: 'q', at: 4, door: -2, opening: 'irondoor' }, { axis: 'q', at: -4, door: 2, opening: 'irondoor' }], rooms: ['throne', 'treasury', 'armory'], door: { side: 'r1', kind: 'portcullis' }, back: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.15, group: 'g-guards' },
+  { id: 'keep', upper: [{ rooms: ['noble', 'armory'], floor: 'wood', cuts: [{ axis: 'q', at: 3, door: 0 }] }], above: 'g-guards', label: 'Small keep', icon: '🏰', family: 'Fortified', note: 'Throne room, armoury and treasury.', walls: 'wall', floor: 'marble', shell: hexa(8, 6, 8), cuts: [{ axis: 'q', at: 4, door: -2, opening: 'irondoor' }, { axis: 'q', at: -4, door: 2, opening: 'irondoor' }], rooms: ['throne', 'treasury', 'armory'], door: { side: 'r1', kind: 'portcullis' }, back: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.15, group: 'g-guards' },
   { id: 'banditcamp', label: 'Bandit camp', icon: '🏕', family: 'Camps & ruins', note: 'Tents round a fire, loot in the middle.', walls: 'palisade', floor: 'dirt', shell: hexa(4), rooms: ['bandits'], open: true, group: 'g-bandit-gang' },
   { id: 'warcamp', label: 'Palisade camp', icon: '⛺', family: 'Camps & ruins', note: 'A stockade with tents and a war table.', walls: 'palisade', floor: 'dirt', shell: hexa(6), rooms: ['warcamp'], door: { side: 'r1', kind: 'archway' }, group: 'g-orc-warband' },
   { id: 'ruin', label: 'Ruined house', icon: '🏚', family: 'Camps & ruins', note: 'Broken walls, spiders have moved in.', walls: 'wall', floor: 'stone', shell: hexa(5, 3, 5), cuts: [{ axis: 'q', at: 1, door: 0 }], rooms: ['spiders', 'storage'], door: { side: 'r1' }, ruin: 0.4, group: 'g-spider-nest' },
   { id: 'marketplace', label: 'Market place', icon: '🧺', family: 'Town', note: 'Stalls round a fountain.', walls: 'fence', floor: 'cobbles', shell: hexa(5), rooms: ['market'], open: true, group: 'g-villagers' },
   { id: 'cemetery', label: 'Graveyard', icon: '🪦', family: 'Faith & lore', note: 'Rows of graves behind a low wall.', walls: 'stonewall', floor: 'grass', shell: hexa(5, 4, 5), rooms: ['graveyard'], door: { side: 'r1', kind: 'fencegate' }, group: 'g-restless-dead' },
   // APEX 3.7 – made to be climbed
-  { id: 'watchtower', upper: [{ rooms: ['armory'], floor: 'wood' }, { rooms: ['barracks'], floor: 'wood' }, { open: true, floor: 'stone', things: ['brazier', 'ammo'] }], above: 'g-bandit-ambush', label: 'Watchtower', icon: '🗼', family: 'Fortified', note: 'Three floors and a platform; whoever holds the top sees everything.', walls: 'wall', floor: 'stone', shell: hexa(3), rooms: ['barracks'], door: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.2, group: 'g-guards' },
+  { id: 'watchtower', upper: [{ rooms: ['armory'], floor: 'wood' }, { rooms: ['barracks'], floor: 'wood' }], above: 'g-bandit-ambush', label: 'Watchtower', icon: '🗼', family: 'Fortified', note: 'Three floors; whoever holds the top sees everything.', walls: 'wall', floor: 'stone', shell: hexa(3), rooms: ['barracks'], door: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.2, group: 'g-guards' },
   { id: 'tallhouse', upper: [{ rooms: ['bedroom', 'living'], cuts: [{ axis: 'q', at: 1, door: 0 }] }, { rooms: ['storage'] }], above: 'g-thugs', label: 'Tall town house', icon: '🏘', family: 'Town', note: 'Shop below, home above, and a loft nobody has looked into for years.', walls: 'timberwall', floor: 'wood', shell: hexa(4, 3, 4), rooms: ['shop'], door: { side: 'r1' }, windows: 'window', light: 0.45, group: 'g-merchant' },
-  { id: 'gatehouse', upper: [{ rooms: ['armory'], floor: 'stone' }, { open: true, floor: 'stone', things: ['brazier', 'ballista'] }], above: 'g-guards', label: 'Gatehouse', icon: '⛩', family: 'Fortified', note: 'A road through it, a guardroom over it, a parapet on top.', walls: 'wall', floor: 'stone', shell: hexa(5, 3, 5), rooms: [], door: { side: 'r1', kind: 'portcullis' }, back: { side: 'r0', kind: 'doubledoor' }, windows: 'window', light: 0.15 },
+  { id: 'gatehouse', upper: [{ rooms: ['armory'], floor: 'stone' }], above: 'g-guards', label: 'Gatehouse', icon: '⛩', family: 'Fortified', note: 'A road through it, a guardroom over it.', walls: 'wall', floor: 'stone', shell: hexa(5, 3, 5), rooms: [], door: { side: 'r1', kind: 'portcullis' }, back: { side: 'r0', kind: 'doubledoor' }, windows: 'window', light: 0.15 },
+  // APEX 3.8
+  { id: 'townhall', upper: [{ rooms: ['library', 'bedroom'], floor: 'parquet', cuts: [{ axis: 'q', at: 1, door: 0 }] }], label: 'Town hall', icon: '🏫', family: 'Town', note: 'A hall for the council and an archive above.', walls: 'wall', floor: 'checkered', shell: hexa(7, 5, 7), cuts: [{ axis: 'q', at: 4, door: 0 }], rooms: ['hall', 'library'], door: { side: 'r1', kind: 'doubledoor' }, windows: 'window', light: 0.45, group: 'g-guards' },
+  { id: 'longhouse', label: 'Longhouse', icon: '🛖', family: 'Village', note: 'One long hall for a whole clan.', walls: 'logwall', floor: 'wood', shell: hexa(9, 3, 9), rooms: ['tavern'], door: { side: 'r1', kind: 'doubledoor' }, back: { side: 'r0' }, windows: 'window', light: 0.2, group: 'g-orc-warband' },
+  { id: 'mill', upper: [{ rooms: ['storage'] }, { rooms: ['storage'] }], label: 'Mill', icon: '🌾', family: 'Village', note: 'Flour dust, sacks and a creaking loft.', walls: 'wall', floor: 'wood', shell: hexa(3), rooms: ['bakery'], door: { side: 'r1' }, windows: 'window', light: 0.25 },
+  { id: 'apothecary', upper: [{ rooms: ['bedroom'] }], label: 'Apothecary', icon: '⚗', family: 'Town', note: 'Jars to the ceiling; not all of them hold herbs.', walls: 'timberwall', floor: 'terracotta', shell: hexa(4, 3, 4), rooms: ['witch'], door: { side: 'r1' }, windows: 'window', light: 0.45, group: 'g-merchant' },
+  { id: 'monastery', upper: [{ rooms: ['dorm', 'library'], cuts: [{ axis: 'q', at: 0, door: 1 }] }], label: 'Monastery', icon: '🕯', family: 'Faith & lore', note: 'Chapel, refectory and cells for the brothers and sisters.', walls: 'wall', floor: 'stone', shell: hexa(8, 5, 8), cuts: [{ axis: 'q', at: 2, door: 1 }, { axis: 'q', at: -4, door: 1 }], rooms: ['chapel', 'kitchen', 'library'], door: { side: 'r1', kind: 'doubledoor' }, windows: 'stainedglass', light: 0.3, group: 'g-temple' },
+  { id: 'prisontower', upper: [{ rooms: ['prison'], floor: 'stone' }, { rooms: ['prison'], floor: 'stone' }, { rooms: ['treasury'], floor: 'stone' }], above: 'g-mage', label: 'Prison tower', icon: '🗝', family: 'Fortified', note: 'The higher the cell, the more important the guest.', walls: 'wall', floor: 'stone', shell: hexa(3), rooms: ['barracks'], door: { side: 'r1', kind: 'irondoor' }, windows: 'window', light: 0.12, group: 'g-guards' },
+  { id: 'haunted', upper: [{ rooms: ['bedroom', 'library'], cuts: [{ axis: 'q', at: 1, door: 0 }] }, { rooms: ['spiders'] }], above: 'g-restless-dead', label: 'Haunted house', icon: '👻', family: 'Camps & ruins', note: 'Nobody has lived here for years. Something has.', walls: 'timberwall', floor: 'darkwood', shell: hexa(6, 4, 6), cuts: [{ axis: 'q', at: 2, door: 0 }], rooms: ['living', 'kitchen'], door: { side: 'r1' }, windows: 'window', light: 0.3, group: 'g-restless-dead' },
 ];
 export const structure = (id: string) => STRUCTURES.find((x) => x.id === id);
 const spin = (h: Axial, n: number): Axial => { let { q, r } = h; for (let i = 0; i < ((n % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return { q, r }; };
@@ -101,6 +110,31 @@ export function planUpper(s: Structure, turn = 0, seed = 1): { floors: Array<Map
   for (const p of floors) if (!neighbors(parseKey(at)).some((n) => free(p.get(hexKey(n))))) { const n = neighbors(parseKey(at)).map(hexKey).find((x) => !rim(p, x)); if (n) p.set(n, 'wood'); }
   const turned = (k: HexKey) => hexKey(spin(parseKey(k), turn));
   return { floors: floors.map((p) => new Map([...p].map(([k, t]) => [turned(k), t]))), stairs: turned(at) };
+}
+/** APEX 3.8 – how many floors a building has as designed, and the same building with as many as one likes (1–5). */
+export const floorsOf = (s: Structure) => 1 + (s.upper?.length ?? 0);
+const MORE: Record<Structure['family'], string[]> = { Village: ['bedroom', 'storage'], Town: ['bedroom', 'dorm', 'storage'], 'Faith & lore': ['library', 'bedroom'], Fortified: ['barracks', 'armory', 'storage'], 'Camps & ruins': ['storage'] };
+export function withFloors(s: Structure, n: number): Structure {
+  const want = Math.max(1, Math.min(MAX_STOREYS + 1, Math.round(n))); if (s.open || want === floorsOf(s)) return s;
+  const more = MORE[s.family], upper = Array.from({ length: want - 1 }, (_, i): Upper => s.upper?.[i] ?? { rooms: [more[i % more.length], more[(i + 1) % more.length]], ...(s.upper?.at(-1)?.cuts ? { cuts: s.upper.at(-1)!.cuts } : {}), floor: s.walls === 'wall' && s.family === 'Fortified' ? 'stone' : 'wood' });
+  return { ...s, upper: upper.length ? upper : undefined };
+}
+/** Changes how many floors a house has that already stands on the map – any house, also one painted by hand. */
+export function refloor(data: HexSceneData, at: HexKey, n: number, seed = 1): { hex: HexSceneData; floors: number } | null {
+  const ground = decodeTiles(cutAt({ hex: data }, 0).hex!), house = findBuildings(ground).find((b) => b.rooms.some((r) => r.includes(at)) || b.walls.includes(at)); if (!house) return null;
+  const foot = [...new Set([...house.rooms.flat(), ...house.walls])], own = new Set(foot), want = Math.max(1, Math.min(MAX_STOREYS + 1, Math.round(n))) - 1; let hex = data;
+  for (let f = hex.upper?.length ?? 0; f > want; f--) hex = paintFloor(hex, f, new Map(foot.map((k) => [k, null])));
+  if (!want) return { hex, floors: 1 };
+  const rim = new Set(foot.filter((k) => neighbors(parseKey(k)).some((x) => !own.has(hexKey(x))))), stone = foot.filter((k) => ground.get(k)!.id === 'wall').length > house.walls.length / 3, wall = stone ? 'wall' : foot.some((k) => ground.get(k)!.id === 'logwall') ? 'logwall' : 'timberwall', inner = foot.filter((k) => !rim.has(k)); if (inner.length < 4) return null;
+  const free = (k: HexKey) => INDOOR.has(ground.get(k)!.id), near = (k: HexKey) => neighbors(parseKey(k)).map(hexKey), shaft = inner.find((k) => ground.get(k)!.id === 'stairs' && floorTile({ hex: data }, k, 1)) ?? [...inner].filter((k) => !near(k).some((x) => /door|gate|arch/.test(ground.get(x)?.id ?? ''))).sort((a, b) => Number(free(b)) - Number(free(a)) || near(b).filter((x) => rim.has(x)).length - near(a).filter((x) => rim.has(x)).length)[0] ?? inner[0];
+  let x = (seed * 48271 + 7) % 2147483647; const rnd = () => { x = (x * 48271) % 2147483647; return x / 2147483647; }, themes = stone ? ['barracks', 'library', 'bedroom', 'storage'] : ['bedroom', 'dorm', 'living', 'storage'];
+  hex = paintHexes(hex, [shaft], 'stairs');
+  for (let f = hex.upper && inner.some((k) => floorTile({ hex }, k, 1)) ? floorUnder({ hex }, inner[0], MAX_STOREYS) + 1 : 1; f <= want; f++) {
+    const tiles = new Map<HexKey, { id: TileId }>(); for (const k of foot) tiles.set(k, { id: rim.has(k) ? (rnd() < 0.24 && near(k).filter((y) => own.has(y) && !rim.has(y)).length ? 'window' : wall) : stone ? 'stone' : 'wood' });
+    const area = inner.filter((k) => k !== shaft && !near(k).includes(shaft)), th = fillTheme(themes[(f + seed) % themes.length]); if (th && area.length > 3) for (const [k, id] of fillArea(tiles, area, th, { seed: seed * 11 + f, density: 0.9 })) tiles.set(k, { id });
+    tiles.set(shaft, { id: 'stairs' }); hex = paintFloor(hex, f, new Map([...tiles].map(([k, v]) => [k, v.id])));
+  }
+  return { hex, floors: want + 1 };
 }
 /** Puts a building on a map with its middle on `at`; ground under it is levelled, hexes beyond the edge are left out. */
 export function placeStructure(data: HexSceneData, s: Structure, at: HexKey, turn = 0, seed = 1): { hex: HexSceneData; keys: HexKey[]; middle: HexKey } {
