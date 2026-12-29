@@ -29,11 +29,13 @@ describe('biomes × situations', () => {
     for (const b of BIOMES) for (const [role, l] of Object.entries(b.tiles)) for (const t of l) { expect(tileDef('battle', t), `${b.id} ${role} ${t}`).toBeTruthy(); if (role === 'ground' || role === 'path' || role === 'patch') expect(tileDef('battle', t)!.cost, `${b.id} ${t}`).not.toBeNull(); }
     expect(new Set(TILESETS.battle.map((t) => t.code)).size).toBe(TILESETS.battle.length);
   });
-  it('every situation can be built in every land: valid, room to arrive, foes on firm ground, deterministic', () => {
-    for (const s of SITUATIONS) { expect(BUILTIN_GROUPS.some((g) => g.id === s.group), `${s.id} ${s.group}`).toBe(true); for (const b of BIOMES) {
+  it.each(BIOMES.map((b) => [b.id, b] as const))('every situation can be built in %s: valid, room to arrive, foes on firm ground', (_id, b) => {
+    for (const s of SITUATIONS) { expect(BUILTIN_GROUPS.some((g) => g.id === s.group), `${s.id} ${s.group}`).toBe(true);
       const p = buildSituation(s.id, b.id, 10, 5)!, m = map(p.hex), n = `${s.id}@${b.id}`; expect(validHexData(p.hex), n).toBe(true); expect(p.foes.length, n).toBeGreaterThan(0);
       for (const h of [p.start, ...p.foes]) expect(passable(m, h), `${n} ${hexKey(h)}`).toBe(true); expect(hexesInRange(ORIGIN, 10).filter((h) => passable(m, h)).length, n).toBeGreaterThan(70);
-    } }
+    }
+  });
+  it('is the same for the same seed', () => {
     expect(buildSituation('magetower', 'hell', 9, 3)).toEqual(buildSituation('magetower', 'hell', 9, 3)); expect(structure('wizardtower')).toBeTruthy();
   });
   it('a map moves to another land: what was built stays, sky lifts it up and firm ground brings it down again', () => {

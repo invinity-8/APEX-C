@@ -1,8 +1,11 @@
-# Roadmap ab APEX 3.5
+# Roadmap ab APEX 3.6
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.5 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.6 (vor allem anderen)
+
+- 3.6 am Spieltisch einstellen: Stärke und Bruchchance der Gegnerausrüstung (`src/game/items/enemyGear.ts`), Fundchancen und Haltbarkeit (`src/game/things.ts`), Spannen der Modifikatoren (`src/game/items/modifiers.ts`).
+- Lebendige Karte, nächster Schritt: Treppen zwischen Stockwerken, NPCs zünden und werfen selbst um, Brände in 2D animieren.
 
 - 3.4 am Spieltisch einstellen: Stärke der Wächter (`src/game/obeliskBosses.ts`), Gegnerstärke „Hardy“ (GM-Auswahl unter Enemies & allies), Chance auf Uniques (`UNIQUE_CHANCE`), Rüstwerte (`src/game/items/armour.ts`).
 - Zauber ohne feste Wirkung (Illusionen, Wahrsagen, Wünsche …) zeigen nur ihre Wirkung an; die Auslegung bleibt beim GM.
@@ -21,7 +24,7 @@ Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTE
 
 ## AP 2 – Regeltreue
 - Erledigt in 3.1: Loading, Reach, Heavy, Two-Weapon Fighting, Deckung, Ready.
-- Offen gegen das SRD: Zustände, Konzentration, übrige Reaktionen; Zweiwaffenkampf-Stil addiert den Attributsbonus noch nicht.
+- Offen gegen das SRD: Zustände, Konzentration, übrige Reaktionen. Der Zweiwaffenkampf-Stil zählt den Attributsbonus mit.
 - Suchen und Verstecken: Suche mit sichtbarem Ergebnis auf der Karte, geteilte Bewegung im Verborgenen. Der Hinweis, wer zusieht, steht seit 3.1 am Hide-Knopf.
 - Vorbereitete Bewegung ohne Bestätigung durch den GM: braucht eine Migration, weil die Datenbank Figuren außerhalb des eigenen Zuges nur vom GM setzen lässt.
 

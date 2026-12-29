@@ -1516,3 +1516,19 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Musik.** Die eingebauten Stücke sind gelöscht. Eigene Dateien lassen sich Kampf, Erkundung oder Menü zuordnen.
 
 **Neu im Baukasten.** Feuerberg, Aschewald, Gletscher, Roter Canyon, Salzebene, Dschungeltempel, Pilzwald, Kristallhöhle, Korallenküste, Tempelgarten, Heiße Quellen, Felstürme; dazu 30 Kartenteile und 14 Figuren.
+
+## APEX 3.6 – Andere Ebenen, lebendige Karten
+
+**Szenen.** Das erste Regal im Editor heißt „🎭 Scene“ und bringt Farbschema, Licht, Relief und Landschaft zurück. 23 Länder, darunter Avernus, Ebene der Luft (schwebende Inseln), des Wassers und des Feuers, Underdark, Shadowfell, Feywild und Mechanus (`src/campaign/biomes.ts`). Jede fertige Karte lässt sich in ein anderes Land übertragen, Gebautes bleibt stehen. 31 Situationen (Magierturm, Friedhof, überfallenes Dorf, Banditen am Weg …) passen in jedes Land (`situations.ts`) und schlagen passende Gegner vor.
+
+**Lebendige Karte.** Rechtsklick auf ein Ding öffnet ein Menü: ansehen, durchsuchen, öffnen, anzünden, löschen, umwerfen, fällen, zerschlagen, Türen und Läden öffnen, schließen, verriegeln. Meist findet man nichts, höchstens viermal je Karte etwas. Feuer springt jede Runde auf Brennbares über (außerhalb der Initiative alle sechs Sekunden, sobald jemand handelt) und macht 1d10 Schaden. Feuerzauber zünden Holz an oder zerlegen es, Donner und Wucht brechen auch Stein. Undo nimmt alles zurück; der GM stellt mit „Put the whole map back“ den Ausgangszustand her. Regeln: `src/game/things.ts`, Ablauf: `src/server/sceneThings.ts`. Fertige Einzelhäuser (ein Feld) brennen als Ganzes, gebaute Häuser Wand für Wand.
+
+**Items.** Bilder als 3D-Grafik auf Pergament in der Farbe der Seltenheit, mehrere je Typ. Modifikatoren haben Stufen (T1 = beste) mit Spanne und Balken, wie gut der Wurf war. Neu unter anderem: Leben pro Runde, Schild-Regeneration, Zauber-DC, stärkere Heilung, Erstschlag, Hinrichtung. Alle wirken im Server und haben Obergrenzen.
+
+**Orbs.** Währungen sind stapelbare Gegenstände. Rechtsklick nimmt einen Orb in die Hand, Linksklick wendet ihn an. „Store all consumables“ räumt sie in den Behälter am rechten Rand. Neu: Upheaval, Perfection, Tempering, Cleansing.
+
+**Gegner tragen Ausrüstung** nach Schwierigkeit und werden dadurch stärker (Schalter im Arsenal). Nach dem Sieg zerbricht ein Teil zu Material, der Rest wird wie gewohnt verteilt. Uniques zerbrechen nie und sind extrem selten.
+
+**Figuren.** 12 neue Wesen (Lithoid, Lithoid-Titan, Schattenpirscher, Uhrwerk, Himmelsrochen …), 9 neue Figuren, neue Helme und Gesichtstücher; der Kugelhelm ist jetzt ein Topfhelm. 53 neue Kartenteile.
+
+**Oberfläche.** Leder, Stein und Bronze statt Blaugrau mit Streifen, dahinter eine langsam atmende Glut. Der alte Hintergrund heißt im Theme-Menü „Obelisk“.
