@@ -118,7 +118,7 @@ export function IdentityEditor({
         <p className="text-sm">
           <b className="text-marble-50">{token.name}</b> <span className="text-marble-500">–</span> <span style={{ color: token.accent ?? undefined }} className={token.accent ? '' : 'text-gold-200'} data-testid="tagline">{token.title}</span>
         </p>
-        {build && <p className="text-xs text-marble-400">From the sheet: {build}</p>}
+        {build && <p className="text-xs text-marble-400">{build}</p>}
         {shown.length > 0 && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs">
             {shown.map((f) => (

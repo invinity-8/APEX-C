@@ -98,41 +98,50 @@ export function Orb({ label, halves, size = 112, testId, shield = 0, es }: { /**
   );
 }
 
-/** Loads the sheet once per change (sheet ping), shows the orbs and the authorised controls. */
-export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { game: GameApi; token: TokenView; canEdit: boolean; /** Arena daily MP – hidden while the character is on a scene. */ arenaMovement?: boolean }) {
-  const { sheets } = game;
+/** The sheet behind the orbs with its version, and everything that may change it from there. */
+export function useVitals(game: GameApi, tokenId: string) {
+  const { sheets } = game, revision = sheets.revision;
   const [data, setData] = useState<{ sheet: CharacterSheet; version: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [configOpen, setConfigOpen] = useState(false);
   useEffect(() => {
     let live = true;
-    void sheets.load(token.id).then((r) => live && (r.ok ? setData({ sheet: r.sheet.sheet, version: r.sheet.version }) : setErr(r.error)));
-    return () => {
-      live = false;
-    };
-  }, [sheets, token.id]);
+    void sheets.load(tokenId).then((r) => live && (r.ok ? setData({ sheet: r.sheet.sheet, version: r.sheet.version }) : setErr(r.error)));
+    return () => { live = false; };
+  }, [sheets, tokenId, revision]);
   // HP changes go through the damage / healing rules (temporary HP first, Wild Shape beast HP separate)
-  const hpChange = async (kind: 'damage' | 'heal', amount: number) => {
+  const ability = async (body: Record<string, unknown>) => {
     if (!data) return;
-    const r = await sheets.ability(token.id, { action: kind, amount, expectedVersion: data.version });
+    const r = await sheets.ability(tokenId, { ...body, expectedVersion: data.version });
     if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version });
     else if (r.conflict) setData({ sheet: r.conflict.sheet, version: r.conflict.version });
     else setErr(r.error);
   };
-  const adjust = useCallback(
-    async (target: 'hp' | 'resource', delta: number, resourceId?: string) => {
-      const r = await sheets.adjust(token.id, target, delta, resourceId);
-      if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version });
-      else setErr(r.error);
-    },
-    [sheets, token.id],
-  );
+  const hpChange = (kind: 'damage' | 'heal', amount: number) => ability({ action: kind, amount });
+  const temp = (total: number) => ability(total > 0 ? { action: 'tempHp', mode: 'replace', amount: total } : { action: 'tempHp', mode: 'remove', amount: 0 });
+  const adjust = useCallback(async (target: 'hp' | 'resource', delta: number, resourceId?: string) => {
+    const r = await sheets.adjust(tokenId, target, delta, resourceId);
+    if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version }); else setErr(r.error);
+  }, [sheets, tokenId]);
   const saveSheet = async (sheet: CharacterSheet) => {
     if (!data) return;
-    const r = await sheets.save(token.id, sheet, data.version);
-    if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version });
-    else setErr(r.error);
+    const r = await sheets.save(tokenId, sheet, data.version);
+    if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version }); else setErr(r.error);
   };
+  return { data, err, hpChange, temp, adjust, saveSheet };
+}
+/** The two orbs of a character: numbers, Energy Shield, what stands in the second one. */
+export function orbsOf(game: GameApi, token: TokenView, sheet: CharacterSheet) {
+  const orbs = effectiveOrbs(sheet), d = token.details, inScene = game.scene?.vitals?.[token.id];
+  const esMax = d ? deriveStats(sheet, { inventory: d.inventory ?? [], equipment: d.equipment, armorWornAt: d.armorWornAt }, game.view.itemRules).energyShield.value : 0;
+  return { orbs, primary: orbValue(sheet, orbs.primary), secondary: orbValue(sheet, orbs.secondary), es: inScene?.esMax ? { value: inScene.es ?? 0, max: inScene.esMax } : esMax ? { value: esMax, max: esMax } : null,
+    inTrial: /^Obelisk · /.test(game.scene?.scene?.name ?? ''), extraHp: d ? hpBonusOf(sheet, { inventory: d.inventory ?? [], equipment: d.equipment }, game.view.itemRules) : 0 };
+}
+export const ORB_COLOURS = { health: HEALTH, arcane: ARCANE, verdant: VERDANT, beast: VERDANT };
+
+/** Shows the orbs and the authorised controls (the narrow panel beside the map). */
+export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { game: GameApi; token: TokenView; canEdit: boolean; /** Arena daily MP – hidden while the character is on a scene. */ arenaMovement?: boolean }) {
+  const { data, err, hpChange, temp, adjust, saveSheet } = useVitals(game, token.id);
+  const [configOpen, setConfigOpen] = useState(false);
   if (!data) return <p className="text-xs text-marble-500">{err ?? 'Loading…'}</p>;
   const { sheet } = data;
   const hp = sheet.hitPoints;
@@ -169,6 +178,9 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
               </button>
               <button className="btn btn-ghost h-7 w-9 px-0" aria-label="Heal 1 hit point" onClick={() => void hpChange('heal', 1)}>
                 +1
+              </button>
+              <button className="btn btn-ghost h-7 px-1.5 text-[#8cc4ec]" aria-label="One temporary hit point more" title="Temporary hit points: +1 (right-click: take them away)" onClick={() => void temp((hp.temp ?? 0) + 1)} onContextMenu={(e) => { e.preventDefault(); void temp(0); }}>
+                🛡+1
               </button>
             </div>
           )}
@@ -252,7 +264,7 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
   );
 }
 
-function OrbConfigEditor({ sheet, onSave }: { sheet: CharacterSheet; onSave: (s: CharacterSheet) => void }) {
+export function OrbConfigEditor({ sheet, onSave }: { sheet: CharacterSheet; onSave: (s: CharacterSheet) => void }) {
   const cur = effectiveOrbs(sheet);
   const enc = (s: OrbSource | null) => (!s ? '' : s.type === 'spellSlots' ? 'slots' : `r:${s.resourceId}`);
   const dec = (v: string): OrbSource | null => (v === 'slots' ? { type: 'spellSlots' } : v.startsWith('r:') ? { type: 'resource', resourceId: v.slice(2) } : null);

@@ -4,6 +4,7 @@
  * the slot's click menu (keyboard/touch alternative). Two weapon sets, a Resting / Unarmored preset, and a
  * derived-stat panel that explains every step. All changes are server-validated commands.
  */
+import { CLASS_STYLE, dollSvg, type ClassId } from '../ui/classArt';
 import { ResistanceRow } from './items/StatsUi';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
@@ -302,10 +303,10 @@ export type Worn = Partial<Record<'head' | 'cloak' | 'chest' | 'gloves' | 'boots
  * Equipment figure (APEX 0.6): a neutral, well-proportioned silhouette (≈ 7.5 heads tall) with layered
  * equipment overlays that appear only for what is actually worn in the active set / preset. Original artwork.
  */
-export function HeroFigure({ worn, body = 'masculine' }: { worn: Worn; body?: BodyType }) {
+export function HeroFigure({ worn, body = 'masculine', cls = null }: { worn: Worn; body?: BodyType; /** the class drawing over the figure */ cls?: ClassId | null }) {
   const gold = '#c09b58';
   return (
-    <svg viewBox="0 0 160 320" className="h-full w-full" role="img" aria-label={`Figure wearing: ${Object.entries(worn).filter(([, v]) => v).map(([k]) => k).join(', ') || 'nothing'}`}>
+    <svg viewBox="-20 -34 200 360" className="h-full w-full" role="img" aria-label={`Figure wearing: ${Object.entries(worn).filter(([, v]) => v).map(([k]) => k).join(', ') || 'nothing'}`}>
       <defs>
         <linearGradient id="hf-body" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#4e565d" />
@@ -385,6 +386,7 @@ export function HeroFigure({ worn, body = 'masculine' }: { worn: Worn; body?: Bo
           <rect x="113" y="173" width="16" height="4" rx="1.5" fill="url(#hf-gold)" />
         </g>
       )}
+      {cls && <g fill="none" strokeLinecap="round" strokeLinejoin="round" stroke={CLASS_STYLE[cls].accent} data-layer="class" dangerouslySetInnerHTML={{ __html: dollSvg(cls) }} />}
     </svg>
   );
 }

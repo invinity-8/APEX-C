@@ -1,3 +1,4 @@
+import { useClassLook } from './components/useClassLook';
 import { play, setMusicMood, unlockSound, type Sfx } from './audio/sound';
 import { GroupsContext } from './components/groupsContext';
 import { bestiary, BUILTIN_BESTIARY } from './game/bestiary';
@@ -74,6 +75,7 @@ export default function App({ game }: { game: GameApi }) {
   const [resultOpen, setResultOpen] = useState(false);
   const openObelisk = useCallback(() => setScreen('obelisk'), []);
   // APEX 2.13 – the campaign's colours and fonts (set by the GM) for everybody; remembered for the title page
+  useClassLook(game, isGm ? null : view.tokens.find((t) => t.id === view.viewerId)); // APEX 3.7 – players see the world of their class
   const themeKey = JSON.stringify(view.uiTheme ?? null);
   useEffect(() => { const t = normaliseTheme(view.uiTheme ?? DEFAULT_THEME); applyTheme(t); saveTheme(t); }, [themeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // APEX 2.9 – sound: allowed after the first click or key; the music follows the situation (battle, map, menus)
@@ -531,7 +533,7 @@ export default function App({ game }: { game: GameApi }) {
             <p className="p-6 text-sm text-marble-500">No character available.</p>
           ) : screen === 'character' || screen === 'spells' || screen === 'inventory' ? (
             // APEX 2.9: the inventory is a tab of the character (older links to “inventory” open it there)
-            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : screen === 'inventory' ? 'inventory' : 'hero'} atHome={!!obelisk.status?.downtime} />
+            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : 'hero'} atHome={!!obelisk.status?.downtime} />
           ) : null}
           </Suspense>
         </div>

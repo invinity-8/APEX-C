@@ -7,8 +7,7 @@
  *   one "Edit" mode for all tabs, a conflict banner instead of silent overwrites.
  * - Players edit their own character; the GM edits every character.
  */
-import { effectiveStats } from '../game/effectiveStats';
-import { EffectiveStatGrid, ResistanceRow } from './items/StatsUi';
+import { CLASS_LIST, CLASS_STYLE, classLook, classVars, setClassLook, type ClassLook } from '../ui/classArt';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
 import { emptySheet, newEntryId, spellMatchesQuery, type CharacterSheet, type SheetEntry, type SheetResource, type SheetSkill, type SheetSpell } from '../game/sheet';
@@ -18,23 +17,22 @@ import type { TokenView } from '../game/visibility';
 import type { SheetPayload } from '../server/protocol';
 import type { DispatchResult, GameApi } from '../state/gameApi';
 import { AppearanceEditor } from './AppearanceEditor';
-import { CharacterPortrait } from './CharacterVisuals';
-import { VitalsPanel } from './ResourceOrbs';
+import { OrbConfigEditor, useVitals } from './ResourceOrbs';
 import { IdentityEditor } from './IdentityEditor';
 import { CharacterHistory } from './CharacterHistory';
 import { Backpack } from './Backpack';
 import { ClassAbilities } from './ClassAbilities';
-import { CosmeticsPicker, CosmeticTitle, DecoratedPortrait, cosmeticCardStyle } from './Cosmetics';
+import { CosmeticsPicker } from './Cosmetics';
 import { Bar } from './ui';
 
 const SheetImport = lazy(() => import('./SheetImport').then((m) => ({ default: m.SheetImport })));
 const SpellImport = lazy(() => import('./SpellImport').then((m) => ({ default: m.SpellImport })));
 
 // APEX 0.7 consolidation: equipment and inventory live together on the Inventory page
-type Tab = 'hero' | 'spells' | 'inventory' | 'appearance' | 'notes';
+type Tab = 'hero' | 'details' | 'spells' | 'appearance' | 'notes';
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'hero', label: 'Character' },
-  { id: 'inventory', label: 'Inventory' },
+  { id: 'details', label: 'Details' },
   { id: 'spells', label: 'Spells' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'notes', label: 'Notes & history' },
@@ -175,13 +173,17 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
     }
   };
 
+  const exportPdf = async () => {
+    if (!data) return;
+    try { const { downloadSheet } = await import('../ui/exportSheet'); await downloadSheet({ name: token.name, title: token.title, sheet: data.sheet, token: { inventory: details?.inventory ?? [], equipment: details?.equipment, armorWornAt: details?.armorWornAt, currency: details?.currency, speedFt: details?.speedFt }, rules: game.view.itemRules }); }
+    catch (e) { notify(`The sheet could not be written: ${e instanceof Error ? e.message : e}`); }
+  };
   const sheet = draft ?? data?.sheet ?? emptySheet();
-  const effective = token.details?.inventory && sheet.attributes.length ? effectiveStats(sheet, token.details, game.view.itemRules) : null;
   const editing = !!draft;
   const set = (patch: Partial<CharacterSheet>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const changedElsewhere = editing && data && data.version !== baseVersion;
   const build = sheet.details.find((d) => /race, class|class & level|^class$/i.test(d.label))?.value;
-  const canEditSheet = tab !== 'appearance' && tab !== 'inventory';
+  const canEditSheet = tab !== 'appearance' && tab !== 'hero';
   const wearsArmor = details ? isWearingArmor(details) : false;
   const mageArmorEffect = wearsArmor ? null : activeMageArmor(sheet, details?.armorWornAt);
   useEffect(() => {
@@ -194,65 +196,29 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
 
   return (
     <div className="mx-auto max-w-5xl space-y-3 p-3" aria-label={`Character sheet of ${token.name}`}>
-      <section className="panel flex flex-wrap items-center gap-3 p-3" style={cosmeticCardStyle(token.cosmetics)} data-testid="character-card">
-        <DecoratedPortrait cosmetics={token.cosmetics} size={56}>
-          <CharacterPortrait tokenId={token.id} portraitV={token.portraitV} online={game.mode === 'online'} color={token.color} accent={token.accent} initials={token.initials} name={token.name} size={56} zoomable />
-        </DecoratedPortrait>
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display text-2xl font-black text-gold-200">
-            {token.name}
-            <CosmeticTitle cosmetics={token.cosmetics} />
-          </h2>
-          {/* APEX 0.7: the tagline is shown exactly as chosen – imported class data never replaces it */}
-          <p className="text-xs" style={{ color: token.accent ?? undefined }} data-testid="header-tagline">
-            <span className={token.accent ? '' : 'text-marble-300'}>{token.title}</span>
-          </p>
-          {build && <p className="text-[11px] text-marble-400">{build}</p>}
-          <p className="text-[11px] text-marble-500">
-            {data?.updatedAt ? `Sheet saved ${new Date(data.updatedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : 'No sheet saved yet'}
-            {data?.sheet.source.kind === 'pdf' && ` · imported from ${data.sheet.source.fileName ?? 'PDF'}`}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {!editing ? (
-            <>
-              <button className="btn btn-ghost" onClick={() => setImporting(true)} disabled={!data}>
-                ⤒ Import Character Sheet
-              </button>
-              {canEditSheet && (
-                <button className="btn btn-gold" onClick={startEdit} disabled={!data}>
-                  ✎ Edit
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <button className="btn btn-ghost" onClick={() => setDraft(null)} disabled={saving}>
-                Cancel
-              </button>
-              <button className="btn btn-gold" onClick={() => void save(draft!, baseVersion)} disabled={saving}>
-                {saving ? 'Saving…' : 'Save changes'}
-              </button>
-            </>
-          )}
-        </div>
-      </section>
-
-      <ClassAbilities game={game} token={token} data={data} onSheet={(p) => setData(p)} run={run} notify={notify} />
-
-      <nav className="flex gap-1 overflow-x-auto pb-1" aria-label="Character sections" role="tablist">
+      <nav className="hero-tabs" aria-label="Character sections" role="tablist">
         {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`shrink-0 rounded-lg px-3 py-1.5 text-sm transition-colors ${tab === t.id ? 'bg-gold-400/20 text-gold-200 shadow-[inset_0_0_0_1px_rgba(var(--apex-accent-rgb),.6)]' : 'text-marble-300 hover:bg-ink-800'}`}
-          >
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-sm transition-colors ${tab === t.id ? 'bg-gold-400/20 text-gold-200 shadow-[inset_0_0_0_1px_rgba(var(--apex-accent-rgb),.6)]' : 'text-marble-300 hover:bg-ink-800'}`}>
             {t.label}
           </button>
         ))}
+        <span />
+        {!editing ? (
+          <>
+            <button className="btn btn-ghost" onClick={() => setImporting(true)} disabled={!data} title="A quick start from a PDF. From then on the app keeps all numbers itself.">⤒ Import character sheet</button>
+            <button className="btn btn-ghost" onClick={() => void exportPdf()} disabled={!data} title="A PDF with everything as it is now, worn gear and backpack included" data-testid="sheet-export">⤓ Export character sheet</button>
+            {canEditSheet && <button className="btn btn-gold" onClick={startEdit} disabled={!data}>✎ Edit</button>}
+          </>
+        ) : (
+          <>
+            <button className="btn btn-ghost" onClick={() => setDraft(null)} disabled={saving}>Cancel</button>
+            <button className="btn btn-gold" onClick={() => void save(draft!, baseVersion)} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          </>
+        )}
       </nav>
+
+      <ClassAbilities game={game} token={token} data={data} onSheet={(p) => setData(p)} run={run} notify={notify} />
 
       {loadError && (
         <p role="alert" className="panel border-blood-400/50 p-3 text-sm text-red-200">
@@ -276,52 +242,25 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
 
 
 
-      {/* APEX 3.5 – one page for who the character is and what they can do; nothing twice */}
+      {/* APEX 3.7 – the main page: the figure with its numbers, the gear, the backpack */}
       {tab === 'hero' && (
+        <section data-testid="character-inventory">
+          {sheetEmpty(sheet) && data && <p className="panel mb-3 p-3 text-sm text-marble-300">No character data yet. Import a character sheet for a quick start, or fill in the Details by hand.</p>}
+          <Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} atHome={atHome} merchant={isGm ? null : game.view.merchant ?? null} />
+        </section>
+      )}
+
+      {/* everything behind the numbers of the main page */}
+      {tab === 'details' && (
         <div className="space-y-3" data-testid="character-hero">
-        <div className="grid gap-3 lg:grid-cols-3">
-          <div className="lg:col-span-3">
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div>
             <IdentityEditor token={token} data={data} run={run} notify={notify} save={(s, v) => save(s, v, 'edit', true)} />
           </div>
-          <section className="panel space-y-2 p-3 lg:col-span-2">
-            <h3 className="panel-title">At a glance</h3>
-            {effective ? (
-              <>
-                <EffectiveStatGrid stats={effective} hpCurrent={sheet.hitPoints?.current ?? null} />
-                <p className="text-[10px] text-marble-500">Values at the table: the sheet plus worn equipment (hover for the calculation). Scene combat and movement use exactly these numbers.</p>
-              </>
-            ) : null}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {!effective && sheet.hitPoints && <Stat label="Hit points" value={`${sheet.hitPoints.current} / ${sheet.hitPoints.max}`} />}
-              {[...(effective ? [] : ['Armor Class', 'Initiative', 'Speed (walking)', 'Speed']), 'Passive Perception', 'Proficiency bonus'].map((l) => {
-                const v = sheet.combat.find((c) => c.label === l)?.value;
-                return v ? <Stat key={l} label={l.replace(' (walking)', '')} value={v} /> : null;
-              })}
-            </div>
-            {sheet.attributes.length > 0 && (
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {sheet.attributes.map((a) => {
-                  const key = (['str', 'dex', 'con', 'int', 'wis', 'cha'] as const).find((k) => a.name.trim().toLowerCase().startsWith(k));
-                  const eff = key ? effective?.abilities[key] : undefined;
-                  return eff?.bonus ? (
-                    <Stat key={a.id} label={a.name.slice(0, 3).toUpperCase()} value={String(eff.value)} sub={`${eff.value >= 10 ? '+' : ''}${Math.floor((eff.value - 10) / 2)} · sheet ${eff.base} +${eff.bonus} items`} />
-                  ) : (
-                    <Stat key={a.id} label={a.name.slice(0, 3).toUpperCase()} value={a.value || '–'} sub={a.modifier} />
-                  );
-                })}
-              </div>
-            )}
-            {effective && <ResistanceRow resistances={effective.resistances} />}
-            {sheetEmpty(sheet) && (
-              <p className="text-sm text-marble-300">
-                No character data yet. Use <b>Import Character Sheet</b> for an Aurora/D&amp;D PDF, or <b>Edit</b> to fill in the sheet by hand.
-              </p>
-            )}
-          </section>
           <ApexResources game={game} token={token} isGm={isGm} run={run} />
         </div>
         <div className="grid gap-3 lg:grid-cols-1">
-          {(editing || sheet.resources.length > 0 || !sheet.hitPoints) && <section className="panel space-y-3 p-3">
+          {(editing || sheet.resources.some((r) => !/^spell slots/i.test(r.name)) || !sheet.hitPoints) && <section className="panel space-y-3 p-3">
             <div className="flex items-center justify-between">
               <h3 className="panel-title">{editing ? 'Hit points & resources' : 'Resources'}</h3>
               {editing && !sheet.hitPoints && (
@@ -348,7 +287,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
               <ResourceEditor resources={sheet.resources} onChange={(resources) => set({ resources })} />
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
-                {sheet.resources.map((r) => (
+                {sheet.resources.filter((r) => !/^spell slots/i.test(r.name)).map((r) => (
                   <Resource
                     key={r.id}
                     label={r.name}
@@ -401,6 +340,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
               <Empty>No attributes recorded.</Empty>
             )}
           </section>}
+          {editing && <p className="text-xs text-marble-400 lg:col-span-2">Scores, level and proficiencies are yours to set; modifiers, saving throws, skills, initiative, Armor Class and spell numbers are worked out by the app. Tick “fixed” to pin a house-rule number.</p>}
           <SkillSection title="Saving throws" rows={sheet.saves} editing={editing} onChange={(saves) => set({ saves })} prefix="sv" />
           <SkillSection title="Skills" rows={sheet.skills} editing={editing} onChange={(skills) => set({ skills })} prefix="s" />
         </div>
@@ -513,6 +453,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
       {tab === 'appearance' && (
         <div className="space-y-3">
           <AppearanceEditor game={game} token={token} run={run} notify={notify} isGm={isGm} />
+          <ClassLookPicker />
           <CosmeticsPicker tokenId={token.id} cosmetics={token.cosmetics} run={run} />
           <EntrySection title="Physical description" editing={editing} empty="Gender, age, height, eyes, hair …" rows={sheet.appearance} onChange={(appearance) => set({ appearance })} wide>
             {!editing && (
@@ -524,9 +465,6 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
         </div>
       )}
 
-      {tab === 'inventory' && (
-        <section className="panel p-3" data-testid="character-inventory"><Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} atHome={atHome} merchant={isGm ? null : game.view.merchant ?? null} /></section>
-      )}
 
 
       {tab === 'notes' && (
@@ -601,6 +539,22 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
   );
 }
 
+/** The drawn world of a class behind everything: this player's own choice, kept in this browser. */
+function ClassLookPicker() {
+  const [v, setV] = useState<ClassLook>(classLook);
+  const pick = (x: ClassLook) => { setV(x); setClassLook(x); };
+  return (
+    <section className="panel p-3" data-testid="class-look">
+      <h3 className="panel-title mb-2">Look of your pages</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {([['auto', 'Your class'], ['off', 'Plain'], ...CLASS_LIST.map((c) => [c, CLASS_STYLE[c].label])] as Array<[ClassLook, string]>).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={v === id} className={`btn px-2 py-1 ${v === id ? 'btn-active' : 'btn-ghost'}`} onClick={() => pick(id)}>{id !== 'auto' && id !== 'off' && <i aria-hidden className="inline-block h-4 w-4" style={{ background: `${classVars(id)['--class-emblem']} center / contain no-repeat` }} />}{label}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const sheetEmpty = (s: CharacterSheet) => !s.hitPoints && !s.attributes.length && !s.details.length && !s.skills.length && !s.abilities.length && !s.spells.length;
 const toggle = (spells: SheetSpell[], id: string) => {
   const sp = spells.find((x) => x.id === id);
@@ -625,11 +579,10 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 
 function ApexResources({ game, token, isGm, run }: { game: GameApi; token: TokenView; isGm: boolean; run: (cmd: Command) => Promise<DispatchResult> }) {
   const details = token.details;
-  const canEditVitals = isGm || !!details;
+  const v = useVitals(game, token.id);
   return (
     <section className="panel space-y-3 p-3">
-      <h3 className="panel-title">Health, resources & movement</h3>
-      <VitalsPanel game={game} token={token} canEdit={canEditVitals} />
+      <h3 className="panel-title">Movement, sight &amp; orbs</h3>
       {details ? (
         <>
           <Resource
@@ -647,6 +600,7 @@ function ApexResources({ game, token, isGm, run }: { game: GameApi; token: Token
               {details.visionBonus ? ` (${details.visionBonus > 0 ? '+' : ''}${details.visionBonus})` : ''} hexes
             </span>
           </div>
+          {v.data && <details className="text-xs text-marble-300"><summary className="cursor-pointer">What the second orb shows</summary><div className="mt-2"><OrbConfigEditor sheet={v.data.sheet} onSave={v.saveSheet} /></div></details>}
         </>
       ) : (
         <Empty>Not visible.</Empty>
@@ -673,6 +627,9 @@ function SkillSection({ title, rows, editing, onChange, prefix }: { title: strin
               </label>
               <label className="flex items-center gap-1 text-[11px] text-marble-300" title="Expertise">
                 <input type="checkbox" checked={!!sk.expertise} onChange={(e) => upd({ ...sk, expertise: e.target.checked || undefined })} /> exp.
+              </label>
+              <label className="flex items-center gap-1 text-[11px] text-marble-300" title="Use exactly this number instead of the calculated one">
+                <input type="checkbox" checked={!!sk.fixed} onChange={(e) => upd({ ...sk, fixed: e.target.checked || undefined })} /> fixed
               </label>
             </>
           )}
