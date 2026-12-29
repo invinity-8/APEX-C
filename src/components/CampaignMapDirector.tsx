@@ -15,6 +15,7 @@ import { BattleCommand, refKey, toSide, type BattleMode, type FigureRef } from '
 import { activeActors, budgetOf, isActiveActor } from '../game/sceneActions';
 import { InitiativeBar } from './PlayerScene';
 import type { SceneInteraction } from './SceneSurface';
+import { FloorChip } from './FloorChip';
 import { areaHexes } from '../campaign/hexArea';
 import { altFor, approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
@@ -222,21 +223,21 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     return () => window.clearTimeout(timer);
   }, [online?.campaignId, online?.version, loadPlayers]);
 
-  const shown = state.selected;
+  const shown = state.selected, [storey, setStorey] = useState(0);
   // APEX 3.0 – own actions bring the focused scene along: show it at once and do not ask for the same version again
   const focusAt = useRef('');
   useEffect(() => {
     if (!campaignId || shown === ARENA_ID) return;
     setFocusSync(() => ({
-      focus: shown, view,
-      onFocus: (s, version) => { focusAt.current = `${shown}|${view}|${version}`; snapshotRequest.current += 1; setSnapshot((prev) => share(prev, s)); },
+      focus: shown, view, storey: String(storey),
+      onFocus: (s, version) => { focusAt.current = `${shown}|${view}|${storey}|${version}`; snapshotRequest.current += 1; setSnapshot((prev) => share(prev, s)); },
     }));
     return () => setFocusSync(null);
-  }, [campaignId, shown, view]);
+  }, [campaignId, shown, view, storey]);
   // Published map of the shown scene (selected preview or current scene). Stale answers are ignored.
   useEffect(() => {
     if (!online) return;
-    if (focusAt.current === `${shown}|${view}|${online.version}`) return;
+    if (focusAt.current === `${shown}|${view}|${storey}|${online.version}`) return;
     const request = ++snapshotRequest.current;
     setMapError('');
     if (shown === ARENA_ID) {
@@ -244,7 +245,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       return;
     }
     api
-      .sceneFocus(shown, view)
+      .sceneFocus(shown, view, storey)
       .then((s) => {
         if (snapshotRequest.current === request) setSnapshot((prev) => share(prev, s));
       })
@@ -253,8 +254,9 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
         setSnapshot(null);
         setMapError(e instanceof ApiError && e.status === 404 ? 'This scene is not published (or was archived). Publish it in Scenes first.' : String(e));
       });
-  }, [online?.campaignId, online?.version, shown, view]);
+  }, [online?.campaignId, online?.version, shown, view, storey]);
   useEffect(() => {
+    setStorey(0);
     setView('all');
     setSelected(null);
     setBattleMode(null);
@@ -410,7 +412,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   }
 
   /** GM moves a character: 'place' sets it down anywhere (no cost), 'move' follows the movement rules. */
-  function moveCharacter(tokenId: string, x: number, y: number, how: 'place' | 'move') {
+  function moveCharacter(tokenId: string, x: number, y: number, how: 'place' | 'move', toFloor?: number) {
     const scene = shownScene;
     if (!scene) return;
     void guarded(async () => {
@@ -428,6 +430,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
         epoch: interval === 'round' ? (snapshot?.motion?.round ?? 0) : (snapshot?.motion?.hour ?? 0),
         x,
         y,
+        ...(toFloor !== undefined ? { storey: toFloor } : how === 'place' && snapshot?.floor ? { storey: snapshot.floor.now } : {}),
       });
       if (!r.synced) game.online?.refresh();
     });
@@ -898,7 +901,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const withThings = (base: SceneInteraction): SceneInteraction => {
     const map = shownScene?.map; if (!snapshot || !map?.hex || shownScene?.category !== 'battle' || pcReady || areaMode !== null || placeMode || enemyMode || battleMode) return base;
     const pc = selected?.kind === 'pc' ? (snapshot.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === selected.id) : undefined; if (selected?.kind === 'npc') return base;
-    const menuOf = (k: string) => thingMenu({ map, from: pc ?? null, busy: (h) => (snapshot.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(map, f)) === h), act: (deed, hex) => void sceneTurn({ action: 'thing', deed, hex, ...(pc ? { tokenId: pc.tokenId } : {}) }), ...(pc ? { walk: (x: number, y: number) => void moveCharacterP(pc.tokenId!, x, y) } : {}) }, k);
+    const menuOf = (k: string) => thingMenu({ map, from: pc ?? null, busy: (h) => (snapshot.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(map, f)) === h), act: (deed, hex) => void sceneTurn({ action: 'thing', storey, deed, hex, ...(pc ? { tokenId: pc.tokenId } : {}) }), ...(pc ? { walk: (x: number, y: number) => void moveCharacterP(pc.tokenId!, x, y) } : {}) }, k);
     const reset = Object.keys(game.gmState?.sceneThings?.[shownScene.id]?.was ?? {}).length ? [{ icon: '↺', label: 'Put the whole map back as it was', run: () => void sceneTurn({ action: 'thingsReset' }) }] : [];
     return { ...base, menuAt: (k, p) => { const m = p.alt ? null : menuOf(k); return m ? pc ? withWay(m, base.intentAt?.(k) ?? null, () => base.onHexContext?.(k, p)) : [...m, ...reset] : base.menuAt?.(k, p) ?? null; },
       intentAt: (k, aim) => { const m = aim ? null : menuOf(k); return m ? { icon: '✋', label: `${tileLookup(map)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : base.intentAt?.(k, aim) ?? null; } };
@@ -1026,6 +1029,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
             // APEX 1.9: the map in the centre, turn order over its top, the selected character's action bar over its
             // bottom, the GM tools docked to the side of the GM's choice
             <BattleLayout label={shownScene.name}
+              floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
               top={gmEncounter && <InitiativeBar encounter={gmEncounter} tokens={game.view.tokens} myTokenId={null} figures={initiativeFigures} tone={sceneTone(shownScene?.map?.palette)} onSelect={(p: { id: string; tokenId?: string }) => setSelected(p.tokenId ? { kind: 'pc', id: p.tokenId } : { kind: 'npc', id: p.id.replace(/^npc-/, '') })} elites={new Set(gmEnemies.filter((e) => e.elite).map((e) => `npc-${e.id}`))} />}
               map={<SceneSurface
               compact
@@ -1102,8 +1106,8 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     id: shownScene.id, name: shownScene.name, busy, notice, error,
     creatures: enemies.map((e) => ({ id: e.id, name: e.name, hp: e.hp, maxHp: e.maxHp, side: e.side, defeated: e.defeated, templateId: e.templateId })),
     render: (onHex, sel, onFigure) => <SceneSurface compact snapshot={snapshot} tokenLabels={markers} tokenViews={game.view.tokens} gm selectedId={sel} onDestination={onHex} onFigureClick={onFigure ? (id) => onFigure(id) : undefined} />,
-    place: (templateId, x, y, side) => sceneTurn({ action: 'enemyAdd', templateId, x, y, side }),
-    placeGroup: (groupId, x, y, side) => sceneTurn({ action: 'encounter', op: 'placeGroup', groupId, x, y, side }),
+    place: (templateId, x, y, side) => sceneTurn({ action: 'enemyAdd', templateId, x, y, side, storey }),
+    placeGroup: (groupId, x, y, side) => sceneTurn({ action: 'encounter', op: 'placeGroup', groupId, x, y, side, storey }),
     remove: (id) => sceneTurn({ action: 'enemyRemove', id }),
   } : null;
   return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap, live, watch: (id: string) => dispatch({ type: 'select', id }) };

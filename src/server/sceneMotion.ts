@@ -8,7 +8,8 @@ import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, gearOf, vision
 import { enemiesOf, logCombat } from '../game/sceneCombat.js';
 import { pcAthletics } from '../game/perception.js';
 import { sceneContext } from './sceneRuntime.js';
-import { fallDamage, hazardHarm, pausedMoveOf, planAltitude, planInterruption, pauseText, registerInterruption, rollPathChecks } from './sceneTurns.js';
+import { fallDamage, hazardHarm, pausedMoveOf, planAltitude, planInterruption, pauseText, registerInterruption, rollPathChecks, floorMove, type FloorMove } from './sceneTurns.js';
+import { STOREY_FT, cutAt, floorUnder } from '../campaign/storeys.js';
 import { HAZARD, heightLookup, hexAt, hexMovementCost, pathChecks, pathDrops } from '../campaign/hexScene.js';
 import { jumpPlan } from '../campaign/jumping.js';
 import { findBeast } from '../game/beastCatalog.js';
@@ -66,8 +67,8 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const token = state?.state.tokens[v.tokenId];
   if (!token || !scene || scene.is_legacy_arena || scene.archived || scene.is_draft) return { status: 404, body: { error: 'Token or scene unavailable.' } };
   if (!internal && !v.caughtUp && v.action === 'move' && Object.keys(state!.state.sceneThings?.[scene.id]?.fire ?? {}).length && Date.now() - state!.state.sceneThings![scene.id].at >= 6000 && !activeEncounter(state!.state, scene.id)) { await burnMeanwhile(user, repo, scene, state!.state); return performMove(user, repo, { ...v, caughtUp: true }, declined, internal); }
-  const map = parseMap(scene.published_metadata);
-  if (!map || !['battle', 'region'].includes(scene.category)) return { status: 400, body: { error: 'This scene uses GM navigation or route travel.' } };
+  const full = parseMap(scene.published_metadata); let map = full;
+  if (!full || !map || !['battle', 'region'].includes(scene.category)) return { status: 400, body: { error: 'This scene uses GM navigation or route travel.' } };
   const assignment = await repo.sceneRuntime.assignment(user.campaignId, user.id);
   if (!internal && user.role !== 'gm' && (!assignment || assignment.scene_id !== scene.id || assignment.revision !== v.assignmentRevision)) return { status: 409, body: { error: 'Scene assignment changed.' } };
   // Scene-local budgets (schema 7): per scene and per turn / free / day – nothing is shared with the Arena.
@@ -84,18 +85,23 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const battleHex = scene.category === 'battle' && !!map.hex;
   const beast = sheet.wildShape ? findBeast(state!.state.customBeasts, sheet.wildShape.formId) : undefined;
   const speeds = battleHex ? pcSpeeds(sheet, beast ?? null, effectsOf(state!.state, scene.id, actor)) : { fly: 0, climb: 0 };
-  const air = battleHex ? planAltitude(map, start, to, altitudeOf(state!.state, scene.id, actor), typeof v.alt === 'number' ? v.alt : undefined, speeds) : null;
+  // APEX 3.7 – the move happens on the floor the character stands on (or takes the stairs)
+  const was = altitudeOf(state!.state, scene.id, actor), floor = battleHex ? v.action === 'place' && Number.isInteger(v.storey) ? placedOn(full, to, v.storey as number) : floorMove(full, start, to, was, typeof v.alt === 'number' ? v.alt : undefined, v.storey, speeds.fly > 0) : null;
+  if (typeof floor === 'string') return { status: 422, body: { error: `${token.name} ${floor}` } };
+  if (floor) map = floor.map;
+  const air = floor ? planAltitude(map, start, to, floor.alt, floor.asked, speeds) : null;
+  if (floor?.stairs && air && typeof air !== 'string') air.verticalFt = STOREY_FT;
   // APEX 3.4 – a jump is a straight line over whatever lies between
   const leap = v.jump === true && battleHex && air && typeof air !== 'string' ? jumpPlan(map, start, to, await gearOf(ctx, token.id), effectsOf(state!.state, scene.id, actor).some((e) => e.key === 'jump')) : null;
   if (typeof leap === 'string') return { status: 422, body: { error: `${token.name} ${leap}` } };
   if (leap && air && typeof air !== 'string') { air.mode = { fly: true }; air.verticalFt = 0; air.to = 0; }
   if (typeof air === 'string') return { status: 422, body: { error: `${token.name} ${air}` } };
-  const endAltWanted = air?.to ?? 0;
+  const endAltWanted = air?.to ?? 0, absAlt = (p: { x: number; y: number }, a: number) => floor ? floor.abs(p, a) : a;
   // Two figures never share a spot (battle and region hex maps) – flyers may be above or below another creature.
   if (map.hex) {
     const target = hexKeyAt(map, to);
     const altOf = (a: string) => altitudeOf(state!.state, scene.id, a);
-    const occupied = pcs.some(p => p.tokenId !== token.id && hexKeyAt(map, p) === target && altOf(`pc-${p.tokenId}`) === endAltWanted) || enemiesOf(state!.state, scene.id).some(e => !e.defeated && hexKeyAt(map, e) === target && altOf(`npc-${e.id}`) === endAltWanted);
+    const occupied = pcs.some(p => p.tokenId !== token.id && hexKeyAt(map, p) === target && altOf(`pc-${p.tokenId}`) === absAlt(to, endAltWanted)) || enemiesOf(state!.state, scene.id).some(e => !e.defeated && hexKeyAt(map, e) === target && altOf(`npc-${e.id}`) === absAlt(to, endAltWanted));
     if (occupied) return { status: 409, body: { error: 'Another figure is at that spot.' } };
   }
   const checked = battleHex && air
@@ -127,7 +133,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
       const g = heightLookup(map);
       const z = (p: { x: number; y: number }, alt: number) => g(hexKeyAt(map, p)) * 5 + alt;
       const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p, i) => ({ ...p, z: z(p, air?.mode.fly || i === path.steps.length - 1 ? endAltWanted : 0) }))];
-      stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'pc', tokenId: token.id }, points, declined);
+      stop = floor?.stairs ? null : await planInterruption(repo, user.campaignId, scene.id, full, { kind: 'pc', tokenId: token.id }, points, declined);
       if (stop) { dest = points[stop.stop]; cost = stop.last ? checked.cost : stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
       if (leap?.dc) {
         athletics = rollPathChecks([{ at: leap.edge, kind: 'jump', dc: leap.dc, ft: leap.ft, ...(leap.tile ? { tile: leap.tile } : {}) }], pcAthletics(await gearOf(ctx, token.id)), token.name, stop ? stop.stop : Infinity);
@@ -143,14 +149,16 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   }
   // Exploration: hexes the character sees from start and destination are remembered for its player.
   const clock = clockFor(state!.state, scene.id);
-  const seen = map.hex ? [...await visionFor(ctx, map, clock, [{ tokenId: token.id, ...start }, { tokenId: token.id, ...to }], carriedLights(state!.state, scene.id, pcs.map(p => (p.tokenId === token.id ? { ...p, ...to } : p))), scene.id)] : [];
-  const seenSet = new Set(seen);
+  const seen = map.hex ? [...await visionFor(ctx, full, clock, [{ tokenId: token.id, ...start, altFt: was }, { tokenId: token.id, ...dest, altFt: absAlt(dest, stop || athletics.stop !== null ? 0 : endAltWanted) }], carriedLights(state!.state, scene.id, pcs.map(p => (p.tokenId === token.id ? { ...p, ...to } : p))), scene.id)] : [];
+  const seenSet = new Set(seen), above = seen.filter((k) => k.includes('^'));
   const observed = map.nodes.filter(n => n.kind !== 'spawn' && (n.visible || (n.discoverable && (map.hex ? seenSet.has(hexKeyAt(map, n)) : Math.hypot(n.x - to.x, n.y - to.y) <= (token.visionRadius + token.visionBonus) * map.cell)))).map(n => ({ ...n, targetScene: null, discoverable: false }));
   const input = { action: v.action, sceneId: scene.id, /* APEX 3.6: a door that was opened or a tree that burns changes the map under the player – the way was checked on the new one */ sceneRevision: v.action === 'move' && state!.state.sceneThings?.[scene.id] ? scene.revision : v.sceneRevision, tokenId: token.id, tokenVersion: v.tokenVersion, assignmentRevision: v.assignmentRevision, epoch: v.epoch, x: dest.x, y: dest.y, requestId: v.requestId };
-  const result = stop && cost === 0 ? { ok: true } : await repo.sceneMotion.localWrite(user, input, cost, mv.allowance, mv.epoch, observed, seen);
+  const result = stop && cost === 0 ? { ok: true } : await repo.sceneMotion.localWrite(user, input, cost, mv.allowance, mv.epoch, observed, seen.filter((k) => !k.includes('^')));
   // the new altitude (taking off, climbing, landing) – a stop for an opportunity attack keeps the old one at the start
   const endAlt = stop && cost === 0 ? air?.from ?? 0 : (stop && !stop.last && !air?.mode.fly) || athletics.stop !== null ? 0 : endAltWanted;
-  if (result.ok && battleHex && endAlt !== altitudeOf(state!.state, scene.id, actor)) await mutateState(user, repo, (s) => { const st = structuredClone(s); setAltitude(st, scene.id, actor, endAlt, speeds.fly ? (speeds as { flySource?: 'speed' | 'spell' }).flySource : undefined); return st; });
+  const landed = absAlt(stop && cost === 0 ? start : dest, endAlt), old2 = state!.state.sceneUpper?.[scene.id] ?? [], fresh = above.filter((k) => !old2.includes(k));
+  if (result.ok && fresh.length) await mutateState(user, repo, (s) => ({ ...s, sceneUpper: { ...s.sceneUpper, [scene.id]: [...new Set([...(s.sceneUpper?.[scene.id] ?? []), ...fresh])].slice(-3000) } }));
+  if (result.ok && battleHex && landed !== was) await mutateState(user, repo, (s) => { const st = structuredClone(s); setAltitude(st, scene.id, actor, landed, speeds.fly && endAlt ? (speeds as { flySource?: 'speed' | 'spell' }).flySource : undefined, floor ? floor.abs(stop && cost === 0 ? start : dest, 0) : 0); return st; });
   if (result.ok && stop) {
     const pause = stop;
     await mutateState(user, repo, (s) => registerInterruption(s, scene.id, { kind: 'pc', tokenId: token.id }, token.name, dest, to, pause, declined));
@@ -167,7 +175,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   let alarm = '';
   if (result.ok && category === 'battle' && map.hex && (v.action === 'move' || v.action === 'place') && !stop && tense(state!.state, scene.id)) {
     const walked = v.action === 'move' ? hexMovementCost(map, start, to, air?.mode) : null;
-    alarm = await afterMove(user, repo, scene, map, { kind: 'pc', id: token.id }, walked?.ok ? (athletics.stop !== null ? walked.path.slice(0, Math.max(1, athletics.stop)) : walked.path) : [hexAt(map, dest)]);
+    alarm = await afterMove(user, repo, scene, full, { kind: 'pc', id: token.id }, walked?.ok ? (athletics.stop !== null ? walked.path.slice(0, Math.max(1, athletics.stop)) : walked.path) : [hexAt(map, dest)]);
   }
   const slipped = result.ok && athletics.slip ? ' ' + await fallDamage(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, athletics.slip, 'slips while climbing') : '';
   const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}${slipped}` : '';
@@ -175,6 +183,8 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   return { status: result.ok ? 200 : 409, body: { ...result, ...(message ? { message, ...(stop ? { paused: true } : {}) } : {}), ...(result.ok ? { position: dest, spent: mv.spent + cost, allowance: mv.allowance, hourlyMilesAtBaseSpeed: scene.category === 'region' ? regionMilesPerHour(token.speedFt ?? 30) : undefined } : {}) } };
 }
 
+/** The GM (or a push) puts somebody straight onto a floor. */
+function placedOn(full: import('../campaign/maps.js').SceneMap, to: { x: number; y: number }, storey: number): FloorMove { const s = floorUnder(full, hexKeyAt(full, to), storey); return { map: cutAt(full, s), floor: s, alt: 0, asked: 0, abs: (p, a) => floorUnder(full, hexKeyAt(full, p), s) * STOREY_FT + a }; }
 async function ownerAssignmentOf(repo: Repo, campaignId: string, tokenId: string) {
   const owner = (await repo.profiles(campaignId)).find(p => p.active && p.role === 'player' && p.tokenIds.includes(tokenId));
   return owner ? repo.sceneRuntime!.assignment(campaignId, owner.userId) : null;

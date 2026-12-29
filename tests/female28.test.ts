@@ -108,8 +108,8 @@ describe('API: women and men on the battle map', () => {
     const saved = executeCommand(st(), { role: 'gm' }, { type: 'enemyLibrarySave', block: { ...orc, source: 'custom', sex: 'mixed' } });
     expect(saved.ok).toBe(true);
     if (saved.ok) repo.states.get(cid)!.state = saved.state;
-    expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'orc', x: 400, y: 300 })).status).toBe(200);
-    expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'orc', x: 460, y: 300 })).status).toBe(200);
+    expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'orc', x: scene.metadata.width as number / 2, y: scene.metadata.height as number / 2 })).status).toBe(200);
+    expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'orc', x: scene.metadata.width as number / 2 + 60, y: scene.metadata.height as number / 2 })).status).toBe(200);
     const [a, b] = enemiesOf(st(), scene.id);
     const figures = async () => ((await request('gm', 'scene-runtime', undefined, { focus: scene.id })).body as SceneSnapshot).figures!;
     expect((await figures()).filter((f) => f.kind === 'enemy').map((f) => f.sex)).toEqual(['mixed', 'mixed']);

@@ -38,13 +38,14 @@ import { loadProps, mergeKit, propsReady } from './kitProps';
 import { kitProp, type Ctx } from './props33';
 import { RUGS, buildRug, rugGroups } from './rugs3d';
 import { WALL_TALL } from './walls33';
+import { STOREY_LEVELS, tallOf } from '../../campaign/storeys';
 import { INDOOR, findBuildings } from '../../campaign/rooms';
 import { growOn, GROWS, rockLook } from './flora3d';
 import { mergeByMaterial } from './merge3d';
 import { CHECK_ICON, climbFt, modeFor, riskOf, vaultable } from '../../campaign/climbing';
 import { buildMist } from './mist3d';
 import { roleOf } from '../../campaign/biomes';
-import { buildHouse, buildRoof, clusters, isHouse } from './houses3d';
+import { buildHouse, buildRoof, buildTall, clusters, isHouse } from './houses3d';
 import { loadNature, natureReady, Planter, watch } from './nature3d';
 import { buildTerrain, type Terrain, type TerrainCell } from './terrain3d';
 import { dirAngle, facing, isWall, isWallish, linksOf, standsOn } from '../../campaign/smartTiles';
@@ -78,6 +79,8 @@ interface Props {
   turnIds?: string[];
   reach?: Map<HexKey, { cost: number }> | null;
   onTokenClick?: (tokenId: string) => void;
+  /** APEX 3.7 – the floor of the houses that is shown */
+  storey?: number;
   onHexClick?: (key: HexKey, point: { x: number; y: number }) => void;
   /** APEX 3.3 – editor: the left button paints from hex to hex, the right one moves the map. */
   paintDrag?: boolean;
@@ -576,9 +579,11 @@ export default function HexScene3D(p: Props) {
       if (envRef.current.light) envRef.current.recolorFill(envRef.current.light);
     }
     // APEX 3.5 – every drop gets a face that fits what lies around it
+    const tallIndex = new Map(p.map.hex?.tall && p.storey ? hexesInRange(ORIGIN, p.map.hex.radius).map((h, i) => [hexKey(h), i]) : []);
     for (const [k, c] of cells) {
       const t2 = known.has(k) ? footing.get(k) ?? tiles.get(k)! : undefined, rim = neighbors(parseKey(k)).map(hexKey).reduce((d, n) => Math.max(d, c.top - (cells.get(n)?.top ?? c.top)), 0);
       if (rim < 0.3) continue;
+      if ((p.storey ?? 0) > 0 && p.map.hex?.tall && tallOf(p.map.hex.tall[tallIndex.get(k) ?? -1]).floors > 0) { c.cliff = 'masonry'; continue; }
       c.cliff = c.apart && t2 && /^wall$/.test(tiles.get(k)!.id) ? 'masonry' : cliffStyle(k, (n) => (known.has(n) ? footing.get(n) ?? tiles.get(n) : undefined), biome, rim / LEVEL);
       c.turf = !c.apart && (c.family === 'grass' || c.family === 'skirt' && biome !== 'cave' || /snow|sand|dune/.test(t2?.id ?? '')) && c.cliff !== 'timber';
     }
@@ -649,12 +654,16 @@ export default function HexScene3D(p: Props) {
     const spot = (k: HexKey) => { const w = toWorld(center(parseKey(k))); return { x: w.x, z: w.z, y: top(k) }; };
     if (kit) for (const { id, group } of rugGroups(keys, look)) props.add(buildRug(id, group, spot, look, parseKey(group[0]).q * 7 + parseKey(group[0]).r * 13));
     roofList.current = [];
+    // APEX 3.7 – a house with more floors than the one that is shown stands taller outside
+    const tallAt = p.map.hex?.tall ? new Map(hexesInRange(ORIGIN, p.map.hex.radius).map((h, i) => [hexKey(h), tallOf(p.map.hex!.tall![i])])) : null, shownFloor = p.storey ?? 0;
+    const tallOver = (all: HexKey[]) => { let best = { floors: 0, open: false }; if (tallAt) for (const k of all) { const t2 = tallAt.get(k); if (t2 && t2.floors > best.floors) best = t2; } return { floors: Math.max(0, best.floors - Math.min(shownFloor, best.floors)), open: best.open && best.floors > shownFloor }; };
     const known3 = new Map(keys.map((k) => [k, tiles.get(k)!]));
     const covered = [...findBuildings(known3).filter((b) => b.roof).map((b) => ({ all: [...b.rooms.flat(), ...b.walls.filter((k) => !isHouse(tiles.get(k)!.id))], inside: b.rooms.flat() })), ...(p.map.roofs ?? []).map((r) => ({ all: r.map(([q, rr]) => hexKey({ q, r: rr })), inside: r.filter((x) => x[2] !== 1).map(([q, rr]) => hexKey({ q, r: rr })) }))];
     const roofed = new Set<HexKey>();
     for (const b of covered) {
       if (!b.all.length || b.all.some((k) => roofed.has(k))) continue; b.all.forEach((k) => roofed.add(k));
-      const eave = Math.max(...b.all.map((k) => BASE + height(k) * LEVEL)) + WALL_TALL, obj = mergeByMaterial(buildRoof(b.all, eave, parseKey(b.all[0]).q * 31 + b.all.length));
+      const base = Math.max(...b.all.map((k) => BASE + height(k) * LEVEL)), seed = parseKey(b.all[0]).q * 31 + b.all.length, over = tallOver(b.all), step = STOREY_LEVELS * LEVEL;
+      const eave = base + (over.open ? 0 : WALL_TALL) + over.floors * step, obj = mergeByMaterial(over.floors ? buildTall(b.all, base + (over.floors > 0 ? Math.min(WALL_TALL, step) : 0), eave, over.open, seed, b.all.some((k) => /timber|logwall/.test(tiles.get(k)!.id))) : buildRoof(b.all, eave, seed));
       obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const cm = craft ? craft.material(m.material as THREE.Material) : m.material as THREE.Material; m.material = sight.own(recolor ? recolor.material(cm) : cm); m.userData.roof = true; } });
       t.dynamic.add(obj); roofList.current.push({ obj, inside: new Set(b.inside) });
     }
@@ -860,7 +869,7 @@ export default function HexScene3D(p: Props) {
     if (!wait) { build(); return; }
     const timer = window.setTimeout(build, wait);
     return () => window.clearTimeout(timer);
-  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, craft, turned, nodesKey, plants, beasts, kit, roofsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, craft, turned, p.map.hex?.tall, p.storey, nodesKey, plants, beasts, kit, roofsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!p.map.hex) return;

@@ -10,6 +10,7 @@
  *
  * Pure functions – shared by the editor, the renderers and the server movement/vision rules.
  */
+import { carryFloors } from './storeys.js';
 import { LAYOUTS32, layout32, type Layout32 } from './layouts32.js';
 import { TILES32, code32 } from './tiles32.js';
 import { TILES35 } from './tiles35.js';
@@ -254,6 +255,10 @@ export interface HexSceneData {
   fine?: string;
   /** APEX 3.7 – which way things look, one character per hex: '.' = by itself, else twelfths of a turn ('0'–'9', 'a', 'b'). */
   turns?: string;
+  /** APEX 3.7 – upper floors, first floor first: like `terrain`, '.' = no floor there (storeys.ts). */
+  upper?: string[];
+  /** Only in what a player receives: how many upper floors stand on a hex, one digit each. */
+  tall?: string;
 }
 export const MAX_LEVEL = 35;
 const LEVEL_CODES = '0123456789abcdefghijklmnopqrstuvwxyz';
@@ -336,6 +341,7 @@ export function validHexData(v: unknown): v is HexSceneData {
   if (h.heights !== undefined && (typeof h.heights !== 'string' || h.heights.length !== h.terrain.length || !/^[0-9a-z]+$/.test(h.heights))) return false;
   if (h.fine !== undefined && (typeof h.fine !== 'string' || !h.heights || h.fine.length !== h.terrain.length || !/^[0-4]+$/.test(h.fine))) return false;
   if (h.turns !== undefined && (typeof h.turns !== 'string' || h.turns.length !== h.terrain.length || !/^[0-9ab.]+$/.test(h.turns))) return false;
+  if (h.upper !== undefined && (!Array.isArray(h.upper) || !h.upper.length || h.upper.length > 4 || h.upper.some((u) => typeof u !== 'string' || u.length !== h.terrain.length || !new RegExp(`^[${codes}.]+$`).test(u)))) return false;
   return Number.isInteger(h.radius) && h.radius >= MIN_HEX_RADIUS && h.radius <= MAX_HEX_RADIUS && typeof h.terrain === 'string' && h.terrain.length === hexCount(h.radius) && new RegExp(`^[${codes}.]+$`).test(h.terrain);
 }
 
@@ -1497,7 +1503,7 @@ export function resizeHexScene(map: SceneMap, radius: number): SceneMap {
   const old = decodeTerrain(map.hex);
   const fill: TileId = set === 'battle' ? 'grass' : 'plains';
   const data = encodeTiles(r, set, (h) => old.get(hexKey(h)) ?? (distance(h, ORIGIN) > map.hex!.radius ? fill : null));
-  const next = hexSceneMap(map, carryTurns(map.hex, data), []);
+  const next = hexSceneMap(map, carryFloors(map.hex, carryTurns(map.hex, data)), []);
   next.nodes = map.nodes.map((n) => ({ ...n, ...hexCentre(next, clampHex(hexAt(map, n), r)) }));
   return next;
 }

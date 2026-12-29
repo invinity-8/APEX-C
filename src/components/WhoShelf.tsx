@@ -21,7 +21,7 @@ export function WhoShelf(p: WhoShelfProps) {
   return (
     <div className="shelf-page" data-testid="group-picker">
       <div className="flag-row" role="group" aria-label="Foes on this map">
-        {p.flags.map((f, i) => <span key={f.id} className="flag-chip" data-on={flag === f.id}><button type="button" aria-pressed={flag === f.id} onClick={() => p.select(p.selected === f.id ? null : f.id)}><i aria-hidden>🚩</i> {i + 1} · {f.label}</button><button type="button" aria-label={`Remove ${f.label}`} onClick={() => p.remove(f.id)}>✕</button></span>)}
+        {p.flags.map((f, i) => <span key={f.id} className="flag-chip" data-on={flag === f.id}><button type="button" aria-pressed={flag === f.id} onClick={() => p.select(p.selected === f.id ? null : f.id)}><i aria-hidden>🚩</i> {i + 1} · {f.label}{f.up ? ` (floor ${f.up})` : ''}</button><button type="button" aria-label={`Remove ${f.label}`} onClick={() => p.remove(f.id)}>✕</button></span>)}
         {!p.flags.length && <span className="text-sm text-marble-400">Nobody is here yet. A click on a group plants the first flag.</span>}
         {p.flags.length > 0 && <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.busy} onClick={() => p.appoint(best[p.flags.length % Math.max(1, best.length)]?.id ?? p.chosen, null)} data-testid="flag-more">+ Another flag</button>}
         <span className="flex-1" />

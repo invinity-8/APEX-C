@@ -13,7 +13,7 @@
  */
 import type { SceneMap } from '../campaign/maps.js';
 import { hexAt } from '../campaign/hexScene.js';
-import { lineOfSight, sightRules, BRIGHT_SIGHT_FT, DIM_SIGHT_FT, type Lighting } from '../campaign/hexVision.js';
+import { sightRules, BRIGHT_SIGHT_FT, DIM_SIGHT_FT, type Lighting } from '../campaign/hexVision.js';
 import { distance, hexKey } from './hex.js';
 
 export interface StealthFigure {
@@ -68,7 +68,7 @@ export function stealthWatch(map: Pick<SceneMap, 'hex' | 'width' | 'height' | 'u
       const sa = hexAt(map as SceneMap, s);
       const d = Math.max(distance(wa, sa) * unit, Math.abs((s.alt ?? 0) - (w.alt ?? 0)));
       if (d > ft) continue;
-      const seen = d <= unit || lineOfSight(wa, sa, rules.blocks, rules.height, { a: (w.alt ?? 0) / 5, b: (s.alt ?? 0) / 5 });
+      const seen = d <= unit || rules.line(wa, sa, { a: (w.alt ?? 0) / 5, b: (s.alt ?? 0) / 5 });
       const kind = seen && stealth <= passive ? 'spotted' : !seen || stealth - passive <= 4 ? 'heard' : null;
       if (!kind) continue;
       const bearing = (Math.round((Math.atan2(s.x - w.x, -(s.y - w.y)) * 180) / Math.PI) + 360) % 360;

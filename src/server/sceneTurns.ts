@@ -46,14 +46,16 @@ import { dressEnemy, gearRules, rollEnemyGear, shareSpoils } from '../game/items
 import { blastThings, burnMeanwhile, burnOn, syncThings, thingRequest } from './sceneThings.js';
 import { hpBonusOf, hurtShield, powersOf, resisted, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { climbFt } from '../campaign/climbing.js';
-import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene.js';
+import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode, decodeTiles, hexReach } from '../campaign/hexScene.js';
 import { continuePcMove, jumpPc, placePc } from './sceneMotion.js';
 import { afterMove, afterStrike, alertOf, alertRequest, listen, tense } from './alertness.js';
 import { NEAR_LABEL, TEMPERS, nearness, type Heard } from '../game/alertness.js';
 import { consumeReady, prepareReady, readyOffer, readyOnAttack, readyOnMove, releaseReady } from './readyAction.js';
 import type { ReadiedAction } from '../game/ready.js';
-import { lineOfSight, sightRules } from '../campaign/hexVision.js';
-import { distance, hexKey, type Axial } from '../game/hex.js';
+import { STOREY_FT, ceilingOver, cutAt, floorUnder, stairsAt, stairsBetween, storeyAt, storeysOf } from '../campaign/storeys.js';
+import { findBuildings } from '../campaign/rooms.js';
+import { sightRules } from '../campaign/hexVision.js';
+import { distance, hexKey, type Axial, parseKey } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
 import { battleFeatures, inspirationDie, rageDamage, spendUse } from '../game/classFeatures.js';
 import { findBeast } from '../game/beastCatalog.js';
@@ -214,13 +216,14 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
     const groups = allGroups(ctx.state.enemyGroups);
     const pcs = await ctx.pcs!(scene.id, map);
     const occupied = new Set([...pcs.map((p) => hexKeyAt(map, p)), ...enemiesOf(ctx.state, scene.id).filter((e) => !e.defeated).map((e) => hexKeyAt(map, e))]);
-    const plan: Array<{ templateId: string; at: { x: number; y: number } }> = [];
+    const plan: Array<{ templateId: string; at: { x: number; y: number }; alt: number }> = [];
     for (const m of markers) {
+      const storey = direct ? (Number.isInteger(v.storey) ? v.storey as number : 0) : (m as { up?: number }).up ?? 0, floor = floorUnder(map, hexKeyAt(map, m), storey);
       const gr = groups.find((x) => x.id === m.group) ?? singleGroup(m.group!, blocks, m.count ?? 1);
       if (!gr) continue;
       const ids = groupTemplates(gr).filter((id) => !!statBlock(ctx.state!, id));
-      const spots = spotsAround(map, m, ids.length, occupied);
-      spots.forEach((at, i) => { occupied.add(hexKeyAt(map, at)); plan.push({ templateId: ids[i], at }); });
+      const spots = spotsAround(cutAt(map, floor), m, ids.length, occupied);
+      spots.forEach((at, i) => { occupied.add(hexKeyAt(map, at)); plan.push({ templateId: ids[i], at, alt: floorUnder(map, hexKeyAt(map, at), floor) * STOREY_FT }); });
     }
     if (!plan.length) return { status: 422, body: { error: 'No free hexes near the marker(s).' } };
     return mutate(user, repo, (s) => {
@@ -231,7 +234,7 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
         const r = addEnemy(st, scene.id, newId, item.templateId, item.at, undefined, d20(), direct && v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette));
         if (!r.ok) return r;
         st = r.state;
-        dress(st, scene.id, newId, seed32());
+        dress(st, scene.id, newId, seed32()); if (item.alt) setAltitude(st, scene.id, npcActor(newId), item.alt, undefined, item.alt);
         names.push(enemiesOf(st, scene.id).find((x) => x.id === newId)!.name);
       }
       const label = markers.map((m) => m.label).join(', ');
@@ -358,7 +361,7 @@ function applyFalls(state: GameState): Array<{ sceneId: string; tokenId?: string
     for (const f of pendingFalls(state, sceneId)) {
       const dice = fallDice(f.ft);
       const rolled = dice ? rollDice(parseDamage(dice)!) : { rolls: [], total: 0 };
-      setAltitude(state, sceneId, f.actor, 0);
+      setAltitude(state, sceneId, f.actor, f.floor, undefined, f.floor);
       if (!effectsOf(state, sceneId, f.actor).some((e) => e.key === 'prone')) addEffect(state, sceneId, f.actor, conditionEffect('prone', undefined, () => `fx-${crypto.randomUUID().slice(0, 8)}`));
       const name = f.actor.startsWith('pc-') ? state.tokens[f.actor.slice(3)]?.name ?? 'A character' : enemiesOf(state, sceneId).find((e) => `npc-${e.id}` === f.actor)?.name ?? 'A creature';
       const text = `${name} falls ${f.ft} ft (${f.why})${rolled.total ? `: ${rolled.total} bludgeoning damage (${dice})` : ''} and lands prone.`;
@@ -647,8 +650,9 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     const h = hexAt(map, { x: v.x, y: v.y });
     const ctx = await sceneContext(repo, user.campaignId);
     // APEX 1.9: a flyer may hover over water, trees or a creature – figures only share a hex at different altitudes
-    const moverAlt = v.action === 'enemyMove' && typeof v.id === 'string' && ctx.state ? (typeof v.alt === 'number' ? Math.max(0, Math.round(v.alt / 5) * 5) : altitudeOf(ctx.state, sceneId, npcActor(v.id))) : 0;
-    if (!passable(map, h) && !(moverAlt > 0 && tileLookup(map)(hexKey(h))?.id !== 'wall')) return { status: 422, body: { error: 'That hex cannot hold a figure.' } };
+    const floors = storeysOf(map), wantFloor = Number.isInteger(v.storey) ? Math.max(0, Math.min(floors, v.storey as number)) : 0;
+    const moverAlt = v.action === 'enemyAdd' ? floorUnder(map, hexKey(h), wantFloor) * STOREY_FT : v.action === 'enemyMove' && typeof v.id === 'string' && ctx.state ? (typeof v.alt === 'number' ? Math.max(0, Math.round(v.alt / 5) * 5) : altitudeOf(ctx.state, sceneId, npcActor(v.id))) : 0;
+    if (!passable(floors ? cutAt(map, Math.floor(moverAlt / STOREY_FT)) : map, h) && !(moverAlt > 0 && tileLookup(map)(hexKey(h))?.id !== 'wall')) return { status: 422, body: { error: 'That hex cannot hold a figure.' } };
     const at = hexCentre(map, h);
     const pcs = await ctx.pcs!(sceneId, map);
     const key = hexKeyAt(map, at);
@@ -657,10 +661,10 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (v.action === 'enemyAdd') {
       if (typeof v.templateId !== 'string' || !statBlock(ctx.state ?? {}, v.templateId)) return { status: 400, body: { error: 'Unknown enemy.' } };
       const id = `en-${crypto.randomUUID().slice(0, 8)}`, roll = d20(), seed = seed32();
-      return mutate(user, repo, (s) => { const r = addEnemy(s, sceneId, id, v.templateId as string, at, typeof v.name === 'string' ? v.name : undefined, roll, v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette)); if (r.ok) dress(r.state, sceneId, id, seed); return r; });
+      return mutate(user, repo, (s) => { const r = addEnemy(s, sceneId, id, v.templateId as string, at, typeof v.name === 'string' ? v.name : undefined, roll, v.side === 'ally' ? 'ally' : 'enemy', sceneTone(map.palette)); if (r.ok) { dress(r.state, sceneId, id, seed); if (moverAlt) setAltitude(r.state, sceneId, npcActor(id), moverAlt, undefined, moverAlt); } return r; });
     }
     if (typeof v.id !== 'string') return { status: 400, body: { error: 'Invalid enemy.' } };
-    return moveNpc(user, repo, scene, map, v.id, at, [], typeof v.alt === 'number' ? v.alt : undefined, v.careful === true);
+    return moveNpc(user, repo, scene, map, v.id, at, [], typeof v.alt === 'number' ? v.alt : undefined, v.careful === true, v.storey);
   }
   if (v.action === 'ai' || v.action === 'npcAi' || v.action === 'aiStep') return aiRequest(user, repo, scene, v);
   if (v.action === 'enemyRemove' || v.action === 'enemyHp') {
@@ -766,7 +770,7 @@ export const inReach = (map: SceneMap, from: { x: number; y: number; z?: number 
   const ground = groundFt(map);
   // flying creatures look from (and are seen at) their altitude
   const eye = { a: ((from.z ?? ground(from)) - ground(from)) / 5, b: ((to.z ?? ground(to)) - ground(to)) / 5 };
-  return { ok: d <= (rangeFt ?? reachFt) && lineOfSight(hexAt(map, from), hexAt(map, to), sight.blocks, sight.height, eye), distanceFt: d };
+  return { ok: d <= (rangeFt ?? reachFt) && sight.line(hexAt(map, from), hexAt(map, to), eye), distanceFt: d };
 };
 
 // ---------------------------------------------------------------- combat actions (APEX 1.1)
@@ -808,6 +812,32 @@ export function planAltitude(map: SceneMap, from: { x: number; y: number }, to: 
   const verticalFt = flying ? Math.abs(ground(to) + target - (ground(from) + current)) : 0;
   return { from: current, to: flying ? target : 0, verticalFt, mode: { ...(flying ? { fly: true } : { athletics: true }), ...(speeds.climb ? { climb: true } : {}) }, verb: flying ? (target === 0 ? 'lands after flying' : 'flies') : 'moves' };
 }
+
+/** APEX 3.7 – the floor a move happens on: the map cut open there, the altitude above that floor, and back again. */
+export interface FloorMove { map: SceneMap; floor: number; alt: number; asked: number | undefined; abs: (p: { x: number; y: number }, alt: number) => number; /** by the stairs */ stairs?: { from: number; to: number } }
+export function floorMove(full: SceneMap, from: { x: number; y: number }, to: { x: number; y: number }, alt: number, asked: number | undefined, storey: unknown, flies: boolean): FloorMove | string {
+  const kf = hexKeyAt(full, from), kt = hexKeyAt(full, to), own = storeyAt(full, kf, alt);
+  if (Number.isInteger(storey) && storey !== own) {
+    const goal = storey as number; if (kf !== kt || !stairsBetween(full, kf, own, goal)) return 'needs stairs or a ladder here to change floors.';
+    return { map: cutAt(full, goal), floor: goal, alt: 0, asked: 0, abs: () => goal * STOREY_FT, stairs: { from: own, to: goal } };
+  }
+  // a flyer from outside may land on an open floor above (a tower top), not under a roof
+  let floor = own; if (flies && storeysOf(full) && typeof asked === 'number' && asked + own * STOREY_FT >= STOREY_FT) { const up = floorUnder(full, kt, Math.floor((asked + own * STOREY_FT) / STOREY_FT)); if (up > own) { if (!openAbove(full, kt, up)) return 'cannot get through the roof.'; floor = up; } }
+  const map = cutAt(full, floor), base = floorUnder(full, kt, floor), here = alt - floorUnder(full, kf, floor) * STOREY_FT;
+  let want = typeof asked === 'number' ? asked + own * STOREY_FT - base * STOREY_FT : undefined; if (typeof want === 'number' && own === floor) want = asked;
+  if (flies && want && want > 5 && !openAbove(full, kt, base)) want = 5;
+  return { map, floor, alt: Math.max(0, here), asked: want === undefined ? undefined : Math.max(0, want), abs: (p, a) => floorUnder(full, hexKeyAt(full, p), floor) * STOREY_FT + a };
+}
+/** Whether the sky is over a floor of a hex: no floor above it and no roofed room round it. */
+function openAbove(full: SceneMap, k: string, s: number): boolean { if (!storeysOf(full)) return true; return !ceilingOver(full, k, s) && (s === 0 && !ceilingOver(full, k, 0) || !findBuildings(decodeTiles(cutAt(full, s).hex!)).some((b) => b.roof && b.rooms.some((r) => r.includes(k)))); }
+/** Hexes an area covers on the floor of its point, and who of the figures is in it. */
+function areaOn(map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, area: Parameters<typeof areaHexes>[3]): { keys: Set<string>; has: (f: { x: number; y: number; z?: number }) => boolean } {
+  if (!storeysOf(map)) { const keys = new Set(areaHexes(map, origin, point, area)); return { keys, has: (f) => keys.has(hexKeyAt(map, f)) }; }
+  const g = groundFt(map), at = (p: { x: number; y: number; z?: number }) => storeyAt(map, hexKeyAt(map, p), (p.z ?? g(p)) - g(p)), s = area.fromSelf ? at(origin) : at(point), keys = new Set(areaHexes(cutAt(map, s), origin, point, area));
+  return { keys, has: (f) => keys.has(hexKeyAt(map, f)) && floorUnder(map, hexKeyAt(map, f), s) === at(f) };
+}
+/** A point on the floor its maker stands on (where that floor reaches), `alt` feet above it. */
+const pointOn = (map: SceneMap, me: { x: number; y: number; z?: number } | null | undefined, p: { x: number; y: number }, alt: number) => { const g = groundFt(map), s = me ? storeyAt(map, hexKeyAt(map, me), (me.z ?? g(me)) - g(me)) : 0; return { x: p.x, y: p.y, z: g(p) + floorUnder(map, hexKeyAt(map, p), s) * STOREY_FT + alt }; };
 
 /** Cover of `to` against `from` with everybody else standing around (APEX 3.1). */
 const coverFor = (map: SceneMap, figures: Figure[], from: Figure | null, to: Figure): Cover => (from ? coverBetween(map, from, to, figures.filter((f) => f !== from && f !== to && !f.down)) : NO_COVER);
@@ -1318,7 +1348,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const aim = v.point as { x?: unknown; y?: unknown; alt?: unknown } | undefined;
   // APEX 1.9: the point may lie in the air (a Fireball's centre `alt` feet above the ground there)
   const pointAlt = aim && typeof aim.alt === 'number' && Number.isFinite(aim.alt) ? Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round(aim.alt / 5) * 5)) : 0;
-  const point = aim && typeof aim.x === 'number' && typeof aim.y === 'number' ? { x: aim.x, y: aim.y, z: groundFt(map)({ x: aim.x, y: aim.y }) + pointAlt } : null;
+  const point = aim && typeof aim.x === 'number' && typeof aim.y === 'number' ? pointOn(map, me, { x: aim.x, y: aim.y }, pointAlt) : null;
   if (me && point && plan.rangeFt !== null && !/^self/i.test(plan.spell.range.trim()) && feetBetween(map)(me, point) > plan.rangeFt) return { status: 422, body: { error: `That point is out of range (${plan.spell.name}: ${plan.rangeFt} ft).` } };
   if (me && plan.rangeFt !== null) for (const f of there) {
     const reach = inReach(map, me, f!, Math.max(5, plan.rangeFt));
@@ -1423,14 +1453,14 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     const go = await placePc(user, repo, scene.id, myId, { x: point.x, y: point.y });
     if (go.status !== 200) return go;
     lines.push(`${casterName} vanishes and appears ${me ? feetBetween(map)(me, point) : ''} ft away.`);
-    steps.push((st) => { setAltitude(st, scene.id, casterActor, 0); pushFx(st, scene.id, [{ kind: 'buff', from: casterActor, to: casterActor, label: plan.spell.name, element: 'force' }]); return st; });
+    steps.push((st) => { { const here = st.sceneAltitude?.[scene.id]?.[casterActor]?.floor ?? 0; setAltitude(st, scene.id, casterActor, here, undefined, here); } pushFx(st, scene.id, [{ kind: 'buff', from: casterActor, to: casterActor, label: plan.spell.name, element: 'force' }]); return st; });
   } else if (def?.light) {
     steps.push((st) => { const r = setCarriedLight(st, scene.id, myId, true); return r.ok ? structuredClone(r.state) : st; });
     lines.push(`${casterName} sheds light.`);
   } else if (def?.pool) {
     if (!area || !point || !me) return { status: 422, body: { error: `Choose the area of ${plan.spell.name}.` } };
     let left = rollDice(parseDamage(def.pool)!).total + (def.poolPerSlot ? Array.from({ length: upcast }, () => rollDice(parseDamage(def.poolPerSlot!)!).total).reduce((x, y) => x + y, 0) : 0);
-    const keys = new Set(areaHexes(map, me, point, area)), inside = figures.filter((f) => !f.down && f !== me && keys.has(hexKeyAt(map, f))), pool = left;
+    const zone = areaOn(map, me, point, area), inside = figures.filter((f) => !f.down && f !== me && zone.has(f)), pool = left;
     const withHp = await Promise.all(inside.map(async (f) => { const t: Side = f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id }; return { f, t, hp: await hpNow(t), undead: /undead|construct/i.test(statBlock(ctx.state!, npcOf(t)?.templateId ?? '')?.type ?? '') }; }));
     lines.push(`It overcomes up to ${pool} hit points.`);
     for (const x of withHp.filter((y) => !y.undead).sort((p1, p2) => p1.hp - p2.hp)) { if (x.hp > left) break; left -= x.hp; rider(x.t); }
@@ -1503,8 +1533,8 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   } else if (def && def.targeting === 'self' && (def.effect || def.tempHp || def.removes)) {
     await support(caster, casterName);
   } else if (def?.effect && def.targeting === 'point' && area && point && me && !(plan.mode === 'save' && dmg && dc !== null)) {
-    const keys = new Set(areaHexes(map, me, point, area));
-    const inside = figures.filter((f) => !f.down && keys.has(hexKeyAt(map, f)));
+    const zone = areaOn(map, me, point, area);
+    const inside = figures.filter((f) => !f.down && zone.has(f));
     lines.push(`${area.sizeFt}-ft ${area.shape}: ${inside.length ? inside.map((f) => f.name).join(', ') : 'nobody inside'}.`);
     for (const f of inside) await affect(f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id }, f.name);
   } else if (plan.mode === 'save' && dmg && !area && dc !== null) {
@@ -1541,7 +1571,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     if (plan.mode !== 'utility' && !targets.length && !point) return { status: 422, body: { error: area ? `Choose where to aim ${plan.spell.name}.` : `Choose a target for ${plan.spell.name}.` } };
     // a condition the text names, on a failed save
     const named = plan.mode === 'save' && dc !== null ? (CONDITIONS as string[]).find((c) => new RegExp(`(?:be|is|becomes?|are|knocked|fall(?:s)?) ${c}\\b`, 'i').test(plan.spell.description)) as ConditionId | undefined : undefined;
-    const inside = area && point && me ? (() => { const keys = new Set(areaHexes(map, me, point, area)); return figures.filter((f) => !f.down && keys.has(hexKeyAt(map, f))).map((f): Side => (f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id })); })() : targets;
+    const inside = area && point && me ? (() => { const zone = areaOn(map, me, point, area); return figures.filter((f) => !f.down && zone.has(f)).map((f): Side => (f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id })); })() : targets;
     if (named) for (const t of inside) {
       const r = await rollSave(ctx, t, (plan.save?.slice(0, 3) ?? 'wis') as AbilityKey), ok = r.total >= dc!;
       lines.push(`${nameOf(ctx.state, scene.id, t)}: ${r.text} vs DC ${dc} → ${ok ? 'resists' : named}.`);
@@ -1638,7 +1668,7 @@ export const pausedMoveOf = (state: GameState, sceneId: string, mover: Side) => 
  * The GM moves an NPC along the cheapest path. In initiative only on its own turn and within its speed (Dash
  * doubles it); leaving a hostile's reach pauses the move for an opportunity attack.
  */
-export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, npcId: string, at: { x: number; y: number }, declined: string[] = [], alt?: number, careful = false): Promise<SceneResult> {
+export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, full: SceneMap, npcId: string, at: { x: number; y: number }, declined: string[] = [], alt?: number, careful = false, storey?: unknown): Promise<SceneResult> {
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
   const state = ctx.state;
   const npc = state ? enemiesOf(state, scene.id).find((e) => e.id === npcId) : undefined;
@@ -1649,8 +1679,11 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   if (pausedMoveOf(state, scene.id, { kind: 'npc', id: npc.id }) && !declined.length) return { status: 409, body: { error: 'Decide the reaction first.' } };
   // APEX 1.9: flying (altitude) and climbing
   const speeds = npcSpeeds(npc, effectsOf(state, scene.id, actor));
-  const air = planAltitude(map, npc, at, altitudeOf(state, scene.id, actor), alt, speeds);
+  const floor = floorMove(full, npc, at, altitudeOf(state, scene.id, actor), alt, storey, speeds.fly > 0);
+  if (typeof floor === 'string') return { status: 422, body: { error: `${npc.name} ${floor}` } };
+  const map = floor.map, air = planAltitude(map, npc, at, floor.alt, floor.asked, speeds);
   if (typeof air === 'string') return { status: 422, body: { error: `${npc.name} ${air}` } };
+  if (floor.stairs) { air.verticalFt = STOREY_FT; air.verb = floor.stairs.to > floor.stairs.from ? 'goes up the stairs,' : 'goes down the stairs,'; }
   // APEX 2.7 – the AI moves carefully: no cliff climbs or lava jumps that need a check
   if (careful) delete air.mode.athletics;
   const path = hexMovementCost(map, npc, at, air.mode);
@@ -1662,7 +1695,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   if (e && (b.moved ?? 0) + total > allowance + 1e-9) return { status: 422, body: { error: `${npc.name} has only ${Math.max(0, allowance - (b.moved ?? 0))} ft of movement left this turn${air.verticalFt ? ` (this move: ${total} ft – ${path.cost} ft across, ${air.verticalFt} ft up/down)` : ''}.` } };
   const ground = groundFt(map);
   const points = [{ x: npc.x, y: npc.y, z: ground(npc) + air.from }, ...path.steps.map((p, i) => ({ ...p, z: ground(p) + (air.mode.fly || i === path.steps.length - 1 ? air.to : 0) }))];
-  let stop = await planInterruption(repo, user.campaignId, scene.id, map, { kind: 'npc', id: npc.id }, points, declined);
+  let stop = floor.stairs ? null : await planInterruption(repo, user.campaignId, scene.id, full, { kind: 'npc', id: npc.id }, points, declined);
   // APEX 2.6 – climbing a cliff or jumping a hazard on the way: Athletics checks (Strength)
   const checks = pathChecks(map, path.path, hexAt(map, npc), air.mode);
   if (typeof checks === 'string') return { status: 422, body: { error: checks } };
@@ -1683,7 +1716,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
     }
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') spend(enc, actor, { moved: (budgetOf(enc, actor).moved ?? 0) + cost });
-    setAltitude(st, scene.id, actor, endAlt, speeds.flySource);
+    setAltitude(st, scene.id, actor, floor.abs(dest, endAlt), endAlt ? speeds.flySource : undefined, floor.abs(dest, 0));
     // APEX 3.1: the way it really took, so that every client can walk the figure along it
     if (cost > 0) pushFx(st, scene.id, [{ kind: 'move', to: actor, path: points.slice(0, walkedTo + 1).map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })), amount: cost, element: 'physical' }]);
     if (stop) st = registerInterruption(st, scene.id, { kind: 'npc', id: npc.id }, npc.name, dest, path.to, stop, declined);
@@ -1695,7 +1728,7 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, map: Sce
   if (moved.status === 200 && athletics.slip) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, athletics.slip, 'slips while climbing'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   if (moved.status === 200) for (const ft of drops) { const t = await fallDamage(user, repo, scene.id, { kind: 'npc', id: npc.id }, ft, 'jumps down a cliff'); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   // APEX 3.3 – outside initiative the characters may hear it, and it may notice them
-  if (moved.status === 200 && !e && npc.side !== 'ally') { const t = await afterMove(user, repo, scene, map, { kind: 'npc', id: npc.id }, [hexAt(map, dest)]); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
+  if (moved.status === 200 && !e && npc.side !== 'ally') { const t = await afterMove(user, repo, scene, full, { kind: 'npc', id: npc.id }, [hexAt(map, dest)]); if (t) (moved.body as { message?: string }).message = `${(moved.body as { message?: string }).message ?? ''} ${t}`; }
   return moved;
 }
 
@@ -1784,13 +1817,13 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
   const failed: Side[] = []; let dealt = 0;
   const sceneId = ctx.sceneId!;
   const state = ctx.state!;
-  const keys = new Set(areaHexes(map, origin, point, fx.area));
+  const zone = areaOn(map, origin, point, fx.area), keys = zone.keys;
   // APEX 1.9 – 3D: a sphere reaches as far up and down as sideways (from its centre's height); cones, cubes and lines
   // cover the area's size above their origin's height (a ground-level fire doesn't reach a creature 60 ft up)
   const ground = groundFt(map);
   const centreZ = fx.area.shape === 'sphere' && !fx.area.fromSelf ? point.z ?? ground(point) : origin.z ?? ground(origin);
   const reachUp = fx.area.sizeFt;
-  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => !f.down && keys.has(hexKeyAt(map, f)) && Math.abs((f.z ?? ground(f)) - centreZ) <= reachUp);
+  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => !f.down && zone.has(f) && Math.abs((f.z ?? ground(f)) - centreZ) <= reachUp);
   const dice = parseDamage(fx.damage);
   const rolled = dice ? rollDice({ ...dice, mod: dice.mod + (fx.plus ?? 0) }) : { rolls: [], total: 0 };
   const lines = [`${fx.source}: ${fx.name} – ${fx.area.sizeFt}-ft ${fx.area.shape}, DC ${fx.dc} ${ABILITY_NAME[fx.save]} save${rolled.total ? `, ${rolled.total} ${fx.damageType} damage (${rolled.rolls.join('+')}${dice?.mod ? `+${dice.mod}` : ''})` : ''}${fx.condition ? `, ${fx.condition} on a failure` : ''}.${figures.length ? '' : ' Nobody is in the area.'}`];
@@ -1849,8 +1882,8 @@ async function npcAreaRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   if (!npc || !area) return { status: 404, body: { error: 'Unknown area ability.' } };
   if (area.uses && (npc.areaUsed?.[area.name] ?? 0) >= area.uses) return { status: 409, body: { error: `${area.name} is used up for this encounter.` } };
   const raw = v.point as { x: number; y: number; alt?: unknown };
-  const point = { x: raw.x, y: raw.y, z: groundFt(map)(raw) + (typeof raw.alt === 'number' && Number.isFinite(raw.alt) ? Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round(raw.alt / 5) * 5)) : 0) };
   const npcAt = { x: npc.x, y: npc.y, z: groundFt(map)(npc) + altitudeOf(ctx.state!, scene.id, npcActor(npc.id)) };
+  const point = pointOn(map, npcAt, raw, typeof raw.alt === 'number' && Number.isFinite(raw.alt) ? Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round(raw.alt / 5) * 5)) : 0);
   if (area.rangeFt && feetBetween(map)(npcAt, point) > area.rangeFt) return { status: 422, body: { error: `Out of range (${area.rangeFt} ft).` } };
   const figuresNow = await battleFigures(ctx, scene.id, map);
   const pre = useEconomy(activeEncounter(structuredClone(ctx.state!), scene.id), npcActor(npc.id), 'action', { gm: true });
@@ -2272,7 +2305,7 @@ export async function searchFor(ctx: Ctx, map: SceneMap, searcher: Side): Promis
   const hidden = figures.filter((f) => f.side !== me.side && !f.down && hiddenOf(state, sceneId, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)));
   const found = hidden.filter((f) => (hiddenOf(state, sceneId, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))!.value ?? 0) <= total && inReach(map, me, f, 600).ok);
   // APEX 3.3 – what it cannot see it may still hear (outside initiative): only a direction, never who or where exactly
-  const rules = sightRules(map), sees = (a: Axial, b: Axial) => lineOfSight(a, b, rules.blocks, rules.height), unseen = figures.filter((f) => f.kind === 'npc' && f.side !== me.side && !f.down && !found.includes(f) && (!sees(hexAt(map, me), hexAt(map, f)) || hidden.includes(f)));
+  const rules = sightRules(map), sees = (a: Axial, b: Axial) => rules.line(a, b), unseen = figures.filter((f) => f.kind === 'npc' && f.side !== me.side && !f.down && !found.includes(f) && (!sees(hexAt(map, me), hexAt(map, f)) || hidden.includes(f)));
   const heard = searcher.kind === 'pc' && !activeEncounter(state, sceneId) ? listen(state, sceneId, map, searcher.tokenId, hexAt(map, me), total, enemiesOf(state, sceneId).filter((e) => unseen.some((f) => f.id === e.id)), sees, true) : [];
   const ears = heard.length ? ` – hears something (${heard.sort((a, b) => a.ft - b.ft).slice(0, 2).map((h) => `${h.sound}, ${NEAR_LABEL[nearness(h.ft)]}`).join('; ')})` : '';
   return { lines: [`${me.name} searches: Perception d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${total}${found.length ? ` – finds ${found.map((f) => f.name).join(', ')}` : heard.length ? '' : ' – finds nothing'}${ears}.`], found: found.map((f) => (f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))), heard };
@@ -2295,7 +2328,7 @@ export function personalityFor(state: GameState, e: SceneEnemy): Personality {
   return e.fearless ? { ...p, style: 'horde' } : p;
 }
 const sameSide = (a: SceneEnemy, b: SceneEnemy) => (a.side ?? 'enemy') === (b.side ?? 'enemy');
-const sightOn = (map: SceneMap) => { const rules = sightRules(map); return (a: { x: number; y: number }, b: { x: number; y: number }) => lineOfSight(hexAt(map, a), hexAt(map, b), rules.blocks, rules.height); };
+const sightOn = (map: SceneMap) => { const rules = sightRules(map); return (a: { x: number; y: number }, b: { x: number; y: number }) => rules.line(hexAt(map, a), hexAt(map, b)); };
 /** Comrades a leader sees within 30 ft (`needy`: only those whose nerve is going). */
 function rallyTargets(state: GameState, sceneId: string, map: SceneMap, leader: SceneEnemy, needy: boolean): SceneEnemy[] {
   const ft = feetBetween(map), sees = sightOn(map);
@@ -2438,12 +2471,28 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
     };
     const trial = Object.values(state.obelisk?.runs ?? {}).find((x) => x.sceneId === sceneId);
     if (trial?.extract) me.escape = trial.extract;
-    step = planAiStep(map, me, others);
+    const mineFloor = storeyAt(map, hexKeyAt(map, npc), me.alt), onFloor = (f: { x: number; y: number; alt: number }) => storeyAt(map, hexKeyAt(map, f), f.alt);
+    if (!storeysOf(map)) step = planAiStep(map, me, others);
+    else {
+      // APEX 3.7 – it plans on its own floor; if everybody it is after is on another one, it takes the stairs
+      const rules = sightRules(map), rel = (f: { x: number; y: number; alt: number }) => Math.max(0, f.alt - floorUnder(map, hexKeyAt(map, f), mineFloor) * STOREY_FT), foes = others.filter((f) => f.side !== me.side && !f.down);
+      const near = foes.filter((f) => onFloor(f) === mineFloor || rules.line(hexAt(map, npc), hexAt(map, f), { a: me.alt / 5, b: f.alt / 5 })), cut = cutAt(map, mineFloor);
+      const goal = near.length || !foes.length ? null : onFloor(foes.reduce((a, f) => (distance(hexAt(map, f), hexAt(map, npc)) < distance(hexAt(map, a), hexAt(map, npc)) ? f : a)));
+      const steps = goal === null ? [] : goal > mineFloor ? stairsAt(map, mineFloor) : stairsAt(map, mineFloor - 1), next = goal === null ? 0 : goal > mineFloor ? mineFloor + 1 : mineFloor - 1, here = hexKeyAt(map, npc);
+      const taken = new Set(others.filter((f) => !f.down && onFloor(f) === mineFloor).map((f) => hexKeyAt(map, f)));
+      if (steps.includes(here) && me.moveLeft >= STOREY_FT) step = { kind: 'move', x: npc.x, y: npc.y, storey: next, why: next > mineFloor ? 'goes up the stairs' : 'goes down the stairs' };
+      else {
+        const reach = steps.length && me.moveLeft >= 5 ? hexReach(cut, npc, me.moveLeft) : null, far = steps.length && reach && !steps.some((k) => reach.has(k)) ? hexReach(cut, npc, 400) : null;
+        const best = reach ? [...reach.keys()].filter((k) => k !== here && !taken.has(k)).sort((a, b) => { const d = (k: string) => Math.min(...steps.filter((s) => !far || far.has(s)).map((s) => distance(parseKey(k), parseKey(s)))); return d(a) - d(b); })[0] : undefined, close = (k: string) => Math.min(...steps.map((s) => distance(parseKey(k), parseKey(s))));
+        if (best && close(best) < close(here)) { const c = hexCentre(map, parseKey(best)); step = { kind: 'move', x: c.x, y: c.y, why: 'makes for the stairs' }; }
+        else step = planAiStep(cut, { ...me, alt: rel(me) }, others.filter((f) => f.side === me.side || near.includes(f)).filter((f) => onFloor(f) <= mineFloor || near.includes(f)).map((f) => ({ ...f, alt: rel(f) })));
+      }
+    }
   }
   const side = (id: string) => (id.startsWith('pc-') ? { kind: 'pc', tokenId: id.slice(3) } : { kind: 'npc', id: id.slice(4) });
   let r: SceneResult;
   switch (step.kind) {
-    case 'move': r = await call({ action: 'enemyMove', id: npc.id, x: step.x, y: step.y, ...(step.alt !== undefined ? { alt: step.alt } : {}), careful: true }); break;
+    case 'move': r = await call({ action: 'enemyMove', id: npc.id, x: step.x, y: step.y, ...(step.alt !== undefined ? { alt: step.alt } : {}), ...(step.storey !== undefined ? { storey: step.storey } : {}), careful: true }); break;
     case 'attack': r = await call({ action: 'strike', attacker: { kind: 'npc', id: npc.id }, target: side(step.target), attackIndex: step.attackIndex }); break;
     case 'area': r = await call({ action: 'npcArea', id: npc.id, area: step.area, point: { x: step.x, y: step.y } }); break;
     case 'buff': r = await call({ action: 'npcBuff', id: npc.id, buff: step.buff }); break;

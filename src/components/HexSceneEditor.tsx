@@ -47,6 +47,8 @@ import { STRUCTURES, encloseArea, placeStructure, planStructure, structure, type
 import { MovablePanel } from './MovablePanel';
 import { TileShelf, TilePicture } from './TileShelf';
 import { biomeDef, biomeOfMap, rebiome } from '../campaign/biomes';
+import { MAX_STOREYS, cutAt, floorUnder, heightsOfHouses, paintFloor, storeysOf } from '../campaign/storeys';
+import { FloorChip } from './FloorChip';
 import { LAND_GROUPS, buildSituation, recommendedGroups, situation } from '../campaign/situations';
 import { SceneShelf } from './SceneShelf';
 import { WhoShelf } from './WhoShelf';
@@ -90,6 +92,7 @@ export function HexSceneEditor({
   actions?: React.ReactNode;
 }) {
   const set0 = tileSetOf(map.hex);
+  const [storeyWish, setStoreyWish] = useState(0), [raising, setRaising] = useState(false), [clearing, setClearing] = useState(false);
   const [tool, setTool] = useState<Tool>('select'), [thing, setThing] = useState<HexKey | null>(null);
   // APEX 3.6 – situation × biome × colours × relief (SceneShelf.tsx)
   const [biome, setBiome] = useState(''), [sit, setSit] = useState<string | null>(null);
@@ -130,7 +133,7 @@ export function HexSceneEditor({
   function placeGroup(gid: string, at: { x: number; y: number }) {
     const gr = groups.find((x) => x.id === gid) ?? singleGroup(gid, groupsCtx.blocks, howMany);
     if (!gr) return;
-    const n: MapNode = { id: crypto.randomUUID(), ...at, label: gr.name, kind: 'enemies', group: gr.id, ...(gr.id.startsWith('one-') && howMany > 1 ? { count: howMany } : {}), visible: false, width: 50, height: 50, description: gr.note ?? '', targetScene: null };
+    const n: MapNode = { id: crypto.randomUUID(), ...at, label: gr.name, kind: 'enemies', group: gr.id, ...(storey ? { up: storey } : {}), ...(gr.id.startsWith('one-') && howMany > 1 ? { count: howMany } : {}), visible: false, width: 50, height: 50, description: gr.note ?? '', targetScene: null };
     change({ nodes: [...map.nodes, n] });
     setSelected(n.id);
     setMessage(`${gr.name} placed (${groupSize(gr)} creatures). Players don't see the marker; spawn the group during the game from the battle tools.`);
@@ -153,11 +156,12 @@ export function HexSceneEditor({
     setMessage(`Placed ${spots.map((s) => s.group.name).join(' and ')} for this layout (seed ${seed}). Earlier enemy markers were replaced.`);
   }
   const radius = map.hex?.radius ?? 8;
+  const floors = storeysOf(map), storey = Math.min(storeyWish, floors + (raising ? 1 : 0)), shownMap = useMemo(() => { if (!map.hex || !(floors || storey)) return map; const cut = cutAt(map, storey); return { ...cut, hex: { ...cut.hex!, tall: heightsOfHouses(map.hex) } }; }, [map, floors, storey]);
   /** The land the map stands in: as chosen, else what the tiles say. */
   const land = useMemo(() => biome || (map.hex ? biomeOfMap(map.hex) : null), [biome, map.hex]);
 
   const brushAt = (key: HexKey) => (brush === 2 ? hexesInRange(parseKey(key), 2).map(hexKey) : brush ? [key, ...neighbourKeys(key)] : [key]);
-  const theme = fillTheme(themeId) ?? FILL_THEMES[0], building = structure(house) ?? STRUCTURES[0], tilesNow = useMemo(() => (map.hex ? decodeTiles(map.hex) : new Map<HexKey, { id: string; cost: number | null }>()), [map.hex]);
+  const theme = fillTheme(themeId) ?? FILL_THEMES[0], building = structure(house) ?? STRUCTURES[0], tilesNow = useMemo(() => (shownMap.hex ? decodeTiles(shownMap.hex) : new Map<HexKey, { id: string; cost: number | null }>()), [shownMap.hex]);
   const footprint = useMemo(() => [...planStructure(building, turn, 1).keys()].map(parseKey), [building, turn]);
   /** Who lives here: a hidden marker in the middle of a building or a filled area. */
   const inhabit = (hex: SceneMap['hex'], keys: HexKey[], group: string | undefined): MapNode[] => {
@@ -169,6 +173,7 @@ export function HexSceneEditor({
   function build(key: HexKey) {
     if (!map.hex) return;
     const r = placeStructure(map.hex, building, key, turn, variant), guests = inhabit(r.hex, r.keys, building.group); if (!r.keys.length) return;
+    const lurk = building.above && people && !player && battleScene && guests.length ? groups.find((g) => g.id === building.above) : undefined, topFloor = floorUnder({ hex: r.hex }, key, MAX_STOREYS); if (lurk && topFloor) guests.push({ ...guests[0], id: crypto.randomUUID(), ...hexCentre(map, parseKey(key)), label: lurk.name, group: lurk.id, up: topFloor, description: 'On the top floor.' });
     const taken = new Set(r.keys); change({ hex: r.hex, nodes: [...map.nodes.filter((n) => n.kind === 'spawn' || !taken.has(hexKey(hexAt(map, n)))), ...guests] }); setVariant((v) => v + 1);
     setMessage(`${building.label} built${guests.length ? ` with ${guests[0].label.toLowerCase()} inside (hidden from players)` : ''}. Undo takes it back; the next one is furnished differently.`);
   }
@@ -180,8 +185,17 @@ export function HexSceneEditor({
     setMessage(`${area.length} hexes are now ${/^[aeiou]/i.test(th.label) ? 'an' : 'a'} ${th.label.toLowerCase()}${guests.length ? ` – with ${guests[0].label.toLowerCase()} (hidden)` : ''}. Click again for another arrangement.`);
   }
 
+  /** APEX 3.7 – a change made on an upper floor: worked out on the map cut open there, written back to that floor. */
+  function onFloor(fn: (hex: NonNullable<SceneMap['hex']>) => NonNullable<SceneMap['hex']>, erase = false) {
+    if (!map.hex) return; const cut = cutAt({ hex: map.hex }, storey).hex!, a = decodeTiles(cut), b = decodeTiles(fn(cut)), change2 = new Map<HexKey, string | null>(); for (const [k, t] of b) if (a.get(k)?.id !== t.id) change2.set(k, erase ? null : t.id);
+    if (change2.size) change({ hex: paintFloor(map.hex, storey, change2) });
+  }
   function paint(key: HexKey) {
     if (!map.hex) return;
+    if (storey && tool !== 'house' && tool !== 'height') {
+      if (tool === 'fill') { if (marking) { setMarked((o) => new Set([...o, ...brushAt(key).filter((k) => tilesNow.has(k))])); return; } const area = marked.has(key) ? [...marked] : roomAt(tilesNow, key); return onFloor((h) => fillMap(h, area, theme, { seed: variant, density, floor: lay })); }
+      const keys = brushAt(key); if (clearing) return change({ hex: paintFloor(map.hex, storey, new Map(keys.map((k) => [k, null]))) }); return change({ hex: paintFloor(map.hex, storey, new Map(keys.map((k) => [k, terrain]))) });
+    }
     if (tool === 'house') return build(key);
     if (tool === 'fill') { if (marking) { setMarked((o) => new Set([...o, ...brushAt(key).filter((k) => tilesNow.has(k))])); return; } furnish(marked.has(key) ? [...marked] : roomAt(tilesNow, key)); return; }
     const keys = brushAt(key);
@@ -208,7 +222,7 @@ export function HexSceneEditor({
     if (tool === 'select') return setSelected(at?.id ?? null);
     if (tool === 'brush' || tool === 'height' || tool === 'house' || tool === 'fill') return;
     if (tool === 'turn') { setThing(key); return turnBy(key, 1); }
-    if (!passable(map, parseKey(key)) && tool !== 'label' && tool !== 'light') return setMessage(`Impassable hexes cannot hold a ${tool}. Paint passable terrain first.`);
+    if (!passable(shownMap, parseKey(key)) && tool !== 'label' && tool !== 'light') return setMessage(`Impassable hexes cannot hold a ${tool}. Paint passable terrain first.`);
     const p = hexCentre(map, parseKey(key));
     if (tool === 'enemies') return placeGroup(groupId, p);
     if (tool === 'fauna') {
@@ -250,6 +264,8 @@ export function HexSceneEditor({
     const mark = (h: { q: number; r: number }, o: Partial<MapNode>): MapNode => ({ id: crypto.randomUUID(), ...hexCentre(next, h), label: '', kind: 'location', visible: false, width: 50, height: 50, description: '', targetScene: null, ...o });
     const spawn = map.nodes.find((x) => x.kind === 'spawn'), keep = map.nodes.filter((x) => x.kind !== 'spawn' && x.kind !== 'enemies' && x.kind !== 'fauna' && x.kind !== 'light');
     const foes = gr ? plan.foes.slice(0, 1).map((h) => mark(h, { kind: 'enemies', group: gr.id, label: gr.name, description: s0.note })) : [];
+    for (const l of plan.above ?? []) { const g2 = people && !player && battleScene ? groups.find((g) => g.id === l.group) : undefined; if (g2) foes.push(mark(l.at, { kind: 'enemies', group: g2.id, label: g2.name, up: l.up, description: 'On the top floor.' })); }
+    setStoreyWish(0);
     change({ ...next, land: undefined, craft: craftOf(land), palette: paletteFor(land), nodes: [...keep, { ...(spawn ?? mark(plan.start, { kind: 'spawn', label: 'Arrival' })), ...hexCentre(next, plan.start) }, ...foes] }, true);
     setSit(id); setSeed(n); setMessage(`${s0.label} – ${biomeDef(land)?.label}. ${s0.note}${foes.length ? ` ${foes[0].label} wait there (hidden).` : ''} Undo takes it back.`);
   }
@@ -307,12 +323,13 @@ export function HexSceneEditor({
         {actions && <span className="editor-actions">{actions}</span>}
       </div>
       <div className="editor-map">
+          {set === 'battle' && <FloorChip now={storey} of={floors + (raising && floors < MAX_STOREYS ? 1 : 0)} see={(n) => { setStoreyWish(n); if (n && (tool === 'house' || tool === 'height')) setTool('brush'); if (n <= floors) setRaising(false); }} add={floors < MAX_STOREYS && !raising ? () => { setRaising(true); setStoreyWish(floors + 1); setTool('brush'); setShelf('tiles'); setMessage(`Floor ${floors + 1}: paint walls, floors and furniture. Put stairs on the same hex of both floors to connect them.`); } : undefined} />}
           {view3d && set === 'battle' ? (
             <Suspense fallback={<p className="p-4 text-sm text-marble-400">Loading 3D…</p>}>
-              <HexScene3D map={map} label={`${scene.name} editor`} gm phase="day" paintDrag={paints} reach={lit} areaAt={paints || acts ? preview : null} onHexClick={busy ? undefined : (k) => (paints || acts ? paint(k) : clickHex(k))} />
+              <HexScene3D map={shownMap} storey={storey} label={`${scene.name} editor`} gm phase="day" paintDrag={paints} reach={lit} areaAt={paints || acts ? preview : null} onHexClick={busy ? undefined : (k) => (paints || acts ? paint(k) : clickHex(k))} />
             </Suspense>
           ) : (
-            <HexSceneMap map={map} label={`${scene.name} editor`} gm selectedHex={current ? hexKey(hexAt(map, current)) : null} reach={lit as never} areaAt={paints || acts ? preview : null} onDropHex={battleScene && !busy ? (_k, p, data) => placeGroup(data, p) : undefined} onPaint={paints && !busy ? paint : undefined} onHexClick={!paints && !busy ? (k) => (acts ? paint(k) : clickHex(k)) : undefined} />
+            <HexSceneMap map={shownMap} label={`${scene.name} editor`} gm selectedHex={current ? hexKey(hexAt(map, current)) : null} reach={lit as never} areaAt={paints || acts ? preview : null} onDropHex={battleScene && !busy ? (_k, p, data) => placeGroup(data, p) : undefined} onPaint={paints && !busy ? paint : undefined} onHexClick={!paints && !busy ? (k) => (acts ? paint(k) : clickHex(k)) : undefined} />
           )}
           <p className="editor-hint">{SHELF[shelf].hint}{view3d && set === 'battle' ? paints ? ' Left button paints, right button moves the map, middle button turns it.' : ' Drag moves the map, middle button turns it, wheel zooms.' : ''}</p>
       </div>
@@ -321,7 +338,7 @@ export function HexSceneEditor({
           preset={preset} situation={sit} seed={seed} setSeed={setSeed} people={people} setPeople={setPeople} animals={withFauna} setAnimals={setWithFauna} change={(x) => change(x)}
           relief={relief} setRelief={setRelief} strength={reliefStrength} setStrength={setReliefStrength} onRelief={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((x) => x.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }}
           onSmooth={map.hex?.heights ? () => { if (!map.hex) return; change({ hex: smoothHeights(map.hex) }); setMessage('Slopes smoothed in 1-ft steps. Undo restores the previous heights.'); } : null} />}
-        {shelf === 'tiles' && set === 'battle' && <div className="shelf-options"><button type="button" className={`btn ${tool === 'turn' ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} aria-pressed={tool === 'turn'} onClick={() => setTool(tool === 'turn' ? 'brush' : 'turn')} data-testid="turn-tool">⟳ Turn things</button>{tool === 'turn' && <>{thing ? <><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, -1)}>↺ 30°</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, 1)}>↻ 30°</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, 6)}>Half a turn</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, null)}>By itself</button></> : null}<span className="text-marble-500">Click a chair, bed, tent … on the map: every click turns it by 30° (seen in 3D).</span></>}</div>}
+        {shelf === 'tiles' && set === 'battle' && <div className="shelf-options"><button type="button" className={`btn ${tool === 'turn' ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} aria-pressed={tool === 'turn'} onClick={() => setTool(tool === 'turn' ? 'brush' : 'turn')} data-testid="turn-tool">⟳ Turn things</button>{storey > 0 && <button type="button" className={`btn ${clearing ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} aria-pressed={clearing} onClick={() => { setClearing(!clearing); setTool('brush'); }} data-testid="floor-clear">✕ No floor here</button>}{tool === 'turn' && <>{thing ? <><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, -1)}>↺ 30°</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, 1)}>↻ 30°</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, 6)}>Half a turn</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, null)}>By itself</button></> : null}<span className="text-marble-500">Click a chair, bed, tent … on the map: every click turns it by 30° (seen in 3D).</span></>}</div>}
         {shelf === 'tiles' && <TileShelf set={set} value={terrain} onPick={(id) => { setTerrain(id); setTool('brush'); }} />}
         {shelf === 'houses' && (
           <div className="shelf-page" data-testid="structure-library">

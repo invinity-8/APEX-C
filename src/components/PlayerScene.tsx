@@ -1,3 +1,4 @@
+import { FloorChip } from './FloorChip';
 import { thingMenu, withWay } from './thingMenu';
 import { loadStandard, saveStandard, type Standard } from './attackChoice';
 import { againOf, lastActOf, loadLast, saveLast, type LastAct } from './again';
@@ -97,6 +98,11 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     if (pendingRef.current) return viaRightClick ? later(`move:${x},${y}`, () => self.current!.move(x, y, true, alt)) : Promise.resolve(false);
     const token = scene.motion?.tokens.find(t => t.tokenId === me.id);
     return send({ action: 'move', requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: token?.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.scene.category === 'battle' ? scene.motion?.round ?? 0 : scene.motion?.hour ?? 0, x, y, ...(scene.scene.category === 'battle' ? altFor(scene.scene.map, x, y, alt, !!scene.movement?.fly) : {}) });
+  }
+  /** APEX 3.7 – up or down the stairs one stands on. */
+  function takeStairs(storey: number) {
+    const at = scene?.motion?.tokens.find((t) => t.tokenId === me?.id); if (!scene?.scene || !me || !at || pendingRef.current) return;
+    void send({ action: 'move', storey, requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: at.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.motion?.round ?? 0, x: at.x, y: at.y });
   }
   if (!scene || scene.kind === 'arena') return null;
   if (scene.kind === 'sanctuary') return <section className={`sanctuary sanctuary-${preset ? background : settings?.atmosphere ?? 'hall'}`} aria-label="Character Sanctuary">
@@ -203,6 +209,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     // APEX 1.9: the map in the centre, turn order and action bar over it, details docked to a side of the player's choice
     return <div className="player-scene">
       <BattleLayout label={scene.scene.name}
+        floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
         map={<SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />}
         dock={(bar) => <>

@@ -10,7 +10,7 @@ export type DockSide = 'right' | 'left' | 'below';
 const KEY = 'apex.battle.dock';
 const read = (): DockSide => { try { const v = localStorage.getItem(KEY); return v === 'left' || v === 'below' ? v : 'right'; } catch { return 'right'; } };
 
-export function BattleLayout({ top, map, dock, label = 'Battle' }: { top?: ReactNode; map: ReactNode; dock: (bar: HTMLElement | null) => ReactNode; label?: string }) {
+export function BattleLayout({ top, map, dock, floors, label = 'Battle' }: { /** APEX 3.7 – floors of the houses */ floors?: ReactNode; top?: ReactNode; map: ReactNode; dock: (bar: HTMLElement | null) => ReactNode; label?: string }) {
   const [side, setSideState] = useState<DockSide>(read);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -19,6 +19,7 @@ export function BattleLayout({ top, map, dock, label = 'Battle' }: { top?: React
     <div className={`battle-layout dock-${side}${collapsed ? ' dock-collapsed' : ''}`} aria-label={label} data-testid="battle-layout">
       <div className="battle-stage">
         {map}
+        {floors}
         <div className="battle-overlay-top">{top}</div>
         <div className="battle-dock-switch" role="group" aria-label="Panel position">
           {(['left', 'below', 'right'] as const).map((s) => (

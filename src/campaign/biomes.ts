@@ -89,7 +89,7 @@ export function rebiome(data: HexSceneData, id: string, seed = 1): HexSceneData 
     if (wasSky && t.id === 'sky') return !floats && rim(h) ? castTile(b, mix(h.q, h.r, seed + 5) < 0.12 * b.wood ? 'tree' : 'ground', h, seed) : b.tiles.water[0];
     return castTile(b, role, h, seed);
   });
-  const now = decodeTiles(out); const next: HexSceneData = { ...out, ...(data.heights ? { heights: data.heights, ...(data.fine ? { fine: data.fine } : {}) } : {}), ...(data.turns ? { turns: data.turns } : {}) };
+  const now = decodeTiles(out); const next: HexSceneData = { ...out, ...(data.heights ? { heights: data.heights, ...(data.fine ? { fine: data.fine } : {}) } : {}), ...(data.turns ? { turns: data.turns } : {}), ...(data.upper ? { upper: data.upper } : {}) };
   if (floats) return withHeights(next, (k) => (now.get(k)?.id === 'sky' ? 0 : Math.min(MAX_LEVEL, Math.floor(up(k)) - base + ISLE_UP)));
   if (wasSky) return withHeights(next, (k) => (tiles.get(k)?.id === 'sky' ? 0 : Math.max(0, Math.floor(up(k)) - base)));
   return next;

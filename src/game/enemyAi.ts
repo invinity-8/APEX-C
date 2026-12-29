@@ -16,7 +16,7 @@
 import type { SceneMap } from '../campaign/maps.js';
 import { areaHexes } from '../campaign/hexArea.js';
 import { hexAt, hexCentre, hexMovementCost, hexReach, tileLookup, type MoveMode } from '../campaign/hexScene.js';
-import { lineOfSight, sightRules } from '../campaign/hexVision.js';
+import { sightRules } from '../campaign/hexVision.js';
 import type { NpcArea, NpcAttack, NpcBuff } from './bestiary.js';
 import { distance, hexKey, parseKey, type Axial, type HexKey } from './hex.js';
 import type { Trait } from './morale.js';
@@ -109,7 +109,7 @@ export interface AiSelf extends AiFigure {
   canSurrender?: boolean;
 }
 export type AiStep =
-  | { kind: 'move'; x: number; y: number; alt?: number; why: string }
+  | { kind: 'move'; x: number; y: number; alt?: number; /** APEX 3.7 – by the stairs to this floor */ storey?: number; why: string }
   | { kind: 'attack'; target: string; attackIndex: number; why: string }
   | { kind: 'area'; area: number; x: number; y: number; why: string }
   | { kind: 'buff'; buff: number; why: string }
@@ -137,7 +137,7 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
   if ((me.rallyable ?? 0) > 0 && me.bonusFree && me.morale !== 'broken') return { kind: 'rally', why: `rallies ${me.rallyable} wavering ${me.rallyable === 1 ? 'comrade' : 'comrades'}` };
   if (!foes.length) return { kind: 'end', why: 'sees no opponent' };
   const rules = sightRules(map);
-  const sees = (from: Axial, fromAlt: number, f: AiFigure) => lineOfSight(from, pos(f), rules.blocks, rules.height, { a: fromAlt / 5, b: f.alt / 5 });
+  const sees = (from: Axial, fromAlt: number, f: AiFigure) => rules.line(from, pos(f), { a: fromAlt / 5, b: f.alt / 5 });
   const dToMe = (f: AiFigure) => feet(here, me.alt, pos(f), f.alt);
   const nearest = foes.reduce((a, b) => (dToMe(a) <= dToMe(b) ? a : b));
   const occupied = new Set(others.filter((f) => !f.down).map((f) => hexKey(pos(f))));

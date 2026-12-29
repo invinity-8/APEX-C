@@ -3,6 +3,7 @@ import { hexKeyAt } from './sceneLocal.js';
 import { groundItems, type GroundItem } from '../game/groundItems.js';
 import { undoRecords, undoView, type UndoView } from '../game/undo.js';
 import { altitudeOf } from '../game/altitude.js';
+import { STOREY_FT, cutAt, floorKey, floorUnder, heightsOfHouses, stairsBetween, storeyAt, storeysOf } from '../campaign/storeys.js';
 import { sensesFromText } from '../game/senses.js';
 import type { WorldTime } from '../game/worldTime.js';
 import { statBlock } from '../game/bestiary.js';
@@ -29,7 +30,10 @@ import type { HeardView, Temper } from '../game/alertness.js';
 import type { SceneClockState } from '../game/types.js';
 import { initiativeForArrivals, placeArrivals, rememberCurrentVision } from './sceneTurns.js';
 
+/** APEX 3.7 – the floor that is shown, how many there are, and whether stairs lead on from here. */
+export interface FloorView { now: number; of: number; up?: boolean; down?: boolean; stairs?: Record<string, { now: number; up: boolean; down: boolean }> }
 export interface SceneSnapshot {
+  floor?: FloorView;
   viewer?: { tokenId: string; name: string; color: string };
   kind: 'arena' | 'sanctuary' | 'scene'; assignmentRevision: number;
   scene?: { id: string; name: string; category: SceneCategory; revision: number; map: Omit<SceneMap, 'gmNotes'> };
@@ -82,7 +86,7 @@ export interface SceneRuntime {
 }
 export function publicMap(value: unknown): Omit<SceneMap, 'gmNotes'> | null {
   const map = parseMap(value); if (!map) return null;
-  const { gmNotes: _private, ...rest } = map;
+  const { gmNotes: _private, ...rest } = map; if (rest.hex?.upper) rest.hex = cutAt({ hex: rest.hex }, 0).hex; // floors above only as far as they are seen
   const nodes = map.nodes.filter(n => n.visible && n.kind !== 'spawn' && n.kind !== 'enemies').map(({ generatedBy: _provenance, ...n }) => ({ ...n, targetScene: null }));
   const ids = new Set(nodes.map(n => n.id));
   return { ...rest, backgroundAsset: map.playerBackgroundAsset, revealBackground: false, nodes, routes: map.routes.filter(r => r.visible && ids.has(r.from) && ids.has(r.to)) };
@@ -105,22 +109,24 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
   const full = parseMap(s.published_metadata)!;
   const local = ctx && motionStore && (s.category === 'battle' || s.category === 'region') ? await motionStore.localSnapshot(user.campaignId, s.id, user.id, user.tokenIds) : null;
   const motion = local ? motionShape(local, ctx!.state, s.id) : await motionStore?.snapshot(user.campaignId, s.id, user.id, user.tokenIds);
-  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard'> = {};
+  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard'> = {};
   if (local && ctx?.state) {
     const clock = clockFor(ctx.state, s.id);
     const pcs = ctx.pcs ? await ctx.pcs(s.id, full) : [];
     const positions = user.tokenIds.map(id => pcs.find(p => p.tokenId === id) ?? local.tokens.find(t => t.tokenId === id) ?? (a.spawn_x !== null && a.spawn_y !== null ? { tokenId: id, x: a.spawn_x, y: a.spawn_y } : null)).filter((p): p is { tokenId: string; x: number; y: number } => !!p);
     if (motion) for (const p of positions) if (!motion.tokens.some(t => t.tokenId === p.tokenId)) motion.tokens.push({ tokenId: p.tokenId, x: p.x, y: p.y, version: 0, tacticalSpent: 0, regionSpent: 0 });
     extra = { clock, combatLog: (ctx.state.sceneCombatLog?.[s.id] ?? []).slice(-8), torch: user.tokenIds.some(id => torchesOf(ctx.state!, s.id).includes(id)) };
-    let visible: Set<string> | null = null;
+    let visible: Set<string> | null = null, floorNow = 0;
     if (full.hex) {
       // Server-side fog: unknown hexes are removed from the map before it leaves the server.
       visible = await visionFor(ctx, full, clock, positions, carriedLights(ctx.state, s.id, pcs), s.id);
-      const fogged = fogMap(full, visible, local.seen);
+      const lead = positions[0], view = lead ? storeyAt(full, hexKeyAt(full, lead), altitudeOf(ctx.state, s.id, `pc-${lead.tokenId}`)) : 0; floorNow = view;
+      if (storeysOf(full)) { extra.floor = { now: view, of: storeysOf(full), ...(lead ? { up: stairsBetween(full, hexKeyAt(full, lead), view, view + 1), down: stairsBetween(full, hexKeyAt(full, lead), view, view - 1) } : {}) }; }
+      const fogged = fogMap(full, visible, [...local.seen, ...(ctx.state.sceneUpper?.[s.id] ?? [])], view);
       if (fogged) {
         map.hex = fogged.hex; extra.fog = fogged.fog;
         // APEX 3.3 – the roofs of houses seen from outside (only which hexes they cover)
-        const all = decodeTiles(full.hex), fog = fogged.fog, open = new Set(hexesInRange(ORIGIN, full.hex.radius).map(hexKey).filter((_, i) => fog[i] !== '.')), roofs = roofsSeen(all, (k) => open.has(k));
+        const all = decodeTiles(cutAt(full, view).hex!), fog = fogged.fog, open = new Set(hexesInRange(ORIGIN, full.hex.radius).map(hexKey).filter((_, i) => fog[i] !== '.')), roofs = roofsSeen(all, (k) => open.has(k));
         if (roofs.length) map.roofs = roofs;
       }
     }
@@ -128,7 +134,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     // hidden enemies are only seen when one of the viewer's characters notices them (passive Perception)
     let passive = 0;
     for (const id of user.tokenIds) passive = Math.max(passive, pcPassivePerception(await gearOf(ctx, id)));
-    extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive });
+    extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive }, floorNow);
     extra.reactions = reactionsOf(ctx.state, s.id).filter((r) => r.reactor.kind === 'pc' && user.tokenIds.includes(r.reactor.id));
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
     // combat feedback only between creatures this viewer can see (or its own characters)
@@ -149,6 +155,8 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     }));
     const tokenId = user.tokenIds.find(id => ctx.state!.tokens[id]);
     if (tokenId) extra.movement = movementFor(ctx.state, s.id, s.category as 'battle' | 'region', tokenId, user.role === 'gm', await sheetOf(ctx, tokenId), local);
+    // the client counts height from the floor it looks at
+    if (extra.movement?.alt && floorNow) { const alt = extra.movement.alt - floorNow * STOREY_FT; if (alt > 0) extra.movement.alt = alt; else delete extra.movement.alt; }
   }
   if (motion) {
     const known = motion.known.filter(n => n.kind !== 'spawn').map(n => ({ ...n, targetScene: null, discoverable: false }));
@@ -207,14 +215,15 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
       const motion = local ? motionShape(local, stored?.state ?? null, focus.id) : tokenIds.length && repo.sceneMotion
         ? await repo.sceneMotion.snapshot(user.campaignId, focus.id, user.id, tokenIds)
         : undefined;
-      const focusMap = { ...map, playerBackgroundAsset: map.backgroundAsset ?? map.playerBackgroundAsset };
+      const storeyShown = Math.max(0, Math.min(storeysOf(map), Math.floor(Number(query.storey) || 0)));
+      const focusMap = { ...(storeysOf(map) ? cutAt(map, storeyShown) : map), playerBackgroundAsset: map.backgroundAsset ?? map.playerBackgroundAsset };
       return { status: 200, body: {
         kind: 'scene', assignmentRevision: 0,
-        scene: { id: focus.id, name: focus.name, category: focus.category, revision: focus.revision, map: focusMap },
+        scene: { id: focus.id, name: focus.name, category: focus.category, revision: focus.revision, map: map.hex && storeysOf(map) ? { ...focusMap, hex: { ...focusMap.hex!, tall: heightsOfHouses(map.hex) } } : focusMap },
         ...(motion ? { motion } : {}),
         clock: clockFor(stored?.state ?? null, focus.id),
         ...(stored && (focus.category === 'battle' || focus.category === 'region') ? await (async () => {
-          const ctx = await sceneContext(repo, user.campaignId, stored.state);
+          const ctx = await sceneContext(repo, user.campaignId, stored.state), floorView = storeyShown;
           const pcs = await ctx.pcs!(focus.id, map);
           // GM vision modes: everything, the party's combined sight, the enemies' combined sight, or one figure's sight
           const view = typeof query.view === 'string' ? query.view.slice(0, 80) : 'all';
@@ -238,7 +247,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
               const me = npcs.find((e) => e.id === view);
               side = me?.side === 'ally' ? await partySight() : sceneVision(map, clock, npcViewers('enemy'), lights);
             }
-            fog = fogString(map.hex.radius, visible, side);
+            const own = (l: Set<string>) => (storeysOf(map) ? new Set([...all].filter((k) => l.has(floorKey(k, floorUnder(map, k, floorView))))) : l); fog = fogString(map.hex.radius, own(visible), side === all ? all : own(side));
           }
           // group / figure views: hidden creatures of the other side only when the viewers notice them
           let notice: { side: 'party' | 'enemy'; passive: number } | undefined;
@@ -251,7 +260,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
             else if (view.startsWith('pc-')) notice = { side: 'party', passive: await pcPassive([view.slice(3)]) };
             else { const me = npcList.find((e) => e.id === view); if (me) notice = { side: me.side === 'ally' ? 'party' : 'enemy', passive: npcPassivePerception(stored.state, me) }; }
           }
-          const figures = figuresFor(stored.state, focus.id, map, pcs, [], visible, true, notice);
+          const figures = figuresFor(stored.state, focus.id, map, pcs, [], visible, true, notice, floorView);
           // movement left of every character (GM acts for characters: reach area and budget)
           let pcMovement: Record<string, ViewerMovement> = {};
           try {
@@ -259,7 +268,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
           } catch { pcMovement = {}; }
           const who = (id: string) => profiles.find((p) => p.userId === id)?.displayName;
           const al = alertOf(stored.state, focus.id), alert = { off: !!al.off, level: al.level ?? {}, temper: Object.fromEntries(enemiesOf(stored.state, focus.id).filter((e) => !e.defeated && e.side !== 'ally').map((e) => [e.id, e.calm ? 'peaceful' as const : temperFor(stored.state, e)])), heard: (al.heard ?? []).map((h) => ({ by: h.by, from: h.from })) };
-          return { figures, alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
+          return { figures, ...(storeysOf(map) ? { floor: { now: floorView, of: storeysOf(map), stairs: Object.fromEntries([...pcs.map((p) => [`pc-${p.tokenId}`, p] as const), ...enemiesOf(stored.state, focus.id).map((e) => [`npc-${e.id}`, e] as const)].flatMap(([a, p]) => { const k = hexKeyAt(map, p), s0 = storeyAt(map, k, altitudeOf(stored.state, focus.id, a)); return stairsBetween(map, k, s0, s0 + 1) || stairsBetween(map, k, s0, s0 - 1) ? [[a, { now: s0, up: stairsBetween(map, k, s0, s0 + 1), down: stairsBetween(map, k, s0, s0 - 1) }]] : []; })) } } : {}), alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
         })() : {}),
       } };
     }

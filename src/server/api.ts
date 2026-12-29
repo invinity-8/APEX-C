@@ -185,11 +185,11 @@ function hexesSignature(hexes: unknown): string {
 }
 
 /** What the client wants back together with a scene action, so it does not have to ask again. */
-interface Follow { as?: string; hexes?: string; focus?: string; view?: string }
+interface Follow { as?: string; hexes?: string; focus?: string; view?: string; storey?: string }
 const followOf = (v: unknown): Follow | null => {
   if (!isObj(v)) return null;
   const s = (x: unknown) => (typeof x === 'string' && x.length <= 120 ? x : undefined);
-  return { as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view) };
+  return { as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view), storey: s(v.storey) };
 };
 
 /** The GM's Arena hexes (the bulk of the state) are only sent when they changed (APEX 2.1). */
@@ -216,7 +216,7 @@ async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, 
     const repo = cached.repo;
     const [payload, focus] = await Promise.all([
       campaignPayload(user, repo, follow.as),
-      user.role === 'gm' && follow.focus ? runtimeRequest(user, 'GET', { focus: follow.focus, view: follow.view }, null, repo) : null,
+      user.role === 'gm' && follow.focus ? runtimeRequest(user, 'GET', { focus: follow.focus, view: follow.view, storey: follow.storey }, null, repo) : null,
     ]);
     return { ...res, body: { ...res.body, payload: trimHexes(payload, follow.hexes), ...(focus?.status === 200 ? { focus: focus.body } : {}) } };
   } catch {
