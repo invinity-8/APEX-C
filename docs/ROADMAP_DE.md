@@ -1,8 +1,10 @@
-# Roadmap ab APEX 3.8
+# Roadmap ab APEX 3.9
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.8 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.9 (vor allem anderen)
+
+- 3.9 am Tisch prüfen: Abstimmung über Rasten mit allen Spielern, Alt-Taste unter Windows und macOS, Reichweite des roten Nebels (60 ft, `SENSE_FT`), Schwierigkeit und Beute der Verstecke, geteilte Sicht der Gruppe.
 
 - 3.8 am Tisch prüfen: Stärke der Gegner mit Klasse (`src/game/npcClasses.ts`), Tempo der angekündigten Gegnerzüge, Death Saves mit mehreren Gefallenen, +1 Rüstung durch Schultern, Group Hideout mit allen gleichzeitig.
 - Noch offen aus 3.8: Fähigkeiten hoher Klassenstufen der Gegner (nur die im Kampf wichtigsten sind gebaut).

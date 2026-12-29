@@ -23,7 +23,9 @@ export const restOf = (s: Pick<GameState, 'rest'>): RestState => s.rest ?? {};
 async function restingHeroes(state: GameState, repo: Repo, cid: string): Promise<string[]> {
   const away = new Set(Object.values(state.obelisk?.runs ?? {}).flatMap((r) => r.tokenIds));
   const owned = new Set((await repo.profiles(cid)).filter((p) => p.role !== 'gm').flatMap((p) => p.tokenIds));
-  return Object.values(state.tokens).filter((t) => t.kind === 'player' && owned.has(t.id) && !away.has(t.id)).map((t) => t.id);
+  const list = Object.values(state.tokens).filter((t) => t.kind === 'player' && owned.has(t.id) && !away.has(t.id)).map((t) => t.id);
+  // a hero without a sheet has nothing to recover and does not hold up the vote
+  const sheets = await Promise.all(list.map((id) => repo.loadSheet(cid, id).catch(() => null))); return list.filter((_, i) => !!parseStoredSheet(sheets[i]?.data).hitPoints);
 }
 const fighting = (s: GameState, ids: string[]) => Object.values(s.sceneEncounters ?? {}).some((e) => e.status === 'active' && e.participants.some((p) => p.tokenId && ids.includes(p.tokenId)));
 
@@ -50,7 +52,7 @@ export async function restRequest(user: AuthUser, method: string, body: unknown,
       const k = kind ?? open?.kind; if (!k) return 'Short or long rest?';
       if (open && open.kind !== k && Object.keys(open.votes).some((x) => x !== id)) return `The party is voting on a ${REST_LABEL[open.kind]} right now.`;
       const votes = { ...(open?.kind === k ? open.votes : {}), [id]: dice }, need = heroes;
-      s.rest = { ...q, vote: { kind: k, at: open?.kind === k ? open.at : Date.now(), by: open?.kind === k ? open.by : id, need, votes } }; const yes = need.filter((x) => x in votes).length; text = yes === need.length ? `Everybody is ready for a ${REST_LABEL[k]}.` : `${REST_LABEL[k]}: ${yes} of ${need.length} are ready.`;
+      s.rest = { ...q, vote: { kind: k, at: open?.kind === k ? open.at : Date.now(), by: open?.kind === k ? open.by : id, need, names: Object.fromEntries(need.map((x) => [x, state.tokens[x].name])), votes } }; const yes = need.filter((x) => x in votes).length; text = yes === need.length ? `Everybody is ready for a ${REST_LABEL[k]}.` : `${REST_LABEL[k]}: ${yes} of ${need.length} are ready.`;
     });
     return r.ok ? done(text) : err(409, r.error);
   }

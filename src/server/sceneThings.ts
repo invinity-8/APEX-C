@@ -57,6 +57,11 @@ export async function syncThings(repo: Repo, cid: string, scene: Scene, before: 
   await writeTiles(repo, cid, scene.id, change);
 }
 
+/** Changes tiles for good and remembers what stood there (secrets behind a wall). */
+export async function leaveTiles(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, change: Map<HexKey, string>): Promise<void> {
+  await mutate(user, repo, (s) => ({ ok: true, state: put(structuredClone(s), scene.id, remember(thingsOf(s, scene), map, change)) })); await writeTiles(repo, user.campaignId, scene.id, change);
+}
+
 /** Hurts whoever stands on some hexes. Returns the text. */
 async function hurt(user: AuthUser, repo: Repo, sceneId: string, map: SceneMap, keys: Set<HexKey>, roll: () => number, type: string, why: string, save?: { dc: number }): Promise<string> {
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId }; if (!ctx.state) return '';
@@ -101,7 +106,7 @@ export async function blastThings(user: AuthUser, repo: Repo, scene: Scene, map:
 }
 
 /** A find: coins, an orb, now and then a thing. */
-function find(worth: 0 | 1 | 2, level: number, key: string, day: number): { text: string; give: (s: GameState, tokenId: string) => void } {
+export function find(worth: 0 | 1 | 2, level: number, key: string, day: number): { text: string; give: (s: GameState, tokenId: string) => void } {
   const gold = worth === 2 ? dice(4, 6) * (3 + level) : worth === 1 ? dice(3, 6) + level * 2 : die(6), more = rnd(), given: Array<{ c: CurrencyId; n: number }> = [{ c: 'gold', n: gold }]; let item: Item | null = null;
   if (more < [0.12, 0.35, 0.7][worth]) given.push({ c: weightedPick<CurrencyId>(rnd, [{ value: 'fragment', weight: 45 }, { value: 'seal', weight: 25 }, { value: 'orb', weight: 12 }, { value: 'augment', weight: 8 }, { value: 'cleansing', weight: 5 }, { value: 'perfection', weight: 5 }])!, n: 1 });
   if (rnd() < [0.02, 0.16, 0.5][worth]) { const e = rollDraft('minion', Math.max(1, level), ['weapon', 'armor', 'accessory', 'potion'], seededRng(rand()), key)[0]; if (e) item = draftItem(e, `${key}-i`, rand(), day); }

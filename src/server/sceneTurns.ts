@@ -32,6 +32,7 @@ import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hidden
 export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
+import { goodieRequest } from './goodies.js';
 import { concentrating, counterDecision, enemyCounter, npcCast, npcFeature, npcShield, shieldEffect, slotFor, spendOn, useReaction } from './npcCast.js';
 import { deathSave, dropMercy, dyingOf, fell, helpFallen, idleTurn, mercyRequest, mustRoll, spared, struckDown, wake, type Threat } from './dying.js';
 import { npcSpell, spellDice } from '../game/npcSpells.js';
@@ -600,6 +601,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (before && now && done.status === 200 && (before.sceneThings?.[scene.id] || now.sceneThings?.[scene.id])) await syncThings(repo, user.campaignId, scene, before, now);
     return done;
   }
+  if (v.action === 'goodie') return goodieRequest(user, repo, scene, v);
   if (v.action === 'pickup') return pickupRequest(user, repo, scene, v);
   if (v.action === 'dropItem' || v.action === 'giveItem') return handOverRequest(user, repo, scene, v);
   if (v.action === 'partySneak') {

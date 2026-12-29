@@ -63,6 +63,8 @@ import { individualOf, sceneTone } from '../../game/individual';
 import { applyCoat } from './coat3d';
 import { SightFog } from './fog3d';
 import { GATES } from '../../campaign/ways';
+import type { GoodieView } from '../../campaign/goodies';
+import { goodieModel } from './goodies3d';
 import { edgeDetails, isThinWall, joinedProp } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
 import type { MapGhost } from './HexSceneMap';
@@ -120,6 +122,8 @@ interface Props {
   /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
   ghosts?: MapGhost[];
   items?: GroundThing[];
+  /** APEX 3.9 – secrets that were found (GM: all; the editor reads them from the map). */
+  goodies?: GoodieView[];
 }
 
 /** APEX 2.1 – 3D quality (per device): resolution, shadows, grass and animation. 'auto' picks by the device. */
@@ -1046,6 +1050,14 @@ function Scene3D(p: Props & { onLost: () => void }) {
     redraw();
   }, [groundKey, height, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { groundLayer.current?.dispose(); groundLayer.current = null; }, []);
+  // --- APEX 3.9 secrets: a small sign on the hex, with a glint until it is emptied
+  const secretLayer = useRef<THREE.Group | null>(null), secrets = p.goodies ?? (p.gm ? p.map.nodes.filter((n) => n.kind === 'goodie').map((n): GoodieView => ({ id: n.id, type: n.group ?? 'buried', x: n.x, y: n.y, hidden: true })) : []), secretKey = JSON.stringify(secrets);
+  useEffect(() => {
+    const t = three.current; if (!t) return; const grp = (secretLayer.current ??= new THREE.Group()); if (grp.parent !== t.scene) t.scene.add(grp);
+    grp.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); }); grp.clear();
+    for (const g of secrets) { const k = hexKey(hexAt(p.map, g)); if (!tiles.has(k)) continue; const m = goodieModel(g.type, parseKey(k).q * 7 + parseKey(k).r * 13, !!g.open, !!g.hidden), w = toWorld(center(parseKey(k))); m.position.set(w.x, top(k), w.z); m.rotation.y = 0.4; grp.add(m); }
+    redraw();
+  }, [secretKey, tiles, height]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 2.4 sneaking: awareness rings on the ground (following the relief) and “!” / “?” above the watchers
   const stealthGroup = useRef<THREE.Group | null>(null);
   const stealthKey = JSON.stringify(p.stealth ? { ...p.stealth, field: p.stealth.field ? [p.stealth.field.eyes, p.stealth.field.seen.size, p.stealth.field.care.size] : null } : null);

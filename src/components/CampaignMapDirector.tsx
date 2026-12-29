@@ -58,6 +58,7 @@ import {
 } from '../game/sceneDirector';
 import { SceneSurface } from './SceneSurface';
 import { FallenFriends, GmMercy, type Danger } from './DeathSaves';
+import { goodieMenu } from './goodieMenu';
 import { UndoPanel } from './UndoPanel';
 import { SceneThumbnail } from './SceneThumbnail';
 import { HexThumbnail } from './HexThumbnail';
@@ -903,7 +904,8 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const withThings = (base: SceneInteraction): SceneInteraction => {
     const map = shownScene?.map; if (!snapshot || !map?.hex || shownScene?.category !== 'battle' || pcReady || areaMode !== null || placeMode || enemyMode || battleMode) return base;
     const pc = selected?.kind === 'pc' ? (snapshot.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === selected.id) : undefined; if (selected?.kind === 'npc') return base;
-    const menuOf = (k: string) => thingMenu({ map, from: pc ?? null, busy: (h) => (snapshot.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(map, f)) === h), act: (deed, hex) => void sceneTurn({ action: 'thing', storey, deed, hex, ...(pc ? { tokenId: pc.tokenId } : {}) }), ...(pc ? { walk: (x: number, y: number) => void moveCharacterP(pc.tokenId!, x, y) } : {}) }, k);
+    const thingsAt = (k: string) => thingMenu({ map, from: pc ?? null, busy: (h) => (snapshot.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(map, f)) === h), act: (deed, hex) => void sceneTurn({ action: 'thing', storey, deed, hex, ...(pc ? { tokenId: pc.tokenId } : {}) }), ...(pc ? { walk: (x: number, y: number) => void moveCharacterP(pc.tokenId!, x, y) } : {}) }, k);
+    const menuOf = (k: string) => { const extra = goodieMenu({ map, goodies: snapshot.goodies, key: k, from: pc ?? null, tokenId: pc?.tokenId, gm: true, act: (input) => void sceneTurn(input), ...(pc ? { walk: (x: number, y: number) => moveCharacterP(pc.tokenId!, x, y) } : {}) }), rest = thingsAt(k); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
     const reset = Object.keys(game.gmState?.sceneThings?.[shownScene.id]?.was ?? {}).length ? [{ icon: '↺', label: 'Put the whole map back as it was', run: () => void sceneTurn({ action: 'thingsReset' }) }] : [];
     return { ...base, menuAt: (k, p) => { const m = p.alt ? null : menuOf(k); return m ? pc ? withWay(m, base.intentAt?.(k) ?? null, () => base.onHexContext?.(k, p)) : [...m, ...reset] : base.menuAt?.(k, p) ?? null; },
       intentAt: (k, aim) => { const m = aim ? null : menuOf(k); return m ? { icon: '✋', label: `${tileLookup(map)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : base.intentAt?.(k, aim) ?? null; } };

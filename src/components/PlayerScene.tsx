@@ -23,6 +23,7 @@ import { api, ApiError } from '../online/api';
 import { SceneSurface } from './SceneSurface';
 import { DeathSaves, FallenFriends } from './DeathSaves';
 import { helpOptions } from './helpFallen';
+import { goodieMenu } from './goodieMenu';
 import { GroupHome } from './GroupHome';
 import { WorldTravel } from './WorldTravel';
 import type { SanctuarySettings } from '../server/sanctuary';
@@ -198,10 +199,12 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const handled = category === 'battle' && me && scene.scene.map && (scene.scene.map as SceneMap).hex && acting && !ready && !pick ? scene.scene.map as SceneMap : null;
   if (handled && me) {
     const at = scene.motion?.tokens.find((t) => t.tokenId === me.id) ?? (scene.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === me.id) ?? scene.spawn ?? null, plain = { menuAt: interaction.menuAt, intentAt: interaction.intentAt, go: interaction.onHexContext };
-    const menuOf = (k: string) => (!at || standsAt(k) ? null : thingMenu({ map: handled, from: at, busy: (h) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h) || (scene.items ?? []).some((i) => hexKey(hexAt(handled, i)) === h),
+    const busyAt = (h: string) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h);
+    const thingsOf = (k: string) => (!at || standsAt(k) ? null : thingMenu({ map: handled, from: at, busy: (h) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h) || (scene.items ?? []).some((i) => hexKey(hexAt(handled, i)) === h),
       act: (deed, hex) => void sceneAction({ action: 'thing', deed, hex, tokenId: me.id }), ...(free || remaining ? { walk: (x: number, y: number) => void move(x, y, true) } : {}) }, k));
+    const menuOf = (k: string) => { const extra = at ? goodieMenu({ map: handled, goodies: scene.goodies, key: k, from: at, tokenId: me.id, act: (input) => void sceneAction(input), busy: busyAt, ...(free || remaining ? { walk: (x: number, y: number) => move(x, y, true) } : {}) }) : [], rest = thingsOf(k); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
     interaction.menuAt = (k, p) => { const m = p.alt ? null : menuOf(k); return m ? withWay(m, plain.intentAt?.(k) ?? null, () => plain.go?.(k, p)) : plain.menuAt?.(k, p) ?? null; };
-    interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); return m ? { icon: '✋', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
+    interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); const secret = scene.goodies?.find((g) => !g.open && hexKey(hexAt(handled, g)) === k); if (m && secret && m[0]?.note) return { icon: m[0].icon, label: m[0].label, note: m[0].note, tone: 'menu' }; return m ? { icon: '✋', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
   }
 
   // APEX 3.5 – walking off the edge: the GM is asked to let the land go on

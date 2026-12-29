@@ -2,7 +2,7 @@ import { validHexData, type HexSceneData } from './hexScene.js';
 import { validLand, type Land } from './biomes.js';
 import { validMood, validPalette, type SceneMood, type ScenePalette } from './palette.js';
 export type ProceduralFeature = 'tree' | 'rock' | 'obstacle' | 'water';
-export interface MapNode { id: string; x: number; y: number; label: string; description: string; kind: 'location' | 'spawn' | 'label' | 'wall' | 'area' | 'light' | 'enemies' | 'fauna'; visible: boolean; width: number; height: number; targetScene: string | null; terrainCost?: number; discoverable?: boolean; proceduralFeature?: ProceduralFeature; generatedBy?: 'forest-v1'; /** Light markers (battle maps): radius in feet. */ lightFt?: number; /** APEX 2.1 – enemy spawn markers (GM only): the enemy group spawned here. */ group?: string; /** APEX 2.3 – ambient animals: the species and how many */ species?: string; count?: number; /** APEX 3.7 – on which upper floor (absent = ground) */ up?: number }
+export interface MapNode { id: string; x: number; y: number; label: string; description: string; kind: 'location' | 'spawn' | 'label' | 'wall' | 'area' | 'light' | 'enemies' | 'fauna' | /** APEX 3.9 – a secret; `group` names the kind (goodies.ts) */ 'goodie'; visible: boolean; width: number; height: number; targetScene: string | null; terrainCost?: number; discoverable?: boolean; proceduralFeature?: ProceduralFeature; generatedBy?: 'forest-v1'; /** Light markers (battle maps): radius in feet. */ lightFt?: number; /** APEX 2.1 – enemy spawn markers (GM only): the enemy group spawned here. */ group?: string; /** APEX 2.3 – ambient animals: the species and how many */ species?: string; count?: number; /** APEX 3.7 – on which upper floor (absent = ground) */ up?: number }
 export interface MapRoute { id: string; from: string; to: string; hours: number; distance: number; visible: boolean }
 export interface SceneMap {
   width: number; height: number; grid: 'square' | 'hex' | 'none'; cell: number;
@@ -43,7 +43,7 @@ export function parseMap(value: unknown): SceneMap | null {
   if (v.land !== undefined && !validLand(v.land)) return null;
   const nodes: MapNode[] = [];
   for (const n of v.nodes) {
-    if (!n || !text(n.id, 64) || !/^[\w-]{1,64}$/.test(n.id) || ids.has(n.id) || !num(n.x, 0, v.width) || !num(n.y, 0, v.height) || !text(n.label, 120) || !text(n.description, 2000) || !['location', 'spawn', 'label', 'wall', 'area', 'light', 'enemies', 'fauna'].includes(n.kind) || typeof n.visible !== 'boolean' || !num(n.width, 1, v.width) || !num(n.height, 1, v.height) || (n.targetScene !== null && (typeof n.targetScene !== 'string' || !/^[0-9a-f-]{36}$/i.test(n.targetScene)))) return null;
+    if (!n || !text(n.id, 64) || !/^[\w-]{1,64}$/.test(n.id) || ids.has(n.id) || !num(n.x, 0, v.width) || !num(n.y, 0, v.height) || !text(n.label, 120) || !text(n.description, 2000) || !['location', 'spawn', 'label', 'wall', 'area', 'light', 'enemies', 'fauna', 'goodie'].includes(n.kind) || typeof n.visible !== 'boolean' || !num(n.width, 1, v.width) || !num(n.height, 1, v.height) || (n.targetScene !== null && (typeof n.targetScene !== 'string' || !/^[0-9a-f-]{36}$/i.test(n.targetScene)))) return null;
     if (n.terrainCost !== undefined && !num(n.terrainCost, 1, 10)) return null;
     if (n.discoverable !== undefined && typeof n.discoverable !== 'boolean') return null;
     if (n.proceduralFeature !== undefined && !['tree', 'rock', 'obstacle', 'water'].includes(n.proceduralFeature)) return null;

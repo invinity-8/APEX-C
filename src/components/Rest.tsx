@@ -27,7 +27,7 @@ export function RestButtons({ game, tokenId }: { game: GameApi; tokenId: string 
 /** Above every page while a vote is open; afterwards, for a moment, what the rest brought. */
 export function RestVote({ game }: { game: GameApi }) {
   const { busy, said, setSaid, act } = useRest(game), rest = game.view.rest, v = rest?.vote, gm = game.view.role === 'gm', me = mineOf(game), [dice, setDice] = useState<number | null>(null), [hd, setHd] = useState<{ die: number; left: number } | null>(null), [doneAt, setDoneAt] = useState(0);
-  const name = (id: string) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero', id = v ? me.find((x) => v.need.includes(x)) : undefined;
+  const name = (id: string) => v?.names?.[id] ?? game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero', id = v ? me.find((x) => v.need.includes(x)) : undefined;
   useEffect(() => { if (v?.kind !== 'short' || !id) return; let live = true; void api.rest().then((r) => live && setHd(r.heroes.find((h) => h.tokenId === id)?.hitDice ?? null)).catch(() => undefined); return () => { live = false; }; }, [v?.kind, id]);
   useEffect(() => { setSaid(''); }, [v?.at]); // eslint-disable-line react-hooks/exhaustive-deps
   const last = rest?.done?.at ?? 0;

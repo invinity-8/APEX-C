@@ -15,12 +15,20 @@ export const isRail = (id: string) => RAIL.has(id);
 export interface P { x: number; y: number }
 const D = Math.sqrt(3), gap = (a: number, b: number) => Math.min((a - b + 6) % 6, (b - a + 6) % 6), vec = (d: number): P => ({ x: Math.cos(dirAngle(d)) * D, y: Math.sin(dirAngle(d)) * D });
 
+const joinsOn = (a: string, b: string) => (RAIL.has(a) && (RAIL.has(b) || b === 'bridge')) || (DECK.has(a) && (DECK.has(b) || (a === 'bridge' && RAIL.has(b))));
+/** Is the connection to neighbour `d` drawn? In a triangle of pieces the least straight one goes. */
+function kept(look: Look, k: HexKey, d: number): boolean {
+  const id = (x: HexKey) => look(x)?.id ?? '', side = (x: HexKey, dir: number) => hexKey(neighbors(parseKey(x))[dir % 6]), b = side(k, d);
+  const score = (x: HexKey, dir: number, y: HexKey): [number, string] => [(joinsOn(id(x), id(side(x, dir + 3))) ? 1 : 0) + (joinsOn(id(y), id(side(y, dir))) ? 1 : 0), x < y ? x + y : y + x], less = (p: [number, string], r: [number, string]) => p[0] < r[0] || (p[0] === r[0] && p[1] < r[1]);
+  return [1, 5].every((o) => { const c = side(k, d + o); if (!joinsOn(id(k), id(c)) || !joinsOn(id(b), id(c))) return true; const mine = score(k, d, b); return !(less(mine, score(k, (d + o) % 6, c)) && less(mine, score(b, (d + (o === 1 ? 2 : 4)) % 6, c))); });
+}
 /** The neighbours this piece runs on to (0–5). The first two are the main line, more are branches. */
 export function wayLinks(look: Look, k: HexKey): number[] {
   const me = look(k)?.id ?? '', around = neighbors(parseKey(k)).map((n) => look(hexKey(n))), rail = RAIL.has(me);
   const same = around.flatMap((t, d) => (t && (rail ? RAIL.has(t.id) : DECK.has(t.id)) ? [d] : []));
   const also = around.flatMap((t, d) => (t && !same.includes(d) && (rail ? t.id === 'bridge' : RAIL.has(t.id) && me === 'bridge') ? [d] : []));
-  let list = [...same, ...also];
+  // three pieces in a triangle: one of their three connections is left out, the same one for all of them
+  let list = [...same, ...also].filter((d) => kept(look, k, d));
   // decks reach the bank: the way that goes on best, away from the piece behind them
   if (!rail && list.length < 2) {
     const worth = around.map((t, d) => (!t || list.includes(d) ? -1 : isPath(t.id) ? 3 : t.cost !== null && !/water|shallow|deep|lilies|boat|river/.test(t.id) ? 1 : -1));
@@ -28,9 +36,9 @@ export function wayLinks(look: Look, k: HexKey): number[] {
     else { let best = 0, pair: [number, number] | null = null; for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) { const s = gap(a, b) < 2 ? 0 : (worth[a] > 0 ? worth[a] : 0) + (worth[b] > 0 ? worth[b] : 0) + (worth[a] > 0 && worth[b] > 0 ? 4 : 0) + (gap(a, b) === 3 ? 0.5 : 0); if (s > best && (worth[a] > 0 || worth[b] > 0)) { best = s; pair = [a, b]; } } if (pair) list = pair.filter((d) => worth[d] > 0); }
   }
   if (list.length <= 2) return list;
-  // the straightest pair is the line; what sticks to it is no branch of its own
+  // the straightest pair is the line, the others branch off
   let pair: [number, number] = [list[0], list[1]]; for (const a of list) for (const b of list) if (gap(a, b) > gap(pair[0], pair[1])) pair = [a, b];
-  return [...pair, ...list.filter((d) => !pair.includes(d) && pair.every((x) => gap(x, d) >= 2))];
+  return [...pair, ...list.filter((d) => !pair.includes(d))];
 }
 /** Where the line passes this hex, seen from its centre. */
 function offset(look: Look, k: HexKey): P {

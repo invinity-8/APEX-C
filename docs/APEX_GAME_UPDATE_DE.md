@@ -1570,3 +1570,21 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Gesichter** sind schmaler, haben Kieferlinie und echte Ohren. **Charakterseite:** Der gezeichnete Klassenhintergrund füllt die ganze Seite.
 
 **Karte und Editor.** Im Game-Tab ist fast alles Karte, darunter eine schmale Leiste. Die Bibliothek im Editor ist breit und ziehbar. Häuser haben ein bis fünf Etagen auf Klick und immer ein Dach; sieben neue Gebäude, ein richtiges Kriegsbanner, buntere Zelte. Eckpfeiler stechen nicht mehr durchs Dach. Das Einfrieren im Game-Tab ist behoben: Grafikprogramme entstehen neben der Seite, 41 statt 115.
+
+## APEX 3.9 – Rasten, Schleichen, Entdecken
+
+**Rasten.** Spieler schlagen auf der Charakterseite Short oder Long Rest vor. Alle stimmen ab („2 of 4“), der GM gewährt. Bei der Short Rest wählt jeder seine Hit Dice, sonst nimmt die App so viele wie nötig. „Rest & recovery“ zeigt dem GM alle Helden und gibt einzelne Trefferpunkte und Zauberplätze zurück. Spieler können sich nicht mehr selbst per Knopf heilen (`src/game/rest.ts`, `src/server/rest.ts`).
+
+**Am Boden.** Wer fällt, liegt. Am eigenen Zug erscheint ein Schild in der Mitte: „Roll Death Save“. Rechtsklick auf Gefallene zeigt alles, was hilft: Trank geben, Trank werfen (20 ft, halbe Wirkung), Medicine DC 10, Healer’s Kit, Cure Wounds, Healing Word. Wenn nötig, läuft die Figur erst hin (`helpFallen.ts`).
+
+**Schleichen.** C schleicht, solange keine Initiative läuft; I öffnet immer den Rucksack. Alt halten oder 👁 klicken zeigt rot, wohin Gegner sehen: kräftig, wo sie schlechtes Stealth bemerken, blass, wo sie nur freie Sicht haben. Unten steht, ob man sich hier verstecken kann (`src/game/watchField.ts`). Was näher als 60 ft ist, verrät sich als roter Nebel am Rand der Sicht. Wer das spürt, wird nicht überrascht.
+
+**Sneak Attack.** Der Chip „ready / held back“ entscheidet, ob der nächste passende Treffer ihn nutzt. Der Mauszeiger sagt vorher, ob und warum er wirkt; beim Treffer steht er in der Ansage. Zum Kampfbeginn klirren Klingen.
+
+**Sicht.** Die Gruppe teilt, was sie sieht. Gegner handeln nur nach dem, was ihre Seite sieht oder hört, und suchen, wenn sie niemanden sehen. Sie starten nicht mehr in Hohlräumen im Fels. WASD reagiert ohne vorherigen Klick auf die Karte.
+
+**Wege.** Schienen, Brücken und Stege folgen einer geglätteten Linie quer über die Felder und verzweigen sich (`src/campaign/ways.ts`). Tore richten sich nach den Felsen; „Turn things“ dreht auch sie.
+
+**Hidden Goodies.** Neues Regal im Editor mit zehn Verstecken, einzeln oder „Hide four for me“. Wer im Abstand von 10 ft vorbeigeht, würfelt von selbst Perception, mit jedem Versuch leichter. „What happens“, Zufallskämpfe und der Obelisk verstecken selbst etwas (`src/campaign/goodies.ts`).
+
+**Figuren.** Quarterstaff, Speer und Hellebarde werden mit beiden Händen geführt (`polePose.ts`). Schilde haben vier Formen mit je sechs Gesichtern.

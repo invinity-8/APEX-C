@@ -3,6 +3,7 @@
  * happens” and enemy groups as the scene editor. A band is measured to the party: somebody with a class leads, foot
  * soldiers follow, and nobody faces twenty enemies of their own level. Same seed → same fight.
  */
+import { hideGoodies } from '../campaign/goodies.js';
 import { BIOMES, biomeDef } from '../campaign/biomes.js';
 import { craftOf } from '../campaign/crafts.js';
 import { hexCentre, hexSceneMap } from '../campaign/hexScene.js';
@@ -69,6 +70,6 @@ export function proposeLiving(o: LivingInput): LivingProposal {
 export function livingMap(base: SceneMap, p: Pick<LivingProposal, 'biome' | 'sit' | 'radius'>, seed: number): { map: SceneMap; spots: Array<{ x: number; y: number; up?: number }> } | null {
   const plan = buildSituation(p.sit, p.biome, p.radius, seed); if (!plan) return null; const b = biomeDef(p.biome)!;
   const map: SceneMap = { ...hexSceneMap(base, plan.hex), craft: craftOf(p.biome), ...(b.palette ? { palette: b.palette } : {}) }, at = hexCentre(map, plan.start);
-  const spawn: MapNode = { id: 'entry', x: at.x, y: at.y, label: 'Arrival', description: '', kind: 'spawn', visible: false, width: 50, height: 50, targetScene: null }; map.nodes = [spawn];
+  const spawn: MapNode = { id: 'entry', x: at.x, y: at.y, label: 'Arrival', description: '', kind: 'spawn', visible: false, width: 50, height: 50, targetScene: null }; map.nodes = [spawn]; map.nodes.push(...hideGoodies(map, 2 + (seed % 2), seed));
   return { map, spots: [...plan.foes.map((h) => hexCentre(map, h)), ...(plan.above ?? []).map((l) => ({ ...hexCentre(map, l.at), up: l.up }))] };
 }
