@@ -3,6 +3,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { letGo } from './map/slim3d';
 import type { FigureLook } from '../game/figure';
 import { buildLowPoly } from './map/lowpoly';
 import { buildCreature } from './map/creatures3d';
@@ -51,7 +52,7 @@ export default function FigurePreview({ look, creature, ring = '#d8b25a', size =
       renderer.render(scene, camera);
     };
     raf = requestAnimationFrame(frame);
-    return () => { el.removeEventListener('wheel', wheel); cancelAnimationFrame(raf); renderer.dispose(); el.removeChild(renderer.domElement); t.current = null; };
+    return () => { el.removeEventListener('wheel', wheel); cancelAnimationFrame(raf); letGo(renderer, scene); el.removeChild(renderer.domElement); t.current = null; };
   }, [size, big]);
 
   useEffect(() => {

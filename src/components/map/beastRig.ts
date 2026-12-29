@@ -4,6 +4,7 @@
  * the resting pose, so all movements still fit), its colours and what is added – a mane, tusks, wings, a second head.
  */
 import * as THREE from 'three';
+import { slimSkinned } from './slim3d';
 import { Mover, type Clip } from './figureRig';
 import type { RigFigure } from './rigHero';
 import { SPECIES, type Shape, type Species } from './species3d';
@@ -127,7 +128,7 @@ function make(sp: Species, v: CreatureVariant | undefined, seed: number): Patter
   const wings: THREE.Group[] = [];
   sp.extra?.({ at: (b) => new THREE.Vector3().setFromMatrixPosition(bind[boneOf(b)]), box, fix, hang: (o, b, rest) => { hung.push({ make: (air) => { const c = o.clone(true); if (!air) rest?.(c); return c; }, bone: boneOf(b) }); }, muzzle: () => { const h = box('head'), r = new THREE.Box3(); for (let i = 0; i < count; i++) if (reg[B.main[i]] === 'head' && P[i * 3 + 2] > h.max.z - (h.max.z - h.min.z) * 0.3) r.expandByPoint(tmp.fromArray(P, i * 3)); return r; }, bone: (re) => B.names.find((x) => re.test(x)) ?? B.names[0], colour: (x) => slotCol[B.slots.findIndex((y) => y.part === x)] ?? slotCol[0], length: 1, seed, copy, wings, variant: v });
   const inverse = bind.map((m) => m.clone().invert()), meshes: Pattern['meshes'] = [];
-  for (const [m, A] of accs) { if (!A.p.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(A.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(A.p.length / 3 * 2), 2)); g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(A.j, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(A.w, 4)); meshes.push([g, m]); }
+  for (const [m, A] of accs) { if (!A.p.length) continue; meshes.push([slimSkinned(A.p, A.n, new Float32Array((A.p.length / 3) * 2), A.j, A.w), m]); }
   // the length without the tail sets the scale: a long-tailed cat is not a small cat
   const b1 = box(/^(?!Tail)/), len = b1.max.z - b1.min.z, vs = v === 'young' ? 0.58 : v === 'female' ? 0.93 : 1, scale = ((sp.len ?? 1.3) / len) * vs;
   const hb = box('head'), tb = box('body');

@@ -8,6 +8,7 @@
  * button to pan; the mouse wheel zooms; arrow keys pan, Q/E orbit, R/F tilt, 0 recentres.
  */
 import { buildTrader, type Trader } from './trader3d';
+import { letGo } from './slim3d';
 import { heldFlame, holdStep, veilTexture } from './turnLight';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
@@ -317,7 +318,8 @@ function Scene3D(p: Props & { onLost: () => void }) {
   // --- renderer, lights, camera (once)
   useEffect(() => {
     const el = wrap.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const lean = readQuality() === 'low' && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4; // APEX 4.1: smoothing holds the picture four times over
+    const renderer = new THREE.WebGLRenderer({ antialias: !lean, alpha: false, powerPreference: lean ? 'default' : 'high-performance' });
     renderer.debug.checkShaderErrors = false; // asking the driver for its log blocks the page while a new material appears
     // APEX 1.9: sharper picture – at least 1.5× supersampling, filmic tone mapping, larger shadow map
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[readQuality()].ratio * Math.max(1, window.devicePixelRatio || 1)));
@@ -350,7 +352,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
-    return () => { renderer.domElement.removeEventListener('webglcontextlost', lost); ro.disconnect(); renderer.dispose(); el.removeChild(renderer.domElement); three.current = null; };
+    return () => { renderer.domElement.removeEventListener('webglcontextlost', lost); ro.disconnect(); three.current?.composer?.dispose(); if (three.current) letGo(renderer, three.current.scene); else renderer.dispose(); el.removeChild(renderer.domElement); three.current = null; };
   }, []);
 
   // --- APEX 2.5: sky, sun and fog from the time of day and the weather (or the map's 3D mood, APEX 2.1)

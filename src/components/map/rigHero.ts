@@ -5,6 +5,7 @@
  * from hero3d.ts / gear3d.ts. Everything of one material is one mesh. Old looks stay valid.
  */
 import * as THREE from 'three';
+import { slimSkinned } from './slim3d';
 import type { BeastHead, FigureLook } from '../../game/figure';
 import { polePose, poleOf } from './polePose';
 import type { OutfitPart } from '../../game/outfit';
@@ -295,8 +296,7 @@ function sew(look: FigureLook): Pattern {
   const meshes: Pattern['meshes'] = [];
   for (const [m, a] of accs) {
     if (!a.pos.length) continue;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2)); g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(a.ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(a.jw, 4));
-    meshes.push([g, m]);
+    meshes.push([slimSkinned(a.pos, a.nor, a.uv, a.ji, a.jw), m]);
   }
   const scale = anc.s * (1 + (shp.height ?? 0) * 0.07) * UNIT, headUp = H.hr * hs * 0.78;
   return { meshes, bind, inverse: bind.map((m) => m.clone().invert()), scale, headUp, pelvis0: pelvis.y, hold: src.hold, height: (headBone.y + headUp + H.hatH) * scale };

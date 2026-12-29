@@ -1,4 +1,5 @@
 /** APEX 3.6 – biomes and situations, tiers, orbs, worn gear of enemies, item pictures. */
+import { itemArt } from '../src/components/items/itemArt';
 import { describe, expect, it } from 'vitest';
 import { BIOMES, biomeOfMap, rebiome, roleOf } from '../src/campaign/biomes';
 import { SITUATIONS, buildSituation } from '../src/campaign/situations';
@@ -77,7 +78,7 @@ describe('orbs are things', () => {
     let s = state(); const c = { type: 'itemOrb', tokenId: 'sinna', itemId: 'r', rev: 0, orb: 'perfection', seed: 3 } as Command; expect(go(s, c).ok).toBe(false); addOrbs(s.tokens.sinna, 'perfection', 1, 'p'); const r = go(s, c); expect(r.ok).toBe(true); s = r.state; expect(haveOrbs(s.tokens.sinna, 'perfection')).toBe(0); expect(go(s, { ...c, rev: 1 } as Command).ok).toBe(false);
     addOrbs(s.tokens.sinna, 'augment', 5, 'q'); s = go(s, { type: 'orbsStore', tokenId: 'sinna' }).state; expect(s.tokens.sinna.currency!.augment).toBe(5); s = go(s, { type: 'orbsTake', tokenId: 'sinna', orb: 'augment', amount: 2, key: 'k' }).state; expect(s.tokens.sinna.inventory.find((i) => i.id === 'k')).toMatchObject({ quantity: 2, baseId: 'orb-augment' }); expect(go(s, { type: 'orbsTake', tokenId: 'sinna', orb: 'augment', amount: 9, key: 'k2' }).ok).toBe(false);
   });
-  it('every item, orb and unique has a picture of its own', () => { expect(new Set([...TALL, ...SMALL]).size).toBe(BASE_ITEMS.length * 3 + UNIQUES.length); for (const b of BASE_ITEMS) expect(spriteOf({ baseId: b.id, rarity: 'rare' }), b.id).toBeTruthy(); for (const u of UNIQUES) expect(spriteOf({ baseId: u.baseId, uniqueId: u.id }), u.id).toBeTruthy(); for (const c of CURRENCY_IDS) if (c !== 'gold') expect(baseItem(`orb-${c}`), c).toBeTruthy(); });
+  it('every item, orb and unique has a picture of its own', () => { /* 4.1: later things are drawn (itemArt) – the sheets keep their order */ expect(new Set([...TALL, ...SMALL]).size).toBe(465); for (const b of BASE_ITEMS) expect(spriteOf({ baseId: b.id, rarity: 'rare' }) ?? itemArt({ baseId: b.id, name: b.name, kind: 'misc', equip: b.equip }, 'i').svg, b.id).toBeTruthy(); for (const u of UNIQUES) expect(spriteOf({ baseId: u.baseId, uniqueId: u.id }), u.id).toBeTruthy(); for (const c of CURRENCY_IDS) if (c !== 'gold') expect(baseItem(`orb-${c}`), c).toBeTruthy(); });
 });
 
 describe('enemies wear things', () => {
