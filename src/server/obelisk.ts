@@ -174,7 +174,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  const { map, extract } = withExit(newHexScene(base, proposal.site, proposal.radius, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
+  const { map, extract } = withExit(newHexScene(base, proposal.site, Math.min(12, proposal.radius), (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
   const scene = await repo.sceneCatalog.update(user.campaignId, created.id, created.revision, { metadata: map, is_draft: false, published_metadata: map, published_revision: 1 });
   if (!scene) return err(409, 'The trial could not be prepared. Please try again.');
   const sceneId = scene.id;

@@ -71,7 +71,7 @@ interface Props {
   ghosts?: MapGhost[];
   items?: Array<{ id: string; name: string; x: number; y: number; mine?: boolean }>;
   stealth?: { rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
-  map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette'> & { nodes: MapNode[] };
+  map: Pick<SceneMap, 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'craft'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
   /** Show hidden markers and the spawn (GM editor / GM table). */

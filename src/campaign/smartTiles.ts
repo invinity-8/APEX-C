@@ -106,6 +106,9 @@ export const standsOn = (id: string) => STANDS.has(id);
 const ringAt = (c: Axial, d: number) => hexesInRange(c, d).filter((h) => distance(c, h) === d);
 /** Furniture that belongs with its back to a wall. */
 const BACKED = new Set('bookshelf wardrobe winerack alchemy desk bed hearth weaponrack throne chest loom counter altar forge banner coop laundry noticeboard oven harp portal'.split(' ').concat(BACKED33));
+/** APEX 3.7 – things one sits on, and what people sit down in front of. */
+const SEATS = new Set(['chairs', 'armchair', 'sofa', 'rocker', 'stools', 'bench', 'campseats']), FOCUS = /^(altar|pulpit|throne|bloodaltar|organ|campfire|hearth|firebowl|fountain|stage|ritual|circle|cookpot|gallows|feasttable|harp|stonelantern|pavilion)$/;
+const alongRow = (a: number, x: number, y: number) => { const f = Math.atan2(-Math.sin(a), Math.cos(a)); return Math.sin(f) * x + Math.cos(f) * y >= 0 ? f : f + Math.PI; };
 /**
  * Which way a thing faces (rotation about the vertical, 0 = towards the viewer): away from the wall behind it, in a row
  * with its neighbours of the same kind, else on one of the six directions. null = as it comes.
@@ -116,11 +119,21 @@ export function facing(id: string, look: Look, k: HexKey, roll: number): number 
   const away = (l: number[]) => { const x = l.reduce((s, a) => s + Math.cos(a), 0), y = l.reduce((s, a) => s + Math.sin(a), 0); return Math.hypot(x, y) < 0.3 ? null : Math.atan2(-x, -y); };
   if (BACKED.has(id)) { const w = away(dirs((n) => isWallish(n) && !/door|archway|curtainway|^gate/.test(n))); if (w !== null) return w; }
   const row = dirs((n) => n === id);
+  // APEX 3.7 – whoever sits looks at something: a table beside it, else the fire, the stage or the altar of the place
+  if (SEATS.has(id)) {
+    const me = parseKey(k), seen = (h: Axial) => look(hexKey(h))?.id ?? '';
+    for (let d = 1; d <= 9; d++) { const near = ringAt(me, d).filter((h) => (d === 1 ? /table|desk|counter|worktop|campfire|hearth/ : FOCUS).test(seen(h))); if (!near.length) continue; const x = near.reduce((s, h) => s + h.q - me.q + (h.r - me.r) / 2, 0), y = near.reduce((s, h) => s + (h.r - me.r) * 0.866, 0); if (Math.hypot(x, y) > 0.2) return id === 'bench' && row.length ? alongRow(row[0], x, y) : Math.atan2(x, y); }
+  }
   // APEX 3.3 – pews look at the altar (or whoever preaches), chairs at the table next to them
   if (id === 'pew' || id === 'chairs') {
     const me = parseKey(k), goal = id === 'chairs' ? /table|desk|counter/ : /^(altar|pulpit|throne|bloodaltar|organ)$/; let to: { x: number; y: number } | null = null;
     for (let d = 1; d <= (id === 'pew' ? 16 : 1) && !to; d++) for (const h of ringAt(me, d)) if (goal.test(look(hexKey(h))?.id ?? '')) { to = { x: h.q - me.q + (h.r - me.r) / 2, y: (h.r - me.r) * 0.866 }; break; }
     if (to) { if (id === 'chairs') return Math.atan2(to.x, to.y); const a = row.length ? row[0] : Math.round(Math.atan2(to.y, to.x) / (Math.PI / 3) + 1.5) * (Math.PI / 3), f = Math.atan2(-Math.sin(a), Math.cos(a)); return Math.sin(f) * to.x + Math.cos(f) * to.y >= 0 ? f : f + Math.PI; }
+  }
+  // beds, chests and cupboards without a wall beside them stand square to the nearest one, in the open to the path
+  if (!row.length) for (let d = 2; d <= 4; d++) {
+    const me = parseKey(k), w = ringAt(me, d).filter((h) => { const t = look(hexKey(h))?.id ?? ''; return BACKED.has(id) || SEATS.has(id) ? isWallish(t) && !/door|archway|^gate/.test(t) : PATH.has(t); }); if (!w.length) continue;
+    const x = w.reduce((s, h) => s + h.q - me.q + (h.r - me.r) / 2, 0), y = w.reduce((s, h) => s + (h.r - me.r) * 0.866, 0); if (Math.hypot(x, y) < 0.3) continue; const s = BACKED.has(id) || SEATS.has(id) ? -1 : 1; return Math.round(Math.atan2(x * s, y * s) / (Math.PI / 6)) * (Math.PI / 6);
   }
   if (row.length) return Math.atan2(-Math.sin(row[0]), Math.cos(row[0])) + (roll > 0.5 && row.length < 2 ? Math.PI : 0);
   return Math.floor(roll * 6) * (Math.PI / 3) + Math.PI / 6;

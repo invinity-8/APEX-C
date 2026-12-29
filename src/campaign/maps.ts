@@ -13,6 +13,8 @@ export interface SceneMap {
   hex?: HexSceneData;
   /** Optional colour scheme that recolours the tiles (palette.ts). */
   palette?: ScenePalette;
+  /** APEX 3.7 – what buildings, furniture and floors are made of here (crafts.ts); absent = as drawn. */
+  craft?: ScenePalette;
   /** APEX 2.1 – 3D mood (light, sky, fog); absent = the time of day. */
   mood?: SceneMood;
   /** APEX 3.6 – the land around the map (horizon, sky, cliffs); absent = read from the tiles. */
@@ -36,6 +38,7 @@ export function parseMap(value: unknown): SceneMap | null {
   if (v.revealBackground !== undefined && typeof v.revealBackground !== 'boolean') return null;
   if (v.hex !== undefined && !validHexData(v.hex)) return null;
   if (v.palette !== undefined && !validPalette(v.palette)) return null;
+  if (v.craft !== undefined && !validPalette(v.craft)) return null;
   if (v.mood !== undefined && !validMood(v.mood)) return null;
   if (v.land !== undefined && !validLand(v.land)) return null;
   const nodes: MapNode[] = [];
@@ -57,7 +60,7 @@ export function parseMap(value: unknown): SceneMap | null {
     if (!r || !text(r.id, 64) || !/^[\w-]{1,64}$/.test(r.id) || routeIds.has(r.id) || !ids.has(r.from) || !ids.has(r.to) || r.from === r.to || !num(r.hours, 0, 1e6) || !num(r.distance, 0, 1e6) || typeof r.visible !== 'boolean') return null;
     routeIds.add(r.id); routes.push({ id: r.id, from: r.from, to: r.to, hours: r.hours, distance: r.distance, visible: r.visible });
   }
-  return { width: v.width, height: v.height, grid: v.grid, cell: v.cell, unitsPerCell: v.unitsPerCell, unit: v.unit, interval: v.interval, gmNotes: v.gmNotes, nodes, routes, backgroundAsset: v.backgroundAsset ?? null, playerBackgroundAsset: v.playerBackgroundAsset ?? null, revealBackground: v.revealBackground ?? false, ...(v.land ? { land: v.land } : {}), ...(v.palette ? { palette: { colors: [...v.palette.colors], strength: v.palette.strength } } : {}), ...(v.mood ? { mood: v.mood } : {}), ...(v.hex ? { hex: { radius: v.hex.radius, terrain: v.hex.terrain, ...(v.hex.set === 'battle' ? { set: 'battle' as const } : {}), ...(v.hex.heights ? { heights: v.hex.heights } : {}), ...(v.hex.fine ? { fine: v.hex.fine } : {}) } } : {}) };
+  return { width: v.width, height: v.height, grid: v.grid, cell: v.cell, unitsPerCell: v.unitsPerCell, unit: v.unit, interval: v.interval, gmNotes: v.gmNotes, nodes, routes, backgroundAsset: v.backgroundAsset ?? null, playerBackgroundAsset: v.playerBackgroundAsset ?? null, revealBackground: v.revealBackground ?? false, ...(v.land ? { land: v.land } : {}), ...(v.craft ? { craft: { colors: [...v.craft.colors], strength: v.craft.strength } } : {}), ...(v.palette ? { palette: { colors: [...v.palette.colors], strength: v.palette.strength } } : {}), ...(v.mood ? { mood: v.mood } : {}), ...(v.hex ? { hex: { radius: v.hex.radius, terrain: v.hex.terrain, ...(v.hex.set === 'battle' ? { set: 'battle' as const } : {}), ...(v.hex.heights ? { heights: v.hex.heights } : {}), ...(v.hex.fine ? { fine: v.hex.fine } : {}) } } : {}) };
 }
 
 /** Explicit time conversion: 600 six-second rounds in one hour; no conversion to legacy daily MP. */

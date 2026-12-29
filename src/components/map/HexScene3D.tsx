@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
 import * as THREE from 'three';
 import type { MapNode, SceneMap } from '../../campaign/maps';
-import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, type TileDef } from '../../campaign/hexScene';
+import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type TileDef } from '../../campaign/hexScene';
 import { MAX_ALTITUDE_FT, flightCost } from '../../game/altitude';
 import { neighbors, ORIGIN, distance, hexKey, hexesInRange, parseKey, type HexKey } from '../../game/hex';
 import { HEX_SIZE, center, corner } from './geometry';
@@ -67,7 +67,7 @@ const BASE = 0.35;
 const toWorld = (px: { x: number; y: number }) => ({ x: px.x / HEX_SIZE, z: px.y / HEX_SIZE });
 
 interface Props {
-  map: Pick<SceneMap, 'roofs' | 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'mood' | 'land'> & { nodes: MapNode[] };
+  map: Pick<SceneMap, 'roofs' | 'width' | 'height' | 'hex' | 'unitsPerCell' | 'unit' | 'palette' | 'craft' | 'mood' | 'land'> & { nodes: MapNode[] };
   label: string;
   tokens?: SceneToken[];
   gm?: boolean;
@@ -253,6 +253,14 @@ export default function HexScene3D(p: Props) {
     };
     return { color, material };
   }, [pKey, season, snow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // APEX 3.7 – what is built here is made of the stuff of the land (crafts.ts); the land itself keeps its colours
+  const cKey = paletteKey(p.map.craft), craft = useMemo(() => {
+    if (!p.map.craft) return null; const fn = gradientMap(p.map.craft), mats = new Map<THREE.Material, THREE.Material>();
+    const color = (c: THREE.Color) => { const [r, g, b] = fn([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]); return c.setRGB(r / 255, g / 255, b / 255); };
+    const material = (m: THREE.Material) => { const std = m as THREE.MeshStandardMaterial; if (!std.isMeshStandardMaterial || (std.emissiveIntensity > 0 && std.emissive.getHex() !== 0)) return m; let hit = mats.get(m); if (!hit) { const c = std.clone(); color(c.color); hit = c; mats.set(m, c); } return hit; };
+    return { fn, color, material };
+  }, [cKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const turnKey = p.map.hex?.turns ?? '', turned = useMemo(() => turnsOf(p.map.hex), [turnKey, p.map.hex?.radius]); // eslint-disable-line react-hooks/exhaustive-deps
   const scenePoint = (k: HexKey) => { const c = center(parseKey(k)); return { x: c.x + ox, y: c.y + oy }; };
 
   // --- renderer, lights, camera (once)
@@ -490,10 +498,10 @@ export default function HexScene3D(p: Props) {
         m4.compose(new THREE.Vector3(w.x, 0, w.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1));
         mesh.setMatrixAt(i, m4);
         col.set(pit ? '#141210' : tile.fill);
-        if (recolor && !pit) recolor.color(col);
+        const made = craft && !roleOf(tile.id); if (made && !pit) craft.color(col); if (recolor && !pit) recolor.color(col);
         col.offsetHSL(0, 0, (((parseKey(k).q * 7 + parseKey(k).r * 13) % 5) - 2) * 0.008);
         const under = footing.get(k);
-        if (under) { col.set(under.fill); if (recolor) recolor.color(col); }
+        if (under) { col.set(under.fill); if (craft && !roleOf(under.id)) craft.color(col); if (recolor) recolor.color(col); }
         // the bed of a stream: sand and mud, darker where it is deep
         const bed = water && !/bridge|pier/.test(tile.id);
         if (bed) { col.set(/deep|canal/.test(tile.id) ? '#3c5a55' : /swamp/.test(tile.id) ? '#4d5030' : '#a5946a'); if (recolor) recolor.color(col); }
@@ -596,7 +604,7 @@ export default function HexScene3D(p: Props) {
         if (!isThinWall(tiles.get(k)!.id, lookAt, k)) continue;
         const ns = neighbors(parseKey(k)).map(hexKey), w = toWorld(center(parseKey(k))), cs = terrain.corners(k), y = top(k) + 0.014, links = new Set(linksOf(lookAt, k).links);
         const inside = (d: number) => { const n = ns[(d + 6) % 6], t2 = footing.get(n) ?? lookAt(n); return t2 && !isWallish(lookAt(n)?.id ?? '') && INDOOR.has(t2.id) ? t2 : null; };
-        const lay = (f: TileDef, pts: Array<{ x: number; z: number }>) => { const fam = surfaceOf(f.id), b = inner.get(fam) ?? { pos: [], col: [] }; inner.set(fam, b); fc.set(f.fill); if (recolor) recolor.color(fc); for (const q of pts) { b.pos.push(q.x, y, q.z); b.col.push(fc.r, fc.g, fc.b); } };
+        const lay = (f: TileDef, pts: Array<{ x: number; z: number }>) => { const fam = surfaceOf(f.id), b = inner.get(fam) ?? { pos: [], col: [] }; inner.set(fam, b); fc.set(f.fill); if (craft) craft.color(fc); if (recolor) recolor.color(fc); for (const q of pts) { b.pos.push(q.x, y, q.z); b.col.push(fc.r, fc.g, fc.b); } };
         for (let i = 0; i < 6; i++) {
           const d = (6 - i) % 6, a = cs[i], b = cs[(i + 1) % 6], m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, own = inside(d);
           if (own && !links.has(d)) lay(own, [w, b, a]);
@@ -626,14 +634,15 @@ export default function HexScene3D(p: Props) {
       }
       if (isHouse(tile.id)) continue; // whole houses below
       if (kit && RUGS.has(tile.id)) continue; // laid as whole rugs below
-      const joined = joinedProp(tile.id, look, k, rnd);
+      const hand = isWallish(tile.id) ? undefined : turned.get(k), joined = hand === undefined ? joinedProp(tile.id, look, k, rnd) : null, wild = !!roleOf(tile.id);
       if (joined?.userData.empty) continue;
       if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
-      const turn = joined ? (joined.userData.turn as number) : facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
+      const turn = hand ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
       const prop = kitProp(tile.id, rnd, anim.current, surroundings(tile.id, look, k, turn)) ?? tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
       prop.position.set(w.x, top(k), w.z);
       prop.rotation.y = turn;
+      if (wild && craft) prop.traverse((o) => { o.userData.wild = true; });
       props.add(prop);
     }
     // APEX 3.3 – rugs that lie as one piece, and roofs over rooms that stand in the open
@@ -646,7 +655,7 @@ export default function HexScene3D(p: Props) {
     for (const b of covered) {
       if (!b.all.length || b.all.some((k) => roofed.has(k))) continue; b.all.forEach((k) => roofed.add(k));
       const eave = Math.max(...b.all.map((k) => BASE + height(k) * LEVEL)) + WALL_TALL, obj = mergeByMaterial(buildRoof(b.all, eave, parseKey(b.all[0]).q * 31 + b.all.length));
-      obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = sight.own(recolor ? recolor.material(m.material as THREE.Material) : m.material as THREE.Material); m.userData.roof = true; } });
+      obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const cm = craft ? craft.material(m.material as THREE.Material) : m.material as THREE.Material; m.material = sight.own(recolor ? recolor.material(cm) : cm); m.userData.roof = true; } });
       t.dynamic.add(obj); roofList.current.push({ obj, inside: new Set(b.inside) });
     }
     {
@@ -672,7 +681,7 @@ export default function HexScene3D(p: Props) {
     // APEX 2.5 – colour scheme / season also on the swaying crowns
     if (recolor) for (const o of anim.current.crowns) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => recolor.material(x)) : recolor.material(m.material); });
     for (const o of animated) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) m.material = Array.isArray(m.material) ? m.material.map((x) => sight.own(x)) : sight.own(m.material); });
-    const furniture = mergeKit(props, (m) => sight.own(m)); if (furniture) t.dynamic.add(furniture);
+    const furniture = mergeKit(props, (m) => sight.own(m), craft?.fn); if (furniture) t.dynamic.add(furniture);
     const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
     props.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -681,7 +690,7 @@ export default function HexScene3D(p: Props) {
       for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((g.attributes.position.count) * 2), 2));
       if (!g.attributes.normal) g.computeVertexNormals();
-      const list = buckets.get(m.material); if (list) list.push(g); else buckets.set(m.material, [g]);
+      const mt = craft && !m.userData.wild ? craft.material(m.material) : m.material, list = buckets.get(mt); if (list) list.push(g); else buckets.set(mt, [g]);
     });
     for (const [material, list] of buckets) {
       const merged = mergeGeometries(list, false);
@@ -851,7 +860,7 @@ export default function HexScene3D(p: Props) {
     if (!wait) { build(); return; }
     const timer = window.setTimeout(build, wait);
     return () => window.clearTimeout(timer);
-  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, nodesKey, plants, beasts, kit, roofsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tiles, knownKey, height, p.gm, p.phase, quality, recolor, craft, turned, nodesKey, plants, beasts, kit, roofsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!p.map.hex) return;
