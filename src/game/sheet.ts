@@ -16,6 +16,8 @@ export interface SheetEntry {
   id: string;
   label: string;
   value: string;
+  /** Pinned by hand: wins over what the app works out (ownNumbers.ts). */
+  fixed?: true;
 }
 
 /** An attribute/ability score as written on the source sheet (value and modifier are kept as text). */
@@ -33,6 +35,8 @@ export interface SheetSkill {
   proficient: boolean;
   /** Double proficiency (e.g. Rogue/Bard expertise). */
   expertise?: boolean;
+  /** Pinned by hand: wins over what the app works out (ownNumbers.ts). */
+  fixed?: true;
 }
 
 /** Weapon or spell attack line. */
@@ -240,7 +244,7 @@ export function parseSheet(raw: unknown): SheetParse {
   const entry = (o: Obj) => {
     const label = str(o.label, L.label);
     const value = str(o.value, L.value);
-    return label !== null && value !== null ? { id: o.id as string, label, value } : null;
+    return label !== null && value !== null ? { id: o.id as string, label, value, ...(o.fixed === true ? { fixed: true as const } : {}) } : null;
   };
   const details = list(raw.details, 'details', entry);
   const appearance = list(raw.appearance, 'appearance', entry);
@@ -250,7 +254,7 @@ export function parseSheet(raw: unknown): SheetParse {
   const skillOf = (o: Obj) => {
     const name = str(o.name, L.label);
     const value = str(o.value ?? '', 40);
-    return name !== null && value !== null ? { id: o.id as string, name, value, proficient: o.proficient === true, ...(o.expertise === true ? { expertise: true } : {}) } : null;
+    return name !== null && value !== null ? { id: o.id as string, name, value, proficient: o.proficient === true, ...(o.expertise === true ? { expertise: true } : {}), ...(o.fixed === true ? { fixed: true as const } : {}) } : null;
   };
   const saves = list(raw.saves, 'saving throws', skillOf);
   const attacks = list(raw.attacks, 'attacks', (o) => {

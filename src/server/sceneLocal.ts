@@ -16,7 +16,8 @@ import { fogString, maskTerrain, sceneVision, type CarriedLight, type Viewer } f
 import type { SceneMap } from '../campaign/maps.js';
 import { hexKey, type HexKey } from '../game/hex.js';
 import { characterMovementLoad } from '../game/items/weight.js';
-import { emptySheet, parseSheet, type CharacterSheet } from '../game/sheet.js';
+import { emptySheet, type CharacterSheet } from '../game/sheet.js';
+import { readSheet } from '../game/ownNumbers.js';
 import { budgetOf, pcActor } from '../game/sceneActions.js';
 import { statBlock } from '../game/bestiary.js';
 import { findBeast } from '../game/beastCatalog.js';
@@ -198,4 +199,4 @@ export function fogMap(map: SceneMap, visible: Set<HexKey>, seen: string[]): { h
 export const clockFor = (state: GameState | null, sceneId: string) => effectiveClock(state ?? {}, clockOf(state ?? {}, sceneId));
 export const isHexBattle = (map: SceneMap) => tileSetOf(map.hex) === 'battle';
 export const hexKeyAt = (map: SceneMap, p: { x: number; y: number }) => hexKey(hexAt(map, p));
-export const parseStoredSheet = (data: unknown) => { const p = parseSheet(data ?? emptySheet()); return p.ok ? p.sheet : emptySheet(); };
+export const parseStoredSheet = (data: unknown) => { const p = readSheet(data ?? emptySheet()); return p.ok ? p.sheet : emptySheet(); };

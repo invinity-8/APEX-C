@@ -50,33 +50,12 @@ export function ResistanceRow({ resistances, compact = false }: { resistances: E
 const stepsTitle = (steps: CalcStep[]) => steps.map((s) => `${s.op === '=' ? '' : s.op === 'cap' ? '⊓ ' : s.value >= 0 ? '+ ' : '− '}${s.op === '=' ? s.value : Math.abs(s.value)}  ${s.label}`).join('\n');
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-/** AC / Speed / Initiative / HP max, each with the sheet value and a step-by-step tooltip when equipment changes it. */
+/** AC / Speed / Initiative / HP max with a step-by-step tooltip; green where equipment changes the number. */
 export function EffectiveStatGrid({ stats, hpCurrent }: { stats: EffectiveStats; hpCurrent?: number | null }) {
   const cells: Array<{ label: string; value: string; sub?: string; title?: string; changed: boolean; testid: string }> = [
-    {
-      label: 'Armor Class',
-      value: stats.ac.value === null ? '—' : String(stats.ac.value),
-      sub: stats.ac.sheet !== null && stats.ac.value !== stats.ac.sheet ? `sheet ${stats.ac.sheet}` : stats.derived.armour ? (stats.derived.armour.kind === 'armour' ? 'by armour' : 'by evasion') : undefined,
-      title: stepsTitle(stats.ac.steps),
-      changed: stats.ac.sheet !== null && stats.ac.value !== stats.ac.sheet,
-      testid: 'eff-ac',
-    },
-    {
-      label: 'Speed',
-      value: `${stats.speed.value} ft`,
-      sub: stats.speed.sheet !== null && stats.speed.sheet !== stats.speed.value ? `sheet ${stats.speed.sheet} ft` : undefined,
-      title: stepsTitle(stats.speed.steps),
-      changed: stats.speed.sheet !== null && stats.speed.sheet !== stats.speed.value,
-      testid: 'eff-speed',
-    },
-    {
-      label: 'Initiative',
-      value: signed(stats.initiative.value),
-      sub: stats.initiative.bonus ? `sheet ${signed(stats.initiative.sheet)}` : undefined,
-      title: stats.initiative.bonus ? `Sheet ${signed(stats.initiative.sheet)}\n+ ${stats.initiative.bonus} equipment` : undefined,
-      changed: !!stats.initiative.bonus,
-      testid: 'eff-init',
-    },
+    { label: 'Armor Class', value: String(stats.ac.value), sub: stats.derived.armour ? (stats.derived.armour.kind === 'armour' ? 'by armour' : 'by evasion') : undefined, title: stepsTitle(stats.ac.steps), changed: false, testid: 'eff-ac' },
+    { label: 'Speed', value: `${stats.speed.value} ft`, sub: stats.speed.value !== stats.speed.base ? `${signed(stats.speed.value - stats.speed.base)} ft` : undefined, title: stepsTitle(stats.speed.steps), changed: stats.speed.value !== stats.speed.base, testid: 'eff-speed' },
+    { label: 'Initiative', value: signed(stats.initiative.value), sub: stats.initiative.bonus ? `${signed(stats.initiative.bonus)} from items` : undefined, title: stats.initiative.bonus ? `${signed(stats.initiative.base)} Dexterity\n+ ${stats.initiative.bonus} equipment` : undefined, changed: !!stats.initiative.bonus, testid: 'eff-init' },
     {
       label: 'Max HP',
       value: stats.maxHp.value === null ? '—' : hpCurrent != null ? `${hpCurrent} / ${stats.maxHp.value}` : String(stats.maxHp.value),

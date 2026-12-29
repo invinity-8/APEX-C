@@ -2,6 +2,7 @@
  * "Import Spells": spell cards from the real Aurora sample (tests/fixtures/sinna.pdf, page 5),
  * review planning against an existing spellbook, and the server rule that only spells change.
  */
+import { ownNumbers } from '../src/game/ownNumbers';
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDemoState } from '../src/data/demo';
@@ -179,7 +180,7 @@ describe('server rule: Import Spells changes only the spell list', () => {
       const saved = (r.body as SheetPayload).sheet;
       expect(saved.spells.map((s) => s.name)).toEqual(['Shillelagh', ...CARDS.filter((n) => n !== 'Shillelagh')]);
       expect(saved.spells[0]).toMatchObject({ id: 'sp-keep', castingTime: '1 bonus action', range: 'Touch' });
-      expect({ ...saved, spells: base.spells, spellEffects: [] }).toEqual({ ...base, spellEffects: [] });
+      expect({ ...saved, spells: base.spells, spellEffects: [] }).toEqual({ ...ownNumbers(base), spellEffects: [] });
       expect((r.body as SheetPayload).message).toBe('6 spells added, 1 updated.');
       // A second click with the old version is refused – no duplicate import.
       expect((await call('POST', 'sheet', { action: 'importSpells', tokenId: 'sinna', spells, expectedVersion: 1 }, hannah)).status).toBe(409);

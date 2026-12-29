@@ -122,7 +122,7 @@ describe('API: NPC actions, area spells, weapon sets', () => {
     const sheet: CharacterSheet = {
       ...emptySheet(), hitPoints: { current: 200, max: 200, temp: 0 }, combat: [{ id: 'ac', label: 'Armor Class', value: '1' }],
       saves: [{ id: 'sv', name: 'Dexterity', value: '-20', proficient: false }],
-      spellcasting: [{ id: 'dc', label: 'Spell save DC', value: '30' }], resources: [{ id: 'r3', name: 'Spell slots (level 3)', current: 1, max: 1 }],
+      spellcasting: [{ id: 'dc', label: 'Spell save DC', value: '30', fixed: true }], resources: [{ id: 'r3', name: 'Spell slots (level 3)', current: 1, max: 1 }],
       spells: [{ id: 'fireball', name: 'Fireball', level: 3, prepared: true, source: '', notes: '', school: '', castingTime: '1 action', range: '150 feet', components: '', duration: '', concentration: false, ritual: false, description: 'Each creature in a 20-foot-radius sphere centered on that point must make a Dexterity saving throw. A target takes 8d6 fire damage on a failed save, or half as much damage on a successful one.' }],
     };
     expect((await request('hannah', 'sheet', { action: 'save', tokenId: sinna, sheet, expectedVersion: 0 })).status).toBe(200);

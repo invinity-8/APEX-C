@@ -29,7 +29,7 @@ const wizard = (): CharacterSheet => ({
   ...emptySheet(), details: [{ id: 'c', label: 'Race, class & level', value: 'Wizard 5' }],
   attributes: [{ id: 'i', name: 'Intelligence', value: '18', modifier: '+4' }, { id: 'd', name: 'Dexterity', value: '14', modifier: '+2' }, { id: 's', name: 'Strength', value: '15', modifier: '+2' }],
   combat: [{ id: 'p', label: 'Proficiency bonus', value: '+3' }, { id: 's', label: 'Speed (walking)', value: '30ft.' }], hitPoints: { current: 20, max: 40, temp: 0 },
-  spellcasting: [{ id: 'a', label: 'Spell attack bonus', value: '+7' }, { id: 'd', label: 'Spell save DC', value: '30' }],
+  spellcasting: [{ id: 'a', label: 'Spell attack bonus', value: '+7' }, { id: 'd', label: 'Spell save DC', value: '30', fixed: true }],
   resources: [{ id: 'r1', name: 'Spell slots (level 1)', current: 4, max: 4 }, { id: 'r2', name: 'Spell slots (level 2)', current: 3, max: 3 }],
   spells: [spell('Mind Sliver'), spell('Misty Step', 2)],
 });

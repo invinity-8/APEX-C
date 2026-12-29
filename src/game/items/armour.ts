@@ -5,10 +5,10 @@
  *  - ENERGY SHIELD (arcane cloth): no Armor Class, but a buffer of extra hit points that is lost first and comes back
  *    after every fight.
  * Armour and evasion compete: Armor Class is the HIGHER of
- *      10 + Σ armour      and      10 + Dexterity + ½ Σ evasion (rounded up)
+ *      10 + Σ armour      and      10 + Dexterity + Σ evasion (rounded down)
  * so a mixed outfit wastes pieces and a consistent one pays off. Shields, rings and other bonuses come on top of
- * either. APEX 3.5: everybody wears all four pieces, so single pieces give less – two points of evasion are worth one
- * Armor Class, and a full set lands on 16 · 17 · 18 for armour, on 15 · 16 · 18 for evasion with Dexterity +3 · +4 · +5.
+ * either. APEX 3.7: a light body piece counts in full (leather +1, studded +2 – the SRD numbers), hood, gloves and boots
+ * +½ each, rounded down together: what a tooltip says is what counts. A full set lands on 16 · 17 · 18 for armour, on 15 · 16 · 18 for evasion with Dexterity +3 · +4 · +5.
  *
  * Older items keep working: their defence follows from the base item, else from the SRD armour class.
  */
@@ -31,7 +31,7 @@ export const kindOfType = (t: ArmorType | undefined): DefenceKind => (t === 'hea
 /** Medium pieces are a little weaker than heavy ones on the body, but need no Strength. */
 export function pieceDefence(slot: PieceSlot, type: ArmorType | 'arcane', dropLevel: number): Defence {
   const kind: DefenceKind = type === 'arcane' ? 'es' : kindOfType(type), v = PIECE_VALUES[kind][slot][tierOfDrop(dropLevel)];
-  return { kind, value: type === 'medium' && slot === 'body' ? v - 1 : v };
+  return { kind, value: type === 'medium' && slot === 'body' ? v - 1 : kind === 'evasion' && slot !== 'body' ? v / 2 : v };
 }
 /** A complete SRD suit as a body piece: helmet, gloves and boots add their part now. */
 export const suitDefence = (type: ArmorType | undefined, armorBase: number): Defence => (type === 'heavy'
@@ -43,18 +43,21 @@ export function defenceOf(slot: PieceSlot, own: EquipLike | undefined, base?: Eq
   for (const e of [base, own]) {
     if (!e) continue;
     const set = (['armour', 'evasion', 'es'] as const).filter((k) => e[k] !== undefined);
-    if (set.length === 1) return { kind: set[0], value: e[set[0]]! };
+    if (set.length === 1) return { kind: set[0], value: set[0] === 'evasion' && slot !== 'body' ? 0.5 : e[set[0]]! };
   }
   if (!own) return null;
   if (own.armorBase) return suitDefence(own.armorType, own.armorBase);
   return own.armour !== undefined || own.evasion !== undefined ? pieceDefence(slot, own.armorType ?? 'light', 1) : null;
 }
 
+/** “2”, “½”, “1½”. */
+export const halves = (n: number) => { const w = Math.floor(n), h = n - w >= 0.5; return `${w || !h ? w : ''}${h ? '½' : ''}`; };
+
 export interface PieceInput { slot: PieceSlot; name?: string; defence: Defence | null }
 export interface PieceResult { armour: number; evasion: number; es: number; /** Armor Class of each way */ byArmour: number; byEvasion: number; kind: 'armour' | 'evasion'; ac: number }
 export function combinePieces(pieces: PieceInput[], dex: number): PieceResult {
   const sum = (k: DefenceKind) => pieces.reduce((n, p) => n + (p.defence?.kind === k ? p.defence.value : 0), 0);
   const armour = sum('armour'), evasion = sum('evasion'), es = sum('es');
-  const byArmour = armour ? 10 + armour : 0, byEvasion = 10 + dex + Math.ceil(evasion / 2), kind = byArmour > byEvasion ? 'armour' : 'evasion';
+  const byArmour = armour ? 10 + armour : 0, byEvasion = 10 + dex + Math.floor(evasion), kind = byArmour > byEvasion ? 'armour' : 'evasion';
   return { armour, evasion, es, byArmour, byEvasion, kind, ac: Math.max(byArmour, byEvasion) };
 }

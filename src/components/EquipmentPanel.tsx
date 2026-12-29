@@ -97,9 +97,6 @@ export function DerivedPanel({ derived, eq, items, run, tokenId, onConfig }: { d
         </div>
         <div className="flex-1 text-[11px] text-marble-300">
           <Steps steps={ac.steps} total={ac.value} />
-          {ac.source === 'derived' && ac.imported !== null && ac.imported !== ac.value && <p className="mt-1 text-amber-200">Imported sheet value: AC {ac.imported} (kept unchanged on the sheet).</p>}
-          {ac.source === 'imported' && <p className="mt-1 text-marble-500">Define armour/shield properties and equip them to calculate AC from equipment.</p>}
-          {ac.note && <p className="mt-1 text-amber-200">{ac.note}</p>}
         </div>
       </div>
       {derived.armour && (

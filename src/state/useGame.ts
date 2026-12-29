@@ -13,7 +13,8 @@ import { executeCommand, type Command } from '../game/commands';
 import type { Actor, GameState } from '../game/types';
 import { buildGmView, buildPlayerView } from '../game/visibility';
 import type { GameApi, SheetApi } from './gameApi';
-import { emptySheet, parseSheet } from '../game/sheet';
+import { emptySheet, } from '../game/sheet';
+import { readSheet } from '../game/ownNumbers';
 import { castMageArmor } from '../game/spells';
 import { clearState, loadSession, loadState, parseState, saveSession, saveState, type Session } from './storage';
 
@@ -120,7 +121,7 @@ function useDemoSheets(state: GameState): SheetApi {
   };
   const payload = (tokenId: string) => {
     const s = read()[tokenId];
-    const p = s ? parseSheet(s.data) : null;
+    const p = s ? readSheet(s.data) : null;
     return {
       tokenId,
       characterName: state.tokens[tokenId]?.name ?? tokenId,
@@ -147,7 +148,7 @@ function useDemoSheets(state: GameState): SheetApi {
         .map((t) => ({ tokenId: t.id, hp: payload(t.id).sheet.hitPoints ?? null })),
     load: async (tokenId) => ({ ok: true, sheet: payload(tokenId) }),
     save: async (tokenId, sheet, expectedVersion) => {
-      const parsed = parseSheet(sheet);
+      const parsed = readSheet(sheet);
       if (!parsed.ok) return { ok: false, error: parsed.error };
       const cur = payload(tokenId);
       if (cur.version !== expectedVersion) return { ok: false, error: 'Changed elsewhere.', conflict: cur };

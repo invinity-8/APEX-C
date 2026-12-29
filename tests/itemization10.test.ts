@@ -45,14 +45,16 @@ describe('APEX 3.4 – every piece has one defence; armour and evasion compete',
   const TOP = { heavy: ['apex-praetorian-plate', 'apex-praetorian-helm', 'apex-praetorian-gauntlets', 'apex-praetorian-sabatons'], light: ['apex-shadowweave-coat', 'apex-silk-circlet', 'apex-silk-wraps', 'apex-shadowstep-boots'] };
   const outfit = (ids: string[]) => wearing(ids.map((id, n) => [SLOTS[n], make(id, `x${n}`)] as [EquipSlot, Item]));
   it('full sets: helmet, gloves and boots add their part; both ways end close to each other', () => {
-    expect(deriveStats(sheet(0), { inventory: [] }).ac.value).toBe(11); // nothing worn → imported
+    expect(deriveStats(sheet(0), { inventory: [] }).ac.value).toBe(10); // nothing worn
     expect(deriveStats(sheet(0), fullSet('heavy')).ac.value).toBe(16); expect(deriveStats(sheet(5), fullSet('heavy')).ac.value).toBe(16); // no Dexterity on top
     expect(deriveStats(sheet(3), fullSet('light')).ac.value).toBe(15);
     expect(deriveStats(sheet(1), outfit(TOP.heavy)).ac.value).toBe(18); expect(deriveStats(sheet(5), outfit(TOP.light)).ac.value).toBe(18);
   });
   it('a mix does not add up: the higher way counts and the rest is wasted', () => {
     const d = deriveStats(sheet(4), wearing([['chest', make('apex-iron-cuirass', 'b')], ['head', make('apex-leather-cap', 'h')]]));
-    expect(d.armour).toMatchObject({ armour: 3, evasion: 1, byArmour: 13, byEvasion: 15, kind: 'evasion' }); expect(d.ac.value).toBe(15);
+    expect(d.armour).toMatchObject({ armour: 3, evasion: 0.5, byArmour: 13, byEvasion: 14, kind: 'evasion' }); expect(d.ac.value).toBe(14);
+    // Javi: Dexterity +4 in studded leather is 10 + 4 + 2 – what the tooltip says is what counts
+    expect(deriveStats(sheet(4), wearing([['chest', { id: 's', name: 'Studded Leather', kind: 'misc', description: '', quantity: 1, equip: { kind: 'armor', armorType: 'light', armorBase: 12 } } as Item]])).ac.value).toBe(16);
     expect(d.ac.steps.some((s) => /compete/.test(s.label))).toBe(true);
   });
   it('half plate is only the chest: the other slots raise it', () => {
@@ -103,8 +105,7 @@ describe('attributes, speed and the numbers used at the table', () => {
     const e = effectiveStats(sheet(1, 16), token);
     expect(e.speed.value).toBe(35);
     expect(e.resistances.find((r) => r.element === 'fire')).toMatchObject({ points: 24, reduction: 0.12 });
-    expect(e.initiative).toMatchObject({ sheet: 1, bonus: 1, value: 2 });
-    expect(e.ac.sheet).toBe(11);
+    expect(e.initiative).toMatchObject({ base: 1, bonus: 1, value: 2 });
     expect(e.ac.value).toBe(targetAc(sheet(1, 16), token));
     expect(e.ac.value).not.toBe(11);
   });
