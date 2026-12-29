@@ -62,11 +62,12 @@ export function natureMaterial(name: string, height: number, time: { value: numb
   const mask = /^(Leaves_|Leaves$|Grass|Flowers)/.test(name), tree = /^Leaves_|^Grass/.test(name), stone = /Rocks/.test(name);
   // `simple`: a cheaper light model for weak devices
   const m = new (simple ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial)({ map: textures.get(name) ?? null, ...(simple ? {} : { roughness: stone ? 0.95 : 1, metalness: 0 }), ...(mask ? { side: THREE.DoubleSide, ...(name === 'Grass' ? {} : { alphaTest: 0.4 }) } : {}) });
+  if (!stone) m.transparent = true; // drawn after the solid things, so a figure shows through the crown above it
   const h = height.toFixed(3);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
     if (!stone) {
-      // see-through in front of figures: worked out per corner, not per pixel (cheap), drawn as a fixed pattern of holes
+      // see-through in front of figures: worked out per corner, not per pixel (cheap); really transparent since 3.7
       sh.uniforms.uWatch = watched.points; sh.uniforms.uWatchN = watched.count;
       sh.vertexShader = `uniform vec3 uWatch[${WATCH}];\nuniform int uWatchN;\nvarying float vHide;\n${sh.vertexShader}`.replace('#include <project_vertex>', `#include <project_vertex>
         #ifdef USE_INSTANCING
@@ -81,8 +82,7 @@ export function natureMaterial(name: string, height: number, time: { value: numb
           vec3 rel = leafW - cameraPosition; float along = dot(rel, way);
           if (along < len - 0.6) vHide = max(vHide, 1.0 - smoothstep(1.0, 1.9, length(rel - way * along)));
         }`);
-      sh.fragmentShader = `varying float vHide;\n${sh.fragmentShader}`.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-          if (vHide > 0.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < vHide * 1.01) discard;`);
+      sh.fragmentShader = `varying float vHide;\n${sh.fragmentShader}`.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n          gl_FragColor.a = 1.0 - vHide * 0.86;');
     }
     if (mask) {
       sh.vertexShader = `uniform float uTime;\nvarying float vUp;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>

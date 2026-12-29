@@ -318,7 +318,7 @@ export default function HexScene3D(p: Props) {
     const e = envRef.current;
     e.light = l;
     const sky = biomeHasSky(biome);
-    if (!e.sky) { e.sky = buildSky(); t.scene.add(e.sky.mesh, e.sky.stars); }
+    e.sky ??= buildSky(); if (e.sky.mesh.parent !== t.scene) t.scene.add(e.sky.mesh, e.sky.stars); // a rebuilt scene keeps its sky (it was black)
     e.sky.mesh.visible = sky; e.sky.stars.visible = sky && l.stars > 0.02;
     e.sky.set(l);
     t.scene.background = sky ? null : new THREE.Color(0x0a0908);
@@ -1284,6 +1284,7 @@ export default function HexScene3D(p: Props) {
   const lastKeyFrame = useRef(0);
   const lastWeather = useRef(0);
   const camY = useRef(BASE);
+  const camLift = useRef(0);
   const over = useRef(false);
   useEffect(() => {
     const typing = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable); };
@@ -1356,11 +1357,14 @@ export default function HexScene3D(p: Props) {
       camY.current += (ty - camY.current) * (Math.abs(ty - camY.current) > 30 ? 1 : 0.15);
       const cx = c.tx + Math.sin(c.yaw) * Math.cos(c.pitch) * c.dist, cz = c.tz + Math.cos(c.yaw) * Math.cos(c.pitch) * c.dist;
       let cy = camY.current + Math.sin(c.pitch) * c.dist;
-      const floor = Math.max(groundAt(cx, cz), groundAt((cx + c.tx) / 2, (cz + c.tz) / 2) - 1) + 1.6;
-      if (cy < floor) cy = floor;
+      // APEX 3.7 – the ground is never cut open: where a cliff stands in the way, the camera rises over it
+      let need = groundAt(cx, cz) + 1.6;
+      for (let i = 3; i <= 9; i++) { const f = i / 10, g = groundAt(c.tx + (cx - c.tx) * f, c.tz + (cz - c.tz) * f) + 0.7; if (g > camY.current + 0.9) need = Math.max(need, camY.current + 0.9 + (g - camY.current - 0.9) / f); }
+      const lift = Math.max(0, Math.min(need, camY.current + c.dist * 1.6) - cy); camLift.current += (lift - camLift.current) * (Math.abs(lift - camLift.current) > 40 ? 1 : 0.14);
+      cy += camLift.current; if (Math.abs(lift - camLift.current) > 0.02) dirty.current = true;
       t.camera.position.set(cx, cy, cz);
       t.camera.lookAt(c.tx, camY.current + 1, c.tz);
-      sightRef.current?.lookAt(c.tx, camY.current, c.tz, Math.min(3.6, c.dist * 0.24));
+      sightRef.current?.lookAt(c.tx, camY.current, c.tz, 1 - THREE.MathUtils.smoothstep(c.dist, 15, 24));
       if (Math.abs(ty - camY.current) > 0.01) dirty.current = true;
       lampStep(t.scene, LAMPS[qualityRef.current], [...t.tokens.children.flatMap((c) => (c.userData.lit ? [c.userData.lit as THREE.Object3D] : [])), ...a.lights], sec);
       if (t.composer) t.composer.render(); else t.renderer.render(t.scene, t.camera);

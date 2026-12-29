@@ -17,8 +17,15 @@ export class SightFog {
   private canvases = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = c.height = PX; return c; });
   private textures = this.canvases.map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.flipY = false; return t; });
   private uniforms = { uSightA: { value: this.textures[0] }, uSightB: { value: this.textures[1] }, uSightMix: { value: 1 }, uSightHalf: { value: 1 }, uEyeAim: { value: new THREE.Vector4(0, 0, 0, -1) } };
-  /** APEX 3.5 – what the camera looks at (`reach` < 0: off). Everything that stands between it and this point dissolves. */
-  lookAt(x: number, y: number, z: number, reach: number) { this.uniforms.uEyeAim.value.set(x, y, z, reach); }
+  /**
+   * APEX 3.7 – what the camera looks at and how strongly things in front of it turn to glass (0: not at all). Only
+   * things that stand on the ground do (crowns, walls, roofs, props – materials from `own`), never the ground itself.
+   */
+  lookAt(x: number, y: number, z: number, strength: number) {
+    this.uniforms.uEyeAim.value.set(x, y, z, strength); const on = strength > 0.01;
+    if (on !== this.glass) { this.glass = on; for (const m of this.clones.values()) if (m.userData.glass) m.transparent = on; }
+  }
+  private glass = false;
   private clones = new Map<THREE.Material, THREE.Material>();
   private born = -Infinity;
   private painted = false;
@@ -53,9 +60,10 @@ export class SightFog {
     return true;
   }
   /** Makes a material of this scene react to sight (in place). */
-  patch<M extends THREE.Material>(m: M): M {
+  patch<M extends THREE.Material>(m: M, glass = false): M {
     if (m.userData.sight) return m;
-    m.userData.sight = true;
+    m.userData.sight = true; if (glass && !m.transparent) { m.userData.glass = true; m.transparent = this.glass; }
+    const clear = !!m.userData.glass;
     const inner = m.onBeforeCompile, key = m.customProgramCacheKey();
     m.onBeforeCompile = (sh, r) => {
       inner.call(m, sh, r);
@@ -67,29 +75,29 @@ export class SightFog {
         #endif
         vSightW = (modelMatrix * sightW).xyz;`);
       sh.fragmentShader = 'varying vec3 vSightW;\nuniform sampler2D uSightA, uSightB;\nuniform float uSightMix, uSightHalf;\nuniform vec4 uEyeAim;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        if (uEyeAim.w > 0.0) {
-          // the cone from the camera to the place it looks at, and a bubble around the camera itself
-          vec3 eyeTo = uEyeAim.xyz - cameraPosition, eyeP = vSightW - cameraPosition;
+        float glassy = 0.0;
+        ${clear ? `if (uEyeAim.w > 0.0) {
+          // a soft tube from the camera to the figure it looks at; what stands lower than the figure's hips stays
+          vec3 eyeTo = uEyeAim.xyz + vec3(0.0, 1.0, 0.0) - cameraPosition, eyeP = vSightW - cameraPosition;
           float eyeL = length(eyeTo), eyeT = dot(eyeP, eyeTo) / (eyeL * eyeL), eyeR = length(eyeP - eyeTo * eyeT);
-          float eyeWide = min(uEyeAim.w, 0.9 + (1.0 - eyeT) * eyeL * 0.2);
-          float hide = (1.0 - smoothstep(eyeWide * 0.62, eyeWide, eyeR)) * step(0.02, eyeT) * (1.0 - smoothstep(0.78, 0.92, eyeT)) * smoothstep(1.0, 1.9, vSightW.y - uEyeAim.y);
-          hide = max(hide, 1.0 - smoothstep(1.2, 3.0, length(eyeP)));
-          // fine grain instead of transparency: no sorting, no flicker
-          float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          if (hide > 0.02 && grain < hide * 0.97) discard;
-        }`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
+          glassy = (1.0 - smoothstep(1.1, 2.7, eyeR)) * (1.0 - smoothstep(0.80, 0.93, eyeT)) * smoothstep(0.7, 1.7, vSightW.y - uEyeAim.y);
+          glassy = max(glassy * 0.93, 1.0 - smoothstep(0.8, 2.4, length(eyeP))) * uEyeAim.w;
+          if (glassy > 0.985) discard;
+        }` : ''}
+`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
         vec2 sightUv = vSightW.xz / (uSightHalf * 2.0) + 0.5;
         float sight = all(greaterThan(sightUv, vec2(0.0))) && all(lessThan(sightUv, vec2(1.0))) ? mix(texture2D(uSightA, sightUv).r, texture2D(uSightB, sightUv).r, uSightMix) : 1.0;
-        gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;`);
+        gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;
+        gl_FragColor.a *= 1.0 - glassy;`);
     };
-    m.customProgramCacheKey = () => `${key}|sight2`;
+    m.customProgramCacheKey = () => `${key}|sight3${clear ? 'g' : ''}`;
     m.needsUpdate = true;
     return m;
   }
   /** A private copy of a shared material (props) that reacts to sight. */
   own(m: THREE.Material): THREE.Material {
     let c = this.clones.get(m);
-    if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = {}; this.patch(c); this.clones.set(m, c); }
+    if (!c) { c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; c.userData = {}; this.patch(c, true); this.clones.set(m, c); }
     return c;
   }
   dispose() { this.textures.forEach((t) => t.dispose()); this.clones.forEach((m) => m.dispose()); this.clones.clear(); }
