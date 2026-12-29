@@ -67,6 +67,8 @@ export interface SceneToken {
   rise?: boolean;
   /** APEX 2.4 – hidden / sneaking: the 3D figure crouches. */
   sneaking?: boolean;
+  /** APEX 4.2 – what surrounds the figure: kind and feet */
+  auras?: Array<[import('./spell3d').AuraKind, number]>;
   /** APEX 1.6 – hit points of a character (life bar under the figure). */
   vitals?: { hp: number; maxHp: number; temp: number; form?: string; ac?: number };
 }

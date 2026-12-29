@@ -8,9 +8,10 @@ import { useEffect, useReducer, useRef } from 'react';
 import type { SceneSnapshot } from '../server/sceneRuntime';
 import type { SceneFigure } from '../server/sceneLocal';
 import type { SceneFx } from '../game/sceneFx';
+import { waitFor } from '../game/spellStyle';
 
 export interface Walk { id: string; path: Array<{ x: number; y: number }>; dur: number }
-interface Beat { fx: SceneFx[]; actor: string; move?: SceneFx; dur: number; pause: number; /** APEX 3.8 – ms of announcing before it happens: who is about to do what to whom */ wind?: number }
+interface Beat { fx: SceneFx[]; actor: string; move?: SceneFx; dur: number; pause: number; /** APEX 3.8 – ms of announcing before it happens: who is about to do what to whom */ wind?: number; /** APEX 4.2 – a cast: its show starts at once, what it does to anybody counts when it arrives (`wind`) */ cast?: string }
 export interface Caption { id: string; text: string; tone: 'move' | 'attack' | 'act'; /** the same in parts, for the plate */ who?: string; foe?: boolean; verb?: string; target?: string; result?: string; good?: boolean; pending?: boolean }
 export interface StageView { figures: SceneFigure[]; fx: SceneFx[]; walks: Record<string, Walk>; caption: Caption | null; busy: boolean; /** who acts on whom right now */ focus?: { from?: string; to: string[] } }
 
@@ -27,8 +28,12 @@ export function beatsOf(fresh: SceneFx[]): Beat[] {
       out.push({ fx: [f], actor: f.to!, move: f, dur: Math.max(280, Math.min(2200, (f.path.length - 1) * STEP_MS)), pause: 90 });
       continue;
     }
+    // APEX 4.2 – a spell in the hand is no event of its own; a cast and everything it does are one beat
+    if (f.kind === 'hold') { const l = out.at(-1); if (l) l.fx.push(f); else out.push({ fx: [f], actor: f.from ?? '', dur: 0, pause: 0 }); continue; }
+    if (f.kind === 'spell') { out.push({ fx: [f], actor: f.from ?? '', dur: 900, pause: 120, wind: waitFor([f]), ...(f.cast ? { cast: f.cast } : {}) }); continue; }
+    const mine = f.cast ? out.find((b) => b.cast === f.cast) : undefined; if (mine) { mine.fx.push(f); mine.dur = Math.min(2000, mine.dur + 160); continue; }
     const last = out.at(-1), actor = f.from ?? '';
-    if (last && !last.move && last.actor === actor && f.at - last.fx.at(-1)!.at <= 130 && f.kind !== 'act') { last.fx.push(f); last.dur += 220; } else out.push({ fx: [f], actor, dur: f.kind === 'act' ? 850 : 1000, pause: 120, ...(actor.startsWith('npc-') && f.kind !== 'act' && f.kind !== 'heal' && f.kind !== 'buff' && f.to !== actor ? { wind: 520 } : {}) });
+    if (last && !last.move && !last.cast && last.actor === actor && f.at - last.fx.at(-1)!.at <= 130 && f.kind !== 'act') { last.fx.push(f); last.dur += 220; } else out.push({ fx: [f], actor, dur: f.kind === 'act' ? 850 : 1000, pause: 120, ...(actor.startsWith('npc-') && f.kind !== 'act' && f.kind !== 'heal' && f.kind !== 'buff' && f.to !== actor ? { wind: 520 } : {}) });
   }
   return out;
 }
@@ -78,7 +83,7 @@ export class Stage {
       const strikeAt = this.playing?.strikeAt;
       if (strikeAt !== undefined && now < strikeAt) return strikeAt - now;
       // the blow itself after it was announced
-      if (this.playing && strikeAt !== undefined) { const b = this.playing.beat; delete this.playing.strikeAt; this.released = [...this.released, ...b.fx].slice(-60); this.say(b, figures, false); }
+      if (this.playing && strikeAt !== undefined) { const b = this.playing.beat; delete this.playing.strikeAt; if (!b.cast) this.released = [...this.released, ...b.fx].slice(-60); this.say(b, figures, false); }
       if (this.playing && now < this.playing.until) return this.playing.until - now;
       if (this.playing?.beat.move) delete this.walks[this.playing.beat.actor];
       this.playing = null;
@@ -86,9 +91,9 @@ export class Stage {
       if (!beat) { this.held.clear(); return this.caption && now < this.captionUntil ? this.captionUntil - now : (this.caption = null); }
       const waiting = beat.dur + beat.pause + this.queue.reduce((n, b) => n + b.dur + b.pause, 0);
       const speed = Math.max(0.35, Math.min(1, PATIENCE_MS / waiting));
-      const wind = (beat.wind ?? 0) * speed, dur = beat.dur * speed + wind;
+      const wind = (beat.wind ?? 0) * (beat.cast ? 1 : speed), dur = beat.dur * speed + wind;
       if (beat.move) this.walks[beat.actor] = { id: beat.move.id, path: beat.move.path!, dur };
-      if (!wind) this.released = [...this.released, ...beat.fx].slice(-60);
+      if (!wind || beat.cast) this.released = [...this.released, ...beat.fx].slice(-60);
       this.playing = { beat, until: now + dur + beat.pause * speed, ...(wind ? { strikeAt: now + wind } : {}) };
       this.say(beat, figures, !!wind);
     }
@@ -136,6 +141,8 @@ function captionOf(b: Beat, name: (actor: string) => string | undefined, pending
   const who = name(b.actor), plate = (tone: Said['tone'], x: Partial<Said>, text: string): Said => ({ tone, text, ...x });
   if (b.move) { if (!who) return null; const verb = b.move.amount ? `moves ${Math.round(b.move.amount)} ft` : b.move.gone ? 'moves out of sight' : 'moves'; return plate('move', { who, verb }, `${who} ${verb}`); }
   const f = b.fx[0];
+  if (f.kind === 'hold') return null;
+  if (f.kind === 'spell') { const rest = b.fx.slice(1).filter((x) => x.kind !== 'hold'), l = f.spell?.name ?? 'a spell', to = [...new Set(f.spell?.targets ?? [])].filter((t) => t !== b.actor); if (!pending && rest.length) { const said = captionOf({ ...b, fx: rest }, name); if (said) return said; } return plate('act', { who: who ?? 'Something unseen', verb: `casts ${l}${to.length === 1 && name(to[0]) ? ' →' : ''}`, ...(to.length === 1 && name(to[0]) ? { target: name(to[0]) } : {}) }, `${who ?? 'Something unseen'} casts ${l}`); }
   if (f.kind === 'act') { if (!who) return null; const l = f.label ?? '', cast = /^✨ /.test(l); return plate('act', { who, verb: cast ? `casts ${l.slice(2).trim()}` : DOES.find(([re]) => re.test(l))?.[1] ?? l }, `${who}: ${l}`); }
   const by = who ?? 'Something unseen';
   if (f.kind === 'area') { const l = f.label ?? 'area attack', n = b.fx.filter((x) => x.to && x.kind === 'hit').length; return plate('attack', { who: by, verb: l, ...(pending ? {} : { result: n ? `${n} hit` : undefined }) }, `${by}: ${l}`); }

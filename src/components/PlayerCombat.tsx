@@ -155,7 +155,7 @@ export function PlayerCombat(given: Props) {
   const needsTarget = !!readied && (readied.kind === 'attack' || (readied.kind === 'spell' && !!readiedSpell && !supportive(readiedSpell)));
   const readyOptions: ReadyWhat[] = [
     ...p.attacks.map((a, index): ReadyWhat => { const r = parseRangeFt(`${a.range} ${a.notes}`); return { kind: 'attack', index, label: a.name.replace(' (equipped)', ''), rangeFt: r.rangeFt ?? r.reachFt }; }),
-    ...spells.flatMap((sp): ReadyWhat[] => {
+    ...spells.filter((x) => !x.id.startsWith('power-')).flatMap((sp): ReadyWhat[] => {
       const plan = sheet ? planSpell(sheet, sp.id, slotFor(sp.id, sp.level), lvl) : { error: '' };
       return 'error' in plan || plan.bonusAction || plan.reaction || /minute|hour/i.test(sp.castingTime) ? [] : [{ kind: 'spell', id: sp.id, level: sp.level, label: sp.name, rangeFt: plan.rangeFt ?? parseArea(`${sp.range} ${sp.description}`)?.sizeFt ?? 60, support: supportive(sp) }];
     }),
@@ -219,7 +219,7 @@ export function PlayerCombat(given: Props) {
       return { icon: { dash: '🏃', disengage: '↩', dodge: '🛡', hide: '🥷', search: '🔎', help: '🤝', useObject: '🧪' }[q.id] ?? '•', label, title: q.id === 'hide' ? HIDE_TEXT(hidden) + (!hidden && encounter ? (watchers.length ? `\nNot here: ${watchers.join(', ')} can see you.` : '\nNo enemy you see has a clear view of this spot.') : '') : q.id === 'search' ? SEARCH_TEXT : a?.text ?? label, cost: encounter ? (viaBonus(q.id) ? 'bonus' : 'action') : undefined, on, disabled: p.pending || (!!encounter && (!p.myTurn || (q.id !== 'hide' || !hidden) && used)) };
     }
     const f = features.find((x) => x.id === q.id); if (!f) return null;
-    return { icon: FEATURE_ICONS[f.id] ?? (f.id === 'wildShape' ? '🐾' : f.target === 'ally' ? '✚' : '★'), label: f.name, title: f.text, cost: f.cost === 'free' ? undefined : f.cost, badge: f.current ?? undefined, disabled: p.pending || !canAct || f.current === 0, tone: 'feature' };
+    return { icon: f.icon ?? FEATURE_ICONS[f.id as keyof typeof FEATURE_ICONS] ?? (f.id === 'wildShape' ? '🐾' : f.target === 'ally' ? '✚' : '★'), label: f.name, title: f.text, on: p.ready?.kind === 'spell' && p.ready.spellId === `power-${f.id.slice(6)}`, cost: f.cost === 'free' || f.cost === 'reaction' ? undefined : f.cost, badge: f.current ?? undefined, disabled: p.pending || !canAct || f.current === 0, tone: 'feature' };
   };
   const useQuick = (q: QuickItem) => {
     if (q.k === 'spell') { const sp = spells.find((x) => x.id === q.id); if (sp) p.setReady(p.ready?.kind === 'spell' && p.ready.spellId === sp.id ? null : { kind: 'spell', spellId: sp.id, slotLevel: slotFor(sp.id, sp.level) }); return; }
@@ -234,6 +234,8 @@ export function PlayerCombat(given: Props) {
     }
     const f = features.find((x) => x.id === q.id);
     if (!f) return;
+    // APEX 4.2 – a power is taken in hand, aimed and confirmed like a spell
+    if (f.id.startsWith('power:')) { const spellId = `power-${f.id.slice(6)}`; p.setReady(p.ready?.kind === 'spell' && p.ready.spellId === spellId ? null : { kind: 'spell', spellId, slotLevel: 0 }); return; }
     // Wild Shape and features with a target are chosen in the panel
     if (f.id === 'wildShape' || f.target === 'ally') { barDrawer.show('more'); return; }
     p.act({ action: 'feature', tokenId, feature: f.id });
@@ -423,18 +425,18 @@ export function PlayerCombat(given: Props) {
             <b className="tabular-nums text-marble-100">{Math.round(moveLeft)}<span className="text-marble-500"> / {Math.round(p.movement.allowance)} ft</span></b>
           </span>
         )}
-          {slots.length > 0 && <SlotTracker slots={slots} />}
+          {slots.length > 0 && !p.barTarget && <SlotTracker slots={slots} />}
         </div>
         <div className="cb-side">
           {p.onEndTurn && p.myTurn && <button type="button" className={`hotbar-end${status.nothingLeft ? ' is-next' : ''}`} disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End <br />turn</button>}
           {p.again && canAct && <button type="button" className="hotbar-again" onClick={p.again.run} title={p.again.title} data-testid="again"><span aria-hidden>↻</span><small>Again</small><b>{p.again.label}</b></button>}
           <div className="cb-buttons">
-            {!!sheet?.spells.length && !beast && <button type="button" className={`bar-more tone-spell${spellOpen ? ' is-on' : ''}`} aria-pressed={spellOpen} onClick={() => setSpellOpen((v) => !v)} title="All your spells" data-testid="bar-spells">✦ <span>Spells</span></button>}
+            {!!sheet?.spells.some((x) => !x.id.startsWith('power-')) && !beast && <button type="button" className={`bar-more tone-spell${spellOpen ? ' is-on' : ''}`} aria-pressed={spellOpen} onClick={() => setSpellOpen((v) => !v)} title="All your spells" data-testid="bar-spells">✦ <span>Spells</span></button>}
             <button type="button" className={`bar-more${tricksOpen ? ' is-on' : ''}`} aria-pressed={tricksOpen} onClick={() => setTricksOpen((v) => !v)} title="Shove, knock down, jump, ready, help, search …" data-testid="bar-tricks">⚔ <span>Tricks</span></button>
             <button type="button" className="bar-more" aria-pressed={barDrawer.open && barDrawer.pop === 'more'} onClick={() => barDrawer.show('more')} title="Everything else you can do" data-testid="bar-more">⋯ <span>More</span></button>
             {barDrawer.windows && <button type="button" className="bar-more" aria-pressed={barDrawer.open && barDrawer.pop === 'log'} onClick={() => barDrawer.show('log')} title="What has happened so far" data-testid="bar-log">📜 <span>Log</span></button>}
           </div>
-          {p.barTarget && <span className="cb-small">{prefsNode}{barDrawer.windows && <DockButtons />}</span>}
+          {p.barTarget && <span className="cb-small">{slots.length > 0 && <SlotTracker slots={slots} />}{prefsNode}{barDrawer.windows && <DockButtons />}</span>}
         </div>
       </div>
     </div>
@@ -573,7 +575,7 @@ type Slot = ReturnType<typeof spellSlots>[number];
 /** Spell slots per level as pips: filled = left, hollow = spent. */
 function SlotTracker({ slots }: { slots: Slot[] }) {
   return (
-    <span className="flex flex-wrap items-center gap-2" aria-label="Spell slots" data-testid="slot-tracker">
+    <span className="slot-tracker flex flex-wrap items-center gap-2" aria-label="Spell slots" data-testid="slot-tracker">
       {slots.map((s) => {
         const max = Math.max(s.max ?? s.current, s.current);
         return (
@@ -614,7 +616,7 @@ function TargetPick({ self, friends, onPick, disabled }: { self: string; friends
 
 /** Spellbook: a tab per spell level with its slots, spell cards with tags, Ready and (support spells) Cast on …. */
 function Spellbook({ pins, onPin, sheet, slots, lvl, tokenId, friends, canAct, pending, slotFor, onReady, onCast }: { pins: string[]; onPin: (id: string, on: boolean) => void; sheet: CharacterSheet | null; slots: Slot[]; lvl: number; tokenId: string; friends: Friend[]; canAct: boolean; pending: boolean; slotFor: (id: string, level: number) => number; onReady: (id: string, lv: number) => void; onCast: (id: string, lv: number, t: CastTarget | null) => void }) {
-  const all = sheet?.spells ?? [];
+  const all = (sheet?.spells ?? []).filter((x) => !x.id.startsWith('power-'));
   const levels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((l) => all.some((x) => x.level === l));
   const [tab, setTab] = useState(levels[0] ?? 0);
   const [onlyReady, setOnlyReady] = useState(false);

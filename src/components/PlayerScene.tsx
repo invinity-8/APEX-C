@@ -11,10 +11,12 @@ import { noteInfo } from '../state/actionFeed';
 import { blink } from '../state/blink';
 import { traderSpot } from '../campaign/trader';
 import { elementOf } from '../game/sceneFx';
-import { FX_COLOR } from './map/CombatFx';
+import { casterClass } from '../game/spellStyle';
+import { withSrdMechanics } from '../game/srdSpellMechanics';
 import { stancesOf } from './FightBar';
 import { ammoPile } from './fightChoices';
 import { withItemSpells } from '../game/gearSheet';
+import { powerOf, withPowers } from '../game/subclassPowers';
 import type { OrbSource } from '../game/sheet';
 import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
@@ -81,7 +83,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // … and the last thing done, for “Again”
   const [last, setLast] = useState<LastAct | null>(null);
   useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
-  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withItemSpells(withSrdSpells(r.sheet.sheet), myDetails)); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
+  useEffect(() => { let live = true; if (me?.id && scene?.scene?.category === 'battle') void game.sheets.load(me.id).then(r => { if (live && r.ok) { setMySheet(withPowers(withItemSpells(withSrdSpells(r.sheet.sheet), myDetails))); setAttacks(myDetails ? combatAttacks(r.sheet.sheet, { inventory: myDetails.inventory, equipment: myDetails.equipment, armorWornAt: myDetails.armorWornAt, weaponsAway: myDetails.weaponsAway }, game.view.itemRules) : r.sheet.sheet.attacks); } }); return () => { live = false; }; }, [me?.id, scene?.scene?.category, game.sheets.revision, myDetails, game.view.itemRules, me?.id ? scene?.vitals?.[me.id]?.form : undefined, me?.id ? scene?.vitals?.[me.id]?.hp : undefined]); // a Wild Shape or damage changes the attacks and slots
   // APEX 3.1 – a hex picked for something else than the own move (readied move)
   const [pick, setPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
   const pickSpot = (done: (to: { x: number; y: number }) => void) => { setMoveMode(false); setPick({ done }); };
@@ -92,6 +94,15 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const turnKey = game.view.sceneEncounter ? `${game.view.sceneEncounter.id}:${game.view.sceneEncounter.turnSerial ?? 0}` : '';
   const pendingRef = useRef(false);
   const self = useRef<{ sceneAction: (input: Record<string, unknown>) => Promise<boolean>; move: (x: number, y: number, viaRightClick?: boolean, alt?: number) => Promise<boolean> } | null>(null);
+  // APEX 4.2 – the target of the spell in hand, waiting for the go-ahead
+  const [aimed, setAimed] = useState<{ input: Record<string, unknown>; label: string; key: string } | null>(null), [atOnce, setAtOnce] = useState(() => { try { return localStorage.getItem('apex.castAtOnce') === '1'; } catch { return false; } }), justAimed = useRef(false), confirmRef = useRef<((yes: boolean) => void) | null>(null);
+  const heldId = ready?.kind === 'spell' ? ready.spellId : null, told = useRef<string | null>(null);
+  const aimAtSelf = useRef<(() => void) | null>(null);
+  useEffect(() => { if (!heldId) setAimed(null); else aimAtSelf.current?.(); }, [heldId]);
+  useEffect(() => { if (!aimed) return; const on = (e: KeyboardEvent) => { if ((e.target as HTMLElement | null)?.closest?.('input,textarea,select')) return; if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); confirmRef.current?.(true); } else if (e.key === 'Escape') { e.stopPropagation(); confirmRef.current?.(false); } }; window.addEventListener('keydown', on, true); return () => window.removeEventListener('keydown', on, true); }, [aimed]);
+  // the others see it burning in the hand, too
+  const holdScene = scene?.scene?.id, holdMe = me?.id;
+  useEffect(() => { if (!holdScene || !holdMe || (heldId === null && told.current === null)) return; const t = window.setTimeout(() => { told.current = heldId; api.sceneTurn({ sceneId: holdScene, action: 'hold', tokenId: holdMe, spellId: heldId }).catch(() => undefined); }, heldId ? 450 : 900); return () => window.clearTimeout(t); }, [heldId, holdScene, holdMe]);
   // APEX 3.2 – a click while the server still answers is not lost: the newest one runs right afterwards
   const queued = useRef<{ key: string; run: () => Promise<boolean>; done: (ok: boolean) => void } | null>(null);
   const running = useRef('');
@@ -160,6 +171,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     if (!scene?.scene) return false;
     if (!sneakOn && (input.action === 'strike' || input.action === 'attack') && input.sneak === undefined) input = { ...input, sneak: false };
     if (me && input.action === 'strike' && myDetails) { const pile = ammoPile(me.id, myDetails.inventory); if (pile) input = { ...input, ammo: pile }; }
+    if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('power-')) input = { action: 'feature', tokenId: input.tokenId, feature: `power:${input.spellId.slice(6)}`, ...((input.targets as unknown[] | undefined)?.[0] ? { target: (input.targets as unknown[])[0] } : {}), ...(input.point ? { point: input.point } : {}) };
     if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('item-')) input = { ...input, itemId: input.spellId.slice(5) };
     const key = JSON.stringify(input);
     if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
@@ -188,10 +200,18 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const acting = category === 'battle' && (myTurn || free);
   // APEX 4.1 – the stance (what a right-click does): the one chosen, else the first way to fight with what is in the hands
   const ways = stancesOf(attacksNow as Parameters<typeof stancesOf>[0]), stance: Standard | null = standard?.k === 'attack' && ways.some((x) => x.index === standard.i) ? standard : ways.length ? { k: 'attack', i: ways[0].index } : null;
+  // APEX 4.2 – a spell is held, aimed, and let go: the first click chooses the target, the second (or Enter) casts
+  const letGo = (input: Record<string, unknown>) => { setAimed(null); setReady(null); setSpellTargets(() => []); void sceneAction(input); };
+  const spotOf = (input: Record<string, unknown>) => { const t = (input.targets as Array<{ kind: string; id?: string; tokenId?: string }> | undefined)?.[0]; return t ? (t.kind === 'pc' ? `pc-${t.tokenId}` : `npc-${t.id}`) : (input.point as { x: number; y: number } | undefined) ?? null; };
+  const takeAim = (input: Record<string, unknown>): Promise<boolean> => { const at = spotOf(input), was = aimed ? spotOf(aimed.input) : null, near = at && was && (typeof at === 'string' || typeof was === 'string' ? at === was : Math.hypot(at.x - was.x, at.y - was.y) < 40); if (!at || near) { letGo(near ? aimed!.input : input); return Promise.resolve(true); } const id = typeof at === 'string' ? at.slice(at.indexOf('-') + 1) : ''; setAimed({ input, key: `${String(input.spellId)}`, label: id === me?.id ? 'yourself' : id ? (scene.figures ?? []).find((f) => f.id === id || f.tokenId === id)?.name ?? 'the target' : 'this spot' }); justAimed.current = true; queueMicrotask(() => { justAimed.current = false; }); return Promise.resolve(true); };
+  const keepReady: typeof setReady = (r) => { if (r === null && justAimed.current) return; setAimed(null); setReady(r); };
+  // a power around oneself needs no target: it is aimed as soon as it is in hand
+  const around = powerOf(ready?.kind === 'spell' ? ready.spellId : undefined); aimAtSelf.current = around && me && (around.aim === 'self' || around.aim === 'around') ? () => setAimed({ input: { action: 'cast', tokenId: me.id, spellId: `power-${around.id}`, slotLevel: 0, targets: [{ kind: 'pc', tokenId: me.id }] }, label: around.aim === 'around' ? `everybody ${around.who === 'allies' ? 'on your side ' : around.who === 'enemies' ? 'hostile ' : ''}within ${around.area} ft` : 'yourself', key: around.id }) : null;
+  confirmRef.current = aimed ? (yes) => (yes ? letGo(aimed.input) : setAimed(null)) : null;
   const base: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
-    ready, setReady, standard: stance, fixed: !!stance, setStandard, sneakHeld: !sneakOn, token: game.view.tokens.find((t) => t.id === me.id)?.details,
-    setSpellTargets, act: (input) => sceneAction(input), move: (x, y, alt) => move(x, y, true, alt),
+    ready, setReady: keepReady, standard: stance, fixed: !!stance, setStandard, sneakHeld: !sneakOn, token: game.view.tokens.find((t) => t.id === me.id)?.details,
+    setSpellTargets, act: (input) => (input.action === 'cast' && ready?.kind === 'spell' && !atOnce ? takeAim(input) : sceneAction(input)), move: (x, y, alt) => move(x, y, true, alt),
     openTargetMenu: (id) => setTarget(id), notify: setMessage,
     focusKey: myTurn && liveEncounter ? `${liveEncounter.id}:${liveEncounter.turnSerial ?? 0}` : null,
     dash: dashOptions(liveEncounter, pcActor(me.id), mv, mySheet, myTurn),
@@ -201,7 +221,8 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const swap = !me || !gear ? undefined : { name: otherMain, run: () => { const b = liveEncounter && budgetOf(liveEncounter, pcActor(me.id)); if (b && myTurn && !interactionsLeft(b)) { blink('interact'); return; } setReady(null); void game.dispatch({ type: 'setWeaponSet', tokenId: me.id, set: gear.activeSet === 1 ? 2 : 1 }); } };
   const setOrb = async (source: OrbSource | null) => { if (!me) return; const r = await game.sheets.load(me.id); if (r.ok) await game.sheets.save(me.id, { ...r.sheet.sheet, orbs: { primary: source, secondary: null } }, r.sheet.version); };
   const readySpell = ready?.kind === 'spell' ? mySheet?.spells.find((x) => x.id === ready.spellId) : undefined;
-  if (me && readySpell) base.holding = { tokenId: me.id, color: FX_COLOR[elementOf(`${readySpell.name} ${readySpell.description.slice(0, 200)}`, true)] ?? '#ffb347' };
+  if (me && readySpell) base.holding = { tokenId: me.id, name: powerOf(readySpell.id)?.like ?? readySpell.name, level: readySpell.level, cls: casterClass(mySheet), element: elementOf(`${withSrdMechanics(readySpell).description.match(/\d+d\d+ (\w+) damage/)?.[1] ?? ''} ${readySpell.name}`, true) , ...(aimed ? { aim: spotOf(aimed.input) } : {}) };
+  if (aimed && base.areaAt && aimed.input.point) { const spot = base.areaAt(aimed.input.point as { x: number; y: number }); base.areaAt = () => spot; }
   // APEX 3.4 – the chest and the Obelisk of camp and hideout open with a click
   const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;
   const stall = homeMap?.hex && game.view.merchant && /^Group hideout/i.test(scene.scene.name) ? traderSpot(homeMap.hex) : null;
@@ -245,8 +266,9 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
       <BattleLayout windows label={scene.scene.name}
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<><SceneSurface merchantHere={!!game.view.merchant} compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+        map={<><SceneSurface merchantHere={game.view.merchant ? { kind: game.view.merchant.kind, visit: game.view.merchant.visit } : false} compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
           {/^(Hideout ·|Group hideout)/.test(scene.scene.name) && <div className="group-top"><GroupHome game={game} /></div>}
+          {aimed && readySpell && <div className="cast-confirm" role="dialog" aria-label="Cast the spell" data-testid="cast-confirm"><span><b>{readySpell.name}</b> → {aimed.label}</span><button type="button" className="btn btn-gold px-3 py-1" onClick={() => letGo(aimed.input)} data-testid="cast-now">Cast <kbd>⏎</kbd></button><button type="button" className="btn btn-ghost px-2 py-1" onClick={() => setAimed(null)}>Other target</button><label title="A right-click on the target casts immediately"><input type="checkbox" checked={atOnce} onChange={(e) => { setAtOnce(e.target.checked); try { localStorage.setItem('apex.castAtOnce', e.target.checked ? '1' : '0'); } catch { /* for this session only */ } }} /> always at once</label></div>}
           <DeathSaves dying={scene.dying?.[me.id]} name={me.name} tokenId={me.id} encounter={liveEncounter} pending={pending} act={(input) => void sceneAction(input)} endTurn={() => void endTurn()} woke={(scene.vitals?.[me.id]?.hp ?? 0) > 0} />
           {scene.dying && Object.keys(scene.dying).some((id) => id !== me.id) && <div className="fallen-corner"><FallenFriends dying={scene.dying} mine={me.id} names={(id) => (scene.figures ?? []).find((f) => f.tokenId === id)?.name ?? 'A friend'} help={(id) => { const f = (scene.figures ?? []).find((x) => x.tokenId === id), a = scene.motion?.tokens.find((t) => t.tokenId === me.id), m = scene.scene?.map; if (!f || !a || !m || scene.dying?.[me.id]) return null; const feet = distance(hexAt(m, a), hexAt(m, f)) * 5; return { feet, list: helpOptions({ me: me.id, target: id, name: f.name, feet, items: game.view.tokens.find((t) => t.id === me.id)?.details?.inventory ?? [], sheet: mySheet, stable: scene.dying?.[id]?.stable }) }; }} canAct={!pending && (free || myTurn)} act={(input) => void sceneAction(input)} /></div>}
         </>}

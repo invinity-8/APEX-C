@@ -5,7 +5,9 @@
  */
 import type { AuthUser, Repo } from './repo.js';
 import type { ClassBook, CustomRule, RuleBonus, RuleClass, RuleMonster, RuleRef, RulesCore, RuleSpell, RuleSpellFull, RuleSubclass, RuleThing } from '../game/rules5e.js';
-import { parseCustom, spellPlay, toSheetSpell } from '../game/rules5e.js';
+import { onTheMap, parseCustom, seeBook, SOURCE_BOOK, spellPlay, toSheetSpell } from '../game/rules5e.js';
+import { BOOK_SPELLS, slugOf } from '../game/bookSpells.js';
+import { BOOK_ITEMS, BOOK_RACES, BOOK_SUBCLASSES, BOOK_SUBRACES } from '../game/bookThings.js';
 
 export const RULE_TABLES = ['dnd_meta', 'dnd_classes', 'dnd_subclasses', 'dnd_class_levels', 'dnd_features', 'dnd_races', 'dnd_subraces', 'dnd_traits', 'dnd_spells', 'dnd_monsters', 'dnd_equipment', 'dnd_magic_items', 'dnd_reference', 'dnd_subclass_index'] as const;
 export type RuleTable = (typeof RULE_TABLES)[number];
@@ -35,10 +37,17 @@ function kept<T>(store: RulesStore, key: string, load: () => Promise<T>): Promis
 const s = (v: unknown) => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v)), list = (v: unknown) => (Array.isArray(v) ? v.map(s) : []), n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const bonuses = (v: unknown): RuleBonus[] => (Array.isArray(v) ? v.flatMap((b) => { const o = b as { bonus?: number; ability_score?: { index?: string } }; return o?.ability_score?.index ? [{ ability: o.ability_score.index, bonus: Number(o.bonus) || 0 }] : []; }) : []);
 
-const spells = (st: RulesStore) => kept(st, 'spells', async (): Promise<RuleSpellFull[]> => (await st.all('dnd_spells', 'slug,name,level,school,casting_time,range,duration,components,material,ritual,concentration,class_slugs,subclass_slugs,description,higher_level', 'slug')).map((r) => {
-  const x = { slug: s(r.slug), name: s(r.name), level: Number(r.level), school: s(r.school), castingTime: s(r.casting_time), range: s(r.range), duration: s(r.duration), components: list(r.components), material: r.material ? s(r.material) : null, ritual: !!r.ritual, concentration: !!r.concentration, classes: list(r.class_slugs), subclasses: list(r.subclass_slugs), description: s(r.description), higher: r.higher_level ? s(r.higher_level) : null };
-  return { ...x, play: spellPlay(toSheetSpell(x, '')) };
-}));
+/** The book a row names in its data (rows of later books the group has put into its own database). */
+const bookOf = (v: unknown): string | undefined => { const t = s(v).trim(); if (!t || /srd/i.test(t)) return undefined; return Object.entries(SOURCE_BOOK).find(([k, n]) => t === k || n.toLowerCase().includes(t.toLowerCase()) || t.toLowerCase().includes(n.toLowerCase().replace(/’/g, "'").split("'")[0]))?.[0] ?? t.slice(0, 60); };
+const spells = (st: RulesStore) => kept(st, 'spells', async (): Promise<RuleSpellFull[]> => {
+  const own = (await st.all('dnd_spells', 'slug,name,level,school,casting_time,range,duration,components,material,ritual,concentration,class_slugs,subclass_slugs,description,higher_level,source:data->>source', 'slug')).map((r) => {
+    const x = { slug: s(r.slug), name: s(r.name), level: Number(r.level), school: s(r.school), castingTime: s(r.casting_time), range: s(r.range), duration: s(r.duration), components: list(r.components), material: r.material ? s(r.material) : null, ritual: !!r.ritual, concentration: !!r.concentration, classes: list(r.class_slugs), subclasses: list(r.subclass_slugs), description: s(r.description), higher: r.higher_level ? s(r.higher_level) : null, ...(bookOf(r.source) ? { source: bookOf(r.source) } : {}) };
+    return { ...x, play: spellPlay(toSheetSpell(x, '')) };
+  });
+  // APEX 4.2 – the later books by name and numbers; what the database itself holds comes first
+  const have = new Set(own.map((x) => slugOf(x.name)));
+  return [...own, ...BOOK_SPELLS.filter((b) => !have.has(b.slug)).map((b): RuleSpellFull => { const x = { slug: b.slug, name: b.name, level: b.level, school: b.school, castingTime: b.time, range: b.range, duration: b.duration, components: b.components, material: null, ritual: b.ritual, concentration: b.concentration, classes: b.classes, subclasses: [], description: '', higher: null, source: b.book }, sheet = toSheetSpell(x, ''); return { ...x, play: spellPlay(sheet), map: onTheMap(sheet) }; })];
+});
 const srdCore = (st: RulesStore) => kept(st, 'core', async (): Promise<Omit<RulesCore, 'own' | 'ownReady'>> => {
   const [meta, classes, subs, index, races, subraces, traits, ref, levels] = await Promise.all([st.all('dnd_meta', 'key,value', 'key'), st.all('dnd_classes', '*', 'slug'), st.all('dnd_subclasses', 'slug,class_slug,name,flavor,description', 'slug'), st.all('dnd_subclass_index', '*', 'slug').catch(() => []), st.all('dnd_races', '*', 'slug'), st.all('dnd_subraces', 'slug,race_slug,name,description,ability_bonuses', 'slug'), st.all('dnd_traits', 'slug,name,race_slugs,subrace_slugs,parent_slug,description', 'slug'), st.all('dnd_reference', 'category,slug,name,description', 'slug'), st.all('dnd_class_levels', 'class_slug,subclass_slug,level,feature_slugs', 'slug')]);
   const by = (k: string) => s(meta.find((m) => m.key === k)?.value);
@@ -51,9 +60,9 @@ const srdCore = (st: RulesStore) => kept(st, 'core', async (): Promise<Omit<Rule
   return {
     attribution: by('attribution'), ruleset: by('ruleset'),
     classes: classes.map((c) => ({ slug: s(c.slug), name: s(c.name), hitDie: Number(c.hit_die), spellAbility: c.spell_ability ? s(c.spell_ability).toLowerCase() : null, saves: list(c.saving_throws).map((x) => x.toLowerCase()), proficiencies: list(c.proficiencies).filter((p) => !p.startsWith('Saving Throw')), skills: skillChoice(c.data), subclassAt: first(s(c.slug)) })),
-    subclasses: [...subs.map((r): RuleSubclass => ({ slug: s(r.slug), classSlug: s(r.class_slug), name: s(r.name), source: 'SRD', flavor: s(r.flavor), description: s(r.description), featureLevels: [...new Set(levels.filter((l) => l.subclass_slug === r.slug && list(l.feature_slugs).length).map((l) => Number(l.level)))].sort((a, b) => a - b) })), ...index.map((r): RuleSubclass => ({ slug: s(r.slug), classSlug: s(r.class_slug), name: s(r.name), source: r.source === 'TCoE' ? 'TCoE' : 'XGtE', featureLevels: (Array.isArray(r.feature_levels) ? r.feature_levels : []).map(Number) }))],
-    races: races.map((r) => { const d = (r.data ?? {}) as { alignment?: string; size_description?: string; age?: string; ability_bonus_options?: { choose?: number } }; return { slug: s(r.slug), name: s(r.name), speed: Number(r.speed), size: s(r.size), bonuses: bonuses(r.ability_bonuses), ...(d.ability_bonus_options?.choose ? { choose: d.ability_bonus_options.choose } : {}), languages: list(r.languages), about: [d.size_description, d.age].filter(Boolean).join(' ') }; }),
-    subraces: subraces.map((r) => ({ slug: s(r.slug), raceSlug: s(r.race_slug), name: s(r.name), description: s(r.description), bonuses: bonuses(r.ability_bonuses) })),
+    subclasses: [...subs.map((r): RuleSubclass => ({ slug: s(r.slug), classSlug: s(r.class_slug), name: s(r.name), source: 'SRD', flavor: s(r.flavor), description: s(r.description), featureLevels: [...new Set(levels.filter((l) => l.subclass_slug === r.slug && list(l.feature_slugs).length).map((l) => Number(l.level)))].sort((a, b) => a - b) })), ...index.map((r): RuleSubclass => ({ slug: s(r.slug), classSlug: s(r.class_slug), name: s(r.name), source: r.source === 'TCoE' ? 'TCoE' : 'XGtE', featureLevels: (Array.isArray(r.feature_levels) ? r.feature_levels : []).map(Number) })), ...BOOK_SUBCLASSES.filter((b) => !subs.some((q) => q.class_slug === b.classSlug && s(q.name).toLowerCase() === b.name.toLowerCase()) && !index.some((q) => q.slug === b.slug))],
+    races: [...races.map((r) => { const d = (r.data ?? {}) as { alignment?: string; size_description?: string; age?: string; ability_bonus_options?: { choose?: number } }; return { slug: s(r.slug), name: s(r.name), speed: Number(r.speed), size: s(r.size), bonuses: bonuses(r.ability_bonuses), ...(d.ability_bonus_options?.choose ? { choose: d.ability_bonus_options.choose } : {}), languages: list(r.languages), about: [d.size_description, d.age].filter(Boolean).join(' ') }; }), ...BOOK_RACES.filter((b) => !races.some((q) => q.slug === b.slug))],
+    subraces: [...subraces.map((r) => ({ slug: s(r.slug), raceSlug: s(r.race_slug), name: s(r.name), description: s(r.description), bonuses: bonuses(r.ability_bonuses) })), ...BOOK_SUBRACES.filter((b) => !subraces.some((q) => q.slug === b.slug))],
     traits: traits.filter((t) => !t.parent_slug).map((t) => ({ slug: s(t.slug), name: s(t.name), races: list(t.race_slugs), subraces: list(t.subrace_slugs), description: s(t.description) })),
     backgrounds: refs('backgrounds'), feats: refs('feats'),
   };
@@ -68,6 +77,9 @@ const classBook = (st: RulesStore, slug: string) => kept(st, `class:${slug}`, as
 });
 const customOf = (r: CustomRow, user: AuthUser): CustomRule => ({ id: r.id, kind: r.kind as CustomRule['kind'], name: r.name, classSlug: r.class_slug, subclassSlug: r.subclass_slug, level: r.level, data: r.data as CustomRule['data'], author: r.author_key, mine: user.role === 'gm' || r.author_id === user.id, updatedAt: r.updated_at });
 const own = async (st: RulesStore, user: AuthUser) => { const rows = await st.customs(user.campaignId); return { own: (rows ?? []).map((r) => customOf(r, user)), ownReady: rows !== null }; };
+
+/** The later books answer the search, too. */
+const fromBooks = (q: string) => { const t = q.toLowerCase(), hit = (n: string) => n.toLowerCase().replace(/’/g, "'").includes(t.replace(/’/g, "'")), see = (b?: string) => seeBook({}, SOURCE_BOOK[b ?? '']); return [...BOOK_SPELLS.filter((x) => hit(x.name)).map((x) => ({ kind: 'spell', slug: x.slug, name: x.name, excerpt: see(x.book) })), ...BOOK_ITEMS.filter((x) => hit(x.name)).map((x) => ({ kind: 'magic_item', slug: x.slug, name: x.name, excerpt: see(x.source) })), ...BOOK_RACES.filter((x) => hit(x.name)).map((x) => ({ kind: 'race', slug: x.slug, name: x.name, excerpt: see(x.source) }))]; };
 
 export async function rulesRequest(user: AuthUser, method: string, query: Record<string, string | undefined>, body: unknown, repo: Repo): Promise<Reply> {
   const st = repo.rules; if (!st) return fail(503, 'The rules library is not available.');
@@ -90,20 +102,22 @@ export async function rulesRequest(user: AuthUser, method: string, query: Record
     case 'core': { const [c, o] = await Promise.all([srdCore(st), own(st, user)]); return { status: 200, body: { ...c, ...o } satisfies RulesCore }; }
     case 'own': return { status: 200, body: await own(st, user) };
     case 'class': return slug ? { status: 200, body: await classBook(st, slug) } : fail(400, 'Which class?');
-    case 'spells': return { status: 200, body: { spells: (await spells(st)).map(({ description: _d, higher: _h, material: _m, ...x }): RuleSpell => { void _d; void _h; void _m; return x; }) } };
+    case 'spells': return { status: 200, body: { spells: (await spells(st)).map(({ description: _d, higher: _h, material: _m, map: _p, ...x }): RuleSpell => { void _p; void _d; void _h; void _m; return x; }) } };
     case 'spell': { const want = (query.slugs ?? slug ?? '').split(',').slice(0, 60), all = await spells(st); return { status: 200, body: { spells: all.filter((x) => want.includes(x.slug)) } }; }
     case 'monsters': return { status: 200, body: { monsters: await kept(st, 'monsters', async (): Promise<RuleMonster[]> => (await st.all('dnd_monsters', 'slug,name,size,type,alignment,challenge_rating,xp,hit_points', 'slug')).map((r) => ({ slug: s(r.slug), name: s(r.name), size: s(r.size), type: s(r.type), alignment: r.alignment ? s(r.alignment) : null, cr: Number(r.challenge_rating), xp: n(r.xp), hp: Number(r.hit_points) }))) } };
     case 'things': return { status: 200, body: await kept(st, 'things', async () => {
-      const [gear, magic, ref] = await Promise.all([st.all('dnd_equipment', 'slug,name,category,cost', 'slug'), st.all('dnd_magic_items', 'slug,name,category,rarity', 'slug'), st.all('dnd_reference', 'category,slug,name', 'slug')]);
-      return { gear: gear.map((r): RuleThing => { const c = r.cost as { quantity?: number; unit?: string } | null; return { slug: s(r.slug), name: s(r.name), category: s(r.category), ...(c?.quantity ? { note: `${c.quantity} ${c.unit ?? ''}` } : {}) }; }), magic: magic.map((r): RuleThing => ({ slug: s(r.slug), name: s(r.name), category: s(r.category), note: s(r.rarity) })), reference: ref.map((r): RuleRef => ({ category: s(r.category), slug: s(r.slug), name: s(r.name) })) };
+      const [gear, magic, ref] = await Promise.all([st.all('dnd_equipment', 'slug,name,category,cost', 'slug'), st.all('dnd_magic_items', 'slug,name,category,rarity,source:data->>source', 'slug'), st.all('dnd_reference', 'category,slug,name', 'slug')]);
+      return { gear: gear.map((r): RuleThing => { const c = r.cost as { quantity?: number; unit?: string } | null; return { slug: s(r.slug), name: s(r.name), category: s(r.category), ...(c?.quantity ? { note: `${c.quantity} ${c.unit ?? ''}` } : {}) }; }), magic: [...magic.map((r): RuleThing => ({ slug: s(r.slug), name: s(r.name), category: s(r.category), note: s(r.rarity), ...(bookOf(r.source) ? { source: bookOf(r.source) } : {}) })), ...BOOK_ITEMS.filter((b) => !magic.some((q) => slugOf(s(q.name)) === b.slug))].sort((a, b) => a.name.localeCompare(b.name)), reference: ref.map((r): RuleRef => ({ category: s(r.category), slug: s(r.slug), name: s(r.name) })) };
     }) };
     case 'detail': {
       const T: Record<string, RuleTable> = { monster: 'dnd_monsters', equipment: 'dnd_equipment', magic_item: 'dnd_magic_items', feature: 'dnd_features', trait: 'dnd_traits', race: 'dnd_races', subrace: 'dnd_subraces', class: 'dnd_classes', subclass: 'dnd_subclasses', spell: 'dnd_spells' }, kind = query.kind ?? '';
       if (!slug || !/^[a-z_]{2,30}$/.test(kind)) return fail(400, 'Which entry?');
       const row = await kept(st, `detail:${kind}:${slug}`, () => (T[kind] ? st.one(T[kind], { slug }) : st.one('dnd_reference', { category: kind, slug })));
+      // a thing or people of a later book the database has no row for
+      if (!row) { const t = kind === 'magic_item' ? BOOK_ITEMS.find((x) => x.slug === slug) : undefined, q = kind === 'race' ? BOOK_RACES.find((x) => x.slug === slug) : undefined; if (t) return { status: 200, body: { entry: { slug, name: t.name, category: t.category, rarity: t.note, description: seeBook({}, SOURCE_BOOK[t.source!]) } } }; if (q) return { status: 200, body: { entry: { slug, name: q.name, size: q.size, speed: q.speed, description: `${q.about}\n${seeBook({}, SOURCE_BOOK[q.source!])}` } } }; if (kind === 'spell' && BOOK_SPELLS.some((x) => x.slug === slug)) return { status: 200, body: { entry: { slug } } }; }
       return row ? { status: 200, body: { entry: row } } : fail(404, 'Not in the rules library.');
     }
-    case 'search': { const q = (query.q ?? '').trim().slice(0, 60); return { status: 200, body: { results: q.length < 2 ? [] : await st.search(q, 60) } }; }
+    case 'search': { const q = (query.q ?? '').trim().slice(0, 60); return { status: 200, body: { results: q.length < 2 ? [] : [...await st.search(q, 60), ...fromBooks(q)].slice(0, 80) } }; }
     default: return fail(400, 'Unknown part of the rules library.');
   }
 }

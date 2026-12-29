@@ -130,7 +130,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const buy = (i: Item) => {
     const s = merchant?.stock.find((x) => x.item.id === i.id); if (!merchant || !s) return;
     if (balanceOf(purse, s.currency) < s.price) { setSaid(`${i.name} costs ${currencyLabel(s.currency, s.price)}.`); return; }
-    setAsk({ text: `Buy ${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0 })); } });
+    setAsk({ text: `Buy ${s.lot && s.lot > 1 ? `${Math.min(s.lot, s.item.quantity)} × ` : ''}${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0 })); } });
   };
   // ---- salvage: click what may go; uniques ask first
   const maySalvage = (i: Item) => canSalvage(me, i, actor).ok;

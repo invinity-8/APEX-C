@@ -26,6 +26,8 @@ export const ENEMY_TEMPLATES: EnemyTemplate[] = BUILTIN_BESTIARY.map(templateOf)
 export interface SceneEnemy {
   /** APEX 4.0 – throwing weapons it no longer holds, by name */
   thrown?: Record<string, number>;
+  /** APEX 4.2 – called by a spell: goes when the caster's concentration ends */
+  summon?: { actor: string; spell: string; conc: boolean };
   id: string;
   templateId: string;
   /** APEX 2.1: this figure's own low-poly look (else the stat block's, else automatic). */
@@ -190,7 +192,7 @@ export function updateEnemy(prev: GameState, sceneId: string, id: string, change
   return { ok: true, state };
 }
 
-function dropFromInitiative(state: GameState, sceneId: string, participantId: string) {
+export function dropFromInitiative(state: GameState, sceneId: string, participantId: string) {
   const enc = activeEncounter(state, sceneId);
   if (!enc || !enc.participants.some((p) => p.id === participantId)) return;
   const e = state.sceneEncounters![sceneId];
@@ -269,7 +271,8 @@ export function resolveAttack(attacker: string, target: string, weapon: string, 
   const extras: string[] = [];
   if (hit) {
     for (const x of o.extraDice ?? []) {
-      const m = /^(\d{1,2})d(\d{1,3})/.exec(x.dice);
+      const flat = /^(?:\d{1,2}d\d{1,3}\+)?(\d{1,3})$/.exec(x.dice), m = /^(\d{1,2})d(\d{1,3})/.exec(x.dice);
+      if (flat) { dmg += Number(flat[1]); extras.push(`+${flat[1]} ${x.label}`); }
       if (!m) continue;
       const r = Array.from({ length: Number(m[1]) * mult }, () => die(Number(m[2])));
       const v = r.reduce((a, b) => a + b, 0);

@@ -39,8 +39,12 @@ export function endAction(id: number, ok: boolean, text?: string) {
   const label = n?.label ?? '';
   // APEX 4.1 – nothing left to do it with: the empty sign in the bar blinks, no message
   const gone = ok ? null : spentBy(text); if (gone) { blink(gone); dismissAction(id); return; }
+  // APEX 4.2 – the result of a spell is told when it has arrived, not while it still flies
+  if (ok && text && label === 'Cast spell' && typeof window !== 'undefined') { put({ id, label, state: 'done', at: Date.now() }); timers.set(id, setTimeout(() => put({ id, label, state: 'done', text, at: Date.now() }, readable(text)), CAST_MS)); return; }
   put({ id, label, state: ok ? 'done' : 'failed', text, at: Date.now() }, ok ? readable(text ?? '') : 12_000);
 }
+/** About what winding up and flying take (spellStyle.ts). */
+const CAST_MS = 2400;
 export function noteError(text: string) { put({ id: nextId++, label: 'Not possible', state: 'failed', text, at: Date.now() }, 7000); }
 export function noteInfo(label: string, text?: string) { put({ id: nextId++, label, state: 'info', text, at: Date.now() }, readable(text ?? '')); }
 
@@ -50,7 +54,7 @@ const nice = (s: string) => s.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.
 /** A plain name for a scene action. null = automatic step, not something the person just did. */
 export function sceneActionLabel(input: Record<string, unknown>): string | null {
   switch (input.action) {
-    case 'ping': case 'aiStep': case 'deathSave': case 'mercy': return null;
+    case 'ping': case 'hold': case 'aiStep': case 'deathSave': case 'mercy': return null;
     case 'thing': return ({ look: 'Take a closer look', open: 'Open', light: 'Set on fire', douse: 'Put out the fire', topple: 'Topple', fell: 'Fell', smash: 'Smash', openDoor: 'Open the door', closeDoor: 'Close the door', barDoor: 'Bar the door', shut: 'Close the shutters', unshut: 'Open the shutters' } as Record<string, string>)[String(input.deed)] ?? 'Use';
     case 'thingsReset': return 'Put the map back';
     case 'extendAsk': return 'Ask for more land';

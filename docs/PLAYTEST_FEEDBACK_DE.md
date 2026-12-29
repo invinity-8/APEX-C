@@ -2,6 +2,19 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.1 (Stand in 4.2)
+
+| Beobachtung | Stand |
+|---|---|
+| Händler sieht aus wie Minecraft | abgerundet, sechs verschiedene Gestalten |
+| Feuer | neu: Flammen, Rauch, Glut, Lichtschein |
+| Kiesel sind gemalte Ellipsen | echte Steine und gewachsenes Pflaster (3D; die 2D-Ansicht malt weiter) |
+| Händler nicht einzeln befüllen | ein Knopf je Art, Ware, Preise und Gold passen zur Gruppe |
+| Bücher in Regeln und Zaubern | 131 Zauber mit Werten, Subklassen, Völker, Items; Texte fehlen in der Datenbank, daher „See book“ |
+| Zauber: vorbereiten, halten, zielen, bestätigen | gebaut, je Klasse andere Geste |
+| Zauber langsam und sichtbar | 33 Bewegungsarten; Schaden zählt erst beim Einschlag |
+| Subklassen wie Twilight Sanctuary | über 90 Kräfte in der Kampfleiste |
+
 ## Rückmeldung zu 4.0 (Stand in 4.1)
 
 | Beobachtung | Stand |

@@ -192,7 +192,7 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     });
   };
   const jumping = i.ready?.kind === 'jump', shoving = i.ready?.kind === 'shove' ? i.ready.mode : null, flask = i.ready?.kind === 'item' ? i.ready : null;
-  const leaping = readySpell ? spellEffectOf(readySpell)?.teleport : undefined;
+  const leaping = readySpell ? (() => { const d = spellEffectOf(readySpell); return d?.teleport ?? (d?.targeting === 'point' && !readyArea ? Number(/\d[\d,]*/.exec(readySpell.range)?.[0].replace(',', '')) || 30 : undefined); })() : undefined;
   const leapTo = (k: string) => {
     if (figAt(k)) return `${figAt(k)!.name} stands there`;
     if (!i.sheet) return 'no sheet';

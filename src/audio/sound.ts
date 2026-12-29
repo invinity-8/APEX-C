@@ -112,7 +112,9 @@ export type Sfx = 'swing' | 'hit' | 'crit' | 'miss' | 'bow' | 'bite' | 'growl' |
   /** APEX 2.10 – recorded: a blade slicing, an axe / club chopping, a footstep, gear equipped, a page, a book, coins, a door, something dropped */
   | 'slice' | 'chop' | 'step' | 'equip' | 'page' | 'book' | 'coins' | 'door' | 'drop'
   /** APEX 3.9 – blades meet: a fight begins */
-  | 'clash';
+  | 'clash'
+  /** APEX 4.2 – magic gathers in a hand; the void opens */
+  | 'charge' | 'void';
 export function play(s: Sfx, delay = 0) {
   if (!settings.sfx) return;
   const c = audio(); if (!c || c.state !== 'running' || !sfxBus) return;
@@ -139,6 +141,8 @@ export function play(s: Sfx, delay = 0) {
       }
       tone(o, t + 0.1, 70, { a: 0.01, d: 0.9, peak: 0.6 }, 'sine', 42); break;
     }
+    case 'charge': [220, 330, 495].forEach((f, i) => tone(o, t + i * 0.09, f, { a: 0.3, d: 0.55, peak: 0.1 }, 'sine', f * 1.5)); noise(o, t, { a: 0.45, d: 0.3, peak: 0.16 }, 'bandpass', 500, 3400, 1.4); break;
+    case 'void': tone(o, t, 62, { a: 0.5, d: 1.6, peak: 0.75 }, 'sine', 28); tone(o, t + 0.1, 93, { a: 0.6, d: 1.3, peak: 0.25 }, 'triangle', 41); noise(o, t, { a: 0.8, d: 0.9, peak: 0.3 }, 'bandpass', 1600, 180, 2); break;
     case 'crit': play('hit', delay); critBell(o, t); break;
     case 'bow': tone(o, t, 220, { d: 0.18, peak: 0.4 }, 'sawtooth', 90); noise(o, t + 0.03, { a: 0.03, d: 0.35, peak: 0.25 }, 'highpass', 2500, 900); break;
     case 'bite': for (const k of [0, 0.09]) { noise(o, t + k, { d: 0.07, peak: 0.8 }, 'bandpass', 1400, 600, 2); tone(o, t + k, 120, { d: 0.08, peak: 0.5 }, 'square', 60); } break;
@@ -170,6 +174,8 @@ function critBell(o: AudioNode, t: number) { tone(o, t + 0.13, 1320, { d: 0.6, p
 /** The sound of a combat event (from the scene's visual effects). */
 export function playFx(f: { kind: string; element: string; ranged?: boolean; label?: string; from?: string }) {
   const beastly = /bite|claw|gore|tusk|maul|talon|sting|tail|horn/i.test(f.label ?? '');
+  if (f.kind === 'hold') return f.label ? play('charge') : undefined;
+  if (f.kind === 'spell') return play(/gravit|void|dark star|pulse wave/i.test(f.label ?? '') ? 'void' : 'charge');
   if (f.kind === 'heal') return play('heal');
   if (f.kind === 'buff') return play('buff');
   if (f.kind === 'debuff') return play(f.element === 'physical' ? 'necrotic' : (f.element as Sfx));

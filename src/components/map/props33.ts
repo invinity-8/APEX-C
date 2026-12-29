@@ -9,6 +9,7 @@ import { CLOTHY, STONY, WOODY, kitMaterial, pieceGeometry, pieceSize, propsReady
 import { std } from './propMats';
 import { RECIPES35 } from './props35';
 import { RECIPES36 } from './props36';
+import { flameCard } from './fire3d';
 import { RECIPES41 } from './props41';
 import { RECIPES37, awning } from './props37';
 
@@ -46,7 +47,7 @@ export class Kit3 extends Kit {
   }
   /** Things side by side on a board. */
   row(items: Array<[string, number, Paint?]>, x0: number, x1: number, y: number, z: number, seed = 0, gap = 0.05) { let x = x0, i = seed; for (let n = 0; n < 24; n++) { const [id, s, paint] = items[Math.floor(this.r(i) * items.length)], w = pieceSize(id)[0] * s; if (x + w > x1) break; if (this.r(i + 1) > 0.1) this.p(id, x + w / 2, y, z + (this.r(i + 2) - 0.5) * 0.04, (this.r(i + 3) - 0.5) * 0.7, s, paint); x += w + gap; i += 5; } }
-  lit(x: number, y: number, z: number, s = 1) { this.p('candle', x, y, z, 0, 0.42 * s); }
+  lit(x: number, y: number, z: number, s = 1) { this.p('candle', x, y, z, 0, 0.42 * s); const f = new THREE.Group(), c = flameCard(0.11 * s, 0.2 * s); f.position.set(x, y + pieceSize('candle')[1] * 0.42 * s * 0.72, z); f.add(c); this.g.add(f); this.anim.flames.push(f); }
   fire(x: number, y: number, z: number, s = 1) { this.flame(x, y, z, s); }
   /** Four-legged board. */
   board(w: number, h: number, d: number, c = MW, leg = DW, x = 0, z = 0) { this.b(c, w, 0.09, d, x, h - 0.045, z); this.b(leg, w - 0.16, 0.08, 0.05, x, h - 0.13, z + d / 2 - 0.1); this.b(leg, w - 0.16, 0.08, 0.05, x, h - 0.13, z - d / 2 + 0.1); for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.b(leg, 0.11, h - 0.09, 0.11, x + sx * (w / 2 - 0.1), (h - 0.09) / 2, z + sz * (d / 2 - 0.1)); }

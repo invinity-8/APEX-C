@@ -48,3 +48,14 @@
 .hex-scene-frame[data-cursor='no'], .hex-scene-frame[data-cursor='no'] * { cursor: not-allowed !important; } .hex-scene-frame[data-cursor='hand'], .hex-scene-frame[data-cursor='hand'] * { cursor: grab !important; } .hex-scene-frame[data-cursor='help'], .hex-scene-frame[data-cursor='help'] * { cursor: help !important; }
 @media (max-width: 900px) { .turn-token { width: 3.2rem; height: 3.2rem; } .turn-token svg { width: 1.5rem; height: 1.5rem; } .cb-row { flex-wrap: wrap; } .stances { border: 0; } }
 @media (prefers-reduced-motion: reduce) { .stand-chip { animation: none; } .turn-token.is-blink { animation-duration: .6s; } }
+
+/* APEX 4.2 – the spell is held, the target chosen: now? */
+.cast-confirm { position: absolute; left: 50%; bottom: 3.6rem; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #b08a45; border-radius: 10px; background: rgba(18, 13, 10, .93); box-shadow: 0 6px 26px rgba(0, 0, 0, .55); font-size: 13px; color: #efe6d2; white-space: nowrap; }
+.cast-confirm kbd { font: inherit; opacity: .7; } .cast-confirm label { display: flex; gap: 5px; align-items: center; font-size: 11px; color: #b8ad98; }
+/* APEX 4.2 – the spell slots stand above the small buttons, not in the way of the turn */
+.battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-frame { grid-template-columns: auto minmax(8.5rem, 1fr) auto auto; }
+.battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-small { flex-wrap: wrap; max-width: 14.5rem; justify-content: flex-end; } .battle-bar .slot-tracker { gap: .25rem; justify-content: flex-end; } .battle-bar .slot-tracker > span { padding: .05rem .3rem; }
+/* the tools stand in one column: the row of actions keeps the width */
+.battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-side > :is(.cb-buttons, .cb-small) { grid-column: 2; } .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-side > :is(.hotbar-end, .hotbar-again) { grid-column: 1; }
+/* narrow screens: the headline, what is left of the turn and the actions stand below each other */
+@media (min-width: 901px) and (max-width: 1320px) { .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-frame { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'orbs status side' 'orbs turn side' 'row row row'; grid-template-rows: auto auto auto; gap: .3rem .7rem; } .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-turn { justify-content: flex-start; } .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-turn .turn-token { width: 3.1rem; height: 2.7rem; } }

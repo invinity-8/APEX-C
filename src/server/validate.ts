@@ -13,6 +13,7 @@ import { NEW_ORBS, ORB_IDS } from '../game/items/orbs.js';
 import { CURRENCY_IDS, MAX_CURRENCY } from '../game/items/currency.js';
 import { MAX_COUNT, type DraftOp } from '../game/items/loot.js';
 import { MERCHANT_LIMITS } from '../game/items/merchant.js';
+import { TRADE_IDS } from '../game/items/traders.js';
 import { LOOT_CHOICES, MAX_OPEN_ROLLS, ROLL_MINUTES } from '../game/items/partyLoot.js';
 import { DRAFT_LIMITS, ENCOUNTERS, LOOT_CATEGORIES, ROLLED_CATEGORIES, type LootDraftEntry } from '../game/items/lootDraft.js';
 import { BODY_TYPES, MARKER_STYLES } from '../game/types.js';
@@ -133,6 +134,10 @@ export function parseCommand(raw: unknown): ParseResult {
       if ((c.active !== undefined && typeof c.active !== 'boolean') || (c.name !== undefined && !isText(c.name, MERCHANT_LIMITS.name)) || (c.gold !== undefined && (!isInt(c.gold, MERCHANT_LIMITS.gold) || c.gold < 0)) || (c.buyRate !== undefined && (!isInt(c.buyRate, 100) || c.buyRate < 0))) return bad('merchantSetup');
       return { ok: true, command: { type: 'merchantSetup', ...(c.active !== undefined ? { active: c.active as boolean } : {}), ...(c.name !== undefined ? { name: c.name as string } : {}), ...(c.gold !== undefined ? { gold: c.gold as number } : {}), ...(c.buyRate !== undefined ? { buyRate: c.buyRate as number } : {}) } };
     }
+    case 'merchantSpawn':
+      // the server rolls the dice (api.ts)
+      if (!oneOf(c.kind, TRADE_IDS) || (c.wares !== undefined && typeof c.wares !== 'boolean')) return bad('merchantSpawn');
+      return { ok: true, command: { type: 'merchantSpawn', kind: c.kind, ...(c.wares ? { wares: true } : {}) } };
     case 'merchantStockAdd':
       if (!isId(c.stagedId) || !isInt(c.price, MERCHANT_LIMITS.price) || c.price < 1 || !oneOf(c.currency, CURRENCY_IDS)) return bad('merchantStockAdd');
       return { ok: true, command: { type: 'merchantStockAdd', stagedId: c.stagedId, price: c.price, currency: c.currency } };

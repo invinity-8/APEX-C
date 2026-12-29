@@ -2,6 +2,7 @@
  * Contact sheets of the 3D assets (APEX 3.2). Needs `npm run dev:mock`; never targets production.
  *   node dev/gallery.cjs tiles <out.png> [id,id,…]     every battle tile's prop
  *   node dev/gallery.cjs figures <out.png> [preset,…]  figures of the library
+ *   node dev/gallery.cjs spells <out.png> 'Fireball|Hex@warlock' [ms,ms,…]   a cast as a strip of pictures (holds: held in the hand)
  */
 const { chromium } = require(process.env.APEX_PLAYWRIGHT_MODULE || 'playwright');
 const [, , what = 'tiles', out = 'gallery.png', list = '', colsArg = ''] = process.argv;
@@ -12,6 +13,7 @@ const [, , what = 'tiles', out = 'gallery.png', list = '', colsArg = ''] = proce
   await page.goto('http://localhost:5174/dev-gallery-blank', { waitUntil: 'commit' });
   const shoot = () => page.evaluate(async ([what, list, colsArg]) => {
     const g = await import('/dev/gallery-page.ts');
+    if (what === 'spells' || what === 'holds') return g.spells(list.split('|'), (colsArg || '500,800,1100,1400,1800,2400').split(',').map(Number), what === 'holds');
     return g.sheet(what, list ? list.split(',') : [], Number(colsArg) || 0);
   }, [what, list, colsArg]);
   // the dev server reloads the page once after a change of the code
