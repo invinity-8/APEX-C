@@ -20,6 +20,8 @@ import { baseItem, type BaseItem } from './bases.js';
 import { addOrbs, applyOrb, haveOrbs, orbProblem, spendOrbs, storeOrbs, type NewOrb } from './orbs.js';
 import { balanceOf, CURRENCIES, currencyLabel, MAX_CURRENCY, type CurrencyId } from './currency.js';
 import { addableMods, addMods, canRollMods, clampItemLevel, generatedName, rollMods, seededRng, weightedPick } from './generate.js';
+import { craft, tryRunes, type RuneId } from './crafting.js';
+import { artifactDef } from './artifacts.js';
 import { uniqueDef } from './uniques.js';
 import { addLog } from '../log.js';
 import { isBagOfHolding, packBag, syncHolding } from './holding.js';
@@ -50,6 +52,8 @@ export type LootCommand =
   /** APEX 3.6 – one of the newer orbs (orbs.ts) on an item; everything into the case; some back out of it. */
   | { type: 'itemOrb'; tokenId: string; itemId: string; rev: number; orb: NewOrb; seed?: number }
   | { type: 'orbsStore'; tokenId: string }
+  | { type: 'craftTry'; tokenId: string; runes: [RuneId, RuneId, RuneId] }
+  | { type: 'craftMake'; tokenId: string; recipe: string; times: number; key: string }
   | { type: 'orbsTake'; tokenId: string; orb: CurrencyId; amount: number; key: string }
   | { type: 'itemActivate'; tokenId: string; itemId: string; rev: number }
   | { type: 'arsenalGenerateUnique'; stagedId: string; uniqueId: string; giveTo?: string }
@@ -67,7 +71,7 @@ export type DraftOp =
   | { kind: 'add'; entry: LootDraftEntry };
 
 export const LOOT_GM_COMMANDS = new Set<LootCommand['type']>(['arsenalGenerate', 'arsenalGive', 'arsenalDiscard', 'gmGrantCurrency', 'gmRevokeItem', 'gmSetItemLock', 'arsenalGenerateUnique', 'gmTimeTwist', 'gmRechargeItem', 'lootDraftCreate', 'lootDraftEdit', 'lootDraftApprove', 'lootDraftDiscard']);
-export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemOrb', 'orbsStore', 'orbsTake', 'itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
+export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemOrb', 'craftTry', 'craftMake', 'orbsStore', 'orbsTake', 'itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
 export const LOOT_COMMANDS = new Set<string>([...LOOT_GM_COMMANDS, ...LOOT_PLAYER_COMMANDS]);
 /** Commands that need a server-provided random seed. */
 export const SEEDED_COMMANDS = new Set<string>(['itemOrb', 'arsenalGenerate', 'lootDraftCreate', 'lootDraftApprove', 'itemReroll', 'itemAugment', 'itemAscend', 'transmuteFragments']);
@@ -83,9 +87,12 @@ const fail = (state: GameState, error: string): Result => ({ ok: false, state, e
 // ---------------------------------------------------------------- pure rules (shared with the UI)
 
 /** Fragments for salvaging an item – predictable, shown before confirming. */
+/** APEX 4.1 – Normal things give Scrap, better ones a little of it, too. */
+export const scrapOf = (i: Item) => (i.rarity === 'normal' || !i.rarity ? 2 : 1);
 export function salvageReward(item: Pick<Item, 'rarity' | 'itemLevel'>): number {
   const ilvl = clampItemLevel(item.itemLevel ?? 1);
   if (item.rarity === 'unique') return 25;
+  if (item.rarity === 'artifact') return 15;
   if (item.rarity === 'rare') return 4 + Math.min(2, Math.floor(ilvl / 10)); // 4–6
   if (item.rarity === 'magic') return 2 + (ilvl >= 15 ? 1 : 0); // 2–3
   return 1;
@@ -265,14 +272,14 @@ export function uniqueItem(id: string, uniqueId: string, day: number, source: It
     rev: 0,
     baseId: base.id,
     uniqueId: def.id,
-    rarity: 'unique',
+    rarity: artifactDef(def.id) ? 'artifact' : 'unique',
     itemLevel: def.itemLevel,
     mods: structuredClone(def.mods),
     modVersion: MODIFIER_VERSION,
     ...(base.equip ? { equip: { ...structuredClone(base.equip), ...(def.equip ?? {}), gmLocked: true } } : {}),
     ...(def.ability ? { charge: { spent: false } } : {}),
     source,
-    history: [{ day, text: source?.kind === 'gm' ? 'Created in the GM Arsenal' : 'Found – a legend' }],
+    history: [{ day, text: source?.kind === 'gm' ? 'Created in the GM Arsenal' : artifactDef(def.id) ? 'Found – an artifact' : 'Found – a legend' }],
   };
 }
 
@@ -457,8 +464,9 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       const state = prepare(prev, cmd.tokenId), t = state.tokens[cmd.tokenId], gone = new Set(go.map((i) => i.id)), reward = go.reduce((n, i) => n + salvageReward(i) * Math.max(1, i.quantity), 0);
       t.inventory = t.inventory.filter((i) => !gone.has(i.id));
       setBalance(t, 'fragment', Math.min(MAX_CURRENCY, balanceOf(t, 'fragment') + reward));
+      const scrap = go.reduce((n, i) => n + scrapOf(i) * Math.max(1, i.quantity), 0); setBalance(t, 'scrap', Math.min(MAX_CURRENCY, balanceOf(t, 'scrap') + scrap));
       audit(state, { by: actor.role === 'gm' ? 'GM' : t.name, action: 'salvage', tokenId: t.id, itemId: go[0].id, itemName: `${go.length} items`, detail: `${go.map((i) => i.name).join(', ').slice(0, 300)} → ${currencyLabel('fragment', reward)}` });
-      return { ok: true, state, message: `Salvaged ${go.length} item${go.length === 1 ? '' : 's'}: +${currencyLabel('fragment', reward)}.` };
+      return { ok: true, state, message: `Salvaged ${go.length} item${go.length === 1 ? '' : 's'}: +${currencyLabel('fragment', reward)}, +${scrap} Scrap.` };
     }
     case 'itemIdentify':
     case 'itemReroll':
@@ -501,13 +509,13 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       }
       const c = canSalvage(t, item, actor);
       if (!c.ok) return fail(prev, c.reason);
-      if (item.rarity === 'unique' && !cmd.confirm) return fail(prev, `${item.name} is unique – confirm that you want to salvage it.`);
+      if ((item.rarity === 'unique' || item.rarity === 'artifact') && !cmd.confirm) return fail(prev, `${item.name} is unique – confirm that you want to salvage it.`);
       const reward = salvageReward(item);
       const next = Math.min(MAX_CURRENCY, balanceOf(t, 'fragment') + reward);
       t.inventory = t.inventory.filter((i) => i.id !== item.id);
-      setBalance(t, 'fragment', next);
+      setBalance(t, 'fragment', next); setBalance(t, 'scrap', Math.min(MAX_CURRENCY, balanceOf(t, 'scrap') + scrapOf(item)));
       audit(state, { by, action: 'salvage', tokenId: t.id, itemId: item.id, itemName: item.name, detail: `${describe(item)} → ${currencyLabel('fragment', reward)}` });
-      return { ok: true, state, message: `Salvaged ${item.name}: +${currencyLabel('fragment', reward)}.` };
+      return { ok: true, state, message: `Salvaged ${item.name}: +${currencyLabel('fragment', reward)}, +${scrapOf(item)} Scrap.` };
     }
     case 'itemAugment':
     case 'itemAscend': {
@@ -561,6 +569,12 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       addHistory(state, item, `${CURRENCIES[cmd.orb].name}: ${what}`);
       audit(state, { by: byName(prev, actor), action: 'reroll', tokenId: t.id, itemId: item.id, itemName: item.name, detail: `${CURRENCIES[cmd.orb].name}: ${what}` });
       return { ok: true, state, message: `${item.name}: ${what}.` };
+    }
+    case 'craftTry':
+    case 'craftMake': {
+      if (!prev.tokens[cmd.tokenId]) return fail(prev, 'Unknown character.');
+      const state = prepare(prev, cmd.tokenId), t = state.tokens[cmd.tokenId], r = cmd.type === 'craftTry' ? tryRunes(t, cmd.runes) : craft(t, cmd.recipe, cmd.times, cmd.key);
+      return r.ok ? { ok: true, state, message: r.message } : fail(prev, r.error);
     }
     case 'orbsStore': {
       if (!prev.tokens[cmd.tokenId]) return fail(prev, 'Unknown character.');

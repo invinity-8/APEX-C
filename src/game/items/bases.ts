@@ -19,7 +19,7 @@ import { CURRENCIES, CURRENCY_IDS } from './currency.js';
 import type { ArmorType, ItemEquip, ItemKind, WeaponProperty } from '../equipment.js';
 import { pieceDefence, suitDefence, type PieceSlot } from './armour.js';
 
-export type BaseCategory = 'weapon' | 'armor' | 'shield' | 'ring' | 'amulet' | 'cloak' | 'head' | 'shoulders' | 'gloves' | 'boots' | 'belt' | 'gear' | 'consumable' | 'material' | 'quest' | 'currency';
+export type BaseCategory = 'weapon' | 'armor' | 'shield' | 'ring' | 'amulet' | 'cloak' | 'head' | 'shoulders' | 'gloves' | 'boots' | 'belt' | 'focus' | 'gear' | 'consumable' | 'material' | 'quest' | 'currency';
 export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'shoulders' | 'hands' | 'feet' | 'belt' | 'cloak' | 'arcane';
 
 export interface ItemSource {
@@ -130,6 +130,9 @@ const GENERIC: G[] = [
   ['Bone Charm', 'amulet', 'amulet', 'amulet', 0, 5, ['jewellery'], 'Carved bone on a leather cord.'],
   ['Bronze Torc', 'amulet', 'amulet', 'amulet', 1, 20, ['jewellery'], 'A heavy neck ring of twisted bronze.'],
   ['Imperial Medallion', 'amulet', 'amulet', 'amulet', 0, 40, ['jewellery'], 'Gold-washed medallion of the Empire.'],
+  ['Wand', 'focus', 'focus', 'wand', 1, 10, ['arcane'], 'A straight wand of ash wood. In the hand it is a spellcasting focus.'],
+  ['Rune Rod', 'focus', 'focus', 'rod', 2, 35, ['arcane'], 'A short rod of dark metal, cut with runes. A spellcasting focus.'],
+  ['Crystal Orb', 'focus', 'focus', 'orb', 3, 40, ['arcane'], 'A fist-sized crystal that never quite reflects the room. A spellcasting focus.'],
   ['Travelling Cloak', 'cloak', 'cloak', 'cloak', 2, 1, ['cloak', 'clothing'], 'Weatherproof wool, hooded.'],
   ['Legion Sagum', 'cloak', 'cloak', 'cloak', 3, 5, ['cloak', 'clothing'], 'The red military cloak of the legions.'],
   ['Rope Belt', 'belt', 'belt', 'belt', 0.5, 0.1, ['belt', 'clothing'], 'A knotted rope belt.'],
@@ -325,7 +328,7 @@ export const BASE_ITEMS: BaseItem[] = [
     source,
   })),
   // APEX 3.6 – orbs lie in the backpack as things (orbs.ts)
-  ...CURRENCY_IDS.filter((c) => c !== 'gold').map((c): BaseItem => ({ id: `orb-${c}`, name: CURRENCIES[c].name, category: 'currency', subtype: 'orb', price: { seal: 25, orb: 60, augment: 90, ascend: 220, upheaval: 80, perfection: 120, tempering: 200, cleansing: 40, fragment: 6, gold: 1 }[c], stackable: true, modTags: [], description: CURRENCIES[c].purpose, source: APEX })),
+  ...CURRENCY_IDS.filter((c) => c !== 'gold').map((c): BaseItem => ({ id: `orb-${c}`, name: CURRENCIES[c].name, category: 'currency', subtype: 'orb', price: { seal: 25, orb: 60, augment: 90, ascend: 220, upheaval: 80, perfection: 120, tempering: 200, cleansing: 40, fragment: 6, scrap: 1, resin: 1, herb: 2, ember: 3, gold: 1 }[c], stackable: true, modTags: [], description: CURRENCIES[c].purpose, source: APEX })),
 ];
 
 const BY_ID = new Map(BASE_ITEMS.map((b) => [b.id, b]));

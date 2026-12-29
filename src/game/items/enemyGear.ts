@@ -84,11 +84,12 @@ export function shareSpoils(state: GameState, sceneId: string, heroes: string[],
   const gone = new Set(beaten.map((e) => e.id)); state.sceneEnemies = { ...state.sceneEnemies, [sceneId]: state.sceneEnemies![sceneId].map((e) => { if (!gone.has(e.id)) return e; const { gear: _g, ...rest } = e; void _g; return rest; }) };
   state.tokens = { ...state.tokens }; for (const id of party) state.tokens[id] = structuredClone(state.tokens[id]);
   const share = Math.floor(shards / party.length), rest = shards % party.length; party.forEach((id, i) => { const n = share + (i < rest ? 1 : 0); if (n) addOrbs(state.tokens[id], 'fragment', n, `sp-${now.toString(36)}-${i}`); });
+  if (broken) party.forEach((id, i) => addOrbs(state.tokens[id], 'scrap', Math.max(1, Math.round(broken / party.length)), `sc-${now.toString(36)}-${i}`));
   const said: string[] = [];
   if (whole.length) {
     if (party.length === 1) { const t = state.tokens[party[0]]; for (const i of whole) { addHistory(state, i, `Taken by ${t.name}`); if (addToInventory(t, i)) state.arsenal = { ...(state.arsenal ?? { staged: [] }), staged: [...(state.arsenal?.staged ?? []), i] }; audit(state, { by: 'Spoils', action: 'give', tokenId: t.id, itemId: i.id, itemName: i.name, detail: 'Worn by a beaten enemy' }); } said.push(`${whole.map((i) => i.name).join(', ')} ${whole.length === 1 ? 'is' : 'are'} yours`); }
     else {
-      const rolls = [...(state.lootRolls ?? [])], open = rolls.filter((r) => r.status === 'open').length, rank = (i: Item) => ['normal', 'magic', 'rare', 'unique'].indexOf(i.rarity ?? 'normal'); whole.sort((a, b) => rank(b) - rank(a));
+      const rolls = [...(state.lootRolls ?? [])], open = rolls.filter((r) => r.status === 'open').length, rank = (i: Item) => ['normal', 'magic', 'rare', 'artifact', 'unique'].indexOf(i.rarity ?? 'normal'); whole.sort((a, b) => rank(b) - rank(a));
       whole.forEach((item, n) => {
         // more than can be voted on at once: the plainest things go round in turn
         if (open + n >= MAX_OPEN_ROLLS) { const t = state.tokens[party[n % party.length]]; addHistory(state, item, `Taken by ${t.name}`); addToInventory(t, item); return; }
@@ -96,7 +97,7 @@ export function shareSpoils(state: GameState, sceneId: string, heroes: string[],
       }); state.lootRolls = rolls; said.push(`${whole.length} thing${whole.length === 1 ? '' : 's'} to roll for: ${whole.slice(0, 6).map((i) => i.name).join(', ')}${whole.length > 6 ? ' …' : ''}`);
     }
   }
-  if (broken) said.push(`${broken} broke in the fight (${shards} ${CURRENCIES.fragment.plural}${party.length > 1 ? ', shared' : ''})`);
+  if (broken) said.push(`${broken} broke in the fight (${shards} ${CURRENCIES.fragment.plural}${party.length > 1 ? ', shared' : ''}, and Scrap)`);
   return said.length ? `Spoils: ${said.join('; ')}.` : '';
 }
 export const gearRules = (s: Pick<GameState, 'itemRules'>) => itemRulesOf(s).enemyGear;

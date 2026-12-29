@@ -60,6 +60,8 @@ export interface TurnBudget {
   interact?: boolean;
   /** APEX 4.1 – quick things done this turn (pick up, open, hand over, change weapons or gear): two are free. */
   interacts?: number;
+  /** APEX 4.1 – the light extra blow of attack speed is used */
+  swift?: boolean;
   /** APEX 3.1 – a weapon with Loading was shot in this Attack action. */
   loaded?: boolean;
   /** APEX 3.0 – feet given back this turn (a move was taken back). */
@@ -353,6 +355,9 @@ export function planSpell(sheet: CharacterSheet, spellId: string, slotLevel: num
   const half = mode === 'save' && spell.level > 0 && /half/.test(text);
   return { spell, slotLevel, mode, save, half, rangeFt: spellRangeFt(spell.range), damage: spellDamage(spell, slotLevel, characterLevel), bonusAction: /bonus/.test(ct), reaction: /reaction/.test(ct) };
 }
+
+/** APEX 4.1 – a spell that lies in a thing (its numbers come from the SRD mechanics). */
+export const itemSpell = (id: string, name: string, level: number): SheetSpell => ({ id, name, level, prepared: true, source: 'Item', notes: '', school: '', castingTime: '1 action', range: '', components: '', duration: '', concentration: false, ritual: false, description: '' });
 
 /** Sheet with one slot of the level spent (null for cantrips: no slot). */
 export function spendSlot(sheet: CharacterSheet, slotLevel: number): CharacterSheet {

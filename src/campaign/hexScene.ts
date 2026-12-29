@@ -1337,7 +1337,7 @@ export function stepCost(map: Pick<SceneMap, 'hex'>, lookup = tileLookup(map), o
     // APEX 3.3 – up a tree or a wall where the move ends; over a low obstacle (never two in a row)
     if (tile.cost === null && opts.into === k) return 1;
     if (tile.cost === null && opts.athletics && vaultable(tile)) return from !== undefined && lookup(from)?.cost === null ? null : 3;
-    const c = tile.cost;
+    const c = opts.sure && tile.cost === 2 ? 1 : tile.cost;
     if (c === null || !height || from === undefined) return c;
     const dh = height(k) - height(from);
     // climbing speed: cliffs are climbable at normal cost (going up and down)
@@ -1361,7 +1361,7 @@ export function pathDrops(map: Pick<SceneMap, 'hex'>, path: Axial[], from?: Axia
   return out;
 }
 /** How a creature moves: flying (in the air) or with a climbing speed; `athletics` – may climb cliffs and jump hazards with a check (APEX 2.6). */
-export interface MoveMode { /** APEX 4.1 – on the ground: every foot costs two */ crawl?: boolean; fly?: boolean; climb?: boolean; athletics?: boolean; /** APEX 3.3 – climb up onto this hex (a tree, a wall, a roof), `rise` feet high */ into?: HexKey; rise?: number }
+export interface MoveMode { /** APEX 4.1 – on the ground: every foot costs two */ crawl?: boolean; /** difficult ground costs nothing extra */ sure?: boolean; fly?: boolean; climb?: boolean; athletics?: boolean; /** APEX 3.3 – climb up onto this hex (a tree, a wall, a roof), `rise` feet high */ into?: HexKey; rise?: number }
 /** APEX 2.6 – tiles a walker can jump over (lava, pits, chasms, deep water) and that a climbing speed climbs (trees, walls). */
 export const HAZARD = /^(lava|lavafield|pit|deep|chasm|styx|sky)$/;
 export const CLIMBABLE = /^(tree|pine|birch|deadtree|fruittree|orchard|oldtree|palm|giantoak|giantpine|wall|cavewall|rockwall|boulder|palisade)$/;

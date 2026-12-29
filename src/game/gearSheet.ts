@@ -9,6 +9,7 @@ import { activeSlots, deriveStats, equipmentOf, type Ability } from './equipment
 import { POWER_CAPS, modifier, type Element, type ModPower } from './items/modifiers.js';
 import { applyDamage as reduce } from './items/resistance.js';
 import { DEFAULT_ITEM_RULES, type ItemRules } from './items/rules.js';
+import { artifactDef, type ArtifactDef } from './items/artifacts.js';
 import { uniqueDef, type UniquePowers } from './items/uniques.js';
 import type { CharacterSheet, SheetSkill } from './sheet.js';
 import { activeEncounter } from './sceneTurns.js';
@@ -54,8 +55,11 @@ const ELEMENT = /\b(fire|cold|lightning|poison|necrotic|radiant)\b/i;
 /** Damage after the item resistances of its element. */
 export function resisted(sheet: CharacterSheet, token: GearToken | undefined, amount: number, type: string | undefined, rules: ItemRules = DEFAULT_ITEM_RULES): number {
   const el = ELEMENT.exec(type ?? '')?.[1].toLowerCase() as Element | undefined;
-  if (!el || !token?.equipment || sheet.wildShape) return amount;
-  return reduce({ amount, apexPoints: deriveStats(sheet, token, rules).bonuses.resistances[el].value }).final;
+  if (!token?.equipment || sheet.wildShape) return amount;
+  // APEX 4.1 – Endurance: 2 points = 1 % off every plain blow
+  if (!el) { const e = /bludgeoning|piercing|slashing/i.test(type ?? '') ? powersOf(token).endurance ?? 0 : 0; return e ? Math.max(Math.min(1, amount), amount - Math.round((amount * e) / 200)) : amount; }
+  const left = reduce({ amount, apexPoints: deriveStats(sheet, token, rules).bonuses.resistances[el].value }).final;
+  return powersOf(token).half?.includes(el) ? Math.floor(left / 2) : left;
 }
 
 /** What an Energy Shield has lost: it returns when that fight is over (outside a fight after a minute). */
@@ -89,10 +93,14 @@ export function powersOf(token: Pick<Token, 'inventory' | 'equipment'> | undefin
     const p = uniqueDef(item.uniqueId)?.powers;
     if (!p) continue;
     out.names.push(item.name);
-    const { hitDice, critFrom, lifeOnHit, toll, weak, ...always } = p;
+    const { hitDice, critFrom, lifeOnHit, toll, weak, half, setAbility: _set, critDice, thrownDice, returns, ...always } = p;
+    if (half) out.half = [...(out.half ?? []), ...half];
     if (weak) out.weak = [...(out.weak ?? []), ...weak];
     if (item.equip?.kind !== 'weapon' || item.id === itemId) {
       if (hitDice) out.hitDice = [...(out.hitDice ?? []), ...hitDice];
+      if (critDice) out.critDice = critDice;
+      if (thrownDice) out.thrownDice = thrownDice;
+      if (returns) out.returns = true;
       if (critFrom) out.critFrom = Math.min(out.critFrom ?? 20, critFrom);
       if (toll) out.toll = (out.toll ?? 0) + toll;
       if (lifeOnHit) out.lifeOnHit = (out.lifeOnHit ?? 0) + lifeOnHit;
@@ -102,4 +110,19 @@ export function powersOf(token: Pick<Token, 'inventory' | 'equipment'> | undefin
   // rolled modifiers are capped among themselves, uniques come on top
   for (const [k, v] of rolled) out[k] = (out[k] ?? 0) + Math.min(v, POWER_CAPS[k]);
   return out;
+}
+
+// ---------------------------------------------------------------- APEX 4.1: attack speed and mana
+
+/** Attack speed at which every turn has one light extra blow. */
+export const SWIFT_AT = 100;
+export const MANA_PER_SLOT = 60;
+/** Extra spell slots (levels) that worn mana gives and that are not used up since the last long rest. */
+export function manaSlots(token: (Pick<Token, 'inventory' | 'equipment'> & { manaUsed?: number[] }) | undefined): { level: number; used: boolean }[] {
+  const n = Math.floor((powersOf(token).mana ?? 0) / MANA_PER_SLOT); return Array.from({ length: n }, (_, i) => ({ level: i + 1, used: !!token?.manaUsed?.includes(i + 1) }));
+}
+/** The spell inside a worn artifact and its charges. */
+export function castsOf(token: Pick<Token, 'inventory' | 'equipment'> | undefined): Array<{ item: Item; def: ArtifactDef; left: number; max: number }> {
+  if (!token?.equipment) return []; const eq = equipmentOf(token), on = new Set(activeSlots(eq).map((s) => eq.slots[s]));
+  return token.inventory.flatMap((item) => { const def = on.has(item.id) && item.identified !== false ? artifactDef(item.uniqueId) : undefined, max = def?.casts?.charges ?? (def?.slotBack ? 1 : 0); return def && max ? [{ item, def, max, left: Math.max(0, max - (item.used ?? 0)) }] : []; });
 }

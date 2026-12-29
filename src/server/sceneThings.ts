@@ -10,7 +10,8 @@ import type { GameState, Item } from '../game/types.js';
 import { decodeTiles, hexAt, hexCentre, heightLookup, paintHexes, tileDef } from '../campaign/hexScene.js';
 import { parseMap, type SceneMap } from '../campaign/maps.js';
 import { distance, hexKey, parseKey, type HexKey } from '../game/hex.js';
-import { currencyLabel, type CurrencyId } from '../game/items/currency.js';
+import { matsOf } from '../game/items/crafting.js';
+import { CURRENCIES, currencyLabel, type CurrencyId } from '../game/items/currency.js';
 import { seededRng, weightedPick } from '../game/items/generate.js';
 import { noLoot } from '../game/downtime.js';
 import { draftItem, addToInventory, audit } from '../game/items/loot.js';
@@ -174,12 +175,14 @@ export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
     case 'play': text = /bell/.test(tile.id) ? `🔔 ${name} rings the ${low}. Everybody within a mile has heard it.` : ok ? `🎵 ${name} plays the ${low}${roll}. For a moment nobody speaks.` : `🎵 ${name} plays the ${low}${roll}. A dog howls.`; break;
     case 'pray': text = `🙏 ${name} says a prayer. ${['The wind stops for a breath.', 'Nothing answers. But nothing laughs either.', 'A candle flickers although there is none.', 'It is quiet, and that is enough.'][die(4) - 1]}`; break;
   }
+  const mats = tokenId && !(t0.seen.includes(key) && (deed === 'look' || deed === 'open')) && (deed === 'look' || change.has(key)) && ctx.state && !noLoot(ctx.state, scene.id) ? matsOf(tile.id, deed === 'look' ? 'search' : deed, rnd) : []; if (mats.length) text += ` +${mats.map((x) => `${x.n} ${CURRENCIES[x.m].name}`).join(', ')}.`;
   const found = loot as ReturnType<typeof find> | null; if (found) text += ` 💰 ${found.text}.`;
   const res = await mutate(user, repo, (s) => {
     const st = structuredClone(s), e = activeEncounter(st, scene.id), t = remember(thingsOf(s, scene), map, change);
     if (e && actor && !gm) { const live = st.sceneEncounters![scene.id]; if (info.free && useInteraction(live, actor)) { /* one of the two quick things of the turn */ } else { const no = useEconomy(live, actor, 'action', { gm }); if (no) return { ok: false, error: no }; } live.version++; }
     if (seen && thingsOf(s, scene).seen.includes(key)) return { ok: false, error: 'Somebody was faster.' };
     if (found && tokenId) found.give(st, tokenId);
+    if (mats.length && tokenId) { const own = structuredClone(st.tokens[tokenId]); mats.forEach((x, i) => addOrbs(own, x.m, x.n, `mat-${rand().toString(16)}-${i}`)); st.tokens = { ...st.tokens, [tokenId]: own }; }
     logCombat(st, scene.id, text); const burning = { ...t.fire, ...fire }; for (const k of quench) delete burning[k];
     let out = put(st, scene.id, { ...t, fire: burning, seen: seen ? [...t.seen, key].slice(-400) : t.seen, finds: t.finds + (found ? 1 : 0), at: Object.keys(t.fire).length ? t.at : Date.now() });
     if (mimic) { const p = hexCentre(map, at), r = addEnemy(out, scene.id, `en-${rand().toString(16)}`, 'mimic', p, undefined, die(20)); if (r.ok) out = r.state; }

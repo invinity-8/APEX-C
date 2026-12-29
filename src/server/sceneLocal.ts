@@ -2,7 +2,7 @@
  * Scene-local view and movement rules (server only). Shared by the player snapshot, the GM focus and
  * scene movement so that what a player sees and what the server accepts always agree.
  */
-import { gearSheet } from '../game/gearSheet.js';
+import { gearSheet, powersOf } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { npcPassivePerception } from '../game/perception.js';
 import { gearLook, showsGear } from '../game/gearLook.js';
@@ -135,7 +135,7 @@ export function sceneSpeed(state: GameState, tokenId: string, sheet: CharacterSh
 /** Flying and climbing of a character on a scene (speeds, altitude, the allowance while flying). */
 export function flightOf(state: GameState, sceneId: string, tokenId: string, sheet: CharacterSheet, mode: MovementMode): Pick<ViewerMovement, 'fly' | 'climb' | 'alt' | 'flyAllowance'> {
   const beast = sheet.wildShape ? findBeast(state.customBeasts, sheet.wildShape.formId) : undefined;
-  const sp = pcSpeeds(sheet, beast ?? null, effectsOf(state, sceneId, pcActor(tokenId)));
+  const sp = pcSpeeds(sheet, beast ?? null, effectsOf(state, sceneId, pcActor(tokenId)), { ...powersOf(state.tokens[tokenId]), walk: sceneSpeed(state, tokenId, sheet).speedFt });
   const alt = altitudeOf(state, sceneId, pcActor(tokenId));
   if (!sp.fly && !sp.climb && !alt) return {};
   const dash = mode === 'turn' && budgetOf(activeEncounter(state, sceneId), pcActor(tokenId)).dash ? 2 : 1;
@@ -181,7 +181,7 @@ export async function visionFor(ctx: SceneViewContext, map: SceneMap, clock: Sce
     const sheet = await sheetOf(ctx, p.tokenId);
     const form = sheet.wildShape ? findBeast(ctx.state?.customBeasts, sheet.wildShape.formId)?.senses : undefined;
     const s = sheetSenses(sheet, form);
-    viewers.push({ at: p, darkvisionFt: s.darkvisionFt, ...(s.blindFt ? { blindFt: s.blindFt } : {}), ...(altFt ? { altFt } : {}) });
+    viewers.push({ at: p, darkvisionFt: s.darkvisionFt + (powersOf(ctx.state?.tokens[p.tokenId]).darkvision ?? 0), ...(s.blindFt ? { blindFt: s.blindFt } : {}), ...(altFt ? { altFt } : {}) });
   }
   return sceneVision(map, clock, viewers, carried);
 }

@@ -80,7 +80,7 @@ describe('ammunition', () => {
   it('knows what a weapon shoots', () => {
     expect([ammoOf('Longbow (equipped)')?.id, ammoOf('Light Crossbow')?.id, ammoOf('Sling')?.id, ammoOf('Spear (throw)'), ammoOf('Elbow'), ammoOf('Rainbow staff')]).toEqual(['arrow', 'bolt', 'bullet', null, null, null]);
   });
-  it('counts only for characters that carry it; half comes back', () => {
+  it('counts only for characters that carry it; every piece has its own luck', () => {
     const t = { id: 'a', inventory: [item('b', 'Longbow', ['ranged'])] } as unknown as Token;
     const kind = ammoOf('Longbow')!;
     expect(ammoLeft(t, kind)).toBeNull();
@@ -90,7 +90,7 @@ describe('ammunition', () => {
     for (const left of [2, 1, 0]) expect(shoot(st, 's', 'a', kind)?.left).toBe(left);
     expect(ammoLeft(t, kind)).toBe(0);
     expect(shoot(st, 's', 'a', kind)).toBeNull();
-    expect(recoverAmmo(st, 's', 'a', () => 'new')).toEqual(['1 of 3 Arrows']);
+    expect(recoverAmmo(st, 's', 'a', () => 'new', false, (() => { const luck = [0.9, 0.2, 0.8]; return () => luck.pop()!; })())).toEqual(['1 of 3 Arrows']);
     expect(ammoLeft(t, kind)).toBe(1);
     expect(recoverAmmo(st, 's', 'a', () => 'new')).toEqual([]);
     expect(ammoLeft({ inventory: t.inventory.filter((i) => i.id !== 'new') }, kind)).toBeNull();

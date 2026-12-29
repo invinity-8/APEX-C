@@ -9,7 +9,9 @@ import { CURRENCIES, MAX_CURRENCY, balanceOf, type CurrencyId } from './currency
 import { addMods, addableMods, canRollMods, randInt, type Rng } from './generate.js';
 import { modifier, rollInfo } from './modifiers.js';
 
-export const ORB_IDS: CurrencyId[] = ['seal', 'augment', 'ascend', 'orb', 'upheaval', 'perfection', 'tempering', 'cleansing', 'fragment'];
+export const ORB_IDS: CurrencyId[] = ['seal', 'augment', 'ascend', 'orb', 'upheaval', 'perfection', 'tempering', 'cleansing', 'fragment', 'scrap', 'resin', 'herb', 'ember'];
+/** Only for making things – nothing to click onto an item. */
+export const isMaterial = (id: CurrencyId | null) => id === 'fragment' || id === 'scrap' || id === 'resin' || id === 'herb' || id === 'ember';
 export const ORB_STACK = 999;
 type Purse = Pick<Token, 'currency'> & { inventory?: Item[] };
 export const orbOf = (i: Pick<Item, 'baseId'>): CurrencyId | null => { const id = i.baseId?.startsWith('orb-') ? (i.baseId.slice(4) as CurrencyId) : null; return id && ORB_IDS.includes(id) ? id : null; };

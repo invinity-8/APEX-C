@@ -139,6 +139,9 @@ export interface TokenDetails {
   sharesWithParty: boolean;
   /** Private: only the character's own player and the GM receive the inventory. */
   inventory: Item[];
+  /** APEX 4.1 – the recipe book, worn mana that is used up */
+  craft?: Token['craft'];
+  manaUsed?: number[];
   itemRequests?: NarrativeItemRequest[];
   containers?: InventoryContainer[];
   /** APEX 0.5: private like the inventory (owner + GM only). */
@@ -293,6 +296,8 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
   ...(withInventory && t.weaponsAway?.length ? { weaponsAway: [...t.weaponsAway] } : {}),
   ...(withInventory && showsGear(t) ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
+  ...(withInventory && t.craft ? { craft: structuredClone(t.craft) } : {}),
+  ...(withInventory && t.manaUsed?.length ? { manaUsed: [...t.manaUsed] } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && t.chronicle?.length ? { chronicle: t.chronicle } : {}),
   ...(withInventory && t.chronicleVoice ? { chronicleVoice: t.chronicleVoice } : {}),

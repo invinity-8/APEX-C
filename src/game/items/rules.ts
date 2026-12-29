@@ -2,7 +2,9 @@
  * Rarity and balance rules (APEX 0.6). Defaults live here; the GM can override them per campaign through
  * `GameState.itemRules` (validated, bounded) – see docs/game/ITEMIZATION_BALANCE.md.
  */
-export type Rarity = 'normal' | 'magic' | 'rare' | 'unique';
+export type Rarity = 'normal' | 'magic' | 'rare' | 'unique' | 'artifact';
+/** Rarities that carry rolled modifiers (or none). */
+export type RollRarity = 'normal' | 'magic' | 'rare';
 /** Unique is reserved for a later release: it cannot be generated or created yet. */
 export const GENERATABLE_RARITIES: Rarity[] = ['normal', 'magic', 'rare'];
 
@@ -11,7 +13,8 @@ export const GENERATABLE_RARITIES: Rarity[] = ['normal', 'magic', 'rare'];
 /** 5 (APEX 3.4): Energy Shield (Warded). */
 /** 6 (APEX 3.6): finer tiers, T1 = best; modifiers the fight applies by itself. */
 /** 4 (APEX 1.0): attribute bonuses on all worn slots (+1 at ilvl 10, +2 at ilvl 24), Hale tier 4, March tier 2. */
-export const MODIFIER_VERSION = 6;
+/** 7 (APEX 4.1): endurance, attack speed, mana, spider climb, darkvision; resistances and skills are no longer most of what is rolled. */
+export const MODIFIER_VERSION = 7;
 export const MAX_ITEM_LEVEL = 30;
 
 export interface AffixRule {
@@ -20,7 +23,7 @@ export interface AffixRule {
   maxPrefixes: number;
   maxSuffixes: number;
 }
-export const AFFIX_RULES: Record<Exclude<Rarity, 'unique'>, AffixRule> = {
+export const AFFIX_RULES: Record<RollRarity, AffixRule> = {
   normal: { min: 0, max: 0, maxPrefixes: 0, maxSuffixes: 0 },
   magic: { min: 1, max: 2, maxPrefixes: 1, maxSuffixes: 1 },
   rare: { min: 3, max: 4, maxPrefixes: 2, maxSuffixes: 2 },
@@ -116,4 +119,4 @@ export function itemRulesOf(state: { itemRules?: Partial<ItemRules> }): ItemRule
   return out;
 }
 
-export const RARITY_LABEL: Record<Rarity, string> = { normal: 'Normal', magic: 'Magic', rare: 'Rare', unique: 'Unique' };
+export const RARITY_LABEL: Record<Rarity, string> = { normal: 'Normal', magic: 'Magic', rare: 'Rare', unique: 'Legendary', artifact: 'Artifact' };

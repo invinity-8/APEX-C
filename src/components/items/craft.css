@@ -1,0 +1,38 @@
+.craft { width: min(980px, 96vw); max-height: 92vh; overflow: auto; border: 1px solid #6b5631; border-radius: 14px; background: radial-gradient(circle at 34% 45%, #2b2219 0, #15110d 62%); color: #e9e1d0; box-shadow: 0 20px 70px #000c; }
+.craft-head { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-bottom: 1px solid #4a3c25; }
+.craft-head h3 { font-family: var(--font-display, serif); font-size: 20px; color: #ecd59a; }
+.craft-mats { display: flex; flex: 1; flex-wrap: wrap; justify-content: center; gap: 4px 14px; }
+.craft-mats li { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.craft-mats small { color: #a99d86; }
+.craft-main { display: grid; grid-template-columns: 1fr 280px; grid-template-areas: 'ring book' 'do book'; }
+.craft-ring { grid-area: ring; position: relative; width: 460px; height: 420px; margin: 0 auto; }
+.craft-lines { position: absolute; inset: 0; }
+.craft-lines path, .craft-lines circle { fill: none; stroke: #8a6d3a66; stroke-width: 2; }
+.rune-wheel { position: absolute; width: 172px; height: 172px; }
+.rune-wheel-0 { left: 144px; top: 4px; } .rune-wheel-1 { left: 10px; top: 240px; } .rune-wheel-2 { left: 278px; top: 240px; }
+.rune-disc { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, #0d0b09 0 30%, #3a2e20 31% 34%, #221b14 35% 88%, #6b5631 89% 93%, #1a1510 94%); box-shadow: 0 6px 18px #000a, inset 0 0 22px #000b; transition: transform .42s cubic-bezier(.3, 1.5, .5, 1); }
+.rune-spot { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; display: grid; place-items: center; border-radius: 50%; opacity: .55; }
+.rune-spot span { transition: transform .42s; }
+.rune-spot:hover, .rune-spot:focus-visible { opacity: 1; background: #ffffff14; }
+.rune-spot[aria-pressed='true'] { opacity: 1; background: radial-gradient(circle, #f3dc7a38, transparent 70%); }
+.rune-mark { position: absolute; left: 50%; top: -7px; transform: translateX(-50%); color: #ecd59a; font-size: 13px; text-shadow: 0 0 6px #000; }
+.rune-now { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; pointer-events: none; font-size: 10px; color: #cbbd9c; }
+.rune-step { position: absolute; top: 74px; width: 22px; height: 26px; border-radius: 6px; background: #2b2219; border: 1px solid #6b5631; color: #ecd59a; line-height: 1; }
+.rune-step-l { left: -10px; } .rune-step-r { right: -10px; }
+.craft-bowl { position: absolute; left: 184px; top: 194px; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; color: #b8ab8c; background: radial-gradient(circle, #40331f, #0f0c09 72%); border: 3px solid #6b5631; }
+.craft-bowl b { position: absolute; right: 2px; bottom: 2px; font-size: 14px; color: #f3dc7a; }
+.craft-bowl[data-state='known'] { border-color: #d8b45a; box-shadow: 0 0 26px #e3b34177; }
+.craft-bowl[data-state='empty'] { opacity: .55; }
+.craft-bowl[data-flash] { animation: craft-pop .6s ease-out; }
+@keyframes craft-pop { 0% { transform: scale(.8); box-shadow: 0 0 60px #ffe9a8; } 60% { transform: scale(1.08); } }
+.craft-do { grid-area: do; min-height: 112px; padding: 6px 14px 14px; text-align: center; display: grid; gap: 8px; align-content: start; justify-items: center; }
+.craft-price { display: inline-flex; gap: 6px; font-size: 12px; } .craft-price > span { display: inline-flex; align-items: center; gap: 2px; } .craft-price [data-lack] { color: #a3261c; font-weight: 700; }
+.craft-book { grid-area: book; border-left: 1px solid #4a3c25; padding: 10px; background: #1c1610; }
+.craft-book h4 { font-family: var(--font-display, serif); color: #ecd59a; } .craft-book h4 small { display: block; font-size: 11px; color: #a99d86; }
+.craft-book ul { margin-top: 8px; display: grid; gap: 4px; max-height: 470px; overflow: auto; }
+.craft-book li button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; text-align: left; font-size: 13px; border: 1px solid transparent; }
+.craft-book li button:hover { background: #ffffff0d; } .craft-book li button[aria-pressed='true'] { border-color: #8a6d3a; background: #e3b3411a; }
+.craft-book li small { display: flex; align-items: center; gap: 2px; color: #a99d86; font-size: 11px; } .craft-hint { margin-top: 8px; font-size: 13px; color: #b8ab8c; }
+@media (max-width: 860px) { .craft-main { grid-template-columns: 1fr; grid-template-areas: 'ring' 'do' 'book'; } .craft-book { border-left: 0; border-top: 1px solid #4a3c25; } }
+@media (max-width: 480px) { .craft-ring { transform: scale(.76); transform-origin: 50% 0; margin: 0 -60px -100px; } }
+@media (prefers-reduced-motion: reduce) { .rune-disc, .rune-spot span, .craft-bowl[data-flash] { transition: none; animation: none; } }

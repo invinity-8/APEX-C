@@ -15,7 +15,7 @@
 import type { RolledMod } from '../types.js';
 import type { BaseItem } from './bases.js';
 import { eligibleMods, modifier, type ModDef, type ModTier } from './modifiers.js';
-import { AFFIX_RULES, MAX_ITEM_LEVEL, type Rarity } from './rules.js';
+import { AFFIX_RULES, MAX_ITEM_LEVEL, type Rarity, type RollRarity } from './rules.js';
 
 /** Returns a float in [0, 1). */
 export type Rng = () => number;
@@ -51,14 +51,14 @@ export function canRollMods(base: BaseItem): boolean {
   return base.modTags.length > 0;
 }
 
-export function rollMods(base: BaseItem, rarity: Exclude<Rarity, 'unique'>, itemLevel: number, rng: Rng): RolledMod[] {
+export function rollMods(base: BaseItem, rarity: RollRarity, itemLevel: number, rng: Rng): RolledMod[] {
   const rule = AFFIX_RULES[rarity];
   if (!rule.max || !canRollMods(base)) return [];
   return addMods(base, rarity, itemLevel, [], randInt(rng, rule.min, rule.max), rng);
 }
 
 /** Modifiers that could still be added to an item (families free, prefix/suffix budget left) – for previews. */
-export function addableMods(base: BaseItem, rarity: Exclude<Rarity, 'unique'>, itemLevel: number, existing: RolledMod[]): ModDef[] {
+export function addableMods(base: BaseItem, rarity: RollRarity, itemLevel: number, existing: RolledMod[]): ModDef[] {
   const rule = AFFIX_RULES[rarity];
   if (existing.length >= rule.max || !canRollMods(base)) return [];
   const defs = existing.map((m) => modifier(m.modId)).filter((d): d is ModDef => !!d);
@@ -74,7 +74,7 @@ export function addableMods(base: BaseItem, rarity: Exclude<Rarity, 'unique'>, i
  * Adds up to `n` modifiers to `existing` (kept untouched) with the same unbiased weighted rules as a fresh roll:
  * eligible tag, tier item level, free family, prefix/suffix budget and the rarity's maximum.
  */
-export function addMods(base: BaseItem, rarity: Exclude<Rarity, 'unique'>, itemLevel: number, existing: RolledMod[], n: number, rng: Rng): RolledMod[] {
+export function addMods(base: BaseItem, rarity: RollRarity, itemLevel: number, existing: RolledMod[], n: number, rng: Rng): RolledMod[] {
   const rule = AFFIX_RULES[rarity];
   const pool = eligibleMods(base.modTags, clampItemLevel(itemLevel));
   const out: RolledMod[] = [...existing];

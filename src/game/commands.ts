@@ -154,7 +154,7 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'itemIdentify',
   'itemReroll',
   'itemSalvage',
-  'itemSalvageAll', 'itemOrb', 'orbsStore', 'orbsTake',
+  'itemSalvageAll', 'itemOrb', 'craftTry', 'craftMake', 'orbsStore', 'orbsTake',
   'combineFragments',
   'itemAugment',
   'itemAscend',
@@ -832,6 +832,7 @@ const EQUIPMENT_COMMANDS: ReadonlySet<Command['type']> = new Set(['equipItem', '
 type EquipmentCommand = Extract<Command, { type: 'equipItem' | 'setWeaponGrip' | 'unequipSlot' | 'setWeaponSet' | 'setResting' | 'setItemEquip' | 'setEquipConfig' }>;
 
 const EQUIP_ERROR: Record<EquipError, string> = {
+  artifactFull: 'Three artifacts are the most a hero can use at a time – take one off first.',
   noSuchItem: 'This item is no longer in the inventory.',
   noEquipProps: 'Define the item’s equipment properties first (kind, armour or weapon values).',
   wrongSlot: 'This item does not fit that equipment slot.',

@@ -19,8 +19,9 @@ import type { CharacterSheet } from './sheet.js';
 import type { Item, Token } from './types.js';
 import { proposeEncounter, type EncounterProposal } from './randomEncounter.js';
 import { rollDraft, ROLLED_CATEGORIES, type Encounter } from './items/lootDraft.js';
+import { currencyLabel, type CurrencyId } from './items/currency.js';
 import { addToInventory, draftItem } from './items/loot.js';
-import { addOrbs } from './items/orbs.js';
+import { addOrbs, orbItem } from './items/orbs.js';
 import { seededRng } from './items/generate.js';
 
 export const OBELISK_MAX = 150;
@@ -300,7 +301,9 @@ export function obeliskLoot(t: Token, tier: number, seed: number, day: number, r
   const p = tierPlan(tier);
   const cls: Encounter = boss ? 'boss' : p.level > 20 && p.loot === 'standard' ? 'elite' : p.loot;
   const entries = rollDraft(cls, Math.round(p.level), ROLLED_CATEGORIES, seededRng(seed), `ob-${runId.slice(0, 8)}`);
-  const got: string[] = [];
+  const got: string[] = [], mr = seededRng((seed ^ 0x51ed) >>> 0);
+  // APEX 4.1 – materials for the rune table
+  for (const [m, n] of [['ember', 1 + (boss ? 2 : 0)], ['scrap', 1 + Math.floor(mr() * 3)], ['herb', Math.floor(mr() * 3)]] as Array<[CurrencyId, number]>) if (n) { addOrbs(t, m, n, `ob-${runId.slice(0, 8)}-${m}`); got.push(currencyLabel(m, n)); const i = orbItem(m, n, `ob-${runId.slice(0, 8)}-${m}`); items.push({ ...i, grant: { currency: m, amount: n } }); }
   entries.forEach((e, n) => {
     const item = draftItem(e, `ob-${runId.slice(0, 8)}-${n + 1}`, (seed + n * 0x9e3779b1) >>> 0, day);
     if (!item) return;

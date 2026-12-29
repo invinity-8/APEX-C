@@ -21,6 +21,7 @@ import { TERRAIN_ORDER } from '../game/terrain.js';
 
 type Obj = Record<string, unknown>;
 
+import { RUNE_IDS, type RuneId } from '../game/items/crafting.js';
 import { EQUIP_SLOTS, ITEM_KINDS, WEAPON_PROPERTIES, type EquipSlot, type ItemEquip, type WeaponProperty } from '../game/equipment.js';
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -196,6 +197,8 @@ export function parseCommand(raw: unknown): ParseResult {
       if (!isId(c.tokenId) || !isId(c.itemId) || !isInt(c.rev, 1e9)) return bad(c.type);
       return { ok: true, command: { type: c.type, tokenId: c.tokenId, itemId: c.itemId, rev: c.rev } };
     case 'itemOrb': return isId(c.tokenId) && isId(c.itemId) && isInt(c.rev, 1e9) && oneOf(c.orb, NEW_ORBS) ? { ok: true, command: { type: 'itemOrb', tokenId: c.tokenId, itemId: c.itemId, rev: c.rev, orb: c.orb } } : bad('itemOrb');
+    case 'craftTry': return isId(c.tokenId) && Array.isArray(c.runes) && c.runes.length === 3 && c.runes.every((r) => oneOf(r, RUNE_IDS)) ? { ok: true, command: { type: 'craftTry', tokenId: c.tokenId, runes: c.runes as [RuneId, RuneId, RuneId] } } : bad('craftTry');
+    case 'craftMake': return isId(c.tokenId) && isId(c.recipe) && isId(c.key) && isInt(c.times, 20) && c.times > 0 ? { ok: true, command: { type: 'craftMake', tokenId: c.tokenId, recipe: c.recipe, times: c.times, key: c.key } } : bad('craftMake');
     case 'orbsStore': return isId(c.tokenId) ? { ok: true, command: { type: 'orbsStore', tokenId: c.tokenId } } : bad('orbsStore');
     case 'orbsTake': return isId(c.tokenId) && isId(c.key) && oneOf(c.orb, ORB_IDS) && isInt(c.amount, 999) && c.amount > 0 ? { ok: true, command: { type: 'orbsTake', tokenId: c.tokenId, orb: c.orb, amount: c.amount, key: c.key } } : bad('orbsTake');
     case 'transmuteFragments':

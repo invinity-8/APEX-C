@@ -254,7 +254,7 @@ describe('API: the full loot loop', () => {
 
     // "refresh": a new load sees everything; the GM can inspect inventory + audit
     me = ((await call("GET", "state", null, hannah)).body as PlayerPayload).view!.tokens.find((t) => t.id === 'sinna')!.details!;
-    expect(me.currency).toEqual({ seal: 1, orb: 2, fragment: 5 });
+    expect(me.currency).toEqual({ seal: 1, orb: 2, fragment: 5, scrap: 1 });
     expect(me.inventory.map((i) => i.id)).toEqual(['sw']);
     expect(me.equipment!.slots.main1).toBe('sw');
     const gmState = ((await call("GET", "state", null, gm)).body as GmPayload).state!;

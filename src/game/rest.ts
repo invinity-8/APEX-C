@@ -29,12 +29,12 @@ const COINS = /gold|silver|copper|electrum|platinum|\bgp\b|\bsp\b|coins?|ammunit
 /** Spell slots that return on a short rest: a warlock's, as long as no other class brings slots. */
 const pactOnly = (s: CharacterSheet) => !!classLevel(s, 'warlock') && !['bard', 'cleric', 'druid', 'sorcerer', 'wizard', 'paladin', 'ranger', 'artificer'].some((c) => classLevel(s, c));
 
-export function shortRest(sheet: CharacterSheet, spent: number, want: number | null, roll: (die: number) => number, extraMax = 0): { sheet: CharacterSheet; spent: number; text: string } {
+export function shortRest(sheet: CharacterSheet, spent: number, want: number | null, roll: (die: number) => number, extraMax = 0, /** Periapt of Wound Closure */ twice = 1): { sheet: CharacterSheet; spent: number; text: string } {
   const next = structuredClone(sheet), hd = hitDice(sheet, spent), con = conMod(sheet), back: string[] = []; let used = 0, healed = 0;
   if (next.hitPoints) {
     const max = next.hitPoints.max + extraMax, average = (hd.die + 1) / 2 + con, limit = want === null ? hd.left : Math.min(hd.left, Math.max(0, want));
     // left to itself a hero does not waste a die on a scratch
-    while (used < limit && next.hitPoints.current < max && (want !== null || max - next.hitPoints.current >= Math.max(1, average * 0.6))) { const n = Math.min(max - Math.max(0, next.hitPoints.current), Math.max(0, roll(hd.die) + con)); next.hitPoints.current = Math.max(0, next.hitPoints.current) + n; healed += n; used++; }
+    while (used < limit && next.hitPoints.current < max && (want !== null || max - next.hitPoints.current >= Math.max(1, average * 0.6))) { const n = Math.min(max - Math.max(0, next.hitPoints.current), Math.max(0, roll(hd.die) + con) * twice); next.hitPoints.current = Math.max(0, next.hitPoints.current) + n; healed += n; used++; }
   }
   const bard = (classLevel(sheet, 'bard') ?? 0) >= 5, pact = pactOnly(sheet);
   for (const r of next.resources) if (r.max !== null && r.current < r.max && (SLOT_RE.test(r.name.trim()) ? pact : SHORT.test(r.name) || (bard && /bardic inspiration/i.test(r.name)))) { r.current = r.max; back.push(SLOT_RE.test(r.name.trim()) ? 'pact slots' : r.name); }

@@ -21,10 +21,11 @@ import { combinePieces, halves, defenceOf, type Defence, type PieceInput, type P
 import { baseItem } from './items/bases.js';
 import { featsOf, trainedWeapon } from './feats.js';
 
-export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2';
-export const EQUIP_SLOTS: EquipSlot[] = ['head', 'shoulders', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2'];
-export type ItemKind = 'head' | 'shoulders' | 'armor' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring' | 'weapon' | 'shield' | 'focus';
-export const ITEM_KINDS: ItemKind[] = ['weapon', 'shield', 'armor', 'head', 'shoulders', 'gloves', 'boots', 'cloak', 'amulet', 'belt', 'ring', 'focus'];
+export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2' | 'art1' | 'art2' | 'art3';
+export const EQUIP_SLOTS: EquipSlot[] = ['head', 'shoulders', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2', 'art1', 'art2', 'art3'];
+export const ARTIFACT_SOCKETS: EquipSlot[] = ['art1', 'art2', 'art3'];
+export type ItemKind = 'head' | 'shoulders' | 'armor' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring' | 'weapon' | 'shield' | 'focus' | 'artifact';
+export const ITEM_KINDS: ItemKind[] = ['weapon', 'shield', 'armor', 'head', 'shoulders', 'gloves', 'boots', 'cloak', 'amulet', 'belt', 'ring', 'focus', 'artifact'];
 export type ArmorType = 'light' | 'medium' | 'heavy';
 export type WeaponProperty = 'finesse' | 'light' | 'heavy' | 'two-handed' | 'versatile' | 'reach' | 'thrown' | 'ranged' | 'loading' | 'ammunition';
 export const WEAPON_PROPERTIES: WeaponProperty[] = ['finesse', 'light', 'heavy', 'two-handed', 'versatile', 'reach', 'thrown', 'ranged', 'loading', 'ammunition'];
@@ -72,7 +73,7 @@ export interface Equipment {
   acOtherLabel?: string;
 }
 
-export const DEFAULT_RESTING_KEEP: EquipSlot[] = ['amulet', 'ring1', 'ring2', 'cloak', 'belt'];
+export const DEFAULT_RESTING_KEEP: EquipSlot[] = ['amulet', 'ring1', 'ring2', 'cloak', 'belt', 'art1', 'art2', 'art3'];
 export const emptyEquipment = (): Equipment => ({ slots: {}, activeSet: 1, resting: false, restingKeep: [...DEFAULT_RESTING_KEEP] });
 export const equipmentOf = (t: Pick<Token, 'equipment'>): Equipment => t.equipment ?? emptyEquipment();
 
@@ -91,6 +92,9 @@ export const SLOT_LABEL: Record<EquipSlot, string> = {
   off1: 'Off hand',
   main2: 'Main hand',
   off2: 'Off hand',
+  art1: 'Artifact',
+  art2: 'Artifact',
+  art3: 'Artifact',
 };
 
 const SLOT_KINDS: Record<EquipSlot, ItemKind[]> = {
@@ -108,7 +112,12 @@ const SLOT_KINDS: Record<EquipSlot, ItemKind[]> = {
   main2: ['weapon', 'focus'],
   off1: ['weapon', 'shield', 'focus'],
   off2: ['weapon', 'shield', 'focus'],
+  art1: ['artifact'],
+  art2: ['artifact'],
+  art3: ['artifact'],
 };
+/** APEX 4.1 – artifacts in use: those in the three artifact slots and every magic weapon or mail that is worn. */
+export const artifactsWorn = (t: Pick<Token, 'inventory' | 'equipment'>, except?: string): Item[] => { const on = new Set(Object.values(equipmentOf(t).slots)); return t.inventory.filter((i) => on.has(i.id) && i.rarity === 'artifact' && i.id !== except); };
 export const slotAccepts = (slot: EquipSlot, e: ItemEquip | undefined) => !!e && SLOT_KINDS[slot].includes(e.kind);
 export const isTwoHanded = (e: ItemEquip | undefined) => !!e?.properties?.includes('two-handed');
 const offOf = (main: EquipSlot): EquipSlot | null => (main === 'main1' ? 'off1' : main === 'main2' ? 'off2' : null);
@@ -136,7 +145,7 @@ export const slotOfItem = (eq: Equipment, itemId: string): EquipSlot | null => E
 
 // ---------------------------------------------------------------- rules applied by commands (mutating)
 
-export type EquipError = 'noSuchItem' | 'noEquipProps' | 'wrongSlot' | 'twoHandedOff' | 'gmLocked' | 'unidentified';
+export type EquipError = 'noSuchItem' | 'noEquipProps' | 'wrongSlot' | 'twoHandedOff' | 'gmLocked' | 'unidentified' | 'artifactFull';
 
 /** Equips an item into a slot; moves it if it was equipped elsewhere (never duplicates). */
 export function equipItem(t: Token, itemId: string, slot: EquipSlot): EquipError | null {
@@ -147,6 +156,7 @@ export function equipItem(t: Token, itemId: string, slot: EquipSlot): EquipError
   if (!slotAccepts(slot, item.equip)) return 'wrongSlot';
   const eq = structuredClone(equipmentOf(t));
   const main = mainOf(slot);
+  if (item.rarity === 'artifact' && artifactsWorn(t, item.id).filter((i) => i.id !== eq.slots[slot]).length >= 3) return 'artifactFull';
   if (main && isTwoHanded(item.equip)) return 'twoHandedOff';
   if (main) {
     const mainItem = t.inventory.find((i) => i.id === eq.slots[main]);
@@ -294,6 +304,8 @@ export interface ItemBonuses {
   /** APEX 3.6 – what the fight applies by itself (weapons: only with that weapon). */
   powers: Partial<Record<ModPower, BonusLine>>;
   skills: Record<string, BonusLine>;
+  /** APEX 4.1 – ability scores an artifact lifts to a fixed value */
+  floor?: Partial<Record<Ability, number>>;
 }
 
 const line = (cap: number): BonusLine => ({ total: 0, value: 0, cap, steps: [] });
@@ -327,8 +339,15 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
   for (const { item } of worn) {
     if (item.identified === false) continue;
     // APEX 3.7 – the price of a legend stands in the same sums
-    const curse = item.uniqueId ? uniqueDef(item.uniqueId)?.curse : undefined;
-    if (curse) {
+    const def0 = item.uniqueId ? uniqueDef(item.uniqueId) : undefined, curse = def0?.curse, wonder = item.rarity === 'artifact';
+    if (wonder) {
+      // an artifact stands above the caps of rolled modifiers
+      for (const [a, v] of Object.entries(def0?.powers?.setAbility ?? {})) b.floor = { ...(b.floor ?? {}), [a]: Math.max(b.floor?.[a as Ability] ?? 0, v!) };
+      if (def0?.powers?.spellHit) { b.spellAttack.cap += def0.powers.spellHit; addTo(b.spellAttack, item.name, def0.powers.spellHit); }
+      if (curse?.ac) { b.ac.cap += curse.ac; addTo(b.ac, item.name, curse.ac); }
+      for (const [a, v] of Object.entries(curse?.saves ?? {})) { const l = (b.saves[a as SaveAbility] ??= line(rules.saveCap)); l.cap += v!; addTo(l, item.name, v!); }
+      for (const [k, v] of Object.entries(curse?.skills ?? {})) { const l = (b.skills[k] ??= line(rules.skillCap)); l.cap += v; addTo(l, item.name, v); }
+    } else if (curse) {
       if (curse.ac) addTo(b.ac, `${item.name} (price)`, curse.ac); if (curse.speed) addTo(b.speed, `${item.name} (price)`, curse.speed); if (curse.initiative) addTo(b.initiative, `${item.name} (price)`, curse.initiative);
       for (const [a, v] of Object.entries(curse.saves ?? {})) addTo((b.saves[a as SaveAbility] ??= line(rules.saveCap)), `${item.name} (price)`, v!);
       for (const [k, v] of Object.entries(curse.skills ?? {})) addTo((b.skills[k] ??= line(rules.skillCap)), `${item.name} (price)`, v);
@@ -411,7 +430,7 @@ export function effectiveAbilities(sheet: CharacterSheet, bonuses: ItemBonuses):
     const base = attr ? num(attr.value) : null;
     if (base === null) continue;
     const bonus = bonuses.abilities[a]?.value ?? 0;
-    const value = bonus > 0 ? Math.max(base, Math.min(20, base + bonus)) : base;
+    const value = Math.max(bonus > 0 ? Math.max(base, Math.min(20, base + bonus)) : base, bonuses.floor?.[a] ?? 0);
     scores[a] = { base, bonus: value - base, value };
     mods[a] = Math.floor((value - 10) / 2);
   }
@@ -463,6 +482,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
       steps.push({ label: `${w.item.name}${w.item.equip!.kind === 'shield' ? ' (shield)' : ''}`, value: b, op: '+' });
     }
     if (way.steps.some((x) => /^(Armour|Evasion):/.test(x.label)) && armor && featsOf(sheet).defense) { value += 1; steps.push({ label: 'Fighting style: Defense', value: 1, op: '+' }); }
+    if (!armor && !worn.some((w) => w.item.equip!.kind === 'shield')) for (const w of worn) { const n = w.item.identified === false ? 0 : uniqueDef(w.item.uniqueId)?.powers?.bareAc ?? 0; if (n) { value += n; steps.push({ label: w.item.name, value: n, op: '+' }); } }
     if (eq.acOther) {
       value += eq.acOther;
       steps.push({ label: eq.acOtherLabel || 'Other modifiers', value: eq.acOther, op: '+' });
@@ -551,7 +571,7 @@ export function previewEquipStats(
     ? handSlots
     : item.equip.kind === 'shield' ? [handSlots[1]]
       : item.equip.kind === 'armor' ? ['chest']
-        : item.equip.kind === 'ring' ? ['ring1', 'ring2']
+        : item.equip.kind === 'artifact' ? ARTIFACT_SOCKETS : item.equip.kind === 'ring' ? ['ring1', 'ring2']
           : [item.equip.kind];
   const occupiedSlot = preferredSlots.find((candidateSlot) => activeSlots(equipment).includes(candidateSlot) && equipment.slots[candidateSlot] && token.inventory.find((candidate) => candidate.id === equipment.slots[candidateSlot])?.equip?.kind === item.equip?.kind);
   const slot = occupiedSlot ?? suggestSlot(equipment, item);
