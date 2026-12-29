@@ -95,7 +95,7 @@ async function editSheet(repo: Repo, user: AuthUser, tokenId: string, fn: (s: Re
   return false;
 }
 
-const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneReactions', 'sceneEffects', 'sceneShield', 'sceneExtend', 'sceneThings', 'sceneUsed', 'sceneAlert', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneAmmo', 'sceneUndo'] as const;
+const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneUpper', 'sceneReactions', 'sceneEffects', 'sceneShield', 'sceneExtend', 'sceneThings', 'sceneUsed', 'sceneAlert', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneAmmo', 'sceneUndo'] as const;
 /** Drops everything the trial's scene left in the shared state (enemies, effects, log …). */
 function forgetScene(s: GameState, sceneId: string) {
   // thrown weapons go back to their owners
@@ -174,7 +174,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  const { map, extract } = withExit(newHexScene(base, proposal.site, proposal.radius, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
+  const { map, extract } = withExit(newHexScene(base, proposal.site, Math.min(12, proposal.radius), (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
   const scene = await repo.sceneCatalog.update(user.campaignId, created.id, created.revision, { metadata: map, is_draft: false, published_metadata: map, published_revision: 1 });
   if (!scene) return err(409, 'The trial could not be prepared. Please try again.');
   const sceneId = scene.id;

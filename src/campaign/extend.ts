@@ -5,7 +5,8 @@
  * measured from their upper left corner).
  */
 import type { SceneMap } from './maps.js';
-import { MAX_HEX_RADIUS, encodeTiles, decodeTiles, heightLookup, hexSceneSize, hexAt, levelCode, TILESETS, type TileDef } from './hexScene.js';
+import { carryFloors } from './storeys.js';
+import { MAX_HEX_RADIUS, encodeTiles, decodeTiles, heightLookup, hexSceneSize, hexAt, levelCode, TILESETS, type TileDef, carryTurns } from './hexScene.js';
 import { ORIGIN, distance, hexKey, hexesInRange, neighbors, parseKey, type Axial, type HexKey } from '../game/hex.js';
 
 export const EXTEND_RINGS = 5;
@@ -53,10 +54,10 @@ export function extendMap(map: SceneMap, rings = EXTEND_RINGS, seed = 1): { map:
     for (const [k, v] of up) high.set(k, Math.round(v * 5) / 5);
   }
   const data = encodeTiles(N, 'battle', (h: Axial) => tiles.get(hexKey(h)) as never), feet = hexesInRange(ORIGIN, N).map((h) => Math.max(0, Math.round((high.get(hexKey(h)) ?? 0) * 5)));
-  const { heights: _h, fine: _f, ...rest } = hex; void _h; void _f;
+  const { heights: _h, fine: _f, turns: _t, upper: _u, ...rest } = hex; void _h; void _f; void _t; void _u;
   const relief = feet.some((f) => f > 0) ? { heights: feet.map((f) => levelCode(Math.floor(f / 5))).join(''), ...(feet.some((f) => f % 5) ? { fine: feet.map((f) => String(f % 5)).join('') } : {}) } : {};
   const size = hexSceneSize(N), dx = Math.max(map.width, size.width) / 2 - map.width / 2, dy = Math.max(map.height, size.height) / 2 - map.height / 2;
-  return { map: { ...map, width: map.width + dx * 2, height: map.height + dy * 2, nodes: map.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy })), hex: { ...rest, ...data, ...relief } }, dx, dy };
+  return { map: { ...map, width: map.width + dx * 2, height: map.height + dy * 2, nodes: map.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy })), hex: carryFloors(hex, carryTurns(hex, { ...rest, ...data, ...relief })) }, dx, dy };
 }
 /** How many rings outside the map a point lies (0: on it). */
 export const ringsOut = (map: Pick<SceneMap, 'width' | 'height' | 'hex'>, p: { x: number; y: number }) => (map.hex ? Math.max(0, distance(hexAt(map, p), ORIGIN) - map.hex.radius) : 0);

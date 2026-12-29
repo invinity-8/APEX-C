@@ -64,7 +64,7 @@ float kNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 *
   return mat;
 }
 /** Merges all pieces under a group that wear the kit's material into one mesh and takes them out of it (one draw call). */
-export function mergeKit(root: THREE.Object3D, own: (m: THREE.Material) => THREE.Material = (m) => m): THREE.Mesh | null {
+export function mergeKit(root: THREE.Object3D, own: (m: THREE.Material) => THREE.Material = (m) => m, dye?: ((rgb: [number, number, number]) => [number, number, number]) | null): THREE.Mesh | null {
   const list: THREE.Mesh[] = []; root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material === mat) list.push(m); });
   if (!list.length) return null;
   let nv = 0, ni = 0; for (const m of list) { const p = m.geometry.attributes.position.count; nv += p; ni += m.geometry.index?.count ?? p; }
@@ -73,6 +73,7 @@ export function mergeKit(root: THREE.Object3D, own: (m: THREE.Material) => THREE
     const g = m.geometry, p = g.attributes.position, q = g.attributes.normal, c = g.attributes.color as THREE.BufferAttribute, n = p.count, flip = m.matrixWorld.determinant() < 0; nm.getNormalMatrix(m.matrixWorld);
     for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).toArray(P, (a + i) * 3); v.fromBufferAttribute(q, i).applyMatrix3(nm).normalize(); N[(a + i) * 4] = v.x * 127; N[(a + i) * 4 + 1] = v.y * 127; N[(a + i) * 4 + 2] = v.z * 127; }
     C.set(c.array as Uint8Array, a * 4);
+    if (dye && !m.userData.wild) for (let i = a * 4; i < (a + n) * 4; i += 4) { const o = dye([C[i], C[i + 1], C[i + 2]]); C[i] = o[0]; C[i + 1] = o[1]; C[i + 2] = o[2]; }
     const x = g.index, cnt = x?.count ?? n; for (let i = 0; i < cnt; i += 3) { const t = [0, 1, 2].map((j) => a + (x ? x.getX(i + j) : i + j)); I[b++] = t[0]; I[b++] = flip ? t[2] : t[1]; I[b++] = flip ? t[1] : t[2]; }
     a += n;
   }

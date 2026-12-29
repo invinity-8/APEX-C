@@ -1,6 +1,7 @@
 /**
  * Tile library, colour schemes, arrival area, carried light, generic enemies and simple attacks.
  */
+import { itemRulesOf } from '../src/game/items/rules';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyMap, parseMap, type SceneMap } from '../src/campaign/maps';
 import { TILESETS, encodeTiles, hexCentre, hexSceneMap, paintHexes, spawnSlots, tileDef } from '../src/campaign/hexScene';
@@ -130,6 +131,8 @@ describe('API: enemies, attacks, torches, library preview', () => {
     const sinna = user('hannah').tokenIds[0];
     const me = ((await request('hannah', 'state')).body as PlayerPayload).scene!.motion!.tokens.find((t) => t.tokenId === sinna)!;
     const step = Math.sqrt(3) * 30;
+    // worn gear is drawn by lot (APEX 3.6) and would change the numbers checked here
+    repo.states.get(cid)!.state.itemRules = { ...itemRulesOf(repo.states.get(cid)!.state), enemyGear: 0 };
     // Placing on the character's hex is refused; next to it works.
     expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'goblin', x: me.x, y: me.y })).status).toBe(409);
     expect((await turn(scene.id, { action: 'enemyAdd', templateId: 'goblin', x: me.x + step, y: me.y })).status).toBe(200);

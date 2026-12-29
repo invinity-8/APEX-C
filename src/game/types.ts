@@ -473,6 +473,8 @@ export interface GameState {
   sceneCombatLog?: Record<string, import('./sceneCombat.js').CombatLogEntry[]>;
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;
+  /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */
+  sceneUpper?: Record<string, string[]>;
   /** APEX 1.9 – altitude above the ground per scene and creature (flying). */
   sceneAltitude?: Record<string, Record<string, import('./altitude.js').Altitude>>;
   /** APEX 1.2: the GM's own creatures and elites (built-in SRD creatures are not stored). */

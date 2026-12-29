@@ -262,10 +262,38 @@ export const BODY_TYPES_3D: Array<{ id: string; label: string; sex: FigureLook['
   { id: 'm-slender', label: 'Man · slender', sex: 'male', build: 'slender' }, { id: 'm-muscular', label: 'Man · muscular', sex: 'male', build: 'muscular' }, { id: 'm-heavy', label: 'Man · heavy', sex: 'male', build: 'heavy' },
 ];
 
+/**
+ * APEX 3.7 – figures for everything that had none: a preset to start from and what makes it this creature. The last
+ * lines catch whole kinds, so no enemy – also a home-made one – stands on the map as a cardboard disc.
+ */
+const ALSO: Array<[RegExp, string | string[], Partial<FigureLook>?]> = [
+  [/\bmummy\b|mumie/i, 'zombie', { skin: '#c9bfa2', torso: 'rags', legs: 'rags', boots: 'wraps', hair: 'none', hat: 'none', cloak: 'tattered', primary: '#c8b98e', secondary: '#a89468', eyes: 'glowing', eyeColor: '#d8b25a', main: 'none' }],
+  [/berserker/i, 'barbarian'], [/assassin|meuchel/i, 'rogue', { hat: 'mask', primary: '#2a2a2a', cloak: 'short' }], [/\bspy\b|spion/i, 'rogue', { hat: 'none', torso: 'coat', cloak: 'none', primary: '#3a2a1a' }],
+  [/medusa/i, 'sorceress', { skin: '#8fae7a', hair: 'dreads', hairColor: '#4f6b3a', eyes: 'glowing', eyeColor: '#d8b25a', torso: 'dress', primary: '#1f5a5a', main: 'bow', mouth: 'fangs' }],
+  [/harpy|harpyie/i, 'witch', { skin: '#c9a88a', hair: 'wild', hat: 'none', torso: 'rags', legs: 'rags', boots: 'bare', back: 'wings', main: 'club', off: 'none', mouth: 'snarl', nose: 'hooked', cloak: 'none' }],
+  [/centaur|zentaur/i, 'northerner', { mount: 'horse', torso: 'bare', main: 'spear', off: 'none', hair: 'mane', hat: 'none', cloak: 'none' }], [/doppelganger|doppelgänger|changeling/i, 'villager', { skin: '#a9a7a4', hair: 'none', beard: 'none', brows: 'none', mouth: 'none', nose: 'none', eyes: 'hollow', hat: 'none', main: 'dagger', primary: '#6a6a6a' }],
+  [/green hag|grüne vettel/i, 'witch', { skin: '#6f8f4e', hair: 'wild', hairColor: '#2f3a22', nose: 'hooked', mouth: 'teeth' }], [/sea hag|seevettel/i, 'witch', { skin: '#7d9a94', hair: 'long', hairColor: '#2f4a3a', torso: 'rags', hat: 'none', main: 'none' }], [/night hag|nachtvettel/i, 'witch', { skin: '#5a4a78', hairColor: '#1d1612', horns: 'small', eyes: 'glowing', eyeColor: '#b3261e' }], [/\bhag\b|vettel|witch|hexe/i, 'witch'],
+  [/dryad|dryade|nymph/i, 'druidess', { skin: '#9fb37a', hair: 'flowing', hairColor: '#2f6b3a', hat: 'antlers', torso: 'dress', primary: '#5c7a2a', boots: 'bare', main: 'none', off: 'none' }], [/satyr|faun/i, 'bard', { horns: 'ram', torso: 'bare', legs: 'rags', boots: 'bare', hat: 'none', beard: 'goatee', ears: 'pointed', primary: '#6b4a2b' }],
+  [/sprite|pixie|fairy|\bfee\b/i, 'huntress', { back: 'fairywings', build: 'slim', hair: 'pixie', hairColor: '#e8cf8f', torso: 'dress', primary: '#8e3b8e', cloak: 'none', hat: 'none', main: 'bow', ears: 'long' }],
+  [/tempter|succub|incub|cambion/i, 'warlock', { body: 'tiefling', back: 'batwings', horns: 'curled', torso: 'leather', hat: 'none', cloak: 'none', main: 'whip', off: 'none', skin: '#b9585a' }], [/erinyes/i, 'valkyrie', { body: 'tiefling', back: 'batwings', horns: 'long', skin: '#b9585a', hat: 'none', primary: '#7a1f1f' }], [/rakshasa/i, 'weretiger', { torso: 'robe', cloak: 'cape', main: 'none', primary: '#5a2a6e', secondary: '#d8b25a' }],
+  [/solar/i, 'paladin', { back: 'wings', skin: '#d8c48a', hair: 'long', hairColor: '#f2ecdc', hat: 'circlet', eyes: 'glowing', eyeColor: '#d8b25a', metal: '#d8b25a', main: 'greatsword', off: 'none', primary: '#f2ecdc', cloak: 'none' }], [/planetar/i, 'paladin', { back: 'wings', skin: '#8fb0a0', hair: 'none', hat: 'none', eyes: 'glowing', metal: '#e8e8f0', main: 'greatsword', off: 'none', cloak: 'none' }], [/\bdeva\b|angel|engel|celestial \(/i, 'priestess', { back: 'wings', skin: '#d9a06e', torso: 'robe', primary: '#f2ecdc', secondary: '#d8b25a', hat: 'circlet', main: 'mace', off: 'none' }],
+  [/\bazer\b/i, 'dwarf-hero', { skin: '#b87333', hairColor: '#d4602b', eyes: 'glowing', eyeColor: '#d8b25a', torso: 'bare', main: 'warhammer', metal: '#b87333', hat: 'none' }], [/djinni|dschinn|genie|marid/i, 'nomad', { skin: '#7d9ac0', torso: 'vest', build: 'muscular', hat: 'turban', main: 'scimitar', beard: 'goatee', primary: '#2d4f8f' }], [/efreeti/i, 'nomad', { skin: '#8e3b2a', horns: 'long', torso: 'bare', build: 'broad', hat: 'none', main: 'scimitar', beard: 'forked', hairColor: '#1d1612', primary: '#d4602b', eyes: 'glowing', eyeColor: '#d8b25a' }],
+  [/sahuagin|kuo.?toa|merrow/i, 'lizardfolk', { skin: '#4f7a72', main: 'trident', primary: '#1f5a5a' }], [/merfolk|meervolk|triton/i, 'seapriest', { main: 'trident', skin: '#a0b8a8', hair: 'flowing', hairColor: '#1f5a5a' }], [/bugbear|grottenschrat/i, 'orc', { skin: '#8d5a36', hair: 'mane', hairColor: '#6b4224', ears: 'big', main: 'flail', torso: 'furs' }],
+  [/innkeeper|wirt/i, 'innkeeper'], [/\bdruid/i, 'druid'], [/tribal|stammes/i, 'junglehunter'], [/crossbow|armbrust/i, 'archer', { main: 'crossbow' }], [/beggar|bettler/i, 'villager', { torso: 'rags', legs: 'rags', boots: 'bare', cloak: 'tattered', hair: 'messy', beard: 'full', main: 'none', primary: '#6b4a2b' }], [/\bbard|minstrel|barde/i, 'bard'],
+  [/deep gnome|svirfneblin|tiefengnom/i, 'gnome-tinker', { skin: '#7f7a74', hair: 'none', main: 'pick', primary: '#4a4a4a' }], [/grimlock/i, 'orc', { skin: '#8f8c84', eyes: 'closed', hair: 'none', torso: 'rags', main: 'club' }], [/drider/i, 'drow'], [/lamia/i, 'desertprince'],
+  // whole kinds
+  [/undead|untot/i, 'zombie'], [/fiend|teufel|unhold/i, 'hellguard'], [/celestial|himmlisch/i, 'priestess', { back: 'wings', primary: '#f2ecdc' }], [/\bfey\b|feen/i, 'feyknight'], [/\bgiant\b|riese/i, 'ogre'], [/elemental/i, 'windrider'],
+  [/humanoid|people|mensch/i, ['villager', 'guard', 'bandit', 'archer', 'northerner', 'nomad', 'merchant']],
+];
+
 /** Auto look for a humanoid enemy without a chosen one (null: no preset fits – the old miniature is used). */
 export function autoLook(nameAndType: string, seed: string, colour?: string, sex?: FigureSex): FigureLook | null {
   const preset = FIGURE_PRESETS.find((p) => p.match?.test(nameAndType));
-  if (!preset) return null;
+  if (!preset) {
+    const a = ALSO.find(([re]) => re.test(nameAndType)); if (!a) return null;
+    const id = typeof a[1] === 'string' ? a[1] : a[1][hashText(`${seed}:kind`) % a[1].length], p = FIGURE_PRESETS.find((x) => x.id === id)!;
+    return { ...lookFromPreset({ ...p, vary: Object.fromEntries(Object.entries(p.vary ?? {}).filter(([k]) => !a[2] || !(k in a[2]))) }, hashText(seed), sex), faceNo: (hashText(`${seed}|face`) % FACES) + 1, ...a[2] };
+  }
   const look: FigureLook = { ...lookFromPreset(preset, hashText(seed), sex), faceNo: (hashText(`${seed}|face`) % FACES) + 1 };
   return colour && HEX.test(colour) && preset.group === 'npc' && !preset.colours?.primary ? { ...look, secondary: colour.toLowerCase() } : look;
 }

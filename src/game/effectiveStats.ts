@@ -1,7 +1,7 @@
 /**
  * APEX 1.0 – one source for the character's numbers at the table.
  *
- * The character sheet stays the imported baseline; equipment (worn items in active slots) changes the numbers
+ * The app reckons (ownNumbers.ts), equipment (worn items in active slots) comes on top and makes the numbers
  * players actually use: Armor Class, walking speed (item bonus and encumbrance), initiative, maximum hit points,
  * ability scores, resistances and the attacks of the equipped weapons. The character sheet overview, party
  * widgets, scene combat (enemy attacks against the character, player attacks with equipped weapons), scene and
@@ -22,20 +22,15 @@ import { featsOf, trainedWeapon } from './feats.js';
 export type StatsToken = Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'> & { currency?: Token['currency']; speedFt?: number };
 
 export interface EffectiveStats {
-  ac: { value: number | null; sheet: number | null; steps: CalcStep[]; source: DerivedStats['ac']['source'] };
-  speed: { value: number; sheet: number | null; steps: CalcStep[] };
-  initiative: { value: number; sheet: number; bonus: number };
-  maxHp: { sheet: number | null; bonus: number; value: number | null };
+  ac: { value: number; steps: CalcStep[]; source: DerivedStats['ac']['source'] };
+  speed: { value: number; base: number; steps: CalcStep[] };
+  initiative: { value: number; base: number; bonus: number };
+  maxHp: { base: number | null; bonus: number; value: number | null };
   resistances: Array<{ element: Element; points: number; reduction: number; capped: boolean }>;
   abilities: DerivedStats['abilityScores'];
   load: CarryLoad;
   derived: DerivedStats;
 }
-
-const num = (s: string | undefined): number | null => {
-  const m = /([+-]?\d+)/.exec(s ?? '');
-  return m ? Number(m[1]) : null;
-};
 
 export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: ItemRules = DEFAULT_ITEM_RULES, nowMs = Date.now()): EffectiveStats {
   const derived = deriveStats(sheet, token, rules, nowMs);
@@ -47,16 +42,15 @@ export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: 
   // Dexterity raised by an item also raises initiative (5e: initiative = Dex check) when the sheet value is Dex-based
   const dexGain = (derived.abilityScores.dex?.bonus ?? 0) ? Math.floor((derived.abilityScores.dex!.value - 10) / 2) - Math.floor((derived.abilityScores.dex!.base - 10) / 2) : 0;
   const initBonus = b.initiative.value + dexGain;
-  const sheetAc = num(sheet.combat.find((c) => c.label === 'Armor Class')?.value);
   const hpMax = sheet.hitPoints?.max ?? null;
   const beast = sheet.wildShape ? findBeast(undefined, sheet.wildShape.formId) : undefined;
   if (sheet.wildShape && beast) {
     // Wild Shape: the beast's AC, speed and hit points count at the table
     return {
-      ac: { value: beast.ac, sheet: sheetAc, steps: [{ label: `Wild Shape: ${beast.name}`, value: beast.ac, op: '=' }], source: 'derived' },
-      speed: { value: beast.speed.walk, sheet: sheetSpeed, steps: [{ label: `Wild Shape: ${beast.name}`, value: beast.speed.walk, op: '=' }] },
-      initiative: { value: sheetInit, sheet: sheetInit, bonus: 0 },
-      maxHp: { sheet: sheet.wildShape.maxHp, bonus: 0, value: sheet.wildShape.maxHp },
+      ac: { value: beast.ac, steps: [{ label: `Wild Shape: ${beast.name}`, value: beast.ac, op: '=' }], source: 'derived' },
+      speed: { value: beast.speed.walk, base: beast.speed.walk, steps: [{ label: `Wild Shape: ${beast.name}`, value: beast.speed.walk, op: '=' }] },
+      initiative: { value: sheetInit, base: sheetInit, bonus: 0 },
+      maxHp: { base: sheet.wildShape.maxHp, bonus: 0, value: sheet.wildShape.maxHp },
       resistances: ELEMENTS.map((element) => ({ element, points: 0, reduction: 0, capped: false })),
       abilities: derived.abilityScores,
       load,
@@ -64,10 +58,10 @@ export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: 
     };
   }
   return {
-    ac: { value: derived.ac.value, sheet: sheetAc, steps: derived.ac.steps, source: derived.ac.source },
-    speed: { value: speed.speedFt, sheet: sheetSpeed, steps: speed.steps },
-    initiative: { value: sheetInit + initBonus, sheet: sheetInit, bonus: initBonus },
-    maxHp: { sheet: hpMax, bonus: b.maxHp.value, value: hpMax === null ? null : hpMax + b.maxHp.value },
+    ac: { value: derived.ac.value, steps: derived.ac.steps, source: derived.ac.source },
+    speed: { value: speed.speedFt, base: token.speedFt ?? sheetSpeed ?? 30, steps: speed.steps },
+    initiative: { value: sheetInit + initBonus, base: sheetInit, bonus: initBonus },
+    maxHp: { base: hpMax, bonus: b.maxHp.value, value: hpMax === null ? null : hpMax + b.maxHp.value },
     resistances: ELEMENTS.map((element) => ({ element, points: b.resistances[element].value, reduction: b.resistances[element].reduction, capped: b.resistances[element].total > b.resistances[element].value })),
     abilities: derived.abilityScores,
     load,
@@ -75,8 +69,8 @@ export function effectiveStats(sheet: CharacterSheet, token: StatsToken, rules: 
   };
 }
 
-/** Armor Class a creature attacks against: effective AC, else the sheet value, else 10. */
-export const targetAc = (sheet: CharacterSheet, token: StatsToken, rules?: ItemRules) => effectiveStats(sheet, token, rules).ac.value ?? 10;
+/** Armor Class a creature attacks against. */
+export const targetAc = (sheet: CharacterSheet, token: StatsToken, rules?: ItemRules) => effectiveStats(sheet, token, rules).ac.value;
 
 /**
  * Attacks offered in scene combat: the equipped weapons of the active set (derived to-hit and damage, including
@@ -91,7 +85,18 @@ export function combatAttacks(sheet: CharacterSheet, token: StatsToken, rules: I
   const eq = token.equipment;
   const other = withOtherSet && eq ? gearAttacks(sheet, { ...token, equipment: { ...eq, activeSet: eq.activeSet === 1 ? 2 : 1 } }, rules).map((a) => ({ ...a, id: `${a.id}-other`, name: a.name.replace(' (equipped)', ` (set ${eq.activeSet === 1 ? 'II' : 'I'})`), otherSet: true })) : [];
   // APEX 3.0: the other ways to use the weapon in hand – with both hands, or thrown (last, so older indices stay valid)
-  return [...base, ...sheet.attacks.map((a) => ({ ...a, source: 'sheet' as const })), ...other, ...weaponUses(sheet, token, rules)];
+  // APEX 3.7: a weapon that lies in the bag is used by equipping it – the line an import wrote for it would count twice
+  const owned = token.inventory.filter((i) => i.equip?.kind === 'weapon').map((i) => bare(i.name));
+  const own = sheet.attacks.filter((a) => !owned.includes(bare(a.name)));
+  const all = [...base, ...own.map((a) => ({ ...a, source: 'sheet' as const })), ...other, ...weaponUses(sheet, token, rules)];
+  return all.length ? all : [fist(sheet)];
+}
+
+const bare = (s: string) => s.toLowerCase().replace(/\(.*?\)|[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Bare hands: 1 + Strength, always at hand. */
+function fist(sheet: CharacterSheet): SheetAttack & { source: 'sheet' } {
+  const score = Number(/\d+/.exec(sheet.attributes.find((a) => /^str/i.test(a.name.trim()))?.value ?? '')?.[0]) || 10, m = Math.floor((score - 10) / 2), pb = Number(/\d+/.exec(sheet.combat.find((c) => /^proficiency/i.test(c.label))?.value ?? '')?.[0]) || 2;
+  return { id: 'unarmed', name: 'Unarmed strike', bonus: m + pb >= 0 ? `+${m + pb}` : `${m + pb}`, damage: `1d1${m > 0 ? `+${m}` : m < 0 ? `${m}` : ''} bludgeoning`, range: '5 ft', notes: '', source: 'sheet' };
 }
 
 /** How an attack uses the weapon: `itemId` is set for weapons in hand; `thrown` leaves it on the map. */

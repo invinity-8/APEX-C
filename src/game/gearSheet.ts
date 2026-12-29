@@ -89,10 +89,12 @@ export function powersOf(token: Pick<Token, 'inventory' | 'equipment'> | undefin
     const p = uniqueDef(item.uniqueId)?.powers;
     if (!p) continue;
     out.names.push(item.name);
-    const { hitDice, critFrom, lifeOnHit, ...always } = p;
+    const { hitDice, critFrom, lifeOnHit, toll, weak, ...always } = p;
+    if (weak) out.weak = [...(out.weak ?? []), ...weak];
     if (item.equip?.kind !== 'weapon' || item.id === itemId) {
       if (hitDice) out.hitDice = [...(out.hitDice ?? []), ...hitDice];
       if (critFrom) out.critFrom = Math.min(out.critFrom ?? 20, critFrom);
+      if (toll) out.toll = (out.toll ?? 0) + toll;
       if (lifeOnHit) out.lifeOnHit = (out.lifeOnHit ?? 0) + lifeOnHit;
     }
     for (const [k, v] of Object.entries(always) as Array<[keyof typeof always, never]>) (out as unknown as Record<string, unknown>)[k] = typeof v === 'number' ? ((out[k] as number | undefined) ?? 0) + (v as number) : v;

@@ -66,11 +66,11 @@ describe('equipment rules (server-authoritative)', () => {
 
   it('equips armour + shield: the derived AC comes with an explanation', () => {
     let s = setup();
-    expect(deriveStats(sheet, s.tokens.sinna).ac).toMatchObject({ value: 16, source: 'imported' });
+    expect(deriveStats(sheet, s.tokens.sinna).ac).toMatchObject({ value: 10, source: 'derived' }); // the 16 on the sheet informs nobody (APEX 3.7)
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' });
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'sh', slot: 'off1' });
     const ac = deriveStats(sheet, s.tokens.sinna).ac;
-    expect(ac).toMatchObject({ value: 15, source: 'derived', imported: 16 });
+    expect(ac).toMatchObject({ value: 15, source: 'derived' });
     expect(ac.steps.map((x) => x.label)).toEqual(['Base 10', 'Armour: Breastplate +3', 'Dexterity does not count with armour', 'Shield (shield)']);
   });
 

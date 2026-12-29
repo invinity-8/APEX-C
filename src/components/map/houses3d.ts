@@ -4,6 +4,9 @@
  * walls, so ridges and hips come out by themselves – and the walls get timber, windows, shutters and a door where the
  * path arrives. Everything follows from the hexes; the rules keep using them.
  */
+import { STOREY_LEVELS } from '../../campaign/storeys';
+import { LEVEL } from './world3d';
+import { masonry } from './propMats';
 import * as THREE from 'three';
 import { hexKey, neighbors, parseKey, type HexKey } from '../../game/hex';
 import type { Look } from '../../campaign/smartTiles';
@@ -120,6 +123,21 @@ function raiseRoof(g: THREE.Group, group: HexKey[], loops: P2[][], sides: Side[]
   return { rise };
 }
 interface Side { a: P2; b: P2; len: number }
+/** APEX 3.7 – the outside of the floors above the one that is shown, with windows, and a roof or a parapet on top. */
+export function buildTall(group: HexKey[], from: number, top: number, open: boolean, seed: number, timber: boolean): THREE.Group {
+  const g = open ? new THREE.Group() : buildRoof(group, top, seed), loops = outline(group), wall = timber ? std('#d9c8a4', { roughness: 0.95 }) : masonry(), beam = std(timber ? '#5b4029' : '#6f695f', { roughness: 1 }), glass = std('#2b3440', { roughness: 0.3 }), glow = std('#f2c873', { emissive: new THREE.Color('#e8a548'), emissiveIntensity: 0.7 });
+  const step = STOREY_LEVELS * LEVEL, rows: number[] = []; for (let y = top - (open ? 0 : step * 0.95); y > from - step * 0.5; y -= step) rows.push(y);
+  let n = seed; const rnd = () => { n = (n * 48271 + 7) % 2147483647; return Math.abs(n / 2147483647); };
+  for (const l of loops) l.forEach((a, i) => {
+    const b = l[(i + 1) % l.length], len = Math.hypot(b.x - a.x, b.z - a.z), ry = -Math.atan2(b.z - a.z, b.x - a.x), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; if (len < 0.05) return; const h = top - from;
+    { const wg = new THREE.BoxGeometry(len, h, 0.3); if (!timber) { const uv = wg.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setXY(q, uv.getX(q) * len / 2, uv.getY(q) * h / 1.7); } const wm = new THREE.Mesh(wg, wall); wm.position.set(mx, from + h / 2, mz); wm.rotation.y = ry; wm.castShadow = wm.receiveShadow = true; g.add(wm); } for (const y of rows) if (y > from + 0.1) box(g, beam, len + 0.1, 0.16, 0.4, mx, y, mz, ry); box(g, beam, 0.34, h, 0.42, a.x, from + h / 2, a.z, ry);
+    if (timber) for (let w = 1, m = Math.max(1, Math.round(len / 1.05)); w < m; w++) { const t = w / m; box(g, beam, 0.13, h, 0.36, a.x + (b.x - a.x) * t, from + h / 2, a.z + (b.z - a.z) * t, ry); }
+    const count = Math.max(len > 1.4 ? 1 : 0, Math.floor(len / 2.1)); for (let f = 0; f < Math.max(1, Math.round(h / step)); f++) for (let w = 0; w < count; w++) { if (rnd() < 0.2) continue; const t = (w + 0.5) / count, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, y = from + step * (f + 0.55); if (y > top - 0.4) continue; box(g, beam, 0.86, 1.06, 0.38, x, y, z, ry); box(g, rnd() < 0.4 ? glow : glass, 0.62, 0.82, 0.42, x, y, z, ry); }
+    if (open) { box(g, beam, len, 0.5, 0.34, mx, top + 0.25, mz, ry); const m = Math.max(1, Math.round(len / 1.2)); for (let w = 0; w < m; w += 2) { const t = (w + 0.5) / m; box(g, wall, len / m, 0.45, 0.36, a.x + (b.x - a.x) * t, top + 0.7, a.z + (b.z - a.z) * t, ry); } }
+  });
+  if (open) for (const l of loops) { const s = new THREE.Shape(); l.forEach((p, i) => (i ? s.lineTo(p.x, -p.z) : s.moveTo(p.x, -p.z))); const f = new THREE.Mesh(new THREE.ShapeGeometry(s), std('#8b867c', { roughness: 1, side: THREE.DoubleSide })); f.rotation.x = -Math.PI / 2; f.position.y = top; f.receiveShadow = true; g.add(f); }
+  return g;
+}
 /** APEX 3.3 – a roof on its own, over rooms built from walls (rooms.ts). `eave`: height of the walls' top. */
 export function buildRoof(group: HexKey[], eave: number, seed: number): THREE.Group {
   const g = new THREE.Group(), loops = outline(group), sides: Side[] = loops.flatMap((l) => l.map((a, i) => { const b = l[(i + 1) % l.length]; return { a, b, len: Math.hypot(b.x - a.x, b.z - a.z) }; }));

@@ -14,7 +14,7 @@ import { activeEncounter } from '../game/sceneTurns.js';
 import { addEffect, hiddenEffect, hiddenOf, incapacitated } from '../game/combatEffects.js';
 import { altitudeOf } from '../game/altitude.js';
 import { hexAt, hexCentre, hexReach } from '../campaign/hexScene.js';
-import { lineOfSight, sightRules } from '../campaign/hexVision.js';
+import { sightRules } from '../campaign/hexVision.js';
 import { distance, hexKey, parseKey, type Axial, type HexKey } from '../game/hex.js';
 import { pushFx } from '../game/sceneFx.js';
 import { npcPassivePerception, npcStealth, pcPassivePerception, pcStealth } from '../game/perception.js';
@@ -43,7 +43,7 @@ export async function afterMove(user: AuthUser, repo: Repo, scene: Scene, map: S
   const figures = await battleFigures(ctx, scene.id, map), pcs = figures.filter((f) => f.kind === 'pc' && !f.down);
   if (!pcs.length) return '';
   const lighting = clockFor(state, scene.id).lighting, rules = sightRules(map), alert = alertOf(state, scene.id), level = { ...(alert.level ?? {}) }, list = foes(state, scene.id);
-  const sees = (a: Axial, b: Axial, za = 0, zb = 0) => lineOfSight(a, b, rules.blocks, rules.height, { a: za / 5, b: zb / 5 });
+  const sees = (a: Axial, b: Axial, za = 0, zb = 0) => rules.line(a, b, { a: za / 5, b: zb / 5 });
   const alt = (actor: string) => altitudeOf(state, scene.id, actor), unit = map.unitsPerCell || 5;
 
   // 1. who of the enemies notices something
@@ -125,7 +125,7 @@ function away(map: SceneMap, e: SceneEnemy, from: Axial[], taken: Set<HexKey>): 
 export async function afterStrike(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, attacker: Mover, wasHidden: boolean): Promise<string> {
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id }, state = ctx.state;
   if (!state || alertOf(state, scene.id).off || activeEncounter(state, scene.id) || !enemiesOf(state, scene.id).some((e) => !e.defeated && e.side !== 'ally')) return '';
-  const rules = sightRules(map), sees = (a: Axial, b: Axial) => lineOfSight(a, b, rules.blocks, rules.height), figures = (await battleFigures(ctx, scene.id, map)).filter((f) => !f.down);
+  const rules = sightRules(map), sees = (a: Axial, b: Axial) => rules.line(a, b), figures = (await battleFigures(ctx, scene.id, map)).filter((f) => !f.down);
   const level = alertOf(state, scene.id).level ?? {}, heard = alertOf(state, scene.id).heard ?? [], surprised: string[] = [];
   const pcs = figures.filter((f) => f.kind === 'pc'), npcs = figures.filter((f) => f.kind === 'npc' && f.side === 'enemy');
   if (attacker.kind === 'pc') for (const n of npcs) {

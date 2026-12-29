@@ -163,6 +163,7 @@ export function ItemInspect({
         <div className="mt-2 border-t border-ink-700 pt-1.5" data-unique={item.uniqueId}>
           <p className="italic text-[#c08a5c]">{uniqueDef(item.uniqueId)!.flavor}</p>
           {!!uniqueDef(item.uniqueId)!.lines?.length && <ul className="mt-1 space-y-0.5 text-[#d9a273]" data-testid="unique-lines">{uniqueDef(item.uniqueId)!.lines!.map((l) => <li key={l}>✧ {l}</li>)}</ul>}
+          {!!uniqueDef(item.uniqueId)!.price?.length && <ul className="mt-1 space-y-0.5 text-[#e08a7a]" data-testid="unique-price">{uniqueDef(item.uniqueId)!.price!.map((l) => <li key={l}>⸸ {l}</li>)}</ul>}
           {uniqueDef(item.uniqueId)!.ability && (
             <div className="mt-1.5 rounded-md border border-[#c9733a]/50 bg-[#c9733a]/10 p-2">
               <p className="font-semibold text-[#e8a06a]">

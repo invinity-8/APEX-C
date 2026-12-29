@@ -10,7 +10,7 @@ import { GroupLibrary } from './GroupLibrary';
 import { FAMILIES, familyOf, suggestGroup } from '../game/families';
 import { allGroups, groupSize, groupXp, type EnemyGroup } from '../game/groups';
 import { crXp } from '../game/encounters';
-import { creatureFor } from '../game/creatureKinds';
+import { creatureFor, isPerson } from '../game/creatureKinds';
 import { useFigurePictures } from './map/useFigurePictures';
 import type { SceneToken } from './map/HexSceneMap';
 import type { LiveScene } from './CampaignMapDirector';
@@ -174,7 +174,7 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
   const savePersonality = async (p: PersonalityOverride | undefined) => { await change((n) => { if (p) n.personality = p; else delete n.personality; }); };
   const place = live && withMap && placing && (sel || groupPick) ? (x: number, y: number) => (groupPick ? live.placeGroup(groupPick.id, x, y, side) : sel && live.place(sel.id, x, y, side)) : undefined;
   const choose = (id: string) => { setShown(id); setEditing(null); setGroupPick(null); setPlacing(true); };
-  const isAnimal = sel ? !!(sel.creature ?? (/humanoid/i.test(sel.type) ? null : creatureFor(`${sel.name} ${sel.type}`))) : false;
+  const isAnimal = sel ? !!(sel.creature ?? (isPerson(`${sel.name} ${sel.type}`) ? null : creatureFor(`${sel.name} ${sel.type}`))) : false;
   const mine = sel ? groups.filter((g) => g.members.some((m) => m.templateId === sel.id)) : [];
   const groupLine = (g: EnemyGroup) => g.members.map((m) => `${m.count > 1 ? `${m.count}× ` : ''}${all.find((b) => b.id === m.templateId)?.name ?? m.templateId}`).join(', ');
   const groupCard = (g: EnemyGroup) => (
@@ -272,7 +272,7 @@ export function EnemyLibrary({ state, run, busy = false, live = null, onBack }: 
 }
 /** The chosen creature, turning: exactly what stands on the map. */
 function Preview3D({ b }: { b: StatBlock }) {
-  const human = /humanoid/i.test(b.type) || !!b.look, c = b.look ? null : b.creature ?? (human && !b.creature ? null : creatureFor(`${b.name} ${b.type}`)), look = c ? undefined : b.look ?? autoLook(`${b.name} ${b.type}`, `lib-${b.id}`, b.color, b.sex) ?? undefined;
+  const human = isPerson(`${b.name} ${b.type}`) || !!b.look, c = b.look ? null : b.creature ?? (human && !b.creature ? null : creatureFor(`${b.name} ${b.type}`)), look = c ? undefined : b.look ?? autoLook(`${b.name} ${b.type}`, `lib-${b.id}`, b.color, b.sex) ?? undefined;
   const variant = c && b.sex && b.sex !== 'mixed' && c.variant !== 'young' ? b.sex : c?.variant;
   return <FigurePreview key={b.id} {...(c ? { creature: { kind: c.kind, ...(c.tint ? { tint: c.tint } : {}), ...(variant ? { variant } : {}) } } : { look: look ?? undefined })} ring={b.color} size={230} />;
 }

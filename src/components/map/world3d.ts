@@ -11,6 +11,7 @@
  *    size (tiny … gargantuan), coloured by the creature;
  *  - a compact label (name, life bar, effect icons) floats above each figure.
  */
+import { isPerson } from '../../game/creatureKinds';
 import { TILES32 } from '../../campaign/tiles32';
 import { TILES35 } from '../../campaign/tiles35';
 import { TILES36 } from '../../campaign/tiles36';
@@ -54,8 +55,8 @@ export function figureCreature(tk: SceneToken): { kind: string; tint?: string; v
   const e = tk.enemy;
   if (!e) return null;
   // APEX 3.3: a drawn figure counts for people; an animal that was once given one stays an animal
-  if (e.look && !(ANIMAL_TYPE.test(e.breed ?? '') && !/humanoid/i.test(e.breed ?? '') && creatureFor(e.breed ?? ''))) return null;
-  const c = e.creature ?? (/humanoid/i.test(e.breed ?? '') ? null : creatureFor(e.seed && e.breed ? e.breed : `${e.breed ?? ''} ${tk.name}`));
+  if (e.look && !(ANIMAL_TYPE.test(e.breed ?? '') && !isPerson(e.breed) && creatureFor(e.breed ?? ''))) return null;
+  const c = e.creature ?? (isPerson(e.breed) ? null : creatureFor(e.seed && e.breed ? e.breed : `${e.breed ?? ''} ${tk.name}`));
   return c ? creatureAsSex(c, e.sex, tk.tokenId) : null;
 }
 /** APEX 2.8 – the male or female animal (young ones stay young; a variant named in the stat block's name wins). */

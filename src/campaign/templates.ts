@@ -21,12 +21,12 @@ export const SCENE_TEMPLATES = [
 ] as const;
 const LEGACY: Record<string, string> = { 'square-battle': 'hex-battle', 'image-battle': 'hex-battle', 'hex-wild': 'hex-forest' };
 const HEX: Record<string, { preset: HexPreset; radius: number }> = {
-  // Battle maps: 5 ft per hex – radius 10 ≈ 100 ft across.
-  'hex-forest': { preset: 'forest', radius: 10 },
-  'hex-river': { preset: 'river', radius: 10 },
-  'hex-ruins': { preset: 'ruins', radius: 10 },
-  'hex-dungeon': { preset: 'dungeon', radius: 12 },
-  'hex-battle': { preset: 'blank', radius: 8 },
+  // Battle maps: 5 ft per hex. APEX 3.7 – radius 22 ≈ 220 ft across: room for arrows, flanks and a way round.
+  'hex-forest': { preset: 'forest', radius: 22 },
+  'hex-river': { preset: 'river', radius: 22 },
+  'hex-ruins': { preset: 'ruins', radius: 20 },
+  'hex-dungeon': { preset: 'dungeon', radius: 20 },
+  'hex-battle': { preset: 'blank', radius: 22 },
   // Region maps: Arena size (radius 12 = 469 hexes, 3 mi each).
   'hex-region': { preset: 'wilderness', radius: REGION_DEFAULT_RADIUS },
   'hex-region-forest': { preset: 'forest', radius: REGION_DEFAULT_RADIUS },

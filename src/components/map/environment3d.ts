@@ -295,8 +295,8 @@ export function buildWeather(weatherIn: Weather | WeatherMix, l: Light, extent: 
     const verts = rain ? 2 : 1;
     const pos = new Float32Array(n * verts * 3), speed = new Float32Array(n * verts), tip = new Float32Array(n * verts);
     for (let i = 0; i < n; i++) {
-      const x = (rnd() - 0.5) * BOX, y = rnd() * H, z = (rnd() - 0.5) * BOX, v = rain ? 34 + rnd() * 10 : 2.2 + rnd() * 1.6;
-      for (let j = 0; j < verts; j++) { pos.set([x + j * 0.08, y, z], (i * verts + j) * 3); speed[i * verts + j] = v; tip[i * verts + j] = j; }
+      const x = (rnd() - 0.5) * BOX, y = rnd() * H, z = (rnd() - 0.5) * BOX, v = rain ? 32 + Math.floor(rnd() * 11) : 2.2 + Math.floor(rnd() * 9) * 0.2; // steps that fit the clock (see step)
+      for (let j = 0; j < verts; j++) { pos.set([x, y, z], (i * verts + j) * 3); speed[i * verts + j] = v; tip[i * verts + j] = j; }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -309,14 +309,15 @@ export function buildWeather(weatherIn: Weather | WeatherMix, l: Light, extent: 
         void main() {
           vec3 p = position;
           p.y = mod(p.y - uTime * aSpeed, ${H.toFixed(1)}) + aTip * 0.9;
-          ${rain ? '' : 'p.x += sin(uTime * 0.8 + position.z) * 0.6; p.z += cos(uTime * 0.6 + position.x) * 0.6;'}
+          ${rain ? '' : 'p.x += sin(uTime * 0.785398 + position.z) * 0.6; p.z += cos(uTime * 0.596903 + position.x) * 0.6;'}
           // wrap the box around the camera target so it never runs out
           p.x = mod(p.x - uCentre.x + ${(BOX / 2).toFixed(1)}, ${BOX.toFixed(1)}) - ${(BOX / 2).toFixed(1)} + uCentre.x;
           p.z = mod(p.z - uCentre.z + ${(BOX / 2).toFixed(1)}, ${BOX.toFixed(1)}) - ${(BOX / 2).toFixed(1)} + uCentre.z;
+          ${rain ? 'p.x += aTip * 0.1; // both ends of a drop wrap together, then it leans' : ''}
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
           ${rain ? '' : 'gl_PointSize = clamp(90.0 / -mv.z, 1.5, 6.0);'}
-          vA = smoothstep(0.0, 4.0, p.y);
+          vA = smoothstep(0.0, 4.0, p.y) * smoothstep(2.0, 9.0, -mv.z) * (1.0 - smoothstep(26.0, 30.0, max(abs(p.x - uCentre.x), abs(p.z - uCentre.z))));
         }`,
       fragmentShader: `uniform vec3 uColor; uniform float uAlpha; varying float vA;
         void main() { ${rain ? '' : 'vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard;'} gl_FragColor = vec4(uColor, uAlpha * vA); }`,
@@ -331,7 +332,7 @@ export function buildWeather(weatherIn: Weather | WeatherMix, l: Light, extent: 
   return {
     group, animated: mix.rain || mix.snow || clouds.length > 0,
     step: (dt, c) => {
-      time.value += dt;
+      time.value = (time.value + dt) % 200; // stays small: big numbers make the drops jump
       centre.value.copy(c);
       for (const [i, cl] of clouds.entries()) { cl.position.x += dt * (0.8 + (i % 5) * 0.15); if (cl.position.x > extent * 1.6) cl.position.x -= extent * 3.2; }
     },

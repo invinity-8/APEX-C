@@ -63,12 +63,12 @@ describe('API', () => {
     const row0 = (b.repo as unknown as { sceneRows: Array<{ id: string; published_metadata: { hex: { terrain: string; radius: number } } }> }).sceneRows.find((r) => r.id === b.scene.id)!;
     const { paintHexes, hexAt } = await import('../src/campaign/hexScene'); const goal = { x: me.x + dir * 2 * STEP, y: me.y };
     row0.published_metadata.hex = paintHexes(row0.published_metadata.hex as never, [hexKey(hexAt(map as never, goal))], 'tree') as never;
-    await b.saveSheet({ ...fighter(), skills: [{ id: 'a', name: 'Athletics', value: '+60' }] } as never);
+    await b.saveSheet({ ...fighter(), skills: [{ id: 'a', name: 'Athletics', value: '+60', fixed: true }] } as never);
     expect((await b.move(goal.x, goal.y)).status).toBe(422);
     const up = await b.move(goal.x, goal.y, { alt: 40 }); expect(up.status, JSON.stringify(up.body)).toBe(200); expect(JSON.stringify(up.body)).toContain('climbs 20 ft');
     expect(b.st().sceneAltitude?.[b.scene.id]?.[`pc-${b.hero}`]?.ft).toBe(20);
     const down = await b.move(me.x, me.y); expect(down.status, JSON.stringify(down.body)).toBe(200); expect(b.st().sceneAltitude?.[b.scene.id]?.[`pc-${b.hero}`]).toBeUndefined();
-    await b.saveSheet({ ...fighter(), skills: [{ id: 'a', name: 'Athletics', value: '-60' }] } as never);
+    await b.saveSheet({ ...fighter(), skills: [{ id: 'a', name: 'Athletics', value: '-60', fixed: true }] } as never);
     const slip = await b.move(goal.x, goal.y, { alt: 20 }); expect(slip.status).toBe(200); expect(JSON.stringify(slip.body)).toMatch(/slips and falls.*falls 20 ft/);
     expect(b.st().sceneAltitude?.[b.scene.id]?.[`pc-${b.hero}`]).toBeUndefined(); expect(hexKey(hexAt(map as never, await b.place()))).not.toBe(hexKey(hexAt(map as never, goal)));
   });

@@ -3,7 +3,12 @@
  * below as a grid ten fields wide. Right-click puts on, takes off or drinks; a click shows everything else that can be
  * done. The same page opens the chest (at camp and at home), the merchant's stall with prices, and the salvage table.
  */
-import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { combatAttacks } from '../game/effectiveStats';
+import { gearSheet } from '../game/gearSheet';
+import { HeroBoard } from './HeroBoard';
+import { classesOf } from '../game/ownNumbers';
+import { classIn, type ClassId } from '../ui/classArt';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
 import type { Item } from '../game/types';
 import type { TokenView } from '../game/visibility';
@@ -29,7 +34,6 @@ import { itemSortKeys, RARITY_STYLE } from './itemPresentation';
 import { ItemRow, carryBonusLb } from './InventoryPanel';
 import { DerivedPanel, HeroFigure, ItemEquipEditor, SlotIcon, useSheet, type Worn } from './EquipmentPanel';
 
-const FigurePreview = lazy(() => import('./FigurePreview'));
 
 type Run = (cmd: Command) => Promise<DispatchResult>;
 const DND = 'application/x-apex-item';
@@ -179,14 +183,19 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   };
   const has = (s: EquipSlot) => active.has(s) && !!eq.slots[s], set = eq.activeSet, off = byId.get(eq.slots[set === 1 ? 'off1' : 'off2'] ?? '')?.equip?.kind;
   const worn: Worn = { head: has('head'), cloak: has('cloak'), chest: has('chest'), gloves: has('gloves'), boots: has('boots'), amulet: has('amulet'), rings: has('ring1') || has('ring2'), main: has(set === 1 ? 'main1' : 'main2'), shield: off === 'shield', offWeapon: !!off && off !== 'shield' };
-  const armour = derived?.armour, es = derived?.energyShield.value ?? 0;
+  const cls = ((sheet && classesOf(sheet)[0]) || classIn(token.title)) as ClassId | null;
   const tab = (id: Exclude<Side, null>, label: string, title: string) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id} title={title} onClick={() => setSide(side === id ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
     <div className="bag-window" data-testid="backpack">
       <div className="bag-top">
+        <HeroBoard game={game} token={token} look={look} weight={weight} canEdit={isGm || !!token.details} onNumbers={() => setNumbers(true)}>
+          <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setNumbers(true)} data-testid="bag-numbers">All bonuses</button>
+          <button type="button" className={`btn px-2 py-1 text-xs ${eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.resting} title="Armour counts as taken off. Does not heal." onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}>☾ {eq.resting ? 'Armour is off' : 'Take armour off'}</button>
+          <button type="button" className="btn btn-ghost px-2 py-1 text-xs" title="What your figure wears here and on the map" onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: !d.figureGear })}>{d.figureGear ? 'Shows: worn gear' : 'Shows: own clothes'}</button>
+        </HeroBoard>
         <section className="bag-doll-side" aria-label={`Equipment of ${token.name}`}>
           <div className="bag-doll">
-            <div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={worn} body={d.bodyType} /></div>
+            <div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={worn} body={d.bodyType} cls={cls} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
           </div>
           <div className="bag-sets">
@@ -197,22 +206,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
               </div>
             ))}
           </div>
-        </section>
-        <section className="bag-hero" aria-label={token.name}>
-          <div className="bag-hero-figure"><Suspense fallback={<div className="grid h-[480px] place-items-center text-marble-500">…</div>}><FigurePreview look={look} ring={token.color} size={396} big /></Suspense></div>
-          <div className="bag-stats">
-            <h2 className="font-display text-2xl font-black leading-tight text-gold-200">{token.name}</h2>
-            <button type="button" className="bag-ac" title="How this number is made" onClick={() => setNumbers(true)} data-testid="bag-ac"><b className="font-display">{derived?.ac.value ?? '–'}</b><span>Armour class</span></button>
-            {es > 0 && <p className="text-sm text-sky-300" title="Energy Shield: takes damage before your hit points; full again after every fight">◐ {es} Energy Shield</p>}
-            {armour && <dl className="bag-ways" data-testid="bag-ways">
-              <div data-on={armour.kind === 'armour'}><dt>Armour</dt><dd>{armour.byArmour || '–'}</dd></div>
-              <div data-on={armour.kind === 'evasion'}><dt>Dexterity</dt><dd>{armour.byEvasion}</dd></div>
-            </dl>}
-            <div className="bag-load" data-state={weight.state} title={`${weight.loadKg.toFixed(1)} kg carried${weight.capacityKg ? ` of ${weight.capacityKg.toFixed(0)} kg` : ''}`}><span style={{ width: `${Math.min(100, weight.pct ?? 0)}%` }} /><em>{weight.loadKg.toFixed(0)}{weight.capacityKg ? ` / ${weight.capacityKg.toFixed(0)}` : ''} kg</em></div>
-            <button type="button" className="btn btn-ghost w-full px-2 py-1 text-xs" onClick={() => setNumbers(true)} data-testid="bag-numbers">All bonuses</button>
-            <button type="button" className={`btn w-full px-2 py-1 text-xs ${eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.resting} title="Armour counts as taken off. Does not heal." onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}>☾ {eq.resting ? 'Armour is off' : 'Take armour off'}</button>
-            <button type="button" className="btn btn-ghost w-full px-2 py-1 text-xs" title="What your figure wears here and on the map" onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: !d.figureGear })}>{d.figureGear ? 'Shows: worn gear' : 'Shows: own clothes'}</button>
-          </div>
+          {sheet && <ul className="bag-attacks" aria-label="Attacks">{combatAttacks(gearSheet(sheet, { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules), { inventory: items, equipment: d.equipment, armorWornAt: d.armorWornAt }, rules, false).slice(0, 6).map((a) => <li key={a.id} title={a.notes || undefined}><b>{a.name.replace(' (equipped)', '')}</b><span>{a.bonus}</span><small>{a.damage}</small></li>)}</ul>}
         </section>
       </div>
       {d.timeTwist && <p role="status" className="text-xs text-arcane-300" data-testid="time-twist">⏳ Twist of Time ({d.timeTwist.itemName}): your next turn will be two turns.</p>}

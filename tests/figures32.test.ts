@@ -18,8 +18,9 @@ describe('moving figures', () => {
     for (const b of [r.bodies.male, r.bodies.female]) { const n = b.position.length / 3; expect(b.weights.length).toBe(n * 4); expect(Math.max(...b.index)).toBeLessThan(n); }
     for (const c of ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sword_Idle', 'Sword_Regular_A', 'Bow_Shoot', 'Spell_Simple_Shoot', 'Hit_Chest', 'Death01', 'Death02', 'Crouch_Fwd_Loop', 'Zombie_Walk_Fwd_Loop', 'Idle_Shield_Loop']) expect(r.clips[c]?.frames, c).toBeGreaterThan(2);
   });
-  it('every preset builds: skinned, finite, a sensible height, feet on the ground – and moves', () => {
-    for (const p of FIGURE_PRESETS) {
+  // in slices: every preset is built, but no single test takes long
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('every preset builds: skinned, finite, a sensible height, feet on the ground – and moves (%i/8)', (part) => {
+    for (const p of FIGURE_PRESETS.filter((_, i) => i % 8 === part)) {
       const f = buildLowPoly(lookFromPreset(p, 3), 5);
       if (p.look.body === 'skeleton') { expect(f.mover).toBeUndefined(); continue; }
       expect(f.mover, p.id).toBeTruthy();

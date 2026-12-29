@@ -1,3 +1,4 @@
+import { useClassLook } from './components/useClassLook';
 import { play, setMusicMood, unlockSound, type Sfx } from './audio/sound';
 import { GroupsContext } from './components/groupsContext';
 import { bestiary, BUILTIN_BESTIARY } from './game/bestiary';
@@ -44,9 +45,10 @@ import { DEFAULT_THEME, applyTheme, normaliseTheme, saveTheme } from './ui/theme
 const ArsenalPanel = lazy(() => import('./components/ArsenalPanel').then((m) => ({ default: m.ArsenalPanel })));
 const EnemyLibrary = lazy(() => import('./components/EnemyLibrary').then((m) => ({ default: m.EnemyLibrary })));
 const SceneDirector = lazy(() => import('./components/SceneDirector').then((m) => ({ default: m.SceneDirector })));
+const RulesScreen = lazy(() => import('./components/RulesScreen').then((m) => ({ default: m.RulesScreen })));
 const CharacterPanel = lazy(() => import('./components/CharacterPanel').then((m) => ({ default: m.CharacterPanel })));
 
-type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk';
+type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk' | 'rules';
 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
@@ -74,6 +76,7 @@ export default function App({ game }: { game: GameApi }) {
   const [resultOpen, setResultOpen] = useState(false);
   const openObelisk = useCallback(() => setScreen('obelisk'), []);
   // APEX 2.13 – the campaign's colours and fonts (set by the GM) for everybody; remembered for the title page
+  useClassLook(game, isGm ? null : view.tokens.find((t) => t.id === view.viewerId)); // APEX 3.7 – players see the world of their class
   const themeKey = JSON.stringify(view.uiTheme ?? null);
   useEffect(() => { const t = normaliseTheme(view.uiTheme ?? DEFAULT_THEME); applyTheme(t); saveTheme(t); }, [themeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // APEX 2.9 – sound: allowed after the first click or key; the music follows the situation (battle, map, menus)
@@ -418,7 +421,7 @@ export default function App({ game }: { game: GameApi }) {
     ...(isGm && game.online ? [{ id: 'scenes' as View, label: '🧭 Scenes' }] : []),
     ...(isGm && state ? [{ id: 'enemies' as View, label: '🐉 Enemy Library' }] : []),
     { id: 'character', label: '📜 Character' },
-    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }] : []),
+    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }, { id: 'rules' as View, label: '📚 Rules' }] : []),
     ...(game.online ? [{ id: 'obelisk' as View, label: isGm && state?.obelisk?.alerts?.length ? `🏕 Downtime · ☠ ${state.obelisk.alerts.length}` : '🏕 Downtime' }] : []),
     ...(!isGm && view.merchant ? [{ id: 'merchant' as View, label: '🏛 Merchant' }] : []),
     ...(isGm && state ? [{ id: 'arsenal' as View, label: '⚔ Arsenal' }] : []),
@@ -511,6 +514,8 @@ export default function App({ game }: { game: GameApi }) {
             ) : (
               <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => setPlayerWindow('chest')} /><ObeliskPanel ob={obelisk} onEntered={() => setScreen('map')} /></div>
             )
+          ) : screen === 'rules' && game.online ? (
+            <RulesScreen isGm={isGm} />
           ) : screen === 'journal' && game.online ? (
             <JournalScreen token={isGm ? sheetToken : myToken} run={run} day={view.day} notes={<PlayerJournal sceneReference={game.scene?.scene ? { id: game.scene.scene.id, name: game.scene.scene.name } : undefined} />} />
           ) : screen === 'feedback' && isGm && game.online ? (
@@ -531,7 +536,7 @@ export default function App({ game }: { game: GameApi }) {
             <p className="p-6 text-sm text-marble-500">No character available.</p>
           ) : screen === 'character' || screen === 'spells' || screen === 'inventory' ? (
             // APEX 2.9: the inventory is a tab of the character (older links to “inventory” open it there)
-            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : screen === 'inventory' ? 'inventory' : 'hero'} atHome={!!obelisk.status?.downtime} />
+            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : 'hero'} atHome={!!obelisk.status?.downtime} />
           ) : null}
           </Suspense>
         </div>

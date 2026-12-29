@@ -90,7 +90,7 @@ let viewSync: ViewSync | null = null;
 export const setViewSync = (s: ViewSync | null) => { viewSync = s; };
 
 /** GM: the scene shown on the live table and what to do with its new snapshot. */
-export interface FocusSync { focus: string; view?: string; onFocus: (snapshot: import('../server/sceneRuntime').SceneSnapshot, version: number) => void }
+export interface FocusSync { focus: string; view?: string; storey?: string; onFocus: (snapshot: import('../server/sceneRuntime').SceneSnapshot, version: number) => void }
 let focusSync: (() => FocusSync | null) | null = null;
 export const setFocusSync = (f: (() => FocusSync | null) | null) => { focusSync = f; };
 
@@ -103,7 +103,7 @@ async function sceneCall(op: 'scene-turn' | 'scene-motion', input: Record<string
   sync?.begin();
   let payload: CampaignPayload | null = null;
   try {
-    const r = await request<SceneReply & { payload?: CampaignPayload; focus?: import('../server/sceneRuntime').SceneSnapshot }>('POST', op, {}, sync ? { ...input, follow: { ...sync.follow(), ...(focus ? { focus: focus.focus, view: focus.view } : {}) } } : input);
+    const r = await request<SceneReply & { payload?: CampaignPayload; focus?: import('../server/sceneRuntime').SceneSnapshot }>('POST', op, {}, sync ? { ...input, follow: { ...sync.follow(), ...(focus ? { focus: focus.focus, view: focus.view, storey: focus.storey } : {}) } } : input);
     payload = r.payload ?? null;
     if (r.focus && payload && focus) focus.onFocus(r.focus, payload.version);
     if (note) endAction(note, true, r.message);
@@ -133,10 +133,13 @@ export const api = {
   sceneTravelState: (sceneId: string) => request<import('../server/sceneTravel').TravelSnapshot>('GET', 'scene-travel', { sceneId }),
   sceneTravelAction: (input: Record<string, unknown>) => request<{ ok: boolean; error?: string }>('POST', 'scene-travel', {}, input),
   /** Scene time and initiative: endTurn (players: own turn), startInitiative / endInitiative / clock (GM). */
+  /** APEX 3.7 – the rules library (cached by online/rules.ts). */
+  rules: <T>(query: Record<string, string | undefined>) => request<T>('GET', 'rules', query),
+  rulesWrite: <T>(body: unknown) => request<T>('POST', 'rules', {}, body),
   sceneTurn: (input: Record<string, unknown>) => sceneCall('scene-turn', input),
   sceneMove: (input: Record<string, unknown>) => sceneCall('scene-motion', input),
   playerScenePreview: (player: string) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { player }),
-  sceneFocus: (sceneId: string, view?: string) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { focus: sceneId, ...(view && view !== 'all' ? { view } : {}) }),
+  sceneFocus: (sceneId: string, view?: string, storey = 0) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { focus: sceneId, ...(view && view !== 'all' ? { view } : {}), ...(storey ? { storey: String(storey) } : {}) }),
   mapImage: (id: string, thumbnail = false) => request<{ url: string; expiresIn: number }>('GET', 'scene-assets', { id, thumbnail: thumbnail ? '1' : undefined }),
   mapUpload: (sceneId: string, audience: 'gm' | 'players', image: string, thumbnail: string) => request<{ id: string; width: number; height: number }>('POST', 'scene-assets', {}, { sceneId, audience, image, thumbnail }, { timeoutMs: 30_000 }),
   scenePlayers: () => request<{ players: { userId: string; name: string; tokenIds: string[]; sceneId: string | null; revision: number; inheritedArena: boolean; joined?: boolean }[] }>('GET', 'scene-runtime'),

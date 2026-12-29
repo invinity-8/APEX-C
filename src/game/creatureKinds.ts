@@ -12,11 +12,15 @@ const DRAGON_COLOURS = DRAGON_TINTS;
  * APEX 2.3: English and German names and synonyms; young / female words pick a variant; exceptions first (a wolf
  * spider is a spider, a werewolf stays a humanoid figure).
  */
+/** People are drawn as figures, everything else as a creature; lithoids walk upright but are stone. */
+export const isPerson = (breed: string | undefined): boolean => /humanoid/i.test(breed ?? '') && !/lithoid/i.test(breed ?? '');
 export function creatureFor(text: string): { kind: string; tint?: string; variant?: CreatureVariant } | null {
   const t = ` ${text.toLowerCase().replace(/[-_]/g, ' ')} `;
   if (/\bwere ?(wolf|rat|bear|boar|tiger|wölf)|\bwerwolf|lykanthrop/.test(t)) return null;
   // APEX 2.10: the walking dead stay humanoid figures (an ogre zombie is not an ogre), skeletal steeds and dragons excepted
   if (/\b(zombie|skeleton|ghoul|ghast|mummy|wight)\b/.test(t) && !/dragon|drache|horse|steed|pferd|ross\b/.test(t)) return null;
+  // APEX 3.7 – half human: these have figures of their own (figure.ts, ALSO), not the stand-in for beasts
+  if (/\b(medusa|harpy|harpyie|centaur|zentaur|lamia|drider|doppelg[aä]nger|changeling|grimlock|merfolk|merrow|sahuagin)\b/.test(t)) return null;
   const variant: CreatureVariant | undefined = /\b(cub|pup|puppy|kitten|calf|lamb|foal|fawn|piglet|kid|chick|duckling|hatchling|wyrmling|young|baby|juvenile|welpe|junges|kalb|lamm|fohlen|kitz|ferkel|küken|jung)\b/.test(t) ? 'young'
     : /\b(female|she|lioness|doe|hind|cow|ewe|sow|mare|vixen|hen|weibchen|löwin|hirschkuh|bärin|wölfin|stute|sau|henne|kuh|ricke|fähe)\b/.test(t) ? 'female' : undefined;
   const dragonTint = () => { for (const c of DRAGON_COLOURS) if (t.includes(c)) return c; const de: Record<string, string> = { rot: 'red', blau: 'blue', grün: 'green', schwarz: 'black', weiß: 'white', weiss: 'white', gold: 'gold', silber: 'silver', bronze: 'bronze', kupfer: 'copper', messing: 'brass', schatten: 'shadow', fee: 'fairy' }; for (const [k, v] of Object.entries(de)) if (t.includes(k)) return v; return undefined; };
@@ -75,8 +79,11 @@ export function creatureFor(text: string): { kind: string; tint?: string; varian
     [/butterfly|moth|schmetterling|falter|motte/, 'butterfly'],
     [/chicken|rooster|\bhen\b|huhn|hahn|henne|küken/, 'chicken'], [/duck|goose|ente|gans/, 'duck'], [/swan|schwan/, 'swan'],
     [/eagle|hawk|falcon|bird|blood hawk|adler|falke|habicht|vogel/, 'eagle'], [/owl\b|eule|uhu/, 'owl'], [/raven|crow|rabe|krähe/, 'raven'], [/vulture|buzzard|geier/, 'vulture'], [/\bbat\b|bats\b|fledermaus/, 'bat'],
+    // APEX 3.7: the rest of the SRD
+    [/\bshadow\b|\bschatten\b/, 'ghost', () => '#24222e'], [/sphinx/, 'griffon'], [/axe ?beak|ostrich|strauß/, 'chicken'], [/behir/, 'drake', () => '#3a5a8a'], [/couatl/, 'snake', () => '#3f8a6a'], [/drider/, 'spider'], [/\bgrick\b/, 'worm'], [/lamia/, 'cat'], [/plesiosaur/, 'seaserpent'],
+    [/quipper|piranha/, 'fish'], [/stirge/, 'bat'], [/swarm of (insects|wasps|beetles)|insekt|\bwasps?\b/, 'beetle'], [/\brats\b|ratten/, 'rat'], [/tarrasque/, 'trex'],
     // type fallbacks (stat block type)
-    [/\bdragon\b/, 'dragon'], [/aberration/, 'mouther'], [/\booze\b/, 'ooze'], [/elemental/, 'earth'], [/construct/, 'golem'], [/\bplant\b/, 'shambling'],
+    [/\bdragon\b/, 'dragon'], [/aberration/, 'mouther'], [/\booze\b/, 'ooze'], [/elemental/, 'earth'], [/construct/, 'golem'], [/\bplant\b/, 'shambling'], [/monstrosity|monstrosität/, 'drake'], [/swarm/, 'rat'], [/\bbeast\b/, 'boar'],
   ];
   for (const [re, kind, tintFn] of rules) if (re.test(t)) { const ti = tintFn?.(); return { kind, ...(ti ? { tint: ti } : {}), ...(variant ? { variant } : {}) }; }
   return null;

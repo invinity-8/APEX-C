@@ -51,7 +51,7 @@ export function proposeEncounter(o: ProposalInput): EncounterProposal {
   if (!site) site = pick(SITES_FOR[theme] ?? SITE_CHOICES.map((p) => p.id as HexPreset));
   const situation = o.situation !== 'any' && SITUATIONS.some((x) => x.id === o.situation) ? o.situation : pick(SITUATIONS_FOR[theme] ?? SITUATIONS.map((x) => x.id));
   const plan = planEncounter({ theme, situation, difficulty: o.difficulty, partySize: o.partySize, partyLevel: o.partyLevel, seed: o.seed, blocks: o.blocks });
-  const radius = plan.entries.length > 8 || o.partySize > 5 ? 12 : 10;
+  const radius = plan.entries.length > 8 || o.partySize > 5 ? 22 : 20;
   const band = THEMES.find((t) => t.id === theme)!.label;
   return { name: `${band} – ${siteLabel(site)}`.slice(0, 80), site, theme, situation, radius, seed: o.seed, plan };
 }

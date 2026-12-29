@@ -21,3 +21,8 @@
 20261104220752     add_apex_agent_asset_pack_catalog
 20261105120000     apex_scene_foundation
 20261106100000     apex_asset_pack_storage_state
+20261108120000     apex_scene_local_time
+20261109120000     apex_scene_turn_blocks
+20261229091202     dnd_reference_poc
+20261229091552     dnd_srd_reference
+20261229091930     dnd_subclass_index

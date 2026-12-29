@@ -8,7 +8,7 @@ import type { SheetAttack, CharacterSheet } from '../game/sheet';
 import type { Item } from '../game/types';
 import { coverBetween } from '../campaign/cover';
 import { hexAt } from '../campaign/hexScene';
-import { lineOfSight, sightRules } from '../campaign/hexVision';
+import { sightRules } from '../campaign/hexVision';
 import { attackMods, flanks } from '../game/combatEffects';
 import { distance } from '../game/hex';
 import { parseBonus, parseDamage, parseRangeFt } from '../game/sceneCombat';
@@ -72,7 +72,7 @@ export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
   const list: AttackChoice[] = [];
   const add = (key: string, what: Standard, icon: string, name: string, bonus: number, avg: number, r: { reachFt: number; rangeFt?: number; longRangeFt?: number }, heavy = false, hurt = '') => {
     const far = distance(hexAt(map, i.pos), hexAt(map, f)) * 5, max = r.longRangeFt ?? r.rangeFt ?? r.reachFt;
-    const seen = far <= 5 || lineOfSight(hexAt(map, i.pos), hexAt(map, f), sight.blocks, sight.height);
+    const seen = far <= 5 || sight.line(hexAt(map, i.pos), hexAt(map, f));
     let walk: AttackChoice['walk'], ok = far <= max && seen, why = ok ? undefined : far > max ? `${far} ft away` : 'no line of sight';
     if (!ok && !r.rangeFt) { const w = i.approach(r.reachFt); if (w) { walk = w; ok = true; why = undefined; } else why = 'too far to walk up'; }
     const j = judge(walk ?? i.pos, !r.rangeFt, r.rangeFt, heavy);

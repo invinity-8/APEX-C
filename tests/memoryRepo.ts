@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import type { GameState } from '../src/game/types';
 import { WorldConflictError, type ArchiveInfo, type ArchiveKind } from '../src/server/repo';
 import type {
@@ -23,8 +25,26 @@ import type {
 } from '../src/server/repo';
 import { EXPECTED_MIGRATIONS, REQUIRED_SCHEMA_VERSION } from '../src/server/schema';
 
+let srdData: Record<string, Array<Record<string, unknown>>> | null = null;
+function srd(table: string): Array<Record<string, unknown>> {
+  srdData ??= JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/dnd-srd.json.gz', import.meta.url))).toString('utf8')) as Record<string, Array<Record<string, unknown>>>;
+  return srdData[table.slice(4)] ?? [];
+}
+
 /** In-memory Repo with the same contract as SupabaseRepo – used by the security tests and the mock harness. */
 export class MemoryRepo implements Repo {
+  /** null: as if the table for own entries did not exist yet. */
+  customRules: Array<import('../src/server/rules').CustomRow & { campaign_id: string }> | null = [];
+  /** The SRD copy in tests/fixtures (CC BY 4.0, see its attribution row), served like the dnd_* tables. */
+  readonly rules: import('../src/server/rules').RulesStore = {
+    all: async (table, columns) => { const cols = columns.split(','); return srd(table).map((r) => (columns === '*' ? { ...r } : Object.fromEntries(cols.map((c) => [c, r[c]])))); },
+    one: async (table, match) => structuredClone(srd(table).find((r) => Object.entries(match).every(([k, v]) => r[k] === v)) ?? null),
+    search: async (q, max) => { const t = q.toLowerCase(), kinds: Array<[string, import('../src/server/rules').RuleTable]> = [['spell', 'dnd_spells'], ['feature', 'dnd_features'], ['trait', 'dnd_traits'], ['class', 'dnd_classes'], ['subclass', 'dnd_subclasses'], ['race', 'dnd_races'], ['monster', 'dnd_monsters'], ['equipment', 'dnd_equipment'], ['magic_item', 'dnd_magic_items']];
+      return [...kinds.flatMap(([kind, table]) => srd(table).map((r) => ({ kind, r }))), ...srd('dnd_reference').map((r) => ({ kind: String(r.category), r }))].filter(({ r }) => `${r.name} ${r.description ?? ''}`.toLowerCase().includes(t)).map(({ kind, r }) => ({ kind, slug: String(r.slug), name: String(r.name), excerpt: String(r.description ?? '').slice(0, 200) })).sort((a, b) => Number(b.name.toLowerCase().includes(t)) - Number(a.name.toLowerCase().includes(t)) || a.name.localeCompare(b.name)).slice(0, max); },
+    customs: async (cid) => this.customRules && structuredClone(this.customRules.filter((r) => r.campaign_id === cid)),
+    saveCustom: async (cid, id, row) => { const now = new Date().toISOString(); if (!this.customRules) throw new Error('no table'); if (id) { const r = this.customRules.find((x) => x.id === id && x.campaign_id === cid); if (!r) return null; Object.assign(r, structuredClone(row), { updated_at: now }); return structuredClone(r); } const r = { ...structuredClone(row), id: crypto.randomUUID(), campaign_id: cid, updated_at: now }; this.customRules.push(r); return structuredClone(r); },
+    removeCustom: async (cid, id) => { this.customRules = this.customRules?.filter((r) => !(r.id === id && r.campaign_id === cid)) ?? null; return true; },
+  };
   journalImageRows: Array<import('../src/server/journalImages').JournalImage & { campaign_id:string }> = [];
   readonly journalImages: import('../src/server/journalImages').JournalImageStore = {
     get: async (campaignId,id) => structuredClone(this.journalImageRows.find(i => i.campaign_id === campaignId && i.id === id) ?? null),

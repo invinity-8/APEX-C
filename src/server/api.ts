@@ -18,6 +18,7 @@
  *  - Commands are re-validated by executeCommand() against the latest stored state and written
  *    with optimistic locking (version check) – concurrent writes cannot overwrite each other.
  */
+import { rulesRequest } from './rules.js';
 import { forgetThings } from './sceneThings.js';
 import { witness } from '../game/chronicle.js';
 import { itemRulesOf } from '../game/items/rules.js';
@@ -32,7 +33,8 @@ import { medianLevel } from '../game/items/lootDraft.js';
 import { migrateState, stripLegacy } from '../game/migrate.js';
 import { readBuildInfo } from '../build/buildInfo.js';
 import { APP_VERSION } from '../build/version.js';
-import { emptySheet, parseSheet, type CharacterSheet } from '../game/sheet.js';
+import { emptySheet, type CharacterSheet } from '../game/sheet.js';
+import { readSheet } from '../game/ownNumbers.js';
 import { castMageArmor, isWearingArmor } from '../game/spells.js';
 import { importSpellList } from '../game/spellImport.js';
 import { preparationLimitRaised, preparationViolation } from '../game/spellPreparation.js';
@@ -183,11 +185,11 @@ function hexesSignature(hexes: unknown): string {
 }
 
 /** What the client wants back together with a scene action, so it does not have to ask again. */
-interface Follow { as?: string; hexes?: string; focus?: string; view?: string }
+interface Follow { as?: string; hexes?: string; focus?: string; view?: string; storey?: string }
 const followOf = (v: unknown): Follow | null => {
   if (!isObj(v)) return null;
   const s = (x: unknown) => (typeof x === 'string' && x.length <= 120 ? x : undefined);
-  return { as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view) };
+  return { as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view), storey: s(v.storey) };
 };
 
 /** The GM's Arena hexes (the bulk of the state) are only sent when they changed (APEX 2.1). */
@@ -214,7 +216,7 @@ async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, 
     const repo = cached.repo;
     const [payload, focus] = await Promise.all([
       campaignPayload(user, repo, follow.as),
-      user.role === 'gm' && follow.focus ? runtimeRequest(user, 'GET', { focus: follow.focus, view: follow.view }, null, repo) : null,
+      user.role === 'gm' && follow.focus ? runtimeRequest(user, 'GET', { focus: follow.focus, view: follow.view, storey: follow.storey }, null, repo) : null,
     ]);
     return { ...res, body: { ...res.body, payload: trimHexes(payload, follow.hexes), ...(focus?.status === 200 ? { focus: focus.body } : {}) } };
   } catch {
@@ -242,6 +244,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     const user = await authenticate(req, repo);
     if (req.op === 'kenney-preview') return await kenneyPreviewRequest(user, req.method, req.query, repo);
     if (req.op === 'scenes') { const done = await sceneRequest(user, req.method, req.query, req.body, repo.sceneCatalog, repo.sceneAssets), b = req.body as { action?: unknown; id?: unknown } | null; if (done.status === 200 && b?.action === 'publish' && typeof b.id === 'string') await forgetThings(user, repo, b.id); return done; }
+    if (req.op === 'rules') return await rulesRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'journal') return await journalRequest(user, req.method, req.query, req.body, repo.journalStore, repo);
     if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);
@@ -630,7 +633,7 @@ async function campaignPayload(user: AuthUser, repo: Repo, as?: string, stored?:
   const scene = await sceneSnapshot(user, repo.sceneRuntime, repo.sceneMotion, repo.sceneTravel, await sceneContext(repo, user.campaignId, s.state));
   const view = buildPlayerView(s.state, active, scene.kind === 'scene' ? scene.scene?.id : null);
   const savedSheet = await repo.loadSheet(user.campaignId, active);
-  const parsedSheet = parseSheet(savedSheet?.data ?? emptySheet());
+  const parsedSheet = readSheet(savedSheet?.data ?? emptySheet());
   const movement = characterMovementLoad(s.state, s.state.tokens[active], parsedSheet.ok ? parsedSheet.sheet : emptySheet());
   const ownToken = view.tokens.find(token => token.id === active);
   if (ownToken?.details) ownToken.details.movementAllowance = {
@@ -790,7 +793,7 @@ async function runCommand(user: AuthUser, body: unknown, repo: Repo): Promise<Ca
           const token = stored.state.tokens[cmd.tokenId];
           if (token) {
             const savedSheet = await repo.loadSheet(user.campaignId, token.id);
-            const parsedSheet = parseSheet(savedSheet?.data ?? emptySheet());
+            const parsedSheet = readSheet(savedSheet?.data ?? emptySheet());
             const movement = characterMovementLoad(stored.state, token, parsedSheet.ok ? parsedSheet.sheet : emptySheet());
             if (movement.load.state === 'over') throw new HttpError(422, `${token.name} is over carrying capacity; reduce the carried load before moving.`, 'rejected');
             const check = validateMove(stored.state, actor, token.id, cmd.to);
@@ -1005,7 +1008,7 @@ async function getSheet(user: AuthUser, tokenId: unknown, repo: Repo): Promise<S
 
 async function sheetPayload(repo: Repo, campaignId: string, tokenId: string, state: GameState): Promise<SheetPayload> {
   const s = await repo.loadSheet(campaignId, tokenId);
-  const parsed = s ? parseSheet(s.data) : null;
+  const parsed = s ? readSheet(s.data) : null;
   return {
     tokenId,
     characterName: state.tokens[tokenId].name,
@@ -1027,7 +1030,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
   if (trial && gain) throw new HttpError(409, 'Not inside the Obelisk – use a potion, a spell or a feature.', 'rejected');
 
   if (body.action === 'save') {
-    const parsed = parseSheet(body.sheet);
+    const parsed = readSheet(body.sheet);
     if (!parsed.ok) throw new HttpError(400, parsed.error);
     if (!isInt(body.expectedVersion, Number.MAX_SAFE_INTEGER) || body.expectedVersion < 0) throw new HttpError(400, 'Invalid sheet version.');
     const reason = body.reason === 'import-merge' || body.reason === 'import-replace' || body.reason === 'import-levelup' ? body.reason : 'edit';
@@ -1040,7 +1043,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     // Never replace data without a backup: imports always back up the previous sheet first.
     if (cur && reason === 'import-levelup') {
       // APEX 0.7: a level-up update always creates a full character snapshot first (restorable by the GM).
-      const prevSheet = parseSheet(cur.data);
+      const prevSheet = readSheet(cur.data);
       if (prevSheet.ok) {
         const from = sheetLevel(prevSheet.sheet);
         const to = sheetLevel(parsed.sheet);
@@ -1048,7 +1051,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
         await repo.backupSheet(cid, tokenId, buildSnapshot(prevSheet.sheet, state!.tokens[tokenId], label, 'Automatic snapshot before an incremental PDF update.'), cur.version, 'snapshot', user.id);
       }
     } else if (cur && reason !== 'edit') await repo.backupSheet(cid, tokenId, cur.data, cur.version, `Before ${reason === 'import-replace' ? 'import (replace)' : 'import (merge)'}`, user.id);
-    const currentParsed = cur ? parseSheet(cur.data) : null;
+    const currentParsed = cur ? readSheet(cur.data) : null;
     // Spell preparation limit: players cannot prepare more than allowed or raise their own limit by hand
     // (sheet imports may set it from the PDF). The GM may override for house rules.
     if (user.role !== 'gm') {
@@ -1075,7 +1078,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     if (target !== 'hp' && target !== 'hpTemp' && target !== 'resource') throw new HttpError(400, 'Invalid resource.');
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       const cur = await repo.loadSheet(cid, tokenId);
-      const parsed = cur ? parseSheet(cur.data) : null;
+      const parsed = cur ? readSheet(cur.data) : null;
       const sheet: CharacterSheet = parsed?.ok ? parsed.sheet : emptySheet();
       if (target === 'resource') {
         const r = sheet.resources.find((x) => x.id === body.resourceId);
@@ -1099,7 +1102,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     if ((cur?.version ?? 0) !== body.expectedVersion) {
       throw new HttpError(409, 'This character sheet was changed on another device. The latest version has been loaded – please review the spell import again.', 'sheet_conflict', undefined, { current: await sheetPayload(repo, cid, tokenId, state!) });
     }
-    const parsedCur = cur ? parseSheet(cur.data) : null;
+    const parsedCur = cur ? readSheet(cur.data) : null;
     const base: CharacterSheet = parsedCur?.ok ? parsedCur.sheet : emptySheet();
     const r = importSpellList(base, body.spells, body.limits ?? []);
     if (!r.ok) throw new HttpError(400, r.error);
@@ -1119,7 +1122,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     if ((cur?.version ?? 0) !== body.expectedVersion) {
       throw new HttpError(409, 'The character sheet changed in the meantime – the latest version has been loaded.', 'sheet_conflict', undefined, { current: await sheetPayload(repo, cid, tokenId, state!) });
     }
-    const parsed = cur ? parseSheet(cur.data) : null;
+    const parsed = cur ? readSheet(cur.data) : null;
     const sheet = parsed?.ok ? parsed.sheet : emptySheet();
     const cast = castMageArmor(sheet, state!.tokens[tokenId], body.spellId, Date.now());
     if (!cast.ok) throw new HttpError(422, cast.error, 'rejected');
@@ -1137,7 +1140,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     if ((cur?.version ?? 0) !== body.expectedVersion) {
       throw new HttpError(409, 'The character sheet changed in the meantime – the latest version has been loaded.', 'sheet_conflict', undefined, { current: await sheetPayload(repo, cid, tokenId, state!) });
     }
-    const parsed = cur ? parseSheet(cur.data) : null;
+    const parsed = cur ? readSheet(cur.data) : null;
     const sheet: CharacterSheet = parsed?.ok ? parsed.sheet : emptySheet();
     const amount = (v: unknown) => {
       if (!isInt(v, 1000) || (v as number) < 0) throw new HttpError(400, 'Invalid amount.');
@@ -1201,7 +1204,7 @@ async function runCharacterArchive(user: AuthUser, body: unknown, repo: Repo) {
     const b = await repo.loadSheetBackup(cid, body.id);
     if (!b) throw new HttpError(404, 'Snapshot not found.');
     if (isSnapshot(b.data)) return { info: b, snapshot: b.data };
-    const p = parseSheet(b.data);
+    const p = readSheet(b.data);
     if (!p.ok) throw new HttpError(422, 'This backup cannot be read.');
     return { info: b, snapshot: { kind: 'backup', name: b.reason, note: '', level: null, takenAt: b.createdAt, sheet: p.sheet, character: null } };
   }
@@ -1211,7 +1214,7 @@ async function runCharacterArchive(user: AuthUser, body: unknown, repo: Repo) {
     if (!name) throw new HttpError(400, 'Please name the snapshot.');
     const note = typeof body.note === 'string' ? body.note : '';
     const cur = await repo.loadSheet(cid, tokenId);
-    const p = cur ? parseSheet(cur.data) : null;
+    const p = cur ? readSheet(cur.data) : null;
     const sheet = p?.ok ? p.sheet : emptySheet();
     await repo.backupSheet(cid, tokenId, buildSnapshot(sheet, state!.tokens[tokenId], name, note), cur?.version ?? 0, 'snapshot', user.id);
     return { snapshots: await repo.listSheetBackups(cid, tokenId, 100) };
@@ -1224,11 +1227,11 @@ async function runCharacterArchive(user: AuthUser, body: unknown, repo: Repo) {
     if (!isInt(body.expectedVersion, Number.MAX_SAFE_INTEGER)) throw new HttpError(400, 'Invalid sheet version.');
     const b = await repo.loadSheetBackup(cid, body.id);
     if (!b || b.tokenId !== tokenId) throw new HttpError(404, 'Snapshot not found for this character.');
-    const snapSheet = isSnapshot(b.data) ? parseSheet(b.data.sheet) : parseSheet(b.data);
+    const snapSheet = isSnapshot(b.data) ? readSheet(b.data.sheet) : readSheet(b.data);
     if (!snapSheet.ok) throw new HttpError(422, 'This snapshot cannot be read.');
     const cur = await repo.loadSheet(cid, tokenId);
     if ((cur?.version ?? 0) !== body.expectedVersion) throw new HttpError(409, 'The character sheet changed in the meantime – please review it again.', 'sheet_conflict');
-    const curSheet = cur ? parseSheet(cur.data) : null;
+    const curSheet = cur ? readSheet(cur.data) : null;
     const now = curSheet?.ok ? curSheet.sheet : emptySheet();
     // the state before the restore is kept as a snapshot too – a restore can always be undone
     await repo.backupSheet(cid, tokenId, buildSnapshot(now, state!.tokens[tokenId], `Before restore (${b.name ?? b.reason})`, `Parts: ${parts.join(', ')}`), cur?.version ?? 0, 'snapshot', user.id);

@@ -2,7 +2,7 @@
 
 An online Game Master platform for a Dungeons & Dragons campaign set in a magical arena of the Roman Empire.
 
-**Current version: 3.6.** What changed: [docs/APEX_GAME_UPDATE_DE.md](docs/APEX_GAME_UPDATE_DE.md) (last section, German). Before planning new work,
+**Current version: 3.7.** What changed: [docs/APEX_GAME_UPDATE_DE.md](docs/APEX_GAME_UPDATE_DE.md) (last section, German). Before planning new work,
 read the [playtest feedback](docs/PLAYTEST_FEEDBACK_DE.md) and the [roadmap](docs/ROADMAP_DE.md).
 
 **Version 0.3** replaces the email-code login with **profile + password** (no email at all), adds a persistent
@@ -306,3 +306,9 @@ sets passwords in *Players & Access → Profiles* and sees who is online. German
 | 0.2 | Accounts, secure multiplayer, large world, true exploration fog, day/night, new visuals | ✅ (pending live verification) |
 | 0.3 | Password login without email, character sheets with PDF import, free-text inventory | ✅ (this release) |
 | 0.4 | Line of sight, terrain/site/event editors, weather, landmark events, Voluntas mechanics, rival automation | planned |
+
+## Rules data
+
+The rules library (📚 Rules) reads the tables `dnd_*` of the project's database: material from the System Reference Document 5.1 by
+Wizards of the Coast LLC, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). The full attribution
+(`dnd_meta`, key `attribution`) stands at the bottom of the library. Subclasses from other books are listed by name and source only.

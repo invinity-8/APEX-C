@@ -5,7 +5,7 @@
  *  - Font of Magic (sorcerer level ≥ 2, SRD 5.1) with the exact conversion table.
  * Every rule is validated by the server (`/api/apex?op=sheet`, version-checked); this component only asks.
  */
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { wildShapeLevel, SLOT_COST, sorceryPointsMax, SORCERY_RESOURCE, wildShapeView } from '../game/abilities';
 import { findBeast } from '../game/beastCatalog';
 import { speedLabel, type BeastForm } from '../game/beasts';
@@ -15,7 +15,6 @@ import type { TokenView } from '../game/visibility';
 import type { SheetPayload } from '../server/protocol';
 import type { DispatchResult, GameApi } from '../state/gameApi';
 
-const input = 'rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50 focus:border-gold-400 focus:outline-none';
 const fmtMod = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
 export function ClassAbilities({
@@ -55,22 +54,20 @@ export function ClassAbilities({
       setBusy(false);
     }
   };
-  const sneaking = !!token.details?.sneaking;
   const ws = sheet?.wildShape;
   const form = ws ? findBeast(game.view.customBeasts, ws.formId) : undefined;
 
+  if (spMax === null && !ws) return null; // hit points sit at the orb now, scene actions in the Game tab
   return (
     <section className="panel space-y-2 p-3" aria-label="Class abilities">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="panel-title mr-2">Actions</h3>
+        <h3 className="panel-title mr-2">Class</h3>
         {spMax !== null && (
           <button className="btn btn-ghost" onClick={() => setOpen(open === 'sorcery' ? null : 'sorcery')} aria-expanded={open === 'sorcery'}>
             ✦ Font of Magic
           </button>
         )}
       </div>
-      {(sneaking || (druid !== null && druid >= 2)) && <p className="text-[11px] text-marble-400" data-testid="sneak-note">{sneaking ? '🥷 Sneaking (half speed). ' : ''}Sneak, Wild Shape and other scene actions are used in the Game tab, on the battle map.</p>}
-      {sheet?.hitPoints && <HitPointControls busy={busy} onAction={ability} temp={sheet.hitPoints.temp} />}
       {ws && (
         <div className="rounded-lg border border-emerald-500/50 bg-emerald-900/20 p-2 text-xs" data-testid="wild-shape-active">
           <div className="flex flex-wrap items-center gap-2">
@@ -89,39 +86,6 @@ export function ClassAbilities({
       )}
       {open === 'sorcery' && sheet && spMax !== null && <FontOfMagic sheet={sheet} spMax={spMax} busy={busy} onConvert={(direction, level) => void ability({ action: 'sorcery', direction, level })} />}
     </section>
-  );
-}
-
-function HitPointControls({ busy, temp, onAction }: { busy: boolean; temp: number; onAction: (b: Record<string, unknown>) => Promise<boolean> }) {
-  const [n, setN] = useState(1);
-  const go = (e: FormEvent, action: string, extra: Record<string, unknown> = {}) => {
-    e.preventDefault();
-    void onAction({ action, amount: n, ...extra });
-  };
-  return (
-    <form className="flex flex-wrap items-center gap-1.5 text-xs text-marble-300" aria-label="Hit points" onSubmit={(e) => go(e, 'damage')}>
-      <label>
-        Amount{' '}
-        <input className={`${input} w-16 py-0.5`} type="number" min={0} max={1000} value={n} onChange={(e) => setN(Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0))))} aria-label="HP amount" />
-      </label>
-      <button className="btn btn-ghost px-2 py-0.5" disabled={busy} type="submit">
-        Damage
-      </button>
-      <button className="btn btn-ghost px-2 py-0.5" disabled={busy} type="button" onClick={(e) => go(e, 'heal')}>
-        Heal
-      </button>
-      <span className="mx-1 h-4 w-px bg-ink-600" />
-      <span className="text-[#6fb1e0]">Temporary HP {temp}</span>
-      <button className="btn btn-ghost px-2 py-0.5" disabled={busy} type="button" title="Keeps the higher value – temporary HP never stack" onClick={(e) => go(e, 'tempHp', { mode: 'grant' })}>
-        Grant temp
-      </button>
-      <button className="btn btn-ghost px-2 py-0.5" disabled={busy} type="button" onClick={(e) => go(e, 'tempHp', { mode: 'replace' })}>
-        Replace
-      </button>
-      <button className="btn btn-ghost px-2 py-0.5" disabled={busy || !temp} type="button" onClick={(e) => go(e, 'tempHp', { mode: 'remove' })}>
-        Remove
-      </button>
-    </form>
   );
 }
 

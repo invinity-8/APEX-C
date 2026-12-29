@@ -10,6 +10,7 @@
  *
  * Pure functions – shared by the editor, the renderers and the server movement/vision rules.
  */
+import { carryFloors } from './storeys.js';
 import { LAYOUTS32, layout32, type Layout32 } from './layouts32.js';
 import { TILES32, code32 } from './tiles32.js';
 import { TILES35 } from './tiles35.js';
@@ -252,6 +253,12 @@ export interface HexSceneData {
    * levels only. Slopes of a few feet are walked freely, 3–5 ft up counts as climbing, more than 5 ft is a cliff.
    */
   fine?: string;
+  /** APEX 3.7 – which way things look, one character per hex: '.' = by itself, else twelfths of a turn ('0'–'9', 'a', 'b'). */
+  turns?: string;
+  /** APEX 3.7 – upper floors, first floor first: like `terrain`, '.' = no floor there (storeys.ts). */
+  upper?: string[];
+  /** Only in what a player receives: how many upper floors stand on a hex, one digit each. */
+  tall?: string;
 }
 export const MAX_LEVEL = 35;
 const LEVEL_CODES = '0123456789abcdefghijklmnopqrstuvwxyz';
@@ -333,6 +340,8 @@ export function validHexData(v: unknown): v is HexSceneData {
   const codes = [...BY_CODE[tileSetOf(h)].keys()].map((c) => c.replace(/[\\\]^-]/g, '\\$&')).join('');
   if (h.heights !== undefined && (typeof h.heights !== 'string' || h.heights.length !== h.terrain.length || !/^[0-9a-z]+$/.test(h.heights))) return false;
   if (h.fine !== undefined && (typeof h.fine !== 'string' || !h.heights || h.fine.length !== h.terrain.length || !/^[0-4]+$/.test(h.fine))) return false;
+  if (h.turns !== undefined && (typeof h.turns !== 'string' || h.turns.length !== h.terrain.length || !/^[0-9ab.]+$/.test(h.turns))) return false;
+  if (h.upper !== undefined && (!Array.isArray(h.upper) || !h.upper.length || h.upper.length > 4 || h.upper.some((u) => typeof u !== 'string' || u.length !== h.terrain.length || !new RegExp(`^[${codes}.]+$`).test(u)))) return false;
   return Number.isInteger(h.radius) && h.radius >= MIN_HEX_RADIUS && h.radius <= MAX_HEX_RADIUS && typeof h.terrain === 'string' && h.terrain.length === hexCount(h.radius) && new RegExp(`^[${codes}.]+$`).test(h.terrain);
 }
 
@@ -384,7 +393,24 @@ export function paintHexes(data: HexSceneData, keys: HexKey[], tile: TileId | nu
   const index = new Map(hexesInRange(ORIGIN, data.radius).map((h, i) => [hexKey(h), i]));
   const chars = data.terrain.split('');
   for (const k of keys) { const i = index.get(k); if (i !== undefined) chars[i] = code; }
-  return { ...data, terrain: chars.join('') };
+  // what was turned by hand is gone with the thing that stood there
+  const turns = data.turns ? data.turns.split('') : null; if (turns) for (const k of keys) { const i = index.get(k); if (i !== undefined && chars[i] !== data.terrain[i]) turns[i] = '.'; }
+  return withTurns({ ...data, terrain: chars.join('') }, turns);
+}
+function withTurns(data: HexSceneData, turns: string[] | null): HexSceneData { const { turns: _t, ...rest } = data; void _t; return turns && turns.some((c) => c !== '.') ? { ...rest, turns: turns.join('') } : rest; }
+/** APEX 3.7 – turns the thing on a hex: `by` twelfths of a full turn further, null = let it look where it wants. */
+export function turnThing(data: HexSceneData, k: HexKey, by: number | null, now = 0): HexSceneData {
+  const i = hexesInRange(ORIGIN, data.radius).findIndex((h) => hexKey(h) === k); if (i < 0) return data;
+  const turns = (data.turns ?? '.'.repeat(data.terrain.length)).split(''), cur = turns[i] === '.' ? Math.round(now) : parseInt(turns[i], 12);
+  turns[i] = by === null ? '.' : ((((cur + by) % 12) + 12) % 12).toString(12); return withTurns(data, turns);
+}
+/** Turns set by hand: hex → angle about the vertical. */
+export function turnsOf(data: HexSceneData | undefined): Map<HexKey, number> {
+  const out = new Map<HexKey, number>(); if (data?.turns) hexesInRange(ORIGIN, data.radius).forEach((h, i) => { const c = data.turns![i]; if (c && c !== '.') out.set(hexKey(h), parseInt(c, 12) * Math.PI / 6); }); return out;
+}
+/** The turns of a map carried over to data of another size. */
+export function carryTurns(from: HexSceneData, to: HexSceneData): HexSceneData {
+  if (!from.turns) return to; const by = new Map(hexesInRange(ORIGIN, from.radius).map((h, i) => [hexKey(h), from.turns![i]])); return withTurns(to, hexesInRange(ORIGIN, to.radius).map((h) => by.get(hexKey(h)) ?? '.'));
 }
 
 /** Deterministic relief for the Arena painter (the Arena stores elevation; scenes derive it). */
@@ -1477,7 +1503,7 @@ export function resizeHexScene(map: SceneMap, radius: number): SceneMap {
   const old = decodeTerrain(map.hex);
   const fill: TileId = set === 'battle' ? 'grass' : 'plains';
   const data = encodeTiles(r, set, (h) => old.get(hexKey(h)) ?? (distance(h, ORIGIN) > map.hex!.radius ? fill : null));
-  const next = hexSceneMap(map, data, []);
+  const next = hexSceneMap(map, carryFloors(map.hex, carryTurns(map.hex, data)), []);
   next.nodes = map.nodes.map((n) => ({ ...n, ...hexCentre(next, clampHex(hexAt(map, n), r)) }));
   return next;
 }

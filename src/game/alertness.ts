@@ -16,7 +16,7 @@
  */
 import type { SceneMap } from '../campaign/maps.js';
 import { hexLine } from '../campaign/hexScene.js';
-import { BRIGHT_SIGHT_FT, lineOfSight, sightRules, type Lighting } from '../campaign/hexVision.js';
+import { BRIGHT_SIGHT_FT, sightRules, type Lighting } from '../campaign/hexVision.js';
 import type { AiProfile } from './enemyAi.js';
 import { distance, hexKey, hexesInRange, neighbors, parseKey, type Axial, type HexKey } from './hex.js';
 import type { Personality } from './morale.js';
@@ -69,7 +69,7 @@ export function attention(map: MapLike, lighting: Lighting, w: Listener, m: Step
   for (const h of m.path) {
     const ft = Math.max(distance(w.at, h) * unit, Math.abs((m.altFt ?? 0) - (w.altFt ?? 0)));
     if (ft > Math.max(sight, ears, care)) continue;
-    const sees = ft <= unit || lineOfSight(w.at, h, rules.blocks, rules.height, eye);
+    const sees = ft <= unit || rules.line(w.at, h, eye);
     if (!m.sneak) {
       if (sees && ft <= care) take(100, 'seen');
       else if (sees && ft <= sight) take(50, 'seen');

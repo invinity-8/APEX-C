@@ -19,7 +19,7 @@ import { jumpPlan } from '../campaign/jumping';
 import { damageRange } from '../game/potions';
 import { attackChoices, edgeText, previewEdge, sameStandard, type AttackChoice, type Standard } from './attackChoice';
 import type { Item } from '../game/types';
-import { lineOfSight, sightRules } from '../campaign/hexVision';
+import { sightRules } from '../campaign/hexVision';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
@@ -39,7 +39,7 @@ export function canHideFrom(snap: SceneSnapshot, me: { x: number; y: number } | 
   const map = snap.scene?.map;
   if (!map?.hex || !me) return [];
   const sight = sightRules(map), at = hexAt(map, me);
-  return figures.filter((f) => f.kind !== 'pc' && f.side !== 'ally' && f.condition !== 'down' && lineOfSight(hexAt(map, f), at, sight.blocks, sight.height)).map((f) => f.name);
+  return figures.filter((f) => f.kind !== 'pc' && f.side !== 'ally' && f.condition !== 'down' && sight.line(hexAt(map, f), at)).map((f) => f.name);
 }
 
 /** Free hex in reach of `target` with the cheapest path from `from` within `budget` feet (null: none). */

@@ -10,7 +10,7 @@
  *  - Enemy stats are SRD 5.1 basics (no flavour text), enough to try out a fight.
  */
 import type { FigureLook } from './figure.js';
-import { uniqueIndividual } from './individual.js';
+import { countedName, describeLook } from './individual.js';
 import type { GameState } from './types.js';
 import { BUILTIN_BESTIARY, displayName, initBonus, statBlock, type AbilityKey, type NpcArea, type NpcAttack, type StatBlock } from './bestiary.js';
 import { activeEncounter } from './sceneTurns.js';
@@ -79,6 +79,8 @@ export interface SceneEnemy {
   fearless?: boolean;
   /** APEX 2.9 – the seed of this creature's own look (coat, markings, face); older creatures use their id. */
   seed?: string;
+  /** APEX 3.7 – what it looks like, in words (tooltips). */
+  looks?: string;
 }
 /** APEX 2.6 – whether an NPC carries a light now. */
 export const enemyCarriesLight = (e: Pick<SceneEnemy, 'light' | 'darkvisionFt' | 'defeated'>, type = '') => !e.defeated && (e.light ?? (/humanoid|giant/i.test(type) && !((e.darkvisionFt ?? 0) > 0)));
@@ -130,16 +132,15 @@ export function addEnemy(prev: GameState, sceneId: string, id: string, templateI
   if (!b) return { ok: false, error: 'Unknown enemy.' };
   if (enemiesOf(prev, sceneId).length >= 60) return { ok: false, error: 'Too many enemies on this map.' };
   const t = templateOf(b), tough = toughOf(prev, side), hp = Math.round(b.hp * tough.hp);
-  // APEX 2.9: a name that says what it looks like (“Grey wolf”, “One-eyed bandit”) and the seed of that look
-  const names = new Set(enemiesOf(prev, sceneId).map((e) => e.name.toLowerCase()));
-  const own = uniqueIndividual(b, id, (n) => names.has(n.toLowerCase()), { ...(tone ? { tone } : {}), colour: side === 'ally' ? '#3f7fbf' : b.color, ...(b.sex && b.sex !== 'mixed' ? { sex: b.sex } : {}) });
-  const label = b.elite ? displayName(b) : own.name;
+  // the seed of its own look (APEX 2.9); the name says what it is, counted when there are several (APEX 3.7)
+  const own = countedName(b.elite ? displayName(b) : b.name, enemiesOf(prev, sceneId).map((e) => e.name)), looks = describeLook(b, id, { ...(tone ? { tone } : {}), colour: side === 'ally' ? '#3f7fbf' : b.color, ...(b.sex && b.sex !== 'mixed' ? { sex: b.sex } : {}) });
   const enemy: SceneEnemy = {
-    id, templateId, name: (name?.trim() || label).slice(0, 60), seed: own.seed, x: at.x, y: at.y, hp, maxHp: hp, ac: b.ac, speedFt: b.speedFt, ...(b.flyFt ? { flyFt: b.flyFt } : {}), ...(b.climbFt ? { climbFt: b.climbFt } : {}), init: t.init, attack: t.attack,
+    id, templateId, name: (name?.trim() || own.name).slice(0, 60), seed: id, ...(looks ? { looks } : {}), x: at.x, y: at.y, hp, maxHp: hp, ac: b.ac, speedFt: b.speedFt, ...(b.flyFt ? { flyFt: b.flyFt } : {}), ...(b.climbFt ? { climbFt: b.climbFt } : {}), init: t.init, attack: t.attack,
     attacks: structuredClone(b.attacks).map((a) => ({ ...a, bonus: a.bonus + tough.toHit })), multiattack: b.multiattack, abilities: { ...b.abilities }, ...(b.saves ? { saves: { ...b.saves } } : {}), ...(b.areas ? { areas: structuredClone(b.areas) } : {}), ...(b.buffs ? { buffs: structuredClone(b.buffs) } : {}), ...(b.elite ? { elite: true } : {}),
     color: side === 'ally' ? '#3f7fbf' : b.color, icon: b.icon, darkvisionFt: b.darkvisionFt, ...(side === 'ally' ? { side } : {}),
   };
   const state = structuredClone(prev);
+  if (own.rename && !name?.trim()) { const first = enemiesOf(state, sceneId).find((e) => e.name === own.rename!.from); if (first) { first.name = own.rename.to; const p = state.sceneEncounters?.[sceneId]?.participants.find((x) => x.id === `npc-${first.id}`); if (p) p.name = first.name; } }
   state.sceneEnemies = { ...(state.sceneEnemies ?? {}), [sceneId]: [...enemiesOf(state, sceneId), enemy] };
   const enc = activeEncounter(state, sceneId);
   if (enc && roll !== null) {

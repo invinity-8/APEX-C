@@ -91,6 +91,7 @@ export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: ()
             <Stat label="Keys" value={r.keystones} />
             <Stat label="Safe at" value={floor} />
           </div>
+          <BoardButton board={status.board ?? []} me={me.tokenId} tier={r.best || 1} />
         </div>
       </header>
       {chars.length > 1 && <div className="flex flex-wrap gap-1.5">{chars.map((c) => <button key={c.tokenId} className={`btn ${c.tokenId === me.tokenId ? 'btn-active' : 'btn-ghost'}`} onClick={() => setPick(c.tokenId)}>{c.name}{c.level ? ` · Lv ${c.level}` : ''}</button>)}</div>}
@@ -123,21 +124,30 @@ export function ObeliskPanel({ ob, onEntered }: { ob: ObeliskHook; onEntered: ()
       )}
       {closed && <p role="note" className="rounded-lg border border-arcane-500/40 bg-ink-900/70 px-3 py-2 text-sm text-arcane-300">The Obelisk sleeps while the adventure runs. It opens during downtime.</p>}
       {last?.outcome === 'defeat' && last.recap && <section className="panel p-4"><p className="panel-title text-blood-400">What killed you last time</p><Recap recap={last.recap} /></section>}
-      <Leaderboard board={status.board ?? []} me={me.tokenId} tier={choice?.tier ?? r.unlocked} boss={!!choice?.boss} />
       <p className="text-xs text-marble-500">Hit points, spell slots and timed effects are put back to their campaign values afterwards. Inside, nobody can be healed by hand – only by potions, spells and rest you bring along.</p>
     </div>
   );
 }
 
-/** Best times: the chosen step first, then who climbed highest. */
-function Leaderboard({ board, me, tier, boss }: { board: ObeliskTime[]; me: string; tier: number; boss: boolean }) {
-  if (!board.length) return null;
-  const here = board.filter((b) => b.tier === tier && !!b.boss === boss).slice(0, 8), high = new Map<string, ObeliskTime>();
-  for (const b of board) if (!high.has(b.tokenId)) high.set(b.tokenId, b);
-  const list = (title: string, rows: ObeliskTime[], what: (b: ObeliskTime) => string) => (
-    <div><p className="label mb-1">{title}</p>{rows.length ? <ol className="space-y-0.5 text-sm">{rows.map((b, i) => <li key={`${b.tokenId}${b.tier}`} className={`flex justify-between rounded px-2 py-0.5 ${b.tokenId === me ? 'bg-gold-400/10 text-gold-100' : 'text-marble-200'}`}><span>{i + 1}. {b.name}</span><span className="tabular-nums">{what(b)}</span></li>)}</ol> : <p className="text-xs text-marble-500">Nobody yet.</p>}</div>
-  );
-  return <section className="panel p-4" data-testid="obelisk-board"><p className="panel-title">Leaderboard</p><div className="mt-2 grid gap-4 sm:grid-cols-2">{list(boss ? `Fastest against ${guardianOf(tier).name}` : `Fastest on tier ${tier}`, here, (b) => clockText(b.ms))}{list('Highest climb', [...high.values()].slice(0, 8), (b) => `${b.boss ? 'Guardian ' : 'Tier '}${b.boss ? b.tier / GATE_EVERY : b.tier} · ${clockText(b.ms)}`)}</div></section>;
+/** APEX 3.7 – the leaderboard behind a button: who climbed highest, and the fastest on every step. */
+function BoardButton({ board, me = '', tier = 1 }: { board: ObeliskTime[]; me?: string; tier?: number }) {
+  const [open, setOpen] = useState(false), [step, setStep] = useState<string>(`t${tier}`);
+  useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [open]);
+  const high = new Map<string, ObeliskTime>(), rank = (b: ObeliskTime) => b.tier * 2 + (b.boss ? 1 : 0);
+  for (const b of board) { const h = high.get(b.tokenId); if (!h || rank(b) > rank(h) || (rank(b) === rank(h) && b.ms < h.ms)) high.set(b.tokenId, b); }
+  const steps = [...new Map(board.map((b) => [`${b.boss ? 'g' : 't'}${b.tier}`, b])).entries()].sort((a, b) => rank(a[1]) - rank(b[1])), chosen = steps.some(([k]) => k === step) ? step : steps.at(-1)?.[0] ?? '';
+  const nameOf = (b: ObeliskTime) => (b.boss ? guardianOf(b.tier).name : `Tier ${b.tier}`), medal = ['🥇', '🥈', '🥉'];
+  const list = (rows: ObeliskTime[], what: (b: ObeliskTime) => string) => (rows.length ? <ol className="space-y-1">{rows.map((b, i) => <li key={`${b.tokenId}${b.at}`} className={`flex items-center justify-between rounded-lg border px-3 py-1.5 ${b.tokenId === me ? 'border-gold-400/60 bg-gold-400/10 text-gold-100' : 'border-ink-700 text-marble-200'}`}><span className="flex items-center gap-2"><b className="w-7 text-center">{medal[i] ?? `${i + 1}.`}</b>{b.name}</span><span className="tabular-nums">{what(b)}</span></li>)}</ol> : <p className="text-sm text-marble-500">Nobody has come out of the Obelisk victorious yet. The first line is yours.</p>);
+  return <>
+    <button type="button" className="btn btn-gold px-3 py-2 text-sm" onClick={() => setOpen(true)} data-testid="obelisk-board-open">🏆 Leaderboard</button>
+    {open && createPortal(<div className="bag-overlay" onClick={() => setOpen(false)}><div role="dialog" aria-modal="true" aria-label="Leaderboard of the Obelisk" className="panel space-y-4 p-5" style={{ maxWidth: '44rem' }} onClick={(e) => e.stopPropagation()} data-testid="obelisk-board">
+      <div className="flex items-center justify-between"><h2 className="font-display text-2xl text-gold-200">Leaderboard of the Obelisk</h2><button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>✕ Esc</button></div>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <section><p className="panel-title mb-2">Highest climb</p>{list([...high.values()].sort((a, b) => rank(b) - rank(a) || a.ms - b.ms).slice(0, 10), nameOf)}</section>
+        <section><p className="panel-title mb-2">Fastest</p>{steps.length > 0 && <select aria-label="Step" className="mb-2 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm" value={chosen} onChange={(e) => setStep(e.target.value)}>{steps.map(([k, b]) => <option key={k} value={k}>{nameOf(b)}</option>)}</select>}
+          {list(board.filter((b) => `${b.boss ? 'g' : 't'}${b.tier}` === chosen).sort((a, b) => a.ms - b.ms).slice(0, 10), (b) => clockText(b.ms))}</section>
+      </div></div></div>, document.body)}
+  </>;
 }
 
 /** Death recap: the last blow, where the damage came from, the last lines of the fight. */
@@ -280,6 +290,7 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
             <h1 className="font-display text-2xl font-bold tracking-wide text-marble-50">The Obelisk</h1>
             <p className="text-sm text-marble-300">Solo trials your players run between sessions. You can watch every one of them live.</p>
           </div>
+          <BoardButton board={o?.board ?? []} />
           <label className="flex items-center gap-2 text-sm text-marble-200">
             <input type="checkbox" checked={!!o?.keystonesRequired} disabled={busy} onChange={(e) => void act({ action: 'required', on: e.target.checked })} />
             Every trial costs a key (guardians always do)

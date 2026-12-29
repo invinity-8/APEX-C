@@ -8,15 +8,16 @@
  * SUGGESTIONS that the player or GM confirms. A GM can lock an item's properties.
  *
  * Derived stats are a pure function of (character sheet, token equipment) and come with a step-by-step
- * explanation. Imported sheet values stay untouched and remain visible as the "imported" baseline.
+ * explanation. The sheet's own Armor Class is never used (APEX 3.7: the app reckons, the sheet only informs).
  */
+import { uniqueDef } from './items/uniques.js';
 import type { CharacterSheet } from './sheet.js';
 import type { Item, Token } from './types.js';
 import { LEGACY_WORN_CONTAINER, containerOfItem, containersOf } from './inventory.js';
 import { modifier, type Element, ELEMENTS, type SaveAbility, POWER_CAPS, type ModPower } from './items/modifiers.js';
 import { DEFAULT_ITEM_RULES, type ItemRules } from './items/rules.js';
 import { resistanceReduction } from './items/resistance.js';
-import { combinePieces, defenceOf, type Defence, type PieceInput, type PieceSlot } from './items/armour.js';
+import { combinePieces, halves, defenceOf, type Defence, type PieceInput, type PieceSlot } from './items/armour.js';
 import { baseItem } from './items/bases.js';
 import { featsOf, trainedWeapon } from './feats.js';
 
@@ -242,7 +243,7 @@ export interface CalcStep {
 }
 
 export interface DerivedStats {
-  ac: { value: number | null; steps: CalcStep[]; source: 'derived' | 'imported' | 'none'; imported: number | null; note?: string };
+  ac: { value: number; steps: CalcStep[]; source: 'derived' };
   /** APEX 3.4 – what each way gives and which one counts (null: nothing with a defence is worn). */
   armour: { armour: number; evasion: number; byArmour: number; byEvasion: number; kind: 'armour' | 'evasion'; pieces: Array<{ slot: PieceSlot; name: string | null; defence: Defence | null }> } | null;
   /** APEX 3.4 – Energy Shield: extra hit points that are lost first and return after a fight. */
@@ -317,6 +318,13 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
   };
   for (const { item } of worn) {
     if (item.identified === false) continue;
+    // APEX 3.7 – the price of a legend stands in the same sums
+    const curse = item.uniqueId ? uniqueDef(item.uniqueId)?.curse : undefined;
+    if (curse) {
+      if (curse.ac) addTo(b.ac, `${item.name} (price)`, curse.ac); if (curse.speed) addTo(b.speed, `${item.name} (price)`, curse.speed); if (curse.initiative) addTo(b.initiative, `${item.name} (price)`, curse.initiative);
+      for (const [a, v] of Object.entries(curse.saves ?? {})) addTo((b.saves[a as SaveAbility] ??= line(rules.saveCap)), `${item.name} (price)`, v!);
+      for (const [k, v] of Object.entries(curse.skills ?? {})) addTo((b.skills[k] ??= line(rules.skillCap)), `${item.name} (price)`, v);
+    }
     for (const m of item.mods ?? []) {
       const def = modifier(m.modId);
       if (!def) continue;
@@ -406,12 +414,10 @@ export function effectiveAbilities(sheet: CharacterSheet, bonuses: ItemBonuses):
 export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'>, rules: ItemRules = DEFAULT_ITEM_RULES, nowMs = Date.now()): DerivedStats {
   const eq = equipmentOf(token);
   const pb = num(sheet.combat.find((c) => /^proficiency bonus$/i.test(c.label))?.value);
-  const importedAc = num(sheet.combat.find((c) => c.label === 'Armor Class')?.value);
   const items = new Map(token.inventory.map((i) => [i.id, i]));
   const worn = activeSlots(eq)
     .map((s) => ({ slot: s, item: eq.slots[s] ? items.get(eq.slots[s]!) : undefined }))
     .filter((x): x is { slot: EquipSlot; item: Item } => !!x.item?.equip);
-  const allEquipped = EQUIP_SLOTS.map((s) => (eq.slots[s] ? items.get(eq.slots[s]!) : undefined)).filter((i): i is Item => !!i?.equip);
   const pieceOf = (slot: EquipSlot, kind: ItemKind) => worn.find((w) => w.slot === slot && w.item.equip!.kind === kind)?.item;
   const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
     .map(([slot, item]) => ({ slot, name: item?.name, defence: item ? defenceOf(slot, item.equip, baseItem(item.baseId)?.equip) : null }));
@@ -422,31 +428,18 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
   const bonuses = itemBonuses(worn, rules);
   const { mods, scores } = effectiveAbilities(sheet, bonuses);
   const anyPiece = pieces.some((p) => p.defence);
-  // nothing worn and no value on the sheet: the bare 10 + Dexterity
-  const acRelevant = (importedAc === null && mods.dex !== null && mods.dex !== undefined) || anyPiece || allEquipped.some((i) => i.equip!.kind === 'armor' || i.equip!.acBonus) || !!eq.unarmoredAbility || !!eq.acOther || mageArmorActive;
-
   // ---- Armor Class
   let ac: DerivedStats['ac'];
   let armourView: DerivedStats['armour'] = null;
-  if (!acRelevant) {
-    ac = {
-      value: importedAc,
-      steps: importedAc !== null ? [{ label: 'Imported from the character sheet', value: importedAc, op: '=' }] : [],
-      source: importedAc !== null ? 'imported' : 'none',
-      imported: importedAc,
-      note: eq.resting ? 'Define the properties of worn armour/shields to calculate the resting Armor Class.' : undefined,
-    };
-  } else if (mods.dex === undefined) {
-    ac = { value: importedAc, steps: [], source: importedAc !== null ? 'imported' : 'none', imported: importedAc, note: 'Dexterity is missing on the character sheet – AC cannot be calculated.' };
-  } else {
+  {
     const steps: CalcStep[] = [];
-    const dex = mods.dex;
-    const r = combinePieces(pieces, dex), named = (k: 'armour' | 'evasion') => pieces.filter((p) => p.defence?.kind === k).map((p) => `${p.name} ${fmt(p.defence!.value)}`).join(', ');
+    const dex = mods.dex ?? 0;
+    const r = combinePieces(pieces, dex), named = (k: 'armour' | 'evasion') => pieces.filter((p) => p.defence?.kind === k).map((p) => `${p.name} +${halves(p.defence!.value)}`).join(', ');
     if (anyPiece) armourView = { armour: r.armour, evasion: r.evasion, byArmour: r.byArmour, byEvasion: r.byEvasion, kind: r.kind, pieces: pieces.map((p) => ({ slot: p.slot, name: p.name ?? null, defence: p.defence })) };
     // every way to an Armor Class; the highest one counts (they never add up)
     const ways: Array<{ value: number; steps: CalcStep[] }> = [];
     if (r.armour) ways.push({ value: r.byArmour, steps: [{ label: 'Base 10', value: 10, op: '=' }, { label: `Armour: ${named('armour')}`, value: r.armour, op: '+' }, { label: 'Dexterity does not count with armour', value: 0, op: 'cap' }] });
-    ways.push({ value: r.byEvasion, steps: [{ label: eq.resting ? 'Unarmored (resting): 10' : 'Base 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, ...(r.evasion ? [{ label: `Evasion: ${named('evasion')}`, value: r.evasion, op: '+' as const }] : [])] });
+    ways.push({ value: r.byEvasion, steps: [{ label: eq.resting ? 'Unarmored (resting): 10' : 'Base 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, ...(r.evasion ? [{ label: `Evasion: ${named('evasion')}`, value: Math.floor(r.evasion), op: '+' as const }] : [])] });
     if (mageArmorActive) ways.push({ value: 13 + dex, steps: [{ label: 'Mage Armor (active): base AC 13', value: 13, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }] });
     const extra = eq.unarmoredAbility ? mods[eq.unarmoredAbility] : undefined;
     if (!armor && extra !== undefined) ways.push({ value: 10 + dex + extra, steps: [{ label: 'Unarmored: 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, { label: `Unarmored defence (${eq.unarmoredAbility!.toUpperCase()} modifier, set manually)`, value: extra, op: '+' }] });
@@ -471,13 +464,8 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
       value += bonuses.ac.value;
       steps.push({ label: `Item modifiers${bonuses.ac.total > bonuses.ac.value ? ` (capped at +${bonuses.ac.cap})` : ''}`, value: bonuses.ac.value, op: '+' });
     }
-    ac = { value, steps, source: 'derived', imported: importedAc };
+    ac = { value, steps, source: 'derived' };
   }
-  if (ac.source === 'imported' && bonuses.ac.value && ac.value !== null) {
-    // the imported sheet does not know APEX items – add the modifier bonus once, visibly
-    ac = { ...ac, value: ac.value + bonuses.ac.value, steps: [...ac.steps, { label: 'Item modifiers (not part of the imported sheet)', value: bonuses.ac.value, op: '+' }] };
-  }
-
   // ---- Energy Shield
   const esSteps: CalcStep[] = pieces.filter((p) => p.defence?.kind === 'es').map((p) => ({ label: p.name!, value: p.defence!.value, op: '+' }));
   for (const st of bonuses.energyShield.steps) esSteps.push(st);
@@ -488,7 +476,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
   for (const w of worn) {
     if (w.slot !== 'main1' && w.slot !== 'main2' && w.slot !== 'off1' && w.slot !== 'off2') continue;
     if (w.item.equip!.kind !== 'weapon') continue;
-    const trained = trainedWeapon(w.item.equip!, w.item.name, w.item.baseId, feats), e = trained.equip;
+    const trained = trainedWeapon({ ...w.item.equip!, ...(w.item.uniqueId ? uniqueDef(w.item.uniqueId)?.equip : undefined) }, w.item.name, w.item.baseId, feats), e = trained.equip;
     const props = e.properties ?? [];
     const str = mods.str;
     const dexM = mods.dex;

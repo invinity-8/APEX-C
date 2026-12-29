@@ -17,13 +17,13 @@ import { effectsOf } from './combatEffects.js';
 
 export const MAX_ALTITUDE_FT = 120;
 export type FlightSource = 'speed' | 'spell';
-export interface Altitude { ft: number; source?: FlightSource }
+export interface Altitude { ft: number; source?: FlightSource; /** APEX 3.7 – feet of it that are a floor under the feet (an upper storey): nobody falls from there */ floor?: number }
 
 export const altitudeOf = (state: Pick<GameState, 'sceneAltitude'>, sceneId: string, actor: string): number => state.sceneAltitude?.[sceneId]?.[actor]?.ft ?? 0;
-export function setAltitude(state: GameState, sceneId: string, actor: string, ft: number, source?: FlightSource) {
+export function setAltitude(state: GameState, sceneId: string, actor: string, ft: number, source?: FlightSource, floor = 0) {
   const scene = { ...(state.sceneAltitude?.[sceneId] ?? {}) };
   const v = Math.max(0, Math.min(MAX_ALTITUDE_FT, Math.round(ft / 5) * 5));
-  if (v) scene[actor] = { ft: v, ...(source ? { source } : {}) };
+  if (v) scene[actor] = { ft: v, ...(source ? { source } : {}), ...(floor > 0 ? { floor: Math.min(v, floor) } : {}) };
   else delete scene[actor];
   state.sceneAltitude = { ...(state.sceneAltitude ?? {}), [sceneId]: scene };
 }
@@ -68,13 +68,13 @@ export function fallDice(ft: number): string | null {
  * (Fly) that ended. Returns the falls (absolute drop = altitude); altitude is reset and they land prone – the caller
  * applies the damage (sheet or NPC hit points).
  */
-export function pendingFalls(state: GameState, sceneId: string): Array<{ actor: string; ft: number; why: string }> {
-  const out: Array<{ actor: string; ft: number; why: string }> = [];
+export function pendingFalls(state: GameState, sceneId: string): Array<{ actor: string; ft: number; why: string; floor: number }> {
+  const out: Array<{ actor: string; ft: number; why: string; floor: number }> = [];
   for (const [actor, a] of Object.entries(state.sceneAltitude?.[sceneId] ?? {})) {
-    if (!a.ft) continue;
+    const ft = a.ft - (a.floor ?? 0); if (ft <= 0) continue;
     const fx = effectsOf(state, sceneId, actor);
     const why = fx.find((e) => e.key === 'prone') ? 'knocked prone' : fx.find((e) => e.mods.incapacitated) ? `${fx.find((e) => e.mods.incapacitated)!.name.toLowerCase()}` : fx.find((e) => e.mods.speedZero) ? 'speed 0' : a.source === 'spell' && !fx.some((e) => e.mods.fly) ? 'the flight spell ended' : null;
-    if (why) out.push({ actor, ft: a.ft, why });
+    if (why) out.push({ actor, ft, why, floor: a.floor ?? 0 });
   }
   return out;
 }

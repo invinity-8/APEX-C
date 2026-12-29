@@ -3,6 +3,7 @@
  * The rules are in game/things.ts; the dice fall here. The changed tiles are written into the published map, what stood
  * there before is remembered in the state (`sceneThings`), so the GM can put everything back with `thingsReset`.
  */
+import { cutAt, floorKey, floorTile, floorUnder, paintFloor, storeyAt } from '../campaign/storeys.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
 import type { GameState, Item } from '../game/types.js';
@@ -43,12 +44,12 @@ async function writeTiles(repo: Repo, cid: string, sceneId: string, change: Map<
   for (let i = 0; i < 5; i++) {
     const row = await repo.sceneCatalog.get(cid, sceneId), map = row && parseMap(row.published_metadata); if (!row || !map?.hex) return false;
     const by = new Map<string, HexKey[]>(); for (const [k, id] of change) by.set(id, [...(by.get(id) ?? []), k]);
-    let hex = map.hex; for (const [id, keys] of by) hex = paintHexes(hex, keys, id);
+    let hex = map.hex; for (const [id, keys] of by) { const low = keys.filter((k) => !k.includes('^')); if (low.length) hex = paintHexes(hex, low, id); for (const k of keys) if (k.includes('^')) { const [at, f] = k.split('^'); hex = paintFloor(hex, Number(f), new Map([[at, id]])); } }
     if (await repo.sceneCatalog.update(cid, sceneId, row.revision, { published_metadata: { ...map, hex } })) return true;
   }
   return false;
 }
-const remember = (t: SceneThings, map: SceneMap, change: Map<HexKey, string>): SceneThings => { const tiles = decodeTiles(map.hex!), was = { ...t.was }; for (const k of change.keys()) was[k] ??= tiles.get(k)?.id ?? 'grass'; return { ...t, was, now: { ...t.now, ...Object.fromEntries(change) } }; };
+const remember = (t: SceneThings, map: SceneMap, change: Map<HexKey, string>): SceneThings => { const tiles = decodeTiles(map.hex!), was = { ...t.was }; for (const k of change.keys()) was[k] ??= k.includes('^') ? floorTile(map, k.split('^')[0], Number(k.split('^')[1])) ?? 'wood' : tiles.get(k)?.id ?? 'grass'; return { ...t, was, now: { ...t.now, ...Object.fromEntries(change) } }; };
 /** After an undo: the map shows again what the state says. */
 export async function syncThings(repo: Repo, cid: string, scene: Scene, before: GameState, after: GameState): Promise<void> {
   const a = thingsOf(before, scene), b = thingsOf(after, scene), change = new Map<HexKey, string>();
@@ -115,17 +116,21 @@ export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
     let back: Record<HexKey, string> = {}; const r = await mutate(user, repo, (s) => { const t = thingsOf(s, scene); back = t.was; const { [scene.id]: _gone, ...rest } = s.sceneThings ?? {}; void _gone; const st = structuredClone({ ...s, sceneThings: rest }); logCombat(st, scene.id, 'The map is as it was.'); return { ok: true, state: st, message: 'The map is as it was before anything was opened, burned or broken.' }; });
     if (r.status === 200) await writeTiles(repo, cid, scene.id, new Map(Object.entries(back))); return r;
   }
-  const deed = v.deed as Deed, key = v.hex, tokenId = typeof v.tokenId === 'string' ? v.tokenId : null;
-  if (!DEEDS.includes(deed) || typeof key !== 'string' || !/^-?\d{1,2},-?\d{1,2}$/.test(key)) return err(400, 'Unknown deed.');
+  const deed = v.deed as Deed, spot = v.hex, tokenId = typeof v.tokenId === 'string' ? v.tokenId : null;
+  if (!DEEDS.includes(deed) || typeof spot !== 'string' || !/^-?\d{1,2},-?\d{1,2}$/.test(spot)) return err(400, 'Unknown deed.');
   if (!gm && (!tokenId || !user.tokenIds.includes(tokenId))) return err(403, 'This is not your character.');
   if (!gm && !(await playerInScene(user, repo, scene.id))) return err(409, 'You are not in this scene.');
   const ctx = { ...(await sceneContext(repo, cid)), sceneId: scene.id }; if (!ctx.state) return err(409, 'Campaign unavailable.');
-  const state = ctx.state, tiles = decodeTiles(map.hex), tile = tiles.get(key); if (!tile) return err(422, 'There is nothing there.');
+  // APEX 3.7 – on the floor the character stands on (the GM: the one that is shown)
+  const state = ctx.state, figures = await battleFigures(ctx, scene.id, map), me = tokenId ? figures.find((f) => f.kind === 'pc' && f.id === tokenId) : undefined, ground = heightLookup(map);
+  const storeyOf = (f: { x: number; y: number; z?: number }) => { const k = hexKey(hexAt(map, f)); return storeyAt(map, k, (f.z ?? 0) - ground(k) * 5); }, floor = floorUnder(map, spot, me ? storeyOf(me) : Number.isInteger(v.storey) ? v.storey as number : 0), key = floorKey(spot, floor);
+  const tiles = decodeTiles(cutAt(map, floor).hex!), tile = tiles.get(spot); if (!tile) return err(422, 'There is nothing there.');
+  if (floor && /^(light|douse|topple|fell)$/.test(deed)) return err(422, 'Not up here – the whole house would go.');
   const t0 = thingsOf(state, scene), info = deedsFor(tile.id, { searched: t0.seen.includes(key) }).find((d) => d.deed === deed); if (!info) return err(422, t0.seen.includes(key) && deed === 'look' ? 'You have already searched this.' : `That cannot be done with ${tile.label.toLowerCase()}.`);
-  const at = parseKey(key), figures = await battleFigures(ctx, scene.id, map), me = tokenId ? figures.find((f) => f.kind === 'pc' && f.id === tokenId) : undefined, name = tokenId ? state.tokens[tokenId]?.name ?? 'Someone' : 'The GM';
+  const at = parseKey(spot), name = tokenId ? state.tokens[tokenId]?.name ?? 'Someone' : 'The GM';
   if (tokenId && !me) return err(409, 'This character is not on the map.'); if (me?.down && !gm) return err(409, `${name} cannot do that now.`);
   if (me && !gm && distance(hexAt(map, me), at) > 1) return err(422, `${tile.label} is not within reach (5 ft).`);
-  if (/^(closeDoor|barDoor|shut)$/.test(deed) && figures.some((f) => !f.down && hexKey(hexAt(map, f)) === key)) return err(409, 'Somebody stands in the way.');
+  if (/^(closeDoor|barDoor|shut)$/.test(deed) && figures.some((f) => !f.down && hexKey(hexAt(map, f)) === spot && storeyOf(f) === floor)) return err(409, 'Somebody stands in the way.');
   const enc = activeEncounter(state, scene.id), actor = tokenId ? `pc-${tokenId}` : null;
   if (enc && actor && !gm && !activeActors(enc).includes(actor)) return err(409, 'It is not your turn.');
   const pre = enc && actor && !gm && !(info.free && !budgetOf(enc, actor).interact) ? useEconomy(structuredClone(enc), actor, 'action', { gm }) : null; if (pre) return err(409, pre);

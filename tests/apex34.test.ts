@@ -29,7 +29,7 @@ const wizard = (): CharacterSheet => ({
   ...emptySheet(), details: [{ id: 'c', label: 'Race, class & level', value: 'Wizard 5' }],
   attributes: [{ id: 'i', name: 'Intelligence', value: '18', modifier: '+4' }, { id: 'd', name: 'Dexterity', value: '14', modifier: '+2' }, { id: 's', name: 'Strength', value: '15', modifier: '+2' }],
   combat: [{ id: 'p', label: 'Proficiency bonus', value: '+3' }, { id: 's', label: 'Speed (walking)', value: '30ft.' }], hitPoints: { current: 20, max: 40, temp: 0 },
-  spellcasting: [{ id: 'a', label: 'Spell attack bonus', value: '+7' }, { id: 'd', label: 'Spell save DC', value: '30' }],
+  spellcasting: [{ id: 'a', label: 'Spell attack bonus', value: '+7' }, { id: 'd', label: 'Spell save DC', value: '30', fixed: true }],
   resources: [{ id: 'r1', name: 'Spell slots (level 1)', current: 4, max: 4 }, { id: 'r2', name: 'Spell slots (level 2)', current: 3, max: 3 }],
   spells: [spell('Mind Sliver'), spell('Misty Step', 2)],
 });
@@ -47,7 +47,7 @@ describe('rules of 3.4', () => {
   });
   it('uniques: at least 24, each with an effect, and truly rare', () => {
     expect(UNIQUES.length).toBeGreaterThanOrEqual(24); expect(new Set(UNIQUES.map((u) => u.id)).size).toBe(UNIQUES.length);
-    for (const u of UNIQUES) expect(!!(u.lines?.length || u.ability), u.id).toBe(true);
+    for (const u of UNIQUES) { expect(!!(u.lines?.length || u.ability), u.id).toBe(true); if (!u.ability) expect(u.price?.length, `${u.id} has a price`).toBeGreaterThan(0); }
     expect(UNIQUE_CHANCE.standard).toBeLessThan(0.002); expect(UNIQUE_CHANCE.boss).toBeLessThanOrEqual(0.02);
   });
   it('the bag: armour takes two fields, a ring one; nothing overlaps and nothing gets lost', () => {
