@@ -294,7 +294,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies') && !(shared && (x === 'land' || x === 'what' || x === 'more')));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies') && !(shared && (x === 'land' || x === 'scene' || x === 'more')));
   const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */

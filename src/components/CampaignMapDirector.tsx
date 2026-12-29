@@ -554,7 +554,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
         {wizard && createPortal(
           <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-black/60 p-3" onClick={(e) => { if (e.target === e.currentTarget) setWizard(false); }}>
             <div className="w-full max-w-3xl">
-              <RandomEncounterWizard library={enemyLibrary} groups={game.gmState?.enemyGroups} levelDefault={game.gmState?.party?.level ?? 3} busy={busy} partySizeDefault={players.length} onClose={() => setWizard(false)} onCreated={(id, message) => { setWizard(false); setNotice(message); void loadScenes(search).then(() => dispatch({ type: 'select', id })).catch((e) => setError(String(e))); }} />
+              <RandomEncounterWizard library={enemyLibrary} groups={game.gmState?.enemyGroups} levelDefault={game.gmState?.party?.level || 3} busy={busy} partySizeDefault={players.length} onClose={() => setWizard(false)} onCreated={(id, message) => { setWizard(false); setNotice(message); void loadScenes(search).then(() => dispatch({ type: 'select', id })).catch((e) => setError(String(e))); }} />
             </div>
           </div>, document.body)}
         <p className="text-xs text-marble-400">

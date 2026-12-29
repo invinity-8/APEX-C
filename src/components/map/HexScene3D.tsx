@@ -44,6 +44,7 @@ import { growOn, GROWS, rockLook } from './flora3d';
 import { mergeByMaterial } from './merge3d';
 import { CHECK_ICON, climbFt, modeFor, riskOf, vaultable } from '../../campaign/climbing';
 import { buildMist } from './mist3d';
+import { levelUpBurst, riseMark } from './levelUp3d';
 import { foeFlag } from './flag3d';
 import { roleOf } from '../../campaign/biomes';
 import { buildHouse, buildRoof, buildTall, clusters, isHouse } from './houses3d';
@@ -909,7 +910,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
   useEffect(() => () => { sightRef.current?.dispose(); sightRef.current = null; }, []);
 
   // --- figures: upright markers with portrait / icon, name, life bar
-  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
   const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
     const t = three.current;
@@ -989,6 +990,9 @@ function Scene3D(p: Props & { onLost: () => void }) {
         if (fig.card) anim.current.cards.push(fig.card);
         if (fig.wings) anim.current.wings.push(...fig.wings);
         if (g.userData.mark) anim.current.turnMarks.push(g.userData.mark as THREE.Object3D);
+        // APEX 3.8 – may rise: the golden arrow until the level is taken
+        if (tk.rise && !g.userData.rise) { const { mark, ring } = riseMark(fig.height); g.add(mark, ring); g.userData.rise = mark; }
+        if (g.userData.rise) anim.current.turnMarks.push(g.userData.rise as THREE.Object3D);
         // APEX 2.5 – movement animation: walk (or fly) the figure along its path from where it stood before
         const prev = lastPos.current.get(tk.tokenId);
         const final = new THREE.Vector3(w.x + off.x, y + lift, w.z + off.z);
@@ -1485,18 +1489,19 @@ function Scene3D(p: Props & { onLost: () => void }) {
         burst.position.copy(to);
         parts.push((k) => { const q = Math.max(0, (k - 0.2) / 0.5); burst.scale.setScalar(0.4 + q * (f.kind === 'crit' ? 2.6 : 1.8)); (burst.material as THREE.MeshBasicMaterial).opacity = q > 0 && q < 1 ? 0.5 * (1 - q) : 0; });
       }
-      const text = f.kind === 'act' ? `${actIcon(f.label)} ${f.label ?? ''}` : f.kind === 'miss' ? 'Miss' : f.kind === 'resist' ? 'Resisted' : f.kind === 'heal' ? `+${f.amount ?? ''}` : f.kind === 'buff' ? `✦ ${f.label ?? ''}` : f.kind === 'debuff' ? `✧ ${f.label ?? ''}` : f.kind === 'area' ? '' : `${f.kind === 'crit' ? 'CRIT ' : ''}−${f.amount ?? 0}`;
+      const risen = f.label === 'Level Up!' && !!to; if (risen) parts.push(levelUpBurst(to!, add));
+      const text = risen ? 'LEVEL UP!' : f.kind === 'act' ? `${actIcon(f.label)} ${f.label ?? ''}` : f.kind === 'miss' ? 'Miss' : f.kind === 'resist' ? 'Resisted' : f.kind === 'heal' ? `+${f.amount ?? ''}` : f.kind === 'buff' ? `✦ ${f.label ?? ''}` : f.kind === 'debuff' ? `✧ ${f.label ?? ''}` : f.kind === 'area' ? '' : `${f.kind === 'crit' ? 'CRIT ' : ''}−${f.amount ?? 0}`;
       if (to && text) {
         const tc = f.kind === 'miss' || f.kind === 'resist' ? '#cfc8bb' : f.kind === 'heal' ? '#7cf0a7' : f.kind === 'crit' ? '#ffd76a' : f.kind === 'buff' ? '#ffe6a3' : f.kind === 'debuff' ? '#d6b8ff' : f.element === 'physical' ? '#ff6b5a' : `#${color.getHexString()}`;
-        const spr = add(new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(text, tc, f.kind === 'crit'), transparent: true, depthTest: false, opacity: 0 }))) as THREE.Sprite;
-        const w0 = f.kind === 'crit' ? 5 : 3.6;
+        const spr = add(new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(text, risen ? '#ffd76a' : tc, f.kind === 'crit' || risen), transparent: true, depthTest: false, opacity: 0 }))) as THREE.Sprite;
+        const w0 = risen ? 7 : f.kind === 'crit' ? 5 : 3.6;
         spr.scale.set(w0, w0 / 4, 1); spr.renderOrder = 10;
         parts.push((k) => { const q = Math.max(0, (k - 0.2) / 0.8); spr.position.copy(to).add(new THREE.Vector3(0, 1 + q * 1.6, 0)); spr.material.opacity = q <= 0 ? 0 : q < 0.15 ? q / 0.15 : Math.max(0, 1 - (q - 0.6) / 0.4); });
       }
       update = (k) => parts.forEach((fn) => fn(k));
       // dev only: window.__apex3dSlow stretches the effects (screenshots in tests)
       const slow = import.meta.env.DEV ? Number((window as unknown as { __apex3dSlow?: number }).__apex3dSlow) || 1 : 1;
-      anim.current.fx.push({ born, life: 2200 * slow, update, dispose: () => objs.forEach((o) => { t.effects.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material & { map?: THREE.Texture | null }; mat?.map?.dispose(); mat?.dispose?.(); }) });
+      anim.current.fx.push({ born, life: (risen ? 5200 : 2200) * slow, update, dispose: () => objs.forEach((o) => { t.effects.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material & { map?: THREE.Texture | null }; mat?.map?.dispose(); mat?.dispose?.(); }) });
     });
   }, [p.fx]); // eslint-disable-line react-hooks/exhaustive-deps
 

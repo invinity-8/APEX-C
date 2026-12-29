@@ -218,6 +218,8 @@ export interface TrackerView {
 }
 
 export interface ViewModel {
+  /** APEX 3.8 – the party's level, who may rise (and how far), who may be made anew, the player's own request. */
+  party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
   /** APEX 2.13 – the campaign's colours and fonts, chosen by the GM for everybody. */
   uiTheme?: import('../ui/theme.js').UiTheme;
   role: 'gm' | 'player';
@@ -362,6 +364,7 @@ export function buildGmView(state: GameState): ViewModel {
     customBeasts: state.customBeasts ?? [],
     lootRolls: lootRollsView(state, 'gm'),
     merchant: state.merchant ? structuredClone(state.merchant) : null,
+    party: partyView(state),
     sceneAnnouncements: structuredClone(state.sceneAnnouncements ?? []),
     sceneEncounter: null,
   };
@@ -379,6 +382,8 @@ function trackersOf(state: GameState): TrackerView[] {
       day: t.tracking!.day,
     }));
 }
+
+const partyView = (s: GameState): ViewModel['party'] => ({ level: s.party?.level || 0, rise: { ...(s.party?.allowed ?? {}) }, respec: { ...(s.party?.respec ?? {}) }, asks: Object.fromEntries(Object.entries(s.party?.asks ?? {}).map(([k, v]) => [k, v.kind])), ...(s.party?.cheer ? { cheer: s.party.cheer } : {}) });
 
 /**
  * Gefilterte Ansicht für eine Spielerfigur. Enthält ausschließlich Informationen,
@@ -499,6 +504,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     customBeasts: state.customBeasts ?? [],
     lootRolls: lootRollsView(state, [viewerId], sceneId),
     merchant: merchantView(state, redactItem),
+    party: partyView(state),
     sceneAnnouncements: sceneId ? (state.sceneAnnouncements ?? []).filter(a => a.sceneId === sceneId).slice(-20).map(a => ({ ...a })) : [],
     sceneEncounter: visibleEncounter,
   };

@@ -125,6 +125,9 @@ export const api = {
   /** APEX 2.13 – GM: the campaign's colours and fonts for everybody. */
   saveTheme: (theme: import('../ui/theme').UiTheme) => request<{ ok: boolean }>('POST', 'theme', {}, theme),
   /** APEX 2.12 – downtime: status (GM: everything; players: their hideout) and actions (start/end, chest, hideout). */
+  /** APEX 3.8 – levels: the GM's overview and gifts, a player's requests. */
+  partyLevel: () => request<PartyLevelStatus>('GET', 'party-level'),
+  partyLevelAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string }>('POST', 'party-level', {}, input),
   downtime: () => request<DowntimeStatus>('GET', 'downtime'),
   downtimeAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string }>('POST', 'downtime', {}, input, { timeoutMs: 45_000 }),
   obeliskAction: (input: Record<string, unknown>) => request<ObeliskReply>('POST', 'obelisk', {}, input, { timeoutMs: 30_000 }),
@@ -194,5 +197,6 @@ export interface ObeliskCharacter { tokenId: string; name: string; level: number
 export interface ObeliskRunInfo { id: string; tokenId: string; tokenIds: string[]; tier: number; sceneId: string; startedAt: string; name: string; boss?: string; extract?: { x: number; y: number } }
 export interface ObeliskStatus { board?: import('../game/obelisk').ObeliskTime[]; keystonesRequired: boolean; anytime?: boolean; downtime?: boolean; characters: ObeliskCharacter[]; run?: ObeliskRunInfo | null; runs?: ObeliskRunInfo[]; alerts?: import('../game/obelisk').ObeliskAlert[]; log?: Array<{ at: string; text: string }>; max?: number }
 export interface ObeliskReply extends Partial<Omit<import('../server/obelisk').ObeliskResult, 'outcome' | 'tier' | 'loot'>> { ok?: boolean; message?: string; run?: ObeliskRunInfo | null; outcome?: import('../server/obelisk').ObeliskResult['outcome']; tier?: number; loot?: string[]; ai?: { idle: boolean; wait: boolean; step?: string; done: boolean } }
+export interface PartyLevelStatus { level: number; heroes: Array<{ tokenId: string; name: string; level: number | null; allowed: number | null; ask: { kind: 'level' | 'respec'; note?: string; at: number } | null; respec: number | null }> }
 export interface GroupHome { open: boolean; here: boolean; plot: number | null; plots: Array<{ name: string; there: boolean } | null>; map?: unknown }
 export interface DowntimeStatus { /** APEX 3.8 */ friends?: Array<{ tokenId: string; name: string }>; group?: GroupHome; active: boolean; mode: 'road' | 'home'; presets: Array<{ id: string; label: string }>; hideout?: (import('../game/downtime').Hideout & { map: unknown }) | null; obeliskOpen?: boolean; hideouts?: Record<string, import('../game/downtime').Hideout>; players?: Array<{ userId: string; name: string; place?: string; tokenIds: string[]; sceneId: string | null }>; campSceneId?: string; from?: Record<string, string | null> }

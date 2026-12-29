@@ -153,7 +153,7 @@ export function bestiary(state: LibraryState): StatBlock[] {
   return [...plain, ...CLASSED.map((id) => classedBlock(plain, id, partyLevel(state))).filter((b): b is StatBlock => !!b)];
 }
 /** APEX 3.8 – the level enemies with a class are measured by (the GM's party level, else 3). */
-export const partyLevel = (state: { party?: { level: number } }) => state.party?.level ?? 3;
+export const partyLevel = (state: { party?: { level: number } }) => state.party?.level || 3;
 function classedBlock(plain: StatBlock[], id: string, party: number): StatBlock | undefined { const c = classedId(id), b = c && plain.find((x) => x.id === c.base); return b && c ? withClass(b, c.cls, rankLevel(c.level, party), typeof c.level === 'number' ? (c.boss ? 'nb' : undefined) : c.level) : undefined; }
 /** A block of the list – or, for `goblin--ranger-6`, the one its id describes. */
 export const findBlock = (blocks: StatBlock[], id: string): StatBlock | undefined => blocks.find((b) => b.id === id) ?? (id.includes('--') ? classedBlock(blocks, id, 3) : undefined);

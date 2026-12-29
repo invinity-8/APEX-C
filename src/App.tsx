@@ -6,6 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Chronicle } from './components/ActivityLog';
 import { LegendContent } from './components/map/Legend';
 import { ArenaTab, SitesList, TeamsTab } from './components/GmPanel';
+import { LevelBanner } from './components/PartyLevel';
 import { CharacterSummary, PartyHealth } from './components/PartyWidgets';
 import { VitalsPanel } from './components/ResourceOrbs';
 import { WidgetTabs } from './workspace/WidgetTabs';
@@ -430,6 +431,7 @@ export default function App({ game }: { game: GameApi }) {
 
   return (
     <div className="flex min-h-full flex-col lg:h-full">
+      {game.mode === 'online' && <LevelBanner game={game} />}
       <ActionFeed />
       {game.demo && (
         <div role="note" className="bg-arcane-500/25 px-4 py-1 text-center text-[12px] font-medium text-arcane-300">

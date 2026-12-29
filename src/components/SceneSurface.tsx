@@ -180,7 +180,7 @@ export function SceneSurface({ cutOpen, snapshot: real, tokenId, name = 'You', c
     const tokens: SceneToken[] = [...own, ...figures.map(figureToken)].map((t) => {
       // the viewer's own characters: effects from `self`, hit points from `vitals`
       const mine = snapshot.self?.[t.tokenId];
-      return { ...t, ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
+      return { ...t, ...(snapshot.rise?.includes(t.tokenId) ? { rise: true } : {}), ...(t.tokenId === tokenId && snapshot.movement?.alt ? { alt: snapshot.movement.alt } : {}), ...(mine && !t.icons?.length ? { icons: figureIcons(mine.effects, mine.concentration) } : {}), ...(!t.enemy && !t.vitals && snapshot.vitals?.[t.tokenId] ? { vitals: snapshot.vitals[t.tokenId] } : {}) };
     });
     // APEX 2.4 – sneaking: awareness rings of the opponents (everyone), spotted / heard marks (GM only)
     const watch = category === 'battle' && snapshot.clock ? memoWatch(map, figures.map((f) => ({ ...f, effects: f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) })), snapshot.clock.lighting) : null;

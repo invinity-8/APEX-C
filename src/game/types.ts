@@ -474,7 +474,7 @@ export interface GameState {
   /** APEX 1.6 – short-lived visual combat events per scene (floating numbers, streaks, bursts). */
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;
   /** APEX 3.8 – the party's level as the GM set it (enemies with a class follow it; levelling up is allowed up to it). */
-  party?: { level: number };
+  party?: import('../server/partyLevel.js').PartyLevels;
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */
   sceneUpper?: Record<string, string[]>;
   /** APEX 1.9 – altitude above the ground per scene and creature (flying). */

@@ -56,6 +56,8 @@ export interface SceneToken {
   alt?: number;
   /** APEX 3.1 – the way it is walking right now (the stage, see state/stage.ts). */
   walk?: { id: string; path: Array<{ x: number; y: number }>; dur: number };
+  /** APEX 3.8 – may rise a level: a golden arrow over the figure. */
+  rise?: boolean;
   /** APEX 2.4 – hidden / sneaking: the 3D figure crouches. */
   sneaking?: boolean;
   /** APEX 1.6 – hit points of a character (life bar under the figure). */
@@ -580,6 +582,7 @@ export function HexSceneMap({ turnIds, ghosts = [], items = [], stealth, map, la
               const w = toWorld(t);
               return (
                 <g key={`moving-${t.tokenId}`} transform={`translate(${w.x},${w.y})`} pointerEvents="none" data-testid="moving-token">
+                  {t.rise && <g className="rise-2d" aria-label="May rise a level"><path d="M0 -58 L13 -42 H5 V-30 H-5 V-42 H-13 Z" fill="#ffd25e" stroke="#7a4d08" strokeWidth={2} /></g>}
                   {t.enemy?.elite && <EliteFrame r={HEX_SIZE * 0.55} />}
                   <circle r={HEX_SIZE * 0.55} fill={t.color} stroke={t.enemy ? (t.enemy.ally ? '#7fb8ff' : '#b3261e') : '#fff'} strokeWidth={3} />
                   <text y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff" stroke="#000" strokeWidth={2.5} paintOrder="stroke">{t.enemy?.icon ?? t.view?.initials ?? t.name.slice(0, 2)}</text>

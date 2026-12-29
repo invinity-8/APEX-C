@@ -81,6 +81,7 @@ import { runtimeRequest, sceneContext, sceneSnapshot } from './sceneRuntime.js';
 import { withRequestCache, type CachedRepo } from './requestCache.js';
 import { sceneTurnRequest } from './sceneTurns.js';
 import { settleFallen } from './dying.js';
+import { levelGate, levelReached, partyLevelRequest } from './partyLevel.js';
 import { assetRequest } from './sceneAssets.js';
 import { motionRequest } from './sceneMotion.js';
 import { travelRequest } from './sceneTravel.js';
@@ -254,6 +255,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'scene-travel') return await travelRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'sanctuary') return await sanctuaryRequest(user, req.method, req.body, repo);
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
+    if (req.op === 'party-level') return await partyLevelRequest(user, req.method, req.body, repo);
     if (req.op === 'downtime') return await downtimeRequest(user, req.method, req.body, repo);
     if (req.op === 'theme' && req.method === 'POST') {
       // APEX 2.13 – the GM sets the campaign's colours and fonts for everybody
@@ -1060,6 +1062,8 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       if (reason === 'edit' && preparationLimitRaised(before, parsed.sheet)) throw new HttpError(422, 'Only the GM can change the spell preparation limit (or import it from the character PDF).');
       const violation = preparationViolation(before, parsed.sheet);
       if (violation) throw new HttpError(422, violation);
+      // APEX 3.8 – levels are the GM's gift
+      const gate = levelGate(state!, tokenId, before, parsed.sheet); if (gate) throw new HttpError(422, gate, 'rejected');
     }
     const safeSheet = { ...parsed.sheet, spellEffects: currentParsed?.ok ? currentParsed.sheet.spellEffects : [], ...(trial && currentParsed?.ok ? { hitPoints: currentParsed.sheet.hitPoints, resources: currentParsed.sheet.resources, attributes: currentParsed.sheet.attributes, attacks: currentParsed.sheet.attacks, spells: currentParsed.sheet.spells } : {}) };
     const v = await repo.saveSheet(cid, tokenId, safeSheet, body.expectedVersion, user.id);
@@ -1068,6 +1072,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
         current: await sheetPayload(repo, cid, tokenId, state!),
       });
     }
+    if (state!.party) await levelReached(user, repo, tokenId, sheetLevel(safeSheet)).catch(() => undefined);
     // APEX 3.8 – hit points set by hand: down, or awake again
     if (currentParsed?.ok && (currentParsed.sheet.hitPoints?.current ?? 0) > 0 !== (safeSheet.hitPoints?.current ?? 0) > 0) await settleFallen(user, repo, tokenId).catch(() => undefined);
     return sheetPayload(repo, cid, tokenId, state!);
