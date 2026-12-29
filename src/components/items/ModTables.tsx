@@ -10,7 +10,9 @@ import type { ModTag } from '../../game/items/bases';
 import { Rune } from './CraftTable';
 
 /** From which Obelisk tier the reward can have this item level. */
-export function obeliskTierFor(ilvl: number): number | null { for (let t = 1; t <= OBELISK_MAX; t++) { const p = tierPlan(t); if (Math.min(20, Math.round(p.level)) + ENCOUNTER_TABLE[p.level > 20 && p.loot === 'standard' ? 'elite' : p.loot].ilvlBonus >= ilvl) return t; } return null; }
+export function obeliskTierFor(ilvl: number): string | null {
+  for (let t = 1; t <= OBELISK_MAX; t++) { const p = tierPlan(t), L = Math.min(20, Math.round(p.level)); if (L + ENCOUNTER_TABLE[p.level > 20 && p.loot === 'standard' ? 'elite' : p.loot].ilvlBonus >= ilvl) return `${t}`; if (t % 4 === 0 && L + ENCOUNTER_TABLE.boss.ilvlBonus >= ilvl) return `${t} (guardian)`; if (t % 4 === 0 && L === 20 && L + ENCOUNTER_TABLE.boss.ilvlBonus + 2 >= ilvl) return `${t} (guardian, with luck)`; } return null;
+}
 /** From which party level an ordinary fight (else an elite, else a boss) can drop it. */
 export function levelFor(ilvl: number): string { for (const [k, label] of [['standard', ''], ['elite', ' (elite)'], ['boss', ' (boss)']] as const) { const l = Math.max(1, ilvl - ENCOUNTER_TABLE[k].ilvlBonus); if (l <= 20) return `${l}${label}`; } return '20+ (boss)'; }
 const PLACE: Array<[ModTag | 'all', string]> = [['all', 'Everything'], ['weapon', 'Weapons'], ['armour', 'Armour'], ['shield', 'Shields'], ['head', 'Head'], ['shoulders', 'Shoulders'], ['hands', 'Gloves'], ['feet', 'Boots'], ['belt', 'Belts'], ['cloak', 'Cloaks'], ['jewellery', 'Rings and amulets'], ['arcane', 'Arcane cloth and wands']];

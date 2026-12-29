@@ -57,7 +57,7 @@ type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
 /** One sees that it happened – no message for it (APEX 4.1). */
-const QUIET = new Set(['setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'craftTry', 'craftMake', 'setFigureGear']);
+const QUIET = new Set(['gmGrantCurrency', 'setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'craftTry', 'craftMake', 'setFigureGear']);
 const FOLEY: Partial<Record<string, Sfx>> = { equipItem: 'equip', unequipSlot: 'equip', setWeaponSet: 'equip', setWeaponGrip: 'equip', setFigureGear: 'equip', invMoveItem: 'drop', invRemoveItem: 'drop', invSplitStack: 'drop', invMergeStack: 'drop', merchantBuy: 'coins', merchantSell: 'coins', lootRollChoose: 'coins', lootRollClaimExpired: 'coins' };
 
 export default function App({ game }: { game: GameApi }) {

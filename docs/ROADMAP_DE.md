@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.0
+# Roadmap ab APEX 4.1
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.0 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.1 (vor allem anderen)
+
+- 4.1 am Tisch prüfen: Preise am Runentisch und Zufluss der Materialien (`crafting.ts`), Stärke und Häufigkeit der Artefakte (`ARTIFACT_CHANCE`), Attack Speed und Mana mit vollen Sets, 55 % Pfeile zurück (`FOUND`), Kampfleiste auf kleinen Bildschirmen, Speicher auf dem schwachen Rechner.
+- Noch offen aus 4.1: weitere Gäste im Group Hideout (Questgeber; Plätze liefert `guestSpots`), eigene Bilder für die neuen Items auf dem Sprite-Blatt (sie werden gezeichnet), Pier, Tor, Turm und Leiter als neue Modelle.
 
 - 4.0 am Tisch prüfen: Gruppen-Run mit mehreren echten Geräten, Stärke der Gegner für Gruppen, Vorrat an Wurfwaffen, angedockte Leiste auf kleinen Bildschirmen.
 

@@ -2,6 +2,26 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.0 (Stand in 4.1)
+
+| Beobachtung | Stand |
+|---|---|
+| Im Hideout am Boden, kein Aufstehen | Knopf „Stand up“, Kriechen kostet doppelt |
+| Speer unter einem Monster | vom Nachbarfeld aufzuheben |
+| Unklar, wer dran ist | Lichthülle und drehender Ring |
+| Bonus-Angriff geht nicht (Javi) | Dolche waren alte Einträge; ersetzt, zweite Hand schlägt von selbst |
+| Alte Items | werden einmal je Kampagne ersetzt |
+| Munition | Items, Plätzchen in der Leiste, Sammeln mit Verlust |
+| Attuned magic items als Kugel | weg, Kugel wählbar |
+| Zu viele Fehlermeldungen | leeres Zeichen blinkt |
+| Mods nur Resistenzen und Temp HP | neu gewichtet, fünf neue |
+| Laterne in Javis Hand | kam aus dem eigenen Aussehen; Hände zeigen jetzt die Waffen |
+| Größe und Beine wirken kaum | mehr als doppelt so stark, Vorschau mit festem Maßstab |
+| Rucksäcke generisch | zehn Rucksäcke |
+| Wenig Speicher im Browser | Figuren 85 % kleiner, 3D wird freigegeben |
+| Loot, Händler, Geld umständlich | eigene Tabs im Game |
+| Bestenliste, Reset | Solo und Duo, Reset je Held oder alle |
+
 ## Rückmeldung zu 3.9 (Stand in 4.0)
 
 | Beobachtung | Stand |
