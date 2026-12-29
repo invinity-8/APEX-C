@@ -7,12 +7,13 @@
  * Camera: hold the middle mouse button and drag to orbit (left/right) and tilt (up/down); drag with the left
  * button to pan; the mouse wheel zooms; arrow keys pan, Q/E orbit, R/F tilt, 0 recentres.
  */
+import { buildTrader, type Trader } from './trader3d';
 import { heldFlame, holdStep, veilTexture } from './turnLight';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
 import * as THREE from 'three';
 import type { MapNode, SceneMap } from '../../campaign/maps';
-import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type TileDef } from '../../campaign/hexScene';
+import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type TileDef, hexLine } from '../../campaign/hexScene';
 import { MAX_ALTITUDE_FT, flightCost } from '../../game/altitude';
 import { neighbors, ORIGIN, distance, hexKey, hexesInRange, parseKey, type HexKey } from '../../game/hex';
 import { HEX_SIZE, center, corner } from './geometry';
@@ -104,6 +105,8 @@ interface Props {
   pathDash?: number | null;
   /** APEX 2.5 – the hovered hex (for the action shown at the pointer). */
   onHoverHex?: (k: HexKey | null) => void;
+  /** APEX 4.1 – the travelling merchant is a guest here (null: nobody; undefined: not that kind of place) */
+  trader?: { spot: { q: number; r: number } } | null;
   /** APEX 4.1 – Ctrl + middle button: point at a hex; the spell somebody holds ready (a flame in the hand) */
   onPing?: (k: HexKey) => void;
   holding?: { tokenId: string; color: string } | null;
@@ -1428,7 +1431,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
-      const animate = cfg.fps > 0;
+      const animate = cfg.fps > 0, guest = traderRef.current; if (guest) { if (guest.step(now)) dirty.current = true; if (guest.gone) { t.effects.remove(guest.group); guest.dispose(); traderRef.current = null; dirty.current = true; } }
       if (!dirty.current && !busy && !animate) return;
       if (!dirty.current && !busy && now - last < 1000 / cfg.fps) return;
       last = now;
@@ -1581,6 +1584,20 @@ function Scene3D(p: Props & { onLost: () => void }) {
     const t = three.current; if (!t || !p.holding) return; const g = heldFlame(p.holding.color); g.userData.follow = p.holding.tokenId; heldRef.current = g; t.effects.add(g); redraw();
     return () => { t.effects.remove(g); g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); heldRef.current = null; redraw(); };
   }, [p.holding?.tokenId, p.holding?.color, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // APEX 4.1 – the merchant with the llamas: walks in when the shop opens, leaves when it closes
+  const traderRef = useRef<Trader | null>(null), sawNone = useRef(false), traderKey = p.trader ? `${p.trader.spot.q},${p.trader.spot.r}` : p.trader === null ? 'none' : '';
+  useEffect(() => {
+    const t = three.current; if (!t || !traderKey) return;
+    if (traderKey === 'none') { sawNone.current = true; traderRef.current?.leave(performance.now()); redraw(); return; }
+    if (traderRef.current) { t.effects.remove(traderRef.current.group); traderRef.current.dispose(); traderRef.current = null; }
+    const spot = parseKey(traderKey as HexKey), R = p.map.hex!.radius, to = hexCentre(p.map, spot);
+    // the shortest free way in from the edge of the land
+    const rim = hexesInRange({ q: 0, r: 0 }, R - 1).filter((h) => distance(h, { q: 0, r: 0 }) === R - 1).sort((a, b) => distance(a, spot) - distance(b, spot)), way = rim.slice(0, 40).filter((_, i) => i % 2 === 0).flatMap((h) => { const m = hexMovementCost(p.map, hexCentre(p.map, h), to); return m.ok ? [{ cost: m.cost, hexes: [h, ...m.steps.map((s) => hexAt(p.map, s))] }] : []; }).sort((a, b) => a.cost - b.cost)[0];
+    const path = (way?.hexes ?? hexLine(rim[0], spot)).map((h) => { const w = toWorld(center(h)); return new THREE.Vector3(w.x, top(hexKey(h)), w.z); });
+    const guest = buildTrader(path.length > 1 ? path : [path[0], path[0].clone()], !sawNone.current, performance.now(), new THREE.Vector3(toWorld(center({ q: 0, r: 0 })).x, 0, toWorld(center({ q: 0, r: 0 })).z)); traderRef.current = guest; t.effects.add(guest.group); redraw();
+  }, [traderKey, quality, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { traderRef.current?.dispose(); traderRef.current = null; }, []);
 
   // --- picking
   const ray = useRef(new THREE.Raycaster());

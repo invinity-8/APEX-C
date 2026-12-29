@@ -191,7 +191,7 @@ export const partyOf = (r: ObeliskRun): ObeliskMember[] => r.party ?? [{ userId:
 export const runOf = (s: { obelisk?: ObeliskState }, userId: string): ObeliskRun | undefined => Object.values(s.obelisk?.runs ?? {}).find((r) => partyOf(r).some((m) => m.userId === userId));
 export const inviteFor = (s: { obelisk?: ObeliskState }, userId: string): ObeliskInvite[] => Object.values(s.obelisk?.invites ?? {}).filter((i) => i.userId === userId || i.guests.some((g) => g.userId === userId));
 /** Leaderboard entry: the best time of a character on a tier. */
-export interface ObeliskTime { tokenId: string; name: string; tier: number; boss?: boolean; ms: number; at: string }
+export interface ObeliskTime { /** APEX 4.1 – 2: a pair (tokenId = both, joined) */ party?: 2; tokenId: string; name: string; tier: number; boss?: boolean; ms: number; at: string }
 export interface ObeliskAlert { /** APEX 3.4 – what killed them */ killer?: string; id: string; at: string; tokenId: string; name: string; tier: number; count: number; lossId: string }
 export interface ObeliskState {
   /** The GM's choice: a trial costs one keystone. */
@@ -261,7 +261,7 @@ export const keysFound = (after: ObeliskRecord, roll: number, boss: boolean) => 
 
 /** Puts a time on the board; returns the place among all who cleared that tier (1 = fastest). */
 export function rankTime(ob: ObeliskState, e: ObeliskTime): { place: number; of: number; best: boolean } {
-  const same = (x: ObeliskTime) => x.tier === e.tier && !!x.boss === !!e.boss, old = (ob.board ?? []).find((x) => same(x) && x.tokenId === e.tokenId), best = !old || e.ms < old.ms;
+  const same = (x: ObeliskTime) => x.tier === e.tier && !!x.boss === !!e.boss && (x.party ?? 1) === (e.party ?? 1), old = (ob.board ?? []).find((x) => same(x) && x.tokenId === e.tokenId), best = !old || e.ms < old.ms;
   const list = [...(ob.board ?? []).filter((x) => x !== old), best ? e : old!].sort((a, b) => b.tier - a.tier || Number(!!b.boss) - Number(!!a.boss) || a.ms - b.ms);
   ob.board = list.slice(0, 200);
   const here = list.filter(same);

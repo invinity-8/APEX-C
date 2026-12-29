@@ -92,10 +92,10 @@ export function DowntimePlayer({ game, openChest }: { game: GameApi; openChest: 
 }
 
 /** The GM's downtime controls. */
-export function DowntimeGm({ notify, trigger }: { notify: (t: string, k?: 'error' | 'info') => void; trigger: unknown }) {
+export function DowntimeGm({ notify, trigger, watch }: { /** the GM goes along */ watch?: (sceneId: string) => void; notify: (t: string, k?: 'error' | 'info') => void; trigger: unknown }) {
   const { status, load } = useDowntime(trigger);
   const [busy, setBusy] = useState(false);
-  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input); if (r.message) notify(r.message, 'info'); await load(); } catch (e) { notify(msg(e)); } finally { setBusy(false); } };
+  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input) as { message?: string; sceneId?: string }; if (r.message) notify(r.message, 'info'); await load(); if (r.sceneId) watch?.(r.sceneId); } catch (e) { notify(msg(e)); } finally { setBusy(false); } };
   if (!status) return null;
   const away = (status.players ?? []).filter((x) => x.place === 'away').map((x) => x.name);
   return (

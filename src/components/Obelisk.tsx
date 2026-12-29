@@ -154,24 +154,22 @@ export function ObeliskPanel({ ob, onEntered, trial }: { ob: ObeliskHook; onEnte
   );
 }
 
-/** APEX 3.7 – the leaderboard behind a button: who climbed highest, and the fastest on every step. */
-function BoardButton({ board, me = '', tier = 1 }: { board: ObeliskTime[]; me?: string; tier?: number }) {
-  const [open, setOpen] = useState(false), [step, setStep] = useState<string>(`t${tier}`);
+/** APEX 4.1 – one list: whoever climbed highest stands first, the faster one before the slower. Alone or in pairs. */
+export function ranking(board: ObeliskTime[], duo: boolean): ObeliskTime[] {
+  const best = new Map<string, ObeliskTime>(), rank = (b: ObeliskTime) => b.tier * 2 + (b.boss ? 1 : 0), over = (a: ObeliskTime, b: ObeliskTime) => rank(b) - rank(a) || a.ms - b.ms;
+  for (const b of board) if ((b.party === 2) === duo) { const h = best.get(b.tokenId); if (!h || over(b, h) < 0) best.set(b.tokenId, b); } return [...best.values()].sort(over);
+}
+function BoardButton({ board, me = '' }: { board: ObeliskTime[]; me?: string; tier?: number }) {
+  const [open, setOpen] = useState(false), [duo, setDuo] = useState(false), rows = useMemo(() => ranking(board, duo).slice(0, 20), [board, duo]), medal = ['🥇', '🥈', '🥉'];
   useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [open]);
-  const high = new Map<string, ObeliskTime>(), rank = (b: ObeliskTime) => b.tier * 2 + (b.boss ? 1 : 0);
-  for (const b of board) { const h = high.get(b.tokenId); if (!h || rank(b) > rank(h) || (rank(b) === rank(h) && b.ms < h.ms)) high.set(b.tokenId, b); }
-  const steps = [...new Map(board.map((b) => [`${b.boss ? 'g' : 't'}${b.tier}`, b])).entries()].sort((a, b) => rank(a[1]) - rank(b[1])), chosen = steps.some(([k]) => k === step) ? step : steps.at(-1)?.[0] ?? '';
-  const nameOf = (b: ObeliskTime) => (b.boss ? guardianOf(b.tier).name : `Tier ${b.tier}`), medal = ['🥇', '🥈', '🥉'];
-  const list = (rows: ObeliskTime[], what: (b: ObeliskTime) => string) => (rows.length ? <ol className="space-y-1">{rows.map((b, i) => <li key={`${b.tokenId}${b.at}`} className={`flex items-center justify-between rounded-lg border px-3 py-1.5 ${b.tokenId === me ? 'border-gold-400/60 bg-gold-400/10 text-gold-100' : 'border-ink-700 text-marble-200'}`}><span className="flex items-center gap-2"><b className="w-7 text-center">{medal[i] ?? `${i + 1}.`}</b>{b.name}</span><span className="tabular-nums">{what(b)}</span></li>)}</ol> : <p className="text-sm text-marble-500">Nobody has come out of the Obelisk victorious yet. The first line is yours.</p>);
+  const tab = (on: boolean, label: string) => <button type="button" className={`btn px-5 py-1.5 ${duo === on ? 'btn-active' : 'btn-ghost'}`} aria-pressed={duo === on} onClick={() => setDuo(on)} data-testid={`board-${label.toLowerCase()}`}>{label}</button>;
   return <>
     <button type="button" className="btn btn-gold px-3 py-2 text-sm" onClick={() => setOpen(true)} data-testid="obelisk-board-open">🏆 Leaderboard</button>
-    {open && createPortal(<div className="bag-overlay" onClick={() => setOpen(false)}><div role="dialog" aria-modal="true" aria-label="Leaderboard of the Obelisk" className="panel space-y-4 p-5" style={{ maxWidth: '44rem' }} onClick={(e) => e.stopPropagation()} data-testid="obelisk-board">
+    {open && createPortal(<div className="bag-overlay" onClick={() => setOpen(false)}><div role="dialog" aria-modal="true" aria-label="Leaderboard of the Obelisk" className="panel space-y-4 p-5" style={{ width: 'min(36rem, 94vw)' }} onClick={(e) => e.stopPropagation()} data-testid="obelisk-board">
       <div className="flex items-center justify-between"><h2 className="font-display text-2xl text-gold-200">Leaderboard of the Obelisk</h2><button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>✕ Esc</button></div>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <section><p className="panel-title mb-2">Highest climb</p>{list([...high.values()].sort((a, b) => rank(b) - rank(a) || a.ms - b.ms).slice(0, 10), nameOf)}</section>
-        <section><p className="panel-title mb-2">Fastest</p>{steps.length > 0 && <select aria-label="Step" className="mb-2 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm" value={chosen} onChange={(e) => setStep(e.target.value)}>{steps.map(([k, b]) => <option key={k} value={k}>{nameOf(b)}</option>)}</select>}
-          {list(board.filter((b) => `${b.boss ? 'g' : 't'}${b.tier}` === chosen).sort((a, b) => a.ms - b.ms).slice(0, 10), (b) => clockText(b.ms))}</section>
-      </div></div></div>, document.body)}
+      <div className="flex gap-2">{tab(false, 'Solo')}{tab(true, 'Duo')}</div>
+      {rows.length ? <ol className="space-y-1">{rows.map((b, i) => <li key={b.tokenId} className={`flex items-center gap-3 rounded-lg border px-3 py-1.5 ${me && b.tokenId.split('+').includes(me) ? 'border-gold-400/60 bg-gold-400/10 text-gold-100' : 'border-ink-700 text-marble-200'}`}><b className="w-7 text-center">{medal[i] ?? `${i + 1}.`}</b><span className="flex-1">{b.name}</span><span>{b.boss ? `Tier ${b.tier} · ${guardianOf(b.tier).name}` : `Tier ${b.tier}`}</span><span className="w-14 text-right tabular-nums">{clockText(b.ms)}</span></li>)}</ol> : <p className="text-marble-400">{duo ? 'No pair has cleared a tier yet.' : 'Nobody has cleared a tier alone yet.'}</p>}
+    </div></div>, document.body)}
   </>;
 }
 
@@ -331,7 +329,7 @@ export function ObeliskAlerts({ state, notify, openTab }: { state: GameState; no
 /** The GM's Obelisk tab. */
 export function ObeliskGm({ state, notify, watch }: { /** show the trial on the Game tab */ watch?: (sceneId: string) => void; state: GameState; notify: (text: string, kind?: 'error' | 'info') => void }) {
   const ob = useObelisk(true, state.obelisk);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [reset, setReset] = useState<string | null>(null);
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
   const act = async (input: Record<string, unknown>) => {
     setBusy(true);
@@ -382,7 +380,8 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
         </section>
       )}
       <section className="panel p-4">
-        <p className="panel-title">Characters</p>
+        <div className="flex items-center justify-between"><p className="panel-title">Characters</p><button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => setReset('')} data-testid="obelisk-reset-all">↺ Reset everybody</button></div>
+        {reset !== null && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-blood-600/60 p-2 text-sm" role="alertdialog" aria-label="Reset the progress"><span className="flex-1">{reset ? state.tokens[reset]?.name : 'Everybody'} begins again at tier 1, and the times on the leaderboard are gone. Keys and items stay.</span><button className="btn btn-gold px-3 py-0.5" disabled={busy} onClick={() => { void act({ action: 'reset', tokenId: reset || null }); setReset(null); }} data-testid="obelisk-reset-yes">Reset</button><button className="btn btn-ghost px-3 py-0.5" onClick={() => setReset(null)}>Cancel</button></div>}
         <div className="mt-2 space-y-3">
           {players.map((t) => {
             const r = climbOf({ ...emptyRecord(), ...(records[t.id] ?? {}) }, slainOn(o?.board, t.id));
@@ -402,6 +401,7 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
                     <button className="btn btn-ghost px-2 py-0.5" disabled={busy || r.keystones < 1} onClick={() => void act({ action: 'keystones', tokenId: t.id, delta: -1 })} aria-label={`Take a key from ${t.name}`}>−</button>
                     <button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'keystones', tokenId: t.id, delta: 1 })} aria-label={`Give ${t.name} a key`}>+</button>
                   </span>
+                  <button className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => setReset(t.id)} data-testid={`obelisk-reset-${t.id}`}>↺ Reset progress</button>
                   <label className="flex items-center gap-1 text-marble-400">Open up to
                     <input type="number" min={1} max={OBELISK_MAX} defaultValue={r.unlocked} key={r.unlocked} className="w-16 rounded border border-ink-600 bg-ink-800 px-1 py-0.5 text-marble-50"
                       onBlur={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n !== r.unlocked) void act({ action: 'unlock', tokenId: t.id, unlocked: n }); }} />
