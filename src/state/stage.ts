@@ -10,12 +10,13 @@ import type { SceneFigure } from '../server/sceneLocal';
 import type { SceneFx } from '../game/sceneFx';
 
 export interface Walk { id: string; path: Array<{ x: number; y: number }>; dur: number }
-interface Beat { fx: SceneFx[]; actor: string; move?: SceneFx; dur: number; pause: number }
-export interface StageView { figures: SceneFigure[]; fx: SceneFx[]; walks: Record<string, Walk>; caption: { id: string; text: string; tone: 'move' | 'attack' | 'act' } | null; busy: boolean }
+interface Beat { fx: SceneFx[]; actor: string; move?: SceneFx; dur: number; pause: number; /** APEX 3.8 – ms of announcing before it happens: who is about to do what to whom */ wind?: number }
+export interface Caption { id: string; text: string; tone: 'move' | 'attack' | 'act'; /** the same in parts, for the plate */ who?: string; foe?: boolean; verb?: string; target?: string; result?: string; good?: boolean; pending?: boolean }
+export interface StageView { figures: SceneFigure[]; fx: SceneFx[]; walks: Record<string, Walk>; caption: Caption | null; busy: boolean; /** who acts on whom right now */ focus?: { from?: string; to: string[] } }
 
 const STEP_MS = 210;
 /** A longer queue than this is played faster. */
-const PATIENCE_MS = 6000;
+const PATIENCE_MS = 9000;
 export const actorOfFigure = (f: SceneFigure) => (f.kind === 'pc' ? `pc-${f.tokenId}` : `npc-${f.id}`);
 
 /** New events in order, grouped into beats: one walk, or everything one creature did in one go. */
@@ -27,7 +28,7 @@ export function beatsOf(fresh: SceneFx[]): Beat[] {
       continue;
     }
     const last = out.at(-1), actor = f.from ?? '';
-    if (last && !last.move && last.actor === actor && f.at - last.fx.at(-1)!.at <= 130 && f.kind !== 'act') { last.fx.push(f); last.dur += 220; } else out.push({ fx: [f], actor, dur: f.kind === 'act' ? 620 : 760, pause: 60 });
+    if (last && !last.move && last.actor === actor && f.at - last.fx.at(-1)!.at <= 130 && f.kind !== 'act') { last.fx.push(f); last.dur += 220; } else out.push({ fx: [f], actor, dur: f.kind === 'act' ? 850 : 1000, pause: 120, ...(actor.startsWith('npc-') && f.kind !== 'act' && f.kind !== 'heal' && f.kind !== 'buff' && f.to !== actor ? { wind: 520 } : {}) });
   }
   return out;
 }
@@ -36,7 +37,7 @@ export class Stage {
   private seen: Set<string> | null = null;
   private scene = '';
   private queue: Beat[] = [];
-  private playing: { beat: Beat; until: number } | null = null;
+  private playing: { beat: Beat; until: number; strikeAt?: number } | null = null;
   private walks: Record<string, Walk> = {};
   private released: SceneFx[] = [];
   /** Figures as they are drawn right now. */
@@ -74,6 +75,10 @@ export class Stage {
   /** Starts the next beat when the current one is over. Returns ms until it wants to be called again (null = idle). */
   advance(now: number, figures: SceneFigure[] = []): number | null {
     while (true) {
+      const strikeAt = this.playing?.strikeAt;
+      if (strikeAt !== undefined && now < strikeAt) return strikeAt - now;
+      // the blow itself after it was announced
+      if (this.playing && strikeAt !== undefined) { const b = this.playing.beat; delete this.playing.strikeAt; this.released = [...this.released, ...b.fx].slice(-60); this.say(b, figures, false); }
       if (this.playing && now < this.playing.until) return this.playing.until - now;
       if (this.playing?.beat.move) delete this.walks[this.playing.beat.actor];
       this.playing = null;
@@ -81,18 +86,24 @@ export class Stage {
       if (!beat) { this.held.clear(); return this.caption && now < this.captionUntil ? this.captionUntil - now : (this.caption = null); }
       const waiting = beat.dur + beat.pause + this.queue.reduce((n, b) => n + b.dur + b.pause, 0);
       const speed = Math.max(0.35, Math.min(1, PATIENCE_MS / waiting));
-      const dur = beat.dur * speed;
+      const wind = (beat.wind ?? 0) * speed, dur = beat.dur * speed + wind;
       if (beat.move) this.walks[beat.actor] = { id: beat.move.id, path: beat.move.path!, dur };
-      this.released = [...this.released, ...beat.fx].slice(-60);
-      this.playing = { beat, until: now + dur + beat.pause * speed };
-      const text = captionOf(beat, (a) => (figures.find((f) => actorOfFigure(f) === a) ?? this.drawn.get(a) ?? this.held.get(a))?.name ?? this.names[a]);
-      if (text) { this.caption = { id: beat.fx[0].id, ...text }; this.captionUntil = this.playing.until + 1400; }
+      if (!wind) this.released = [...this.released, ...beat.fx].slice(-60);
+      this.playing = { beat, until: now + dur + beat.pause * speed, ...(wind ? { strikeAt: now + wind } : {}) };
+      this.say(beat, figures, !!wind);
     }
   }
+  private say(beat: Beat, figures: SceneFigure[], pending: boolean) {
+    const of = (a: string) => figures.find((f) => actorOfFigure(f) === a) ?? this.drawn.get(a) ?? this.held.get(a);
+    const text = captionOf(beat, (a) => of(a)?.name ?? this.names[a], pending);
+    if (text) { const side = beat.actor ? of(beat.actor) : undefined; this.caption = { id: beat.fx[0].id, ...text, ...(side?.kind === 'enemy' && side.side !== 'ally' ? { foe: true } : {}), ...(pending ? { pending } : {}) }; this.captionUntil = (this.playing?.until ?? 0) + 1500; }
+  }
+  /** Beats whose blow has not been shown yet. */
+  private get coming(): Beat[] { return this.playing?.strikeAt !== undefined ? [this.playing.beat, ...this.queue] : this.queue; }
 
   /** Hit points of the characters: the old ones until the blow is played. */
   vitals(now: NonNullable<SceneSnapshot['vitals']>): NonNullable<SceneSnapshot['vitals']> {
-    const waits = Object.keys(now).filter((id) => this.life[id] && this.queue.some((b) => b.fx.some((f) => f.to === `pc-${id}` && f.kind !== 'act')));
+    const waits = Object.keys(now).filter((id) => this.life[id] && this.coming.some((b) => b.fx.some((f) => f.to === `pc-${id}` && f.kind !== 'act')));
     return (this.life = waits.length ? { ...now, ...Object.fromEntries(waits.map((id) => [id, this.life[id]])) } : now);
   }
 
@@ -107,7 +118,7 @@ export class Stage {
       const next = this.queue.find((b) => b.move && b.actor === actor)?.move;
       const base = real.get(actor) ?? this.drawn.get(actor) ?? this.held.get(actor);
       if (!base) continue;
-      const wounded = this.queue.some((b) => b.fx.some((f) => f.to === actor && f.kind !== 'move' && f.kind !== 'act'));
+      const wounded = this.coming.some((b) => b.fx.some((f) => f.to === actor && f.kind !== 'move' && f.kind !== 'act'));
       const old = this.held.get(actor);
       const looks = wounded && old ? { ...base, condition: old.condition, hp: old.hp, tempHp: old.tempHp, effects: old.effects } : base;
       const walk = this.walks[actor];
@@ -115,26 +126,29 @@ export class Stage {
       out.push(at && (at.x !== looks.x || at.y !== looks.y) ? { ...looks, x: at.x, y: at.y } : looks);
     }
     this.drawn = new Map(out.map((f) => [actorOfFigure(f), f]));
-    return { figures: busy ? out : figures, fx: this.seen ? this.released : fx, walks: { ...this.walks }, caption: this.caption, busy };
+    return { figures: busy ? out : figures, fx: this.seen ? this.released : fx, walks: { ...this.walks }, caption: this.caption, busy, ...(this.playing && !this.playing.beat.move ? { focus: { from: this.playing.beat.actor, to: [...new Set(this.playing.beat.fx.map((f) => f.to).filter((x): x is string => !!x && x !== this.playing!.beat.actor))] } } : {}) };
   }
 }
 
-function captionOf(b: Beat, name: (actor: string) => string | undefined): { text: string; tone: 'move' | 'attack' | 'act' } | null {
-  const who = name(b.actor);
-  if (b.move) return who ? { text: b.move.amount ? `${who} moves ${Math.round(b.move.amount)} ft` : b.move.gone ? `${who} moves out of sight` : `${who} moves`, tone: 'move' } : null;
+type Said = Omit<Caption, 'id'>;
+const DOES: Array<[RegExp, string]> = [[/^dash$/i, 'runs – twice as far this turn'], [/^dodge$/i, 'takes cover behind its guard: harder to hit'], [/^disengage$/i, 'steps back without giving an opening'], [/^hide$/i, 'tries to hide'], [/^ready$/i, 'waits for the right moment (readied action)'], [/^search$/i, 'searches'], [/^help$/i, 'helps']];
+function captionOf(b: Beat, name: (actor: string) => string | undefined, pending = false): Said | null {
+  const who = name(b.actor), plate = (tone: Said['tone'], x: Partial<Said>, text: string): Said => ({ tone, text, ...x });
+  if (b.move) { if (!who) return null; const verb = b.move.amount ? `moves ${Math.round(b.move.amount)} ft` : b.move.gone ? 'moves out of sight' : 'moves'; return plate('move', { who, verb }, `${who} ${verb}`); }
   const f = b.fx[0];
-  if (f.kind === 'act') return who ? { text: `${who}: ${f.label}`, tone: 'act' } : null;
+  if (f.kind === 'act') { if (!who) return null; const l = f.label ?? '', cast = /^✨ /.test(l); return plate('act', { who, verb: cast ? `casts ${l.slice(2).trim()}` : DOES.find(([re]) => re.test(l))?.[1] ?? l }, `${who}: ${l}`); }
   const by = who ?? 'Something unseen';
-  if (f.kind === 'area') return { text: `${by}: ${f.label ?? 'area attack'}`, tone: 'attack' };
+  if (f.kind === 'area') { const l = f.label ?? 'area attack', n = b.fx.filter((x) => x.to && x.kind === 'hit').length; return plate('attack', { who: by, verb: l, ...(pending ? {} : { result: n ? `${n} hit` : undefined }) }, `${by}: ${l}`); }
   const target = f.to ? name(f.to) : undefined;
   if (!target) return null;
-  const sum = b.fx.reduce((n, x) => n + ((x.kind === 'hit' || x.kind === 'crit') && x.to === f.to ? x.amount ?? 0 : 0), 0);
-  if (f.kind === 'heal' || f.kind === 'buff') return b.actor === f.to || !who ? { text: `${target}: ${f.label ?? 'healed'}`, tone: 'act' } : { text: `${by} helps ${target}: ${f.label ?? ''}`.replace(/: $/, ''), tone: 'act' };
-  const how = f.label ? ` with ${f.label}` : '';
-  if (f.kind === 'miss' && !sum) return { text: `${by} attacks ${target}${how} – miss`, tone: 'attack' };
-  if (f.kind === 'resist') return { text: `${target} resists ${f.label ?? ''}`.trim(), tone: 'attack' };
-  if (f.kind === 'debuff') return { text: `${target}: ${f.label ?? 'affected'}`, tone: 'attack' };
-  return { text: `${by} hits ${target}${how}${sum ? ` – ${sum}` : ''}${f.kind === 'crit' ? ' (critical!)' : ''}`, tone: 'attack' };
+  const sum = b.fx.reduce((n, x) => n + ((x.kind === 'hit' || x.kind === 'crit') && x.to === f.to ? x.amount ?? 0 : 0), 0), how = f.label ? ` with ${f.label}` : '';
+  if (f.kind === 'heal' || f.kind === 'buff') { const l = f.label ?? 'healed', self = b.actor === f.to || !who; return plate('act', self ? { who: target, verb: l, ...(f.amount ? { result: `+${f.amount}`, good: true } : {}) } : { who: by, verb: `${l} →`, target, ...(f.amount ? { result: `+${f.amount}`, good: true } : {}) }, self ? `${target}: ${l}` : `${by} helps ${target}: ${f.label ?? ''}`.replace(/: $/, '')); }
+  if (pending) return plate('attack', { who: by, verb: f.kind === 'debuff' || f.kind === 'resist' ? `${f.label ?? 'acts'} →` : `attacks${how} →`, target }, `${by} attacks ${target}${how} …`);
+  if (f.kind === 'miss' && !sum) return plate('attack', { who: by, verb: `attacks${how} →`, target, result: 'miss', good: f.to?.startsWith('pc-') }, `${by} attacks ${target}${how} – miss`);
+  if (f.kind === 'resist') return plate('attack', { who: target, verb: `resists ${f.label ?? ''}`.trim(), good: f.to?.startsWith('pc-') }, `${target} resists ${f.label ?? ''}`.trim());
+  if (f.kind === 'debuff') return plate('attack', { who: target, verb: f.label ?? 'affected' }, `${target}: ${f.label ?? 'affected'}`);
+  const crit = b.fx.some((x) => x.kind === 'crit');
+  return plate('attack', { who: by, verb: `hits${how} →`, target, result: `${crit ? 'critical! ' : ''}${sum ? `−${sum}` : ''}`.trim() || undefined }, `${by} hits ${target}${how}${sum ? ` – ${sum}` : ''}${f.kind === 'crit' ? ' (critical!)' : ''}`);
 }
 
 /** The staged picture of a battle scene. Reduced motion and hidden tabs get the plain result. */

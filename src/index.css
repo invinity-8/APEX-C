@@ -910,6 +910,14 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 
 /* APEX 3.1 – what a creature is doing right now, over the map */
 .stage-caption { position: absolute; left: 50%; top: 5.4rem; z-index: 24; transform: translateX(-50%); max-width: min(80%, 34rem); padding: .3rem .85rem; border-radius: 999px; border: 1px solid rgba(232,212,166,.5); background: rgba(16,13,10,.86); color: #f3e7c8; font: 600 .82rem/1.3 Inter, sans-serif; text-align: center; pointer-events: none; animation: stage-in .18s ease-out both; }
+.stage-caption { padding: .5rem 1.15rem; border-radius: 12px; font-size: .98rem; box-shadow: 0 8px 26px rgba(0,0,0,.55); }
+.stage-caption b { font-family: Cinzel, serif; color: #ffe9b0; }
+.stage-caption.is-foe b:first-child { color: #ff9d86; }
+.stage-caption .stage-target { color: #a9d4ff; }
+.stage-caption em { margin-left: .5rem; padding: .05rem .5rem; border-radius: 6px; background: #7a1f18; color: #ffe2d8; font-style: normal; font-weight: 800; }
+.stage-caption em.is-good { background: #2c5a38; color: #dcffe4; }
+.stage-dots::after { content: ' …'; animation: stage-wait .9s steps(3) infinite; }
+@keyframes stage-wait { 0% { opacity: .2; } 100% { opacity: 1; } }
 .stage-caption.is-attack { border-color: rgba(255,120,100,.85); color: #ffd9d0; }
 .stage-caption.is-move { border-color: rgba(143,196,232,.7); }
 @keyframes stage-in { from { opacity: 0; transform: translate(-50%, -6px); } }
@@ -1185,3 +1193,45 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 .npc-book button i { font-style: normal; font-size: 10px; color: #a495c4; }
 .npc-book button:hover:not(:disabled), .npc-book button[aria-pressed='true'] { border-color: #c9a7ff; background: #2a2040; }
 .npc-book button:disabled { opacity: .45; }
+
+/* APEX 3.8 – death saves */
+.death-stage { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 5rem 1rem 1rem; pointer-events: none; background: radial-gradient(ellipse at center, rgba(20,4,4,.18) 20%, rgba(30,3,3,.86) 100%); animation: death-in .7s ease-out both; }
+.death-stage.is-fresh { animation-delay: 1.5s; }
+.death-stage::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(140,10,10,.75); animation: death-beat 1.5s ease-in-out infinite; }
+.death-stage > div { position: relative; display: grid; justify-items: center; gap: .55rem; max-width: 30rem; padding: 1.1rem 1.7rem 1.3rem; border: 1px solid #7a2a22; border-radius: 16px; background: linear-gradient(#1c0f0ddd, #100808ee); box-shadow: 0 20px 60px #000c; text-align: center; pointer-events: auto; }
+.death-stage h2 { font: 700 1.55rem/1.2 Cinzel, serif; color: #ffcbb8; }
+.death-stage p { font-size: .9rem; line-height: 1.45; color: #e6d3c8; }
+.death-row { display: inline-flex; gap: 1.1rem; }
+.death-pips { display: inline-flex; gap: .4rem; }
+.death-pips i { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #5d4a42; background: #0c0807; transition: all .35s; }
+.death-pips.is-fail i { border-radius: 3px; transform: rotate(45deg); }
+.death-pips.is-ok i[data-on] { border-color: #a7f0bd; background: #3fa863; box-shadow: 0 0 12px #58d584; }
+.death-pips.is-fail i[data-on] { border-color: #ffb09c; background: #b8301f; box-shadow: 0 0 12px #ff5a3c; }
+.death-die { width: 118px; filter: drop-shadow(0 8px 14px #000a); }
+.death-die polygon { fill: #3a1512; stroke: #e0b354; stroke-width: 3; }
+.death-die path { fill: none; stroke: #e0b35488; stroke-width: 1.5; }
+.death-die text { fill: #ffe9b8; font: 800 30px Cinzel, serif; text-anchor: middle; }
+.death-die.is-rolling { animation: death-tumble .5s linear infinite; }
+.death-die.is-ok polygon { fill: #1f5a35; stroke: #a7f0bd; }
+.death-die.is-fail polygon { fill: #6d1a10; stroke: #ffb09c; }
+.death-die.is-ok, .death-die.is-fail { animation: death-land .45s cubic-bezier(.2,1.6,.4,1) both; }
+.death-stage .death-roll { padding: .65rem 1.6rem; font-size: 1.05rem; animation: death-call 1.3s ease-in-out infinite; }
+.death-word { font-weight: 700; } .death-word.is-ok { color: #a7f0bd !important; } .death-word.is-fail { color: #ffb09c !important; }
+.death-wait b { color: #ffd9a0; }
+.death-stage.is-dead { background: radial-gradient(ellipse at center, rgba(8,8,10,.35), rgba(4,4,6,.94)); } .death-stage.is-dead::before, .death-stage.is-stable::before, .death-stage.is-awake::before { animation: none; box-shadow: none; }
+.death-stage.is-dead > div { border-color: #55555e; background: #0d0d10f2; } .death-stage.is-dead h2 { color: #d8d8e0; } .death-skull { font-size: 3.4rem; color: #c9c9d2; }
+.death-stage.is-stable { place-items: start center; background: none; } .death-stage.is-stable > div { border-color: #4c6a8a; background: #0f151ddd; padding: .7rem 1.2rem; } .death-stage.is-stable h2 { font-size: 1.1rem; color: #cfe4ff; }
+.death-stage.is-awake { background: radial-gradient(circle, rgba(255,226,140,.5), rgba(255,200,80,0) 65%); } .death-stage.is-awake > div { border-color: #e0b354; background: #241a0aee; } .death-stage.is-awake h2 { color: #ffe9b0; }
+.fallen-list { display: grid; gap: 4px; pointer-events: auto; }
+.fallen-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: 4px 10px; border: 1px solid #7a2a22; border-radius: 10px; background: #190c0aee; font-size: 12px; color: #ffd9cc; }
+.fallen-list .death-pips i { width: 10px; height: 10px; border-width: 1.5px; } .fallen-list small { color: #c79c90; } .fallen-list li[data-dead] { border-color: #55555e; background: #0d0d10ee; color: #cfcfd8; }
+@keyframes death-in { from { opacity: 0; } } @keyframes death-beat { 0%, 100% { opacity: .35; } 12% { opacity: 1; } 24% { opacity: .5; } 36% { opacity: .9; } }
+@keyframes death-tumble { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.13); } 100% { transform: rotate(360deg) scale(1); } } @keyframes death-land { from { transform: scale(1.5) rotate(-18deg); } } @keyframes death-call { 50% { box-shadow: 0 0 26px #e0b354; } }
+
+/* the GM's quiet warning (never on a player's screen) */
+.gm-mercy { position: absolute; right: 12px; bottom: 12px; z-index: 45; display: grid; gap: 6px; width: min(22rem, calc(100% - 24px)); padding: 10px 14px; border: 1px solid #b98a3a; border-radius: 12px; background: #1a130aef; color: #f3e3c0; font-size: 13px; box-shadow: 0 12px 34px #000a; animation: stage-in .2s ease-out both; }
+.gm-mercy.is-death { border: 2px solid #e2553c; background: #210c08f4; } .gm-mercy b { color: #ffe0a0; } .gm-mercy > span { display: flex; gap: 6px; } .gm-mercy small { color: #a99a7d; }
+.gm-mercy > i { display: block; height: 3px; border-radius: 2px; background: #e0b354; transform-origin: left; animation: mercy-time linear both; }
+@keyframes mercy-time { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .death-stage, .death-stage::before, .death-die, .death-roll { animation: none !important; } }
+.fallen-corner { position: absolute; left: 12px; bottom: 12px; z-index: 30; max-width: min(24rem, 60%); }

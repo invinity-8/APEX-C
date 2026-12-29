@@ -169,7 +169,7 @@ export function SceneSurface({ cutOpen, snapshot: real, tokenId, name = 'You', c
       ...(f.kind === 'pc' && f.look ? { look: f.look } : {}),
       enemy: f.kind === 'enemy' ? { icon: creatureEmoji(`${f.breed ?? ''} ${f.name}`, f.icon), ally: f.side === 'ally', elite: f.elite, condition: f.condition, hp: f.hp, maxHp: f.maxHp, tempHp: f.tempHp, size: f.size, build: f.build, look: f.look, breed: f.breed, creature: f.creature, sex: f.sex, seed: f.seed, ...(f.ac !== undefined ? { ac: f.ac } : {}) } : undefined,
       ...(stage.walks[actorOfFigure(f)] ? { walk: stage.walks[actorOfFigure(f)] } : {}),
-      target: !!targets?.includes(f.kind === 'pc' ? f.tokenId! : f.id),
+      target: !!targets?.includes(f.kind === 'pc' ? f.tokenId! : f.id) || !!stage.focus?.to.includes(actorOfFigure(f)),
       ...((f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined) ?? []).some((e) => e.key === 'hidden') ? { sneaking: true } : {}),
       badges: [f.concentration ? `◎ ${f.concentration}` : '', ...(f.effects ?? []).map((e) => (e.key === 'hidden' ? `🥷 ${e.name}` : e.name))].filter(Boolean).join(' · ') || undefined,
       icons: [...figureIcons(f.effects, f.concentration), ...moraleIcons(f.morale)],
@@ -202,7 +202,7 @@ export function SceneSurface({ cutOpen, snapshot: real, tokenId, name = 'You', c
           <button type="button" role="menuitem" className="map-menu-cancel" onClick={() => setMenu(null)}>✕ Cancel (Esc)</button>
         </div>}
         {category === 'battle' && snapshot.clock?.world && <div className="scene-clock-badge" data-testid="scene-clock"><TimeDial world={snapshot.clock.world} weather={snapshot.clock.weather} weatherFx={snapshot.clock.weatherFx} size={96} /></div>}
-        {category === 'battle' && stage.caption && <div key={stage.caption.id} className={`stage-caption is-${stage.caption.tone}`} role="status" data-testid="stage-caption">{stage.caption.text}</div>}
+        {category === 'battle' && stage.caption && !(!gm && stage.caption.who === name && /^Death save/.test(stage.caption.verb ?? '')) && <div key={stage.caption.id} className={`stage-caption is-${stage.caption.tone}${stage.caption.foe ? ' is-foe' : ''}`} role="status" aria-label={stage.caption.text} data-testid="stage-caption"><b>{stage.caption.who ?? ''}</b> <span>{stage.caption.verb}</span>{stage.caption.target && <> <b className="stage-target">{stage.caption.target}</b></>}{stage.caption.pending ? <i className="stage-dots" aria-hidden /> : stage.caption.result && <em className={stage.caption.good ? 'is-good' : ''}>{stage.caption.result}</em>}</div>}
         {!!heard.length && <div className="heard-legend" role="status" data-testid="heard-legend">👂 {heard.slice(0, 3).map((h, i) => <span key={i}><b>{h.sound}</b> <i>({NEAR_LABEL[h.near]})</i></span>)}</div>}
         {!!stealth?.rings.length && <div className="stealth-legend" data-testid="stealth-legend">🥷 Sneaking – rings: how far opponents pay attention. <b style={{ color: '#ff8a7a' }}>red</b> = it would notice your Stealth when it sees you · <b style={{ color: '#f3dc9a' }}>dashed</b> = you beat its passive Perception</div>}
         {category === 'battle' && (aimAlt > 0 || snapshot.movement?.fly) && <div className="aim-level" data-testid="aim-level" title="Shift + mouse wheel: aim height for flying and spell centres">⇕ Aim {aimAlt} ft{aimAlt ? '' : ' (ground)'} <small>Shift+wheel</small>{aimAlt > 0 && <button type="button" onClick={() => setAimAlt(0)} aria-label="Back to the ground">×</button>}</div>}

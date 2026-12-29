@@ -490,6 +490,9 @@ export interface GameState {
   /** APEX 1.3: concentration per scene and participant id. */
   sceneConcentration?: Record<string, Record<string, import('./combatEffects.js').Concentration>>;
   /** APEX 1.3: attacks waiting for a defensive reaction (Shield) per scene. */
+  /** APEX 3.8 – heroes at 0 hit points: death saves. The GM's quiet mercy (never sent to players). */
+  sceneDying?: Record<string, Record<string, import('./dying.js').Dying>>;
+  sceneMercy?: Record<string, import('../server/dying.js').Mercy>;
   /** APEX 3.8 – enemy spells that wait for a Counterspell. */
   scenePendingCasts?: Record<string, import('../server/npcCast.js').PendingCast[]>;
   scenePendingHits?: Record<string, import('./sceneActions.js').PendingHit[]>;

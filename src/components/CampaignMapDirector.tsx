@@ -57,6 +57,7 @@ import {
   type DirectorPlayer,
 } from '../game/sceneDirector';
 import { SceneSurface } from './SceneSurface';
+import { FallenFriends, GmMercy, type Danger } from './DeathSaves';
 import { UndoPanel } from './UndoPanel';
 import { SceneThumbnail } from './SceneThumbnail';
 import { HexThumbnail } from './HexThumbnail';
@@ -512,7 +513,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const aiReaction = aiOn && (snapshot?.reactions ?? []).some((r) => r.reactor.kind === 'npc' && aiControlled(r.reactor.id));
   // APEX 3.1 – a hex picked for a character's readied move
   const [spotPick, setSpotPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
-  const [aiTick, setAiTick] = useState(0);
+  const [aiTick, setAiTick] = useState(0), [danger, setDanger] = useState<Danger | null>(null);
   const aiSceneId = shownScene?.id;
   useEffect(() => {
     if (!aiSceneId || shown === ARENA_ID || (!aiActor && !aiReaction)) return;
@@ -522,14 +523,14 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       if (busyRef.current) { setAiTick((n) => n + 1); return; }
       let wait = false;
       await guarded(async () => {
-        const r = (await api.sceneTurn({ sceneId: aiSceneId, action: 'aiStep' })) as SceneReply & { ai?: { wait?: boolean; idle?: boolean; morale?: string } };
-        wait = !!r.ai?.wait || !!r.ai?.idle;
+        const r = (await api.sceneTurn({ sceneId: aiSceneId, action: 'aiStep' })) as SceneReply & { ai?: { wait?: boolean; idle?: boolean; morale?: string; danger?: Danger } };
+        wait = !!r.ai?.wait || !!r.ai?.idle; setDanger(r.ai?.danger ?? null);
         // APEX 2.9: the hidden morale rolls are shown to the GM only
         if (r.message || r.ai?.morale) setNotice(`🤖 ${[r.ai?.morale ? `🎲 ${r.ai.morale}` : '', r.message ?? ''].filter(Boolean).join(' · ')}`);
         if (!r.synced) game.online?.refresh();
       });
       // nothing to do yet (a player still decides a reaction): look again in a moment
-      if (live) window.setTimeout(() => live && setAiTick((n) => n + 1), wait ? 2000 : 150);
+      if (live) window.setTimeout(() => live && setAiTick((n) => n + 1), wait ? 1200 : 150);
     }, 950);
     return () => { live = false; window.clearTimeout(timer); };
   }, [aiSceneId, aiActor, aiReaction, aiTick, shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1033,7 +1034,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               corner={<VisionChip snapshot={snapshot} view={view} setView={setView} selected={selected} busy={busy} act={sceneTurn} aiOn={aiOn} />}
               floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} whole={floorWish < 0} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
               top={gmEncounter && <InitiativeBar encounter={gmEncounter} tokens={game.view.tokens} myTokenId={null} figures={initiativeFigures} tone={sceneTone(shownScene?.map?.palette)} onSelect={(p: { id: string; tokenId?: string }) => setSelected(p.tokenId ? { kind: 'pc', id: p.tokenId } : { kind: 'npc', id: p.id.replace(/^npc-/, '') })} elites={new Set(gmEnemies.filter((e) => e.elite).map((e) => `npc-${e.id}`))} />}
-              map={<SceneSurface
+              map={<><SceneSurface
               cutOpen={floorWish >= 0}
               compact
               snapshot={snapshot}
@@ -1047,7 +1048,9 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
               targets={battleMode === 'attack' ? (snapshot.figures ?? []).map((f) => (f.kind === 'pc' ? f.tokenId! : f.id)).filter((id) => id !== selected?.id) : selectedEnemy ? [selectedEnemy] : undefined}
               reachBudget={battle.reach}
               interaction={{ ...withThings(battle.interaction), ...(shownScene.map.hex ? { outside: () => [{ icon: '🗺', label: 'Let the map grow', run: () => void sceneTurn({ action: 'extendDecide', accept: true }) }] } : {}) }}
-            />}
+            />
+              {!/^Obelisk · /.test(shownScene.name) && <GmMercy danger={danger} dying={snapshot.dying ?? {}} spared={snapshot.mercy ?? []} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} busy={busy} act={(input) => { setDanger(null); sceneTurn(input); }} />}
+              {snapshot.dying && <div className="fallen-corner"><FallenFriends gm dying={snapshot.dying} names={(id) => game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero'} near={() => false} canAct={!busy} act={sceneTurn} /></div>}</>}
               dock={(bar) => <>
                 {snapshot.extend && <div role="alertdialog" aria-label="Extend the map" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-xs text-gold-100" data-testid="extend-ask">
                   <span className="flex-1">🗺 <b>{snapshot.extend.name}</b> wants to walk off the map. Let the land go on?</span>

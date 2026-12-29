@@ -80,6 +80,7 @@ import { journalRequest } from './journals.js';
 import { runtimeRequest, sceneContext, sceneSnapshot } from './sceneRuntime.js';
 import { withRequestCache, type CachedRepo } from './requestCache.js';
 import { sceneTurnRequest } from './sceneTurns.js';
+import { settleFallen } from './dying.js';
 import { assetRequest } from './sceneAssets.js';
 import { motionRequest } from './sceneMotion.js';
 import { travelRequest } from './sceneTravel.js';
@@ -249,7 +250,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-motion') return req.method === 'POST' ? await sceneAction(user, req, cached, undo, (b) => motionRequest(user, 'POST', b, repo, req.query)) : await motionRequest(user, req.method, req.body, repo, req.query);
-    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, undo, (b) => sceneTurnRequest(user, req.method, b, repo));
+    if (req.op === 'scene-turn') return await sceneAction(user, req, cached, undo, async (b) => { const r = await sceneTurnRequest(user, req.method, b, repo); if (r.status === 200) await settleFallen(user, repo).catch(() => undefined); return r; });
     if (req.op === 'scene-travel') return await travelRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'sanctuary') return await sanctuaryRequest(user, req.method, req.body, repo);
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
@@ -1067,6 +1068,8 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
         current: await sheetPayload(repo, cid, tokenId, state!),
       });
     }
+    // APEX 3.8 – hit points set by hand: down, or awake again
+    if (currentParsed?.ok && (currentParsed.sheet.hitPoints?.current ?? 0) > 0 !== (safeSheet.hitPoints?.current ?? 0) > 0) await settleFallen(user, repo, tokenId).catch(() => undefined);
     return sheetPayload(repo, cid, tokenId, state!);
   }
 
@@ -1178,6 +1181,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     if (!r.ok) throw new HttpError(422, r.error, 'rejected');
     const v = await repo.saveSheet(cid, tokenId, r.sheet, cur?.version ?? 0, user.id);
     if (v === null) throw new HttpError(409, 'The character sheet changed in the meantime – please try again.', 'sheet_conflict', undefined, { current: await sheetPayload(repo, cid, tokenId, state!) });
+    await settleFallen(user, repo, tokenId).catch(() => undefined);
     return { ...(await sheetPayload(repo, cid, tokenId, state!)), message: r.message };
   }
   throw new HttpError(400, 'Unknown sheet action.');

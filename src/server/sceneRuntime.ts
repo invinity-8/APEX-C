@@ -71,6 +71,9 @@ export interface SceneSnapshot {
   items?: GroundItemView[];
   /** APEX 3.0 – actions that can be taken back: the viewer's newest one; for the GM all recent ones. */
   undo?: UndoView[];
+  /** APEX 3.8 – heroes at 0 hit points and their death saves (everybody sees them). GM: who is spared. */
+  dying?: Record<string, import('../game/dying.js').Dying>;
+  mercy?: string[];
   /** APEX 3.5 – somebody asked to let the land go on. */
   extend?: { name: string };
   /** APEX 1.6: hit points of the party's characters on this scene (life bars on the map). */
@@ -109,7 +112,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
   const full = parseMap(s.published_metadata)!;
   const local = ctx && motionStore && (s.category === 'battle' || s.category === 'region') ? await motionStore.localSnapshot(user.campaignId, s.id, user.id, user.tokenIds) : null;
   const motion = local ? motionShape(local, ctx!.state, s.id) : await motionStore?.snapshot(user.campaignId, s.id, user.id, user.tokenIds);
-  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard'> = {};
+  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard' | 'dying'> = {};
   if (local && ctx?.state) {
     const clock = clockFor(ctx.state, s.id);
     const pcs = ctx.pcs ? await ctx.pcs(s.id, full) : [];
@@ -137,6 +140,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive }, floorNow);
     extra.reactions = reactionsOf(ctx.state, s.id).filter((r) => r.reactor.kind === 'pc' && user.tokenIds.includes(r.reactor.id));
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
+    if (Object.keys(ctx.state.sceneDying?.[s.id] ?? {}).length) extra.dying = ctx.state.sceneDying![s.id];
     // combat feedback only between creatures this viewer can see (or its own characters)
     const seen = new Set([...user.tokenIds.map((id) => `pc-${id}`), ...extra.figures.map((f) => (f.kind === 'pc' ? `pc-${f.tokenId}` : `npc-${f.id}`))]);
     extra.fx = fxFor(recentFx(ctx.state, s.id), seen, (p) => !visible || visible.has(hexKeyAt(full, p)), (a) => !!hiddenOf(ctx.state!, s.id, a));
@@ -268,7 +272,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
           } catch { pcMovement = {}; }
           const who = (id: string) => profiles.find((p) => p.userId === id)?.displayName;
           const al = alertOf(stored.state, focus.id), alert = { off: !!al.off, level: al.level ?? {}, temper: Object.fromEntries(enemiesOf(stored.state, focus.id).filter((e) => !e.defeated && e.side !== 'ally').map((e) => [e.id, e.calm ? 'peaceful' as const : temperFor(stored.state, e)])), heard: (al.heard ?? []).map((h) => ({ by: h.by, from: h.from })) };
-          return { figures, ...(storeysOf(map) ? { floor: { now: floorView, of: storeysOf(map), stairs: Object.fromEntries([...pcs.map((p) => [`pc-${p.tokenId}`, p] as const), ...enemiesOf(stored.state, focus.id).map((e) => [`npc-${e.id}`, e] as const)].flatMap(([a, p]) => { const k = hexKeyAt(map, p), s0 = storeyAt(map, k, altitudeOf(stored.state, focus.id, a)); return stairsBetween(map, k, s0, s0 + 1) || stairsBetween(map, k, s0, s0 - 1) ? [[a, { now: s0, up: stairsBetween(map, k, s0, s0 + 1), down: stairsBetween(map, k, s0, s0 - 1) }]] : []; })) } } : {}), alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
+          return { figures, ...(Object.keys(stored.state.sceneDying?.[focus.id] ?? {}).length ? { dying: stored.state.sceneDying![focus.id] } : {}), ...(Object.keys(stored.state.sceneMercy?.[focus.id]?.heroes ?? {}).length ? { mercy: Object.keys(stored.state.sceneMercy![focus.id].heroes!) } : {}), ...(storeysOf(map) ? { floor: { now: floorView, of: storeysOf(map), stairs: Object.fromEntries([...pcs.map((p) => [`pc-${p.tokenId}`, p] as const), ...enemiesOf(stored.state, focus.id).map((e) => [`npc-${e.id}`, e] as const)].flatMap(([a, p]) => { const k = hexKeyAt(map, p), s0 = storeyAt(map, k, altitudeOf(stored.state, focus.id, a)); return stairsBetween(map, k, s0, s0 + 1) || stairsBetween(map, k, s0, s0 - 1) ? [[a, { now: s0, up: stairsBetween(map, k, s0, s0 + 1), down: stairsBetween(map, k, s0, s0 - 1) }]] : []; })) } } : {}), alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
         })() : {}),
       } };
     }

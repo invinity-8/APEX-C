@@ -33,6 +33,7 @@ export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
 import { concentrating, counterDecision, enemyCounter, npcCast, npcFeature, npcShield, shieldEffect, slotFor, spendOn, useReaction } from './npcCast.js';
+import { deathSave, dropMercy, dyingOf, fell, helpFallen, idleTurn, mercyRequest, mustRoll, spared, struckDown, wake, type Threat } from './dying.js';
 import { npcSpell, spellDice } from '../game/npcSpells.js';
 import { areaHexes, parseArea, type AreaSpec } from '../campaign/hexArea.js';
 import { abilityMods } from '../game/equipment.js';
@@ -537,6 +538,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     // the GM's "Next turn" ends the whole turn (block); ending one figure's turn ends only its part
     const only = typeof v.actor === 'string' ? v.actor : undefined;
     let newRound = false;
+    // APEX 3.8 – a dying hero whose turn ends without the death save rolls it now
+    { const st0 = (await repo.loadState(user.campaignId))?.state; if (st0?.sceneDying?.[sceneId] && (activeEncounter(st0, sceneId)?.turnSerial ?? 0) === v.turnSerial) for (const id of mustRoll(st0, sceneId)) if (controls(id) && (!only || only === pcActor(id))) await deathSave(user, repo, scene, id); }
     const res = await mutate(user, repo, (s) => {
       const r = endTurn(s, sceneId, v.encounterId as string, v.turnSerial as number, controls, user.role === 'gm' && !only && v.force !== false, only);
       if (r.ok && (activeEncounter(r.state, sceneId)?.turnSerial ?? 0) !== (activeEncounter(s, sceneId)?.turnSerial ?? 0)) turnStartNpcs(r.state, sceneId);
@@ -544,6 +547,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
       return r;
     });
     if (res.status === 200) await turnStartSheets(user, repo, sceneId, v.turnSerial as number);
+    // APEX 3.8 – nobody waits for the turn of the stable and the dead
+    if (res.status === 200) { const now = (await repo.loadState(user.campaignId))?.state, e2 = now && activeEncounter(now, sceneId); if (now && e2 && (e2.turnSerial ?? 0) !== v.turnSerial && idleTurn(now, sceneId)) { const gm = { ...user, role: 'gm' as const }; await sceneTurnRequest(gm, 'POST', { sceneId, action: 'endTurn', encounterId: e2.id, turnSerial: e2.turnSerial ?? 0 }, repo); } }
     // APEX 3.6 – a new round: fire spreads and burns
     if (res.status === 200 && newRound) await burnOn(user, repo, scene);
     return res;
@@ -580,6 +585,8 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'cast') return castRequest(user, repo, scene, v);
   if (v.action === 'reaction') return reactionRequest(user, repo, scene, v);
   if (v.action === 'feature') return featureRequest(user, repo, scene, v);
+  if (v.action === 'deathSave' && typeof v.tokenId === 'string') return deathSave(user, repo, scene, v.tokenId);
+  if (v.action === 'stabilise' || v.action === 'raise') return helpFallen(user, repo, scene, v);
   if (v.action === 'hide') return hideRequest(user, repo, scene, v);
   if (v.action === 'useItem') return useItemRequest(user, repo, scene, v);
   if (v.action === 'jump') return jumpRequest(user, repo, scene, v);
@@ -678,6 +685,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     });
   }
   if (v.action === 'enemyAttack') return enemyAttackRequest(user, repo, scene, v);
+  if (v.action === 'mercy') return mercyRequest(user, repo, scene, v);
   if (v.action === 'npcCast') return npcCast(user, repo, scene, v);
   if (v.action === 'npcFeature') return npcFeature(user, repo, scene, v);
   if (v.action === 'npcArea') return npcAreaRequest(user, repo, scene, v);
@@ -952,11 +960,16 @@ async function recordFx(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, f
 }
 
 /** Damage to a character's sheet (temporary HP, Wild Shape and hit points). */
-export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, o: { type?: string; /** a blow (wards of uniques weaken it) */ blow?: boolean } = {}): Promise<string> {
+export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, o: { type?: string; /** a blow (wards of uniques weaken it) */ blow?: boolean; crit?: boolean; by?: string } = {}): Promise<string> {
   if (amount <= 0) return '';
   const row = await repo.loadSheet(user.campaignId, tokenId);
   const sheet = row ? parseStoredSheet(row.data) : await sheetOf(ctx, tokenId), token = ctx.state?.tokens[tokenId], rules = ctx.state ? itemRulesOf(ctx.state) : undefined;
   if (!sheet.hitPoints) return ' (no hit points on the sheet – apply by hand)';
+  // APEX 3.8 – struck while down: a failed death save (unless the GM has mercy)
+  if (ctx.sceneId && ctx.state && !sheet.wildShape && sheet.hitPoints.current <= 0 && sheet.hitPoints.temp <= 0) {
+    if (spared(ctx.state, ctx.sceneId, tokenId)) return '';
+    const max = sheet.hitPoints.max; let said = ''; await mutate(user, repo, (s) => { const st = structuredClone(s); said = struckDown(st, ctx.sceneId!, tokenId, amount, max, o.crit); return { ok: true, state: st }; }); return said;
+  }
   // APEX 3.4 – what is worn: resistances of the element, the ward of a unique, then the Energy Shield
   const notes: string[] = [], powers = sheet.wildShape ? { names: [] } as ReturnType<typeof powersOf> : powersOf(token);
   // APEX 3.7 – the price of a legend: weak to an element, frail to blows
@@ -983,6 +996,8 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
     if (wardFx) { hurt = { ...hurt, sheet: { ...hurt.sheet, hitPoints: { ...hurt.sheet.hitPoints!, current: 1 } } }; notes.push('Death Ward'); await mutate(user, repo, (s) => { const st = structuredClone(s); removeEffect(st, ctx.sceneId!, pcActor(tokenId), wardFx.id); return { ok: true, state: st }; }); }
   }
   const stored = await repo.saveSheet(user.campaignId, tokenId, hurt.sheet, row?.version ?? 0, user.id);
+  // APEX 3.8 – down: dying, and everybody sees it
+  if (stored !== null && ctx.sceneId && ctx.state && !hurt.sheet.wildShape && (hurt.sheet.hitPoints?.current ?? 1) <= 0 && sheet.hitPoints.current > 0) { const over = Math.max(0, left - sheet.hitPoints.current - sheet.hitPoints.temp), max = sheet.hitPoints.max; await mutate(user, repo, (s) => { const st = structuredClone(s); fell(st, ctx.sceneId!, tokenId, { over, max, by: o.by }); return { ok: true, state: st }; }); }
   const reverted = sheet.wildShape && !hurt.sheet.wildShape ? ` – the ${sheet.wildShape.formName} drops to 0 hit points and ${token?.name ?? 'the druid'} reverts to normal form` : '';
   if (stored !== null && reverted) await recordFx(user, repo, ctx, tokenId, sheet.wildShape!.formName);
   const max = (hurt.sheet.hitPoints?.max ?? 0) + hpBonusOf(hurt.sheet, token, rules);
@@ -1000,7 +1015,8 @@ async function pay(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, n: num
 /** Marks a once-per-fight power of a unique as used. */
 function markUsed(st: GameState, sceneId: string, key: string, fight: string) { st.sceneUsed = { ...(st.sceneUsed ?? {}), [sceneId]: { ...(st.sceneUsed?.[sceneId] ?? {}), [key]: fight } }; }
 /** Heals a character on its sheet, up to the maximum with the worn items. Returns “ (12/20 HP)” or ''. */
-export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, /** the wearer's own regeneration: “of Mending” does not add to it */ plain = false): Promise<string> {
+export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, /** the wearer's own regeneration: “of Mending” does not add to it */ plain = false, revive = false): Promise<string> {
+  if (ctx.sceneId && ctx.state && dyingOf(ctx.state, ctx.sceneId, tokenId)?.dead && !revive) return ' (dead – only magic that raises the dead helps now)';
   if (!plain && amount > 0) { const p = powersOf(ctx.state?.tokens[tokenId]); amount = Math.max(1, Math.floor((amount + (p.healPlus ?? 0)) * (1 - Math.min(0.9, p.healCut ?? 0)))); }
   const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null;
   if (!sheet?.hitPoints || amount <= 0) return '';
@@ -1063,7 +1079,10 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
   if (!token) return 'Target not found.';
   const sheet = await sheetOf(ctx, target.tokenId);
   const ac = effectiveAc(state, sceneId, targetActor, targetAc(sheet, token, itemRulesOf(state)), pcAbilityMod(sheet, /^dex/i)) + shelter;
-  const roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve });
+  let roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve });
+  // APEX 3.8 – the GM's quiet mercy: fate rolls again until the hero stays up
+  const spare = spared(state, sceneId, target.tokenId), life = (sheet.wildShape?.hp ?? 0) + (sheet.hitPoints ? sheet.hitPoints.current + sheet.hitPoints.temp : 999), wouldFell = spare && roll.hit && roll.damage >= life;
+  if (wouldFell) { for (let i = 0; i < 300 && roll.hit && roll.damage >= life; i++) roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve }); if (roll.hit && roll.damage >= life) roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, (n) => (n === 20 ? 1 : die(n)), { ...o, halve }); }
   // Shield: the hit would miss against AC + 5 – the character decides first
   if (roll.hit && roll.d20 !== 20 && roll.total < ac + 5 && shieldReady(state, sceneId, sheet, target.tokenId)) {
     const hitId = `hit-${crypto.randomUUID().slice(0, 8)}`;
@@ -1084,10 +1103,10 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
   }
   // APEX 3.6 – “of the Unbroken”: critical hits lose some of their sting
   const guard = roll.hit && roll.crit && !sheet.wildShape ? Math.min(Math.max(0, roll.damage - 1), powersOf(token).critGuard ?? 0) : 0; if (guard) { roll.damage -= guard; roll.text += ` (−${guard} critical guard)`; }
-  const hp = roll.hit ? await damagePc(user, repo, ctx, target.tokenId, roll.damage, { type: strike.damageType, blow: true }) : '';
+  const hp = roll.hit ? await damagePc(user, repo, ctx, target.tokenId, roll.damage, { type: strike.damageType, blow: true, crit: roll.crit, by: attackerName }) : '';
   const conc = roll.hit ? await concentrationCheck(ctx, targetActor, roll.damage) : null;
   const text = roll.text + hp + extraText + (conc?.text ?? '');
-  return { text, hit: roll.hit, damage: roll.damage, apply: (s) => { const st = structuredClone(s); pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
+  return { text, hit: roll.hit, damage: roll.damage, apply: (s) => { const st = structuredClone(s); if (wouldFell) dropMercy(st, sceneId, target.tokenId); pushFx(st, sceneId, [strikeFx(strike, o.attacker, targetActor, roll)]); if (conc?.broken) endConcentration(st, sceneId, targetActor); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
 }
 
 export const positionOf = (figures: Figure[], s: Side) => figures.find((f) => (s.kind === 'pc' ? f.kind === 'pc' && f.id === s.tokenId : f.kind === 'npc' && f.id === s.id));
@@ -1513,7 +1532,8 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     for (const t of targets.length ? targets : [caster]) {
       const tname = nameOf(ctx.state, scene.id, t), n = def.revives ?? def.healFlat! + (def.healFlatPerSlot ?? 0) * upcast;
       if (def.revives && (await hpNow(t)) > 0) { lines.push(`${tname} is not dying.`); continue; }
-      const hp = t.kind === 'pc' ? await healPc(user, repo, ctx, t.tokenId, n) : '';
+      const hp = t.kind === 'pc' ? await healPc(user, repo, ctx, t.tokenId, n, false, !!def.revives) : '';
+      if (def.revives && t.kind === 'pc') { const id = t.tokenId; steps.push((st) => { wake(st, scene.id, id); return st; }); }
       if (t.kind === 'npc') steps.push((st) => { const w = updateEnemy(st, scene.id, t.id, { hpDelta: n }); return w.ok ? w.state : st; });
       lines.push(def.revives ? `${tname} comes back${hp}.` : `${tname} is healed${hp}.`);
       steps.push((st) => { pushFx(st, scene.id, [{ kind: 'heal', from: casterActor, to: actorOf(t), ...(n < 900 ? { amount: n } : {}), label: plan.spell.name, element: 'heal', ranged: true }]); for (const x of effectsOf(st, scene.id, actorOf(t)).filter((y) => (def.removes as string[] | undefined)?.includes(y.key))) removeEffect(st, scene.id, actorOf(t), x.id); return st; });
@@ -1853,9 +1873,13 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
   const ground = groundFt(map);
   const centreZ = fx.area.shape === 'sphere' && !fx.area.fromSelf ? point.z ?? ground(point) : origin.z ?? ground(origin);
   const reachUp = fx.area.sizeFt;
-  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => !f.down && zone.has(f) && f.side !== fx.spare && !(fx.self && f.kind === 'npc' && f.id === fx.self && (fx.area.shape !== 'sphere' || fx.area.fromSelf)) && Math.abs((f.z ?? ground(f)) - centreZ) <= reachUp);
+  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => (!f.down || (f.kind === 'pc' && !!dyingOf(state, sceneId, f.id) && !dyingOf(state, sceneId, f.id)!.dead)) && zone.has(f) && f.side !== fx.spare && !(fx.self && f.kind === 'npc' && f.id === fx.self && (fx.area.shape !== 'sphere' || fx.area.fromSelf)) && Math.abs((f.z ?? ground(f)) - centreZ) <= reachUp);
   const dice = parseDamage(fx.damage);
-  const rolled = dice ? rollDice({ ...dice, mod: dice.mod + (fx.plus ?? 0) }) : { rolls: [], total: 0 };
+  let rolled = dice ? rollDice({ ...dice, mod: dice.mod + (fx.plus ?? 0) }) : { rolls: [], total: 0 };
+  // APEX 3.8 – the GM's quiet mercy: a gentler fire, and a luckier leap aside
+  const lives = new Map<string, number>(); for (const f of figures) if (f.kind === 'pc' && dice && spared(state, sceneId, f.id)) { const hp = (await sheetOf(ctx, f.id)).hitPoints; if (hp && hp.current > 0) lives.set(f.id, hp.current + hp.temp); }
+  if (lives.size && !fx.none) for (let i = 0; i < 200 && Math.floor(rolled.total / 2) >= Math.min(...lives.values()); i++) rolled = rollDice({ ...dice!, mod: dice!.mod + (fx.plus ?? 0) });
+  const mercied: string[] = [];
   const lines = [`${fx.source}: ${fx.name} – ${fx.area.sizeFt}-ft ${fx.area.shape}, DC ${fx.dc} ${ABILITY_NAME[fx.save]} save${rolled.total ? `, ${rolled.total} ${fx.damageType} damage (${rolled.rolls.join('+')}${dice?.mod ? `+${dice.mod}` : ''})` : ''}${fx.condition ? `, ${fx.condition} on a failure` : ''}.${figures.length ? '' : ' Nobody is in the area.'}`];
   const blast = fx.area.shape === 'cone' || fx.area.shape === 'line' ? origin : point;
   const npcHits: Array<{ id: string; dmg: number }> = [];
@@ -1865,7 +1889,9 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
     const side: Side = f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id };
     // APEX 3.1: cover from the centre of the blast (or the caster of a cone / line) helps Dexterity saves
     const shelter = fx.save === 'dex' ? coverBetween(map, blast, f).ac : 0;
-    const roll = await rollSave(ctx, side, fx.save, shelter), saved = roll.total >= fx.dc;
+    let roll = await rollSave(ctx, side, fx.save, shelter); const life = lives.get(f.id);
+    if (life !== undefined && roll.total < fx.dc && rolled.total >= life) { mercied.push(f.id); for (let i = 0; i < 200 && roll.total < fx.dc; i++) roll = await rollSave(ctx, side, fx.save, shelter); }
+    const saved = roll.total >= fx.dc;
     if (!saved) failed.push(side);
     const evades = fx.save === 'dex' && f.kind === 'npc' && !!enemiesOf(state, sceneId).find((x) => x.id === f.id)?.talent?.evasion;
     const dmg = energyHalved(state, sceneId, actorOf(side), fx.damageType, saved ? (fx.none || evades ? 0 : Math.floor(rolled.total / 2)) : evades ? Math.floor(rolled.total / 2) : rolled.total);
@@ -1873,7 +1899,7 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
     let hp = '';
     if (f.kind === 'npc') npcHits.push({ id: f.id, dmg });
     else if (dmg > 0) {
-      hp = await damagePc(user, repo, ctx, f.id, dmg, { type: fx.damageType });
+      hp = await damagePc(user, repo, ctx, f.id, dmg, { type: fx.damageType, by: fx.source });
     }
     const noDamage = !dice || rolled.total === 0;
     hitsFx.push({ actor: f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id), dmg: noDamage ? 0 : dmg });
@@ -1884,6 +1910,7 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
     lines, failed, dealt, keys, total: rolled.total,
     apply: (s, quiet = false) => {
       let st = structuredClone(s);
+      for (const id of mercied) dropMercy(st, sceneId, id);
       for (const h of npcHits) {
         if (!h.dmg) continue;
         const r = updateEnemy(st, sceneId, h.id, { hpDelta: -h.dmg });
@@ -2057,6 +2084,7 @@ async function featureRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
       if (!from || !to || to.down && info.id === 'bardicInspiration') return { status: 404, body: { error: 'Target not on the map.' } };
       if (feetBetween(map)(from, to) > (info.rangeFt ?? 5)) return { status: 422, body: { error: `${to.name} is out of range (${info.rangeFt} ft).` } };
       if (info.id === 'layOnHands') {
+        if (target.kind === 'pc' && dyingOf(ctx.state, scene.id, target.tokenId)?.dead) return { status: 422, body: { error: `${to.name} is dead – this does not help any more.` } };
         const amount = Number.isSafeInteger(v.amount) ? Math.max(1, v.amount as number) : 5;
         next = spendUse(sheet, info, amount);
         if (typeof next === 'string') break;
@@ -2395,6 +2423,23 @@ function moraleSituation(state: GameState, sceneId: string, map: SceneMap, npc: 
  * an NPC whose turn it is). The GM's client calls `aiStep` while the AI is on; every step goes through the normal
  * rules (movement left, action economy, reach, range, line of sight), so the AI cannot do what the GM could not.
  */
+/** APEX 3.8 – could this step fell a hero, or kill one for good? (GM only: the client asks for mercy.) */
+const publicThreat = (t: Threat) => ({ id: t.id, kind: t.kind, tokenId: t.tokenId, name: t.name, by: t.by, what: t.what, until: t.until });
+async function threatOf(ctx: Ctx, map: SceneMap, npc: SceneEnemy, step: AiStep): Promise<Threat | null> {
+  if (npc.side === 'ally') return null;
+  const state = ctx.state!, sceneId = ctx.sceneId!, most = (d: string) => { const x = parseDamage(d); return x ? x.count * x.sides + x.mod : 0; };
+  let ids: string[] = [], dmg = 0, what = '';
+  if (step.kind === 'attack') { const a = npcAttacks(npc)[step.attackIndex]; ids = [step.target]; what = a?.name ?? 'attack'; dmg = a ? most(a.damage) + (npc.talent?.sneak ?? 0) * 6 + (npc.talent?.smite ? 16 : 0) : 0; }
+  else if (step.kind === 'cast') { const s = npcSpell(step.spell), d = s && npc.talent ? spellDice(s, step.slot, npc.talent.level, npc.talent.castMod) : null; if (!s || !d?.damage) return null; what = s.name; dmg = most(d.damage) * d.shots; if (s.kind === 'area') { const o = { x: npc.x, y: npc.y, z: groundFt(map)(npc) }, z = areaOn(map, o, { x: step.x!, y: step.y! }, { shape: s.shape!, sizeFt: s.sizeFt!, ...(s.fromSelf && s.shape === 'sphere' ? { fromSelf: true } : {}) } as never); ids = (await battleFigures(ctx, sceneId, map)).filter((f) => f.kind === 'pc' && z.has(f)).map((f) => pcActor(f.id)); } else ids = s.kind === 'heal' || s.kind === 'buff' ? [] : step.targets ?? []; }
+  else if (step.kind === 'area') { const a = npc.areas?.[step.area]; if (!a) return null; what = a.name; dmg = most(a.damage); const z = areaOn(map, { x: npc.x, y: npc.y, z: groundFt(map)(npc) }, { x: step.x, y: step.y }, { shape: a.shape, sizeFt: a.sizeFt }); ids = (await battleFigures(ctx, sceneId, map)).filter((f) => f.kind === 'pc' && z.has(f)).map((f) => pcActor(f.id)); }
+  let worst: Threat | null = null;
+  for (const id of ids.filter((x) => x.startsWith('pc-')).map((x) => x.slice(3))) {
+    const sheet = await sheetOf(ctx, id), hp = sheet.hitPoints, x = dyingOf(state, sceneId, id); if (!hp || sheet.wildShape || x?.dead || spared(state, sceneId, id)) continue;
+    const down = hp.current <= 0, life = hp.current + hp.temp, kind = down ? (x && x.fail >= 2 ? 'death' as const : null) : dmg >= life + hp.max ? 'death' as const : dmg >= life ? 'down' as const : null;
+    if (kind && (!worst || (kind === 'death' && worst.kind !== 'death'))) worst = { id: `thr-${crypto.randomUUID().slice(0, 8)}`, kind, tokenId: id, name: state.tokens[id]?.name ?? 'A hero', by: npc.name, what, until: Date.now() + (kind === 'death' ? 12000 : 4000) };
+  }
+  return worst;
+}
 async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
   if (user.role !== 'gm') return { status: 403, body: { error: 'Only the GM controls the enemy AI.' } };
   const sceneId = scene.id;
@@ -2441,13 +2486,18 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
   if (pausedMoveOf(state, sceneId, { kind: 'npc', id: npc.id })) return idle('waiting for an opportunity attack', true);
   // the last enemy gave up or fled: the fight is over, there is no turn left to end
   const end = async (_why: string): Promise<SceneResult> => { const now = (await repo.loadState(user.campaignId))?.state; return now && !activeEncounter(now, sceneId) ? { status: 200, body: { ok: true } } : call({ action: 'endTurn', encounterId: enc.id, turnSerial: enc.turnSerial ?? 0, actor }); };
+  // APEX 3.8 – waiting for the GM's word (or for the moment to pass)
+  const waitFor = state.sceneMercy?.[sceneId]?.threat; if (waitFor && !waitFor.decided && Date.now() < waitFor.until && waitFor.turn === `${enc.id}:${enc.turnSerial ?? 0}:${actor}`) return { status: 200, body: { ok: true, ai: { idle: false, wait: true, why: 'the GM is warned', danger: publicThreat(waitFor) } } };
   // runaway guard: a turn is at most 18 AI steps
   const turnKey = `${enc.id}:${enc.turnSerial ?? 0}:${actor}`;
   const steps = state.sceneAi[sceneId].turn === turnKey ? state.sceneAi[sceneId].steps ?? 0 : 0;
   await mutate(user, repo, (s) => { const st = structuredClone(s); if (st.sceneAi?.[sceneId]) st.sceneAi[sceneId] = { ...st.sceneAi[sceneId], turn: turnKey, steps: steps + 1 }; return { ok: true, state: st }; });
   let step: AiStep;
   let moraleNote = '';
-  if (steps >= 18 || incapacitated(state, sceneId, actor)) step = { kind: 'end', why: steps >= 18 ? 'out of ideas' : 'incapacitated' };
+  // APEX 3.8 – a warned blow: the GM had a moment to be merciful, now it falls
+  const warned = state.sceneMercy?.[sceneId]?.threat?.turn === turnKey ? state.sceneMercy[sceneId].threat! : null;
+  if (warned) { step = warned.step as AiStep; await mutate(user, repo, (s) => { const st = structuredClone(s); if (st.sceneMercy?.[sceneId]) delete st.sceneMercy[sceneId].threat; return { ok: true, state: st }; }); }
+  else if (steps >= 18 || incapacitated(state, sceneId, actor)) step = { kind: 'end', why: steps >= 18 ? 'out of ideas' : 'incapacitated' };
   else {
     // everybody on the map as the planner sees them
     const figures = await battleFigures(ctx, sceneId, map);
@@ -2531,6 +2581,10 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
     }
   }
   const side = (id: string) => (id.startsWith('pc-') ? { kind: 'pc', tokenId: id.slice(3) } : { kind: 'npc', id: id.slice(4) });
+  if (!warned && !obeliskScene(state, sceneId)) {
+    const threat = await threatOf(ctx, map, npc, step);
+    if (threat) { await mutate(user, repo, (s) => { const st = structuredClone(s); st.sceneMercy = { ...(st.sceneMercy ?? {}), [sceneId]: { ...(st.sceneMercy?.[sceneId] ?? {}), threat: { ...threat, step, turn: turnKey } } }; return { ok: true, state: st }; }); return { status: 200, body: { ok: true, ai: { idle: false, wait: true, why: 'the GM is warned', danger: publicThreat(threat) } } }; }
+  }
   let r: SceneResult;
   switch (step.kind) {
     case 'move': r = await call({ action: 'enemyMove', id: npc.id, x: step.x, y: step.y, ...(step.alt !== undefined ? { alt: step.alt } : {}), ...(step.storey !== undefined ? { storey: step.storey } : {}), careful: true }); break;

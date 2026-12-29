@@ -298,7 +298,7 @@ export function PlayerCombat(given: Props) {
     return () => window.removeEventListener('keydown', key);
   });
   const inHand = p.ready?.kind === 'attack' ? p.attacks[p.ready.index] : undefined;
-  const status = combatStatus({ encounter, actor, myTurn: p.myTurn, free: p.free, pending: waiting, moveLeft, reaction: reactions.length > 0, hidden });
+  const down = p.snapshot.dying?.[p.tokenId], status = down ? { tone: 'wait' as const, text: down.dead ? 'You are dead' : down.stable ? 'You are stable, but unconscious' : p.myTurn ? 'You are down – roll your death save' : 'You are down', nothingLeft: false } : combatStatus({ encounter, actor, myTurn: p.myTurn, free: p.free, pending: waiting, moveLeft, reaction: reactions.length > 0, hidden });
   // APEX 3.0 – every action exists once: what lies on the bar is not repeated in the panel
   const onBar = (q: QuickItem) => shownQuick.some((x) => sameQuick(x, q));
   const barDrawer = useDrawer();

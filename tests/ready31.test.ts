@@ -210,7 +210,7 @@ describe('what the creatures did', () => {
     const s = new Stage();
     s.feed(snap([figure('g', 150)], [move()]), 0);
     expect(s.view([figure('g', 150)], [move()]).busy).toBe(false);
-    const many = Array.from({ length: 12 }, (_, i) => move({ id: `x${i}`, at: 2000 + i * 500 }));
+    const many = Array.from({ length: 30 }, (_, i) => move({ id: `x${i}`, at: 2000 + i * 500 }));
     s.feed(snap([figure('g', 150)], [move(), ...many]), 0);
     expect(s.view([figure('g', 150)], []).walks['npc-g'].dur).toBeLessThan(beatsOf([many[0]])[0].dur);
   });
