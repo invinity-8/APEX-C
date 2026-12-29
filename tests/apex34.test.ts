@@ -47,7 +47,7 @@ describe('rules of 3.4', () => {
   });
   it('uniques: at least 24, each with an effect, and truly rare', () => {
     expect(UNIQUES.length).toBeGreaterThanOrEqual(24); expect(new Set(UNIQUES.map((u) => u.id)).size).toBe(UNIQUES.length);
-    for (const u of UNIQUES) expect(!!(u.lines?.length || u.ability), u.id).toBe(true);
+    for (const u of UNIQUES) { expect(!!(u.lines?.length || u.ability), u.id).toBe(true); if (!u.ability) expect(u.price?.length, `${u.id} has a price`).toBeGreaterThan(0); }
     expect(UNIQUE_CHANCE.standard).toBeLessThan(0.002); expect(UNIQUE_CHANCE.boss).toBeLessThanOrEqual(0.02);
   });
   it('the bag: armour takes two fields, a ring one; nothing overlaps and nothing gets lost', () => {

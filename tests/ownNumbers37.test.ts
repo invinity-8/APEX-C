@@ -33,3 +33,13 @@ describe('own numbers', () => {
     expect(combatAttacks(s, bag as never).map((a) => a.name)).toEqual(['Fire Bolt']); expect(combatAttacks(rogue(), { inventory: [] }).map((a) => a.name)).toEqual(['Unarmed strike']);
   });
 });
+
+describe('legends have a price', () => {
+  it('stands in the same sums: speed, saves, skills and Armor Class go down', async () => {
+    const { itemBonuses } = await import('../src/game/equipment'), { UNIQUES } = await import('../src/game/items/uniques'), { powersOf } = await import('../src/game/gearSheet');
+    const as = (id: string, slot: string) => ({ slot: slot as never, item: { id: 'u', name: id, kind: 'misc' as const, description: '', quantity: 1, uniqueId: id, equip: { kind: 'weapon' as const, damage: '1d8' }, mods: [] } });
+    expect(itemBonuses([as('tyraels-might', 'chest')]).speed.value).toBe(-5); expect(itemBonuses([as('tyraels-might', 'chest')]).skills.Stealth.value).toBe(-10); expect(itemBonuses([as('harlequin-crest', 'head')]).saves.wis!.value).toBe(-3); expect(itemBonuses([as('mooncleaver', 'main1')]).ac.value).toBe(-2);
+    const t = { inventory: [as('flametongue-ember', 'main1').item], equipment: { slots: { main1: 'u' }, activeSet: 1 as const, resting: false, restingKeep: [] } }; expect(powersOf(t as never, 'u').toll).toBe(2); expect(powersOf(t as never).toll).toBeUndefined();
+    for (const u of UNIQUES) if (u.price) for (const l of u.price) expect(l.length).toBeGreaterThan(8);
+  });
+});

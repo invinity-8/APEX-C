@@ -27,7 +27,7 @@ export function TargetStrip({ snapshot, from, fromAlt = 0, side, rangeFt, onPick
         const ok = !rangeFt || ft <= rangeFt;
         const id = f.kind === 'pc' ? f.tokenId! : f.id;
         return (
-          <button key={id} type="button" className={`target-chip${ok ? '' : ' is-far'}`} onClick={() => onPick(id)} title={`${f.name} · ${ft} ft${f.alt ? ` · ${f.alt} ft up` : ''}${rangeFt ? (ok ? ' · in range' : ' · out of range') : ''} – click: act on it (like a right-click)`} data-testid="target-chip">
+          <button key={id} type="button" className={`target-chip${ok ? '' : ' is-far'}`} onClick={() => onPick(id)} title={`${f.name}${f.looks ? ` (${f.looks.toLowerCase()})` : ''} · ${ft} ft${f.alt ? ` · ${f.alt} ft up` : ''}${rangeFt ? (ok ? ' · in range' : ' · out of range') : ''} – click: act on it (like a right-click)`} data-testid="target-chip">
             <span className="target-chip-icon" style={{ background: f.color }} aria-hidden>{f.kind === 'pc' ? f.name.slice(0, 2) : creatureEmoji(`${f.breed ?? ''} ${f.name}`, f.icon)}</span>
             <span className="target-chip-name">{f.name}</span>
             <span className="target-chip-ft">{ft} ft{f.alt ? ' ↑' : ''}</span>

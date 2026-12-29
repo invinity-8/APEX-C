@@ -9,7 +9,7 @@
  * striking feature (eye patch, scar, tattoos, war paint, hood, hair colour).
  */
 import { autoLook, type FigureLook, type FigureSex } from './figure.js';
-import { creatureFor } from './creatureKinds.js';
+import { creatureFor, isPerson } from './creatureKinds.js';
 
 export interface Coat { name: string; c: string; c2: string }
 export const PATTERNS = ['plain', 'striped', 'spotted', 'banded', 'speckled', 'saddled'] as const;
@@ -96,7 +96,7 @@ export function individualNames(block: { name: string; type: string; elite?: boo
   const breed = `${block.name} ${block.type}`.slice(0, 60);
   const named = (adjectives: string[]) => { const list = adjectives.map((a) => cap(`${a} ${block.name.toLowerCase()}`)); return list.length ? list : [block.name]; };
   if (block.look) return named(lookAdjectives(block.look));
-  const creature = block.creature ?? (/humanoid/i.test(breed) ? null : creatureFor(breed));
+  const creature = block.creature ?? (isPerson(breed) ? null : creatureFor(breed));
   if (creature) return creature.kind === 'dragon' && creature.tint ? [block.name] : [describeCreature(individualOf(breed, seed, o.tone), block.name)];
   const build = /undead/i.test(block.type) ? 'undead' : block.flyFt ? 'flyer' : /spider|insect|vermin/i.test(block.type) ? 'spider' : /beast|monstrosity/i.test(block.type) ? 'beast' : 'humanoid';
   const look = build === 'humanoid' || build === 'undead' ? autoLook(breed, seed, o.colour, o.sex) : null;
@@ -104,19 +104,20 @@ export function individualNames(block: { name: string; type: string; elite?: boo
 }
 export const individualName = (block: Parameters<typeof individualNames>[0], seed: string, o: { tone?: string; colour?: string; sex?: FigureSex } = {}) => individualNames(block, seed, o)[0];
 
-const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
+/** APEX 3.7 – what an onlooker sees (“Brown-haired, axe-wielding”): a line for tooltips, never part of the name. */
+export function describeLook(block: Parameters<typeof individualNames>[0], seed: string, o: { tone?: string; colour?: string; sex?: FigureSex } = {}): string | null {
+  const n = individualNames(block, seed, o).map((x) => x.toLowerCase().endsWith(block.name.toLowerCase()) ? x.slice(0, -block.name.length).trim() : '').filter(Boolean).slice(0, 3);
+  return n.length ? cap(n.map((x) => x.toLowerCase()).join(', ')) : null;
+}
 /**
- * A name and appearance seed for a new creature that no other creature on the map has: the first look whose name
- * is free (up to ten tries), else the name with a numeral.
+ * APEX 3.7 – the name on the map is what it is: “Noble”; from the second one on they are counted, “Noble 1”, “Noble 2”.
+ * `rename`: the first one of its kind gets its number when the second arrives.
  */
-export function uniqueIndividual(block: Parameters<typeof individualNames>[0], id: string, taken: (name: string) => boolean, o: { tone?: string; colour?: string; sex?: FigureSex } = {}): { name: string; seed: string } {
-  for (let k = 0; k < 10; k++) {
-    const seed = k ? `${id}~${k}` : id;
-    const name = individualNames(block, seed, o).find((n) => !taken(n));
-    if (name) return { name, seed };
-  }
-  const name = individualName(block, id, o);
-  let n = 2;
-  while (taken(`${name}${ROMAN[n] ?? ` ${n}`}`) && n < 60) n++;
-  return { name: `${name}${ROMAN[n] ?? ` ${n}`}`, seed: id };
+export function countedName(name: string, taken: string[]): { name: string; rename?: { from: string; to: string } } {
+  const re = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\d+)$`, 'i'), nums = taken.flatMap((t) => { const m = re.exec(t); return m ? [Number(m[1])] : []; });
+  const bare = taken.find((t) => t.toLowerCase() === name.toLowerCase());
+  if (!bare && !nums.length) return { name };
+  let n = 1; const used = new Set(nums); if (bare) { while (used.has(n)) n++; used.add(n); }
+  let m = 1; while (used.has(m)) m++;
+  return { name: `${name} ${m}`, ...(bare ? { rename: { from: bare, to: `${name} ${n}` } } : {}) };
 }

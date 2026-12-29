@@ -10,6 +10,7 @@
  * Derived stats are a pure function of (character sheet, token equipment) and come with a step-by-step
  * explanation. The sheet's own Armor Class is never used (APEX 3.7: the app reckons, the sheet only informs).
  */
+import { uniqueDef } from './items/uniques.js';
 import type { CharacterSheet } from './sheet.js';
 import type { Item, Token } from './types.js';
 import { LEGACY_WORN_CONTAINER, containerOfItem, containersOf } from './inventory.js';
@@ -317,6 +318,13 @@ export function itemBonuses(worn: Array<{ slot: EquipSlot; item: Item }>, rules:
   };
   for (const { item } of worn) {
     if (item.identified === false) continue;
+    // APEX 3.7 – the price of a legend stands in the same sums
+    const curse = item.uniqueId ? uniqueDef(item.uniqueId)?.curse : undefined;
+    if (curse) {
+      if (curse.ac) addTo(b.ac, `${item.name} (price)`, curse.ac); if (curse.speed) addTo(b.speed, `${item.name} (price)`, curse.speed); if (curse.initiative) addTo(b.initiative, `${item.name} (price)`, curse.initiative);
+      for (const [a, v] of Object.entries(curse.saves ?? {})) addTo((b.saves[a as SaveAbility] ??= line(rules.saveCap)), `${item.name} (price)`, v!);
+      for (const [k, v] of Object.entries(curse.skills ?? {})) addTo((b.skills[k] ??= line(rules.skillCap)), `${item.name} (price)`, v);
+    }
     for (const m of item.mods ?? []) {
       const def = modifier(m.modId);
       if (!def) continue;
@@ -468,7 +476,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
   for (const w of worn) {
     if (w.slot !== 'main1' && w.slot !== 'main2' && w.slot !== 'off1' && w.slot !== 'off2') continue;
     if (w.item.equip!.kind !== 'weapon') continue;
-    const trained = trainedWeapon(w.item.equip!, w.item.name, w.item.baseId, feats), e = trained.equip;
+    const trained = trainedWeapon({ ...w.item.equip!, ...(w.item.uniqueId ? uniqueDef(w.item.uniqueId)?.equip : undefined) }, w.item.name, w.item.baseId, feats), e = trained.equip;
     const props = e.properties ?? [];
     const str = mods.str;
     const dexM = mods.dex;

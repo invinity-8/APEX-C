@@ -12,6 +12,8 @@ const DRAGON_COLOURS = DRAGON_TINTS;
  * APEX 2.3: English and German names and synonyms; young / female words pick a variant; exceptions first (a wolf
  * spider is a spider, a werewolf stays a humanoid figure).
  */
+/** People are drawn as figures, everything else as a creature; lithoids walk upright but are stone. */
+export const isPerson = (breed: string | undefined): boolean => /humanoid/i.test(breed ?? '') && !/lithoid/i.test(breed ?? '');
 export function creatureFor(text: string): { kind: string; tint?: string; variant?: CreatureVariant } | null {
   const t = ` ${text.toLowerCase().replace(/[-_]/g, ' ')} `;
   if (/\bwere ?(wolf|rat|bear|boar|tiger|wölf)|\bwerwolf|lykanthrop/.test(t)) return null;
@@ -75,8 +77,11 @@ export function creatureFor(text: string): { kind: string; tint?: string; varian
     [/butterfly|moth|schmetterling|falter|motte/, 'butterfly'],
     [/chicken|rooster|\bhen\b|huhn|hahn|henne|küken/, 'chicken'], [/duck|goose|ente|gans/, 'duck'], [/swan|schwan/, 'swan'],
     [/eagle|hawk|falcon|bird|blood hawk|adler|falke|habicht|vogel/, 'eagle'], [/owl\b|eule|uhu/, 'owl'], [/raven|crow|rabe|krähe/, 'raven'], [/vulture|buzzard|geier/, 'vulture'], [/\bbat\b|bats\b|fledermaus/, 'bat'],
+    // APEX 3.7: the rest of the SRD
+    [/\bshadow\b|\bschatten\b/, 'ghost', () => '#24222e'], [/sphinx/, 'griffon'], [/axe ?beak|ostrich|strauß/, 'chicken'], [/behir/, 'drake', () => '#3a5a8a'], [/couatl/, 'snake', () => '#3f8a6a'], [/drider/, 'spider'], [/\bgrick\b/, 'worm'], [/lamia/, 'cat'], [/plesiosaur/, 'seaserpent'],
+    [/quipper|piranha/, 'fish'], [/stirge/, 'bat'], [/swarm of (insects|wasps|beetles)|insekt|\bwasps?\b/, 'beetle'], [/\brats\b|ratten/, 'rat'], [/tarrasque/, 'trex'],
     // type fallbacks (stat block type)
-    [/\bdragon\b/, 'dragon'], [/aberration/, 'mouther'], [/\booze\b/, 'ooze'], [/elemental/, 'earth'], [/construct/, 'golem'], [/\bplant\b/, 'shambling'],
+    [/\bdragon\b/, 'dragon'], [/aberration/, 'mouther'], [/\booze\b/, 'ooze'], [/elemental/, 'earth'], [/construct/, 'golem'], [/\bplant\b/, 'shambling'], [/monstrosity|monstrosität/, 'drake'], [/swarm/, 'rat'], [/\bbeast\b/, 'boar'],
   ];
   for (const [re, kind, tintFn] of rules) if (re.test(t)) { const ti = tintFn?.(); return { kind, ...(ti ? { tint: ti } : {}), ...(variant ? { variant } : {}) }; }
   return null;

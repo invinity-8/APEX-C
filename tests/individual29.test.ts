@@ -1,7 +1,9 @@
 /** APEX 2.9: individual creatures – coats, markings, camouflage, descriptive and unique names. */
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_BESTIARY } from '../src/game/bestiary';
-import { describeCreature, familyOf, individualName, individualOf, lookAdjective, sceneTone, uniqueIndividual } from '../src/game/individual';
+import { describeCreature, familyOf, individualName, individualOf, lookAdjective, sceneTone, countedName } from '../src/game/individual';
+import { autoLook } from '../src/game/figure';
+import { creatureFor, isPerson } from '../src/game/creatureKinds';
 import { addEnemy, enemiesOf } from '../src/game/sceneCombat';
 import { createDemoState } from '../src/data/demo';
 import { PALETTE_PRESETS } from '../src/campaign/palette';
@@ -40,22 +42,21 @@ describe('coats and markings', () => {
     expect(lookAdjective({ ...DEFAULT_LOOK, hat: 'greathelm', hairColor: '#a33a22' })).toBeNull();
     expect(individualName(block('wolf'), 'en-7')).toMatch(/wolf$/i);
     expect(individualName(block('bandit'), 'en-7')).toMatch(/bandit$/i);
-    // humanoids without a figure preset keep their plain name
-    expect(individualName({ name: 'Kuo-toa', type: 'humanoid (kuo-toa)' }, 'en-1')).toBe('Kuo-toa');
   });
-  it('every creature on a map gets its own name – no “Wolf 3”', () => {
-    let st = createDemoState({ radius: 8, seed: 2 });
-    for (let i = 0; i < 8; i++) { const r = addEnemy(st, 'sc', `en-w${i}`, 'wolf', { x: i * 50, y: 0 }, undefined, null); expect(r.ok).toBe(true); if (r.ok) st = r.state; }
-    for (let i = 0; i < 4; i++) { const r = addEnemy(st, 'sc', `en-b${i}`, 'bandit', { x: i * 50, y: 90 }, undefined, null); if (r.ok) st = r.state; }
-    const names = enemiesOf(st, 'sc').map((e) => e.name);
-    expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((n) => /wolf/i.test(n))).toHaveLength(8);
-    expect(enemiesOf(st, 'sc').every((e) => !!e.seed)).toBe(true);
-    // a given name still wins
+  it('APEX 3.7: several of a kind are counted; what they look like is a line of its own', () => {
+    let st = createDemoState({ radius: 8, seed: 2 }); const add = (id: string, t: string) => { const r = addEnemy(st, 'sc', id, t, { x: 0, y: 0 }, undefined, null); expect(r.ok).toBe(true); if (r.ok) st = r.state; };
+    add('n1', 'noble'); expect(enemiesOf(st, 'sc')[0].name).toBe('Noble'); expect(enemiesOf(st, 'sc')[0].looks).toBeTruthy();
+    add('n2', 'noble'); add('n3', 'noble'); add('w1', 'wolf'); expect(enemiesOf(st, 'sc').map((e) => e.name)).toEqual(['Noble 1', 'Noble 2', 'Noble 3', 'Wolf']);
+    expect(countedName('Orc', ['Orc 2'])).toEqual({ name: 'Orc 1' }); expect(countedName('Orc', ['Orc', 'Orc 1'])).toEqual({ name: 'Orc 3', rename: { from: 'Orc', to: 'Orc 2' } });
+  });
+  it('APEX 3.7: every creature of the library has a body in 3D', () => {
+    for (const b of BUILTIN_BESTIARY) { const t = `${b.name} ${b.type}`; expect(!!(b.look || b.creature || (!isPerson(t) && creatureFor(t)) || autoLook(t, 's')), t).toBe(true); }
+    for (const t of ['Weird thing monstrosity', 'Old friend humanoid', 'Pale horror undead', 'Nameless fiend', 'Rock giant', 'Odd beast']) expect(!!(creatureFor(t) || autoLook(t, 's')), t).toBe(true);
+  });
+  it('a given name still wins', () => {
+    const st = createDemoState({ radius: 8, seed: 2 });
     const r = addEnemy(st, 'sc', 'en-x', 'wolf', { x: 0, y: 200 }, 'Fang', null);
     expect(r.ok && enemiesOf(r.state, 'sc').at(-1)!.name).toBe('Fang');
-    // uniqueness falls back to a numeral when every look is taken
-    expect(uniqueIndividual({ name: 'Ooze', type: 'ooze' }, 'x', () => true).name).toMatch(/ \d+$|[IVX]+$/);
   });
 });
 

@@ -885,6 +885,7 @@ async function turnStartSheets(user: AuthUser, repo: Repo, sceneId: string, prev
     const t = effectsOf(ctx.state, sceneId, id).reduce((n, x) => Math.max(n, x.mods.tempHpTurn ?? 0), 0);
     const tokenId = id.slice(3), own = powersOf(ctx.state.tokens[tokenId]), regen = own.regen;
     if (regen) await healPc(user, repo, { ...ctx, sceneId }, tokenId, regen, true);
+    if (own.drain) await pay(user, repo, { ...ctx, sceneId }, tokenId, own.drain, 'hungers');
     // APEX 3.6 – rolled regeneration closes wounds only up to half, and never wakes the dying
     if (own.regenLow) {
       const g = await gearOf(ctx, tokenId), hp = g.hitPoints, room = hp && !g.wildShape && hp.current > 0 ? Math.min(own.regenLow, Math.floor(hp.max / 2) - hp.current) : 0;
@@ -924,8 +925,11 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
   if (!sheet.hitPoints) return ' (no hit points on the sheet – apply by hand)';
   // APEX 3.4 – what is worn: resistances of the element, the ward of a unique, then the Energy Shield
   const notes: string[] = [], powers = sheet.wildShape ? { names: [] } as ReturnType<typeof powersOf> : powersOf(token);
+  // APEX 3.7 – the price of a legend: weak to an element, frail to blows
+  const raw = amount; for (const w of powers.weak ?? []) if (new RegExp(w.element, 'i').test(o.type ?? '')) amount += Math.floor((raw * w.pct) / 100); if (amount > raw) notes.push(`weakness +${amount - raw}`);
   let left = resisted(sheet, token, amount, o.type, rules);
   if (left < amount) notes.push(`resistance −${amount - left}`);
+  if (o.blow && powers.frail && left > 0) { left += powers.frail; notes.push(`frail +${powers.frail}`); }
   if (o.blow && powers.ward && left > 0) { const w = Math.min(left - 1, powers.ward); if (w > 0) { left -= w; notes.push(`ward −${w}`); } }
   const pool = shieldMax(sheet, token, rules);
   if (pool && ctx.sceneId && left > 0) {
@@ -950,11 +954,20 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
   const max = (hurt.sheet.hitPoints?.max ?? 0) + hpBonusOf(hurt.sheet, token, rules);
   return stored === null ? ' (the sheet changed meanwhile – apply the damage by hand)' : `${reverted} (${notes.length ? `${notes.join(', ')}; ` : ''}${hurt.sheet.wildShape ? `${hurt.sheet.wildShape.formName} ${hurt.sheet.wildShape.hp}/${hurt.sheet.wildShape.maxHp}, ` : ''}${hurt.sheet.hitPoints?.current}/${max} HP)`;
 }
+/** The price of a legend in hit points: never the last one, no resistance helps. Returns the sentence. */
+async function pay(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, n: number, how: string): Promise<string> {
+  const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null; if (!sheet?.hitPoints || sheet.wildShape) return '';
+  const lost = Math.min(n, sheet.hitPoints.current - 1); if (lost <= 0) return '';
+  if ((await repo.saveSheet(user.campaignId, tokenId, { ...sheet, hitPoints: { ...sheet.hitPoints, current: sheet.hitPoints.current - lost } }, row?.version ?? 0, user.id)) === null) return '';
+  const text = ` ${powersOf(ctx.state?.tokens[tokenId]).names.join(', ')} ${how}: ${ctx.state?.tokens[tokenId]?.name ?? 'the wearer'} loses ${lost}.`;
+  if (how === 'hungers' && ctx.sceneId) await mutate(user, repo, (s) => { const st = structuredClone(s); logCombat(st, ctx.sceneId!, text.trim()); return { ok: true, state: st }; });
+  return text;
+}
 /** Marks a once-per-fight power of a unique as used. */
 function markUsed(st: GameState, sceneId: string, key: string, fight: string) { st.sceneUsed = { ...(st.sceneUsed ?? {}), [sceneId]: { ...(st.sceneUsed?.[sceneId] ?? {}), [key]: fight } }; }
 /** Heals a character on its sheet, up to the maximum with the worn items. Returns “ (12/20 HP)” or ''. */
 export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, amount: number, /** the wearer's own regeneration: “of Mending” does not add to it */ plain = false): Promise<string> {
-  if (!plain && amount > 0) amount += powersOf(ctx.state?.tokens[tokenId]).healPlus ?? 0;
+  if (!plain && amount > 0) { const p = powersOf(ctx.state?.tokens[tokenId]); amount = Math.max(1, Math.floor((amount + (p.healPlus ?? 0)) * (1 - Math.min(0.9, p.healCut ?? 0)))); }
   const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null;
   if (!sheet?.hitPoints || amount <= 0) return '';
   const extra = hpBonusOf(sheet, ctx.state?.tokens[tokenId], ctx.state ? itemRulesOf(ctx.state) : undefined), h = applyHealing(sheet, amount, extra);
@@ -1113,6 +1126,7 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   let after = '';
   if (r.hit && armed && attacker.kind === 'pc') {
     const slain = !!foe && (r.damage ?? 0) >= foe.hp + (foe.tempHp ?? 0), back = (powers.lifeOnHit ?? 0) + (slain ? powers.lifeOnKill ?? 0 : 0);
+    if (powers.toll) after += await pay(user, repo, ctx, attacker.tokenId, powers.toll, 'takes its toll');
     if (back) after += ` ${from.name} regains ${back} hit points${await healPc(user, repo, ctx, attacker.tokenId, back, true)}.`;
   }
   // thorns and burning shields strike back at melee attackers
@@ -1566,6 +1580,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     if (calm) { const was = strain(s); for (const [id, n] of strain(st)) if (n < (was.get(id) ?? n)) struck = true; }
     return { ok: true, state: st, message: text };
   });
+  if (done.status === 200 && powers.spellToll && !free && (v.slotLevel as number) > 0) { const said = await pay(user, repo, ctx, myId, powers.spellToll, 'takes its toll'); if (said) (done.body as { message?: string }).message = `${(done.body as { message?: string }).message ?? ''}${said}`; }
   if (done.status === 200 && blown) { const more = await blastThings(user, repo, scene, map, blown.keys, blown.total, blown.type); if (more) (done.body as { message?: string }).message = `${(done.body as { message?: string }).message ?? ''}${more}`; }
   return calm && struck ? opening(user, repo, scene, map, caster, wasHidden, done) : done;
 }
