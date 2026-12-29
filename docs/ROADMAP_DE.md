@@ -1,11 +1,14 @@
-# Roadmap ab APEX 3.6
+# Roadmap ab APEX 3.7
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.6 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.7 (vor allem anderen)
+
+- 3.7 am Tisch prüfen: Preise der Uniques (`src/game/items/uniques.ts`), Zauberangebot beim Aufstieg, Kampf über zwei Etagen, Bildrate auf Karten mit Radius 22.
+- Noch offen aus 3.7: mehrere Klassen beim Aufstieg, gedrehte Objekte in der 2D-Ansicht, eigene Drehung je Etage (bisher gilt sie für das Feld), Brände in oberen Etagen, 136 SRD-Zauber ohne eigene Wirkung.
 
 - 3.6 am Spieltisch einstellen: Stärke und Bruchchance der Gegnerausrüstung (`src/game/items/enemyGear.ts`), Fundchancen und Haltbarkeit (`src/game/things.ts`), Spannen der Modifikatoren (`src/game/items/modifiers.ts`).
-- Lebendige Karte, nächster Schritt: Treppen zwischen Stockwerken, NPCs zünden und werfen selbst um, Brände in 2D animieren.
+- Lebendige Karte, nächster Schritt: NPCs zünden und werfen selbst um, Brände in 2D animieren.
 
 - 3.4 am Spieltisch einstellen: Stärke der Wächter (`src/game/obeliskBosses.ts`), Gegnerstärke „Hardy“ (GM-Auswahl unter Enemies & allies), Chance auf Uniques (`UNIQUE_CHANCE`), Rüstwerte (`src/game/items/armour.ts`).
 - Zauber ohne feste Wirkung (Illusionen, Wahrsagen, Wünsche …) zeigen nur ihre Wirkung an; die Auslegung bleibt beim GM.

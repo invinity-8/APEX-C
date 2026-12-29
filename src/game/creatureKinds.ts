@@ -19,6 +19,8 @@ export function creatureFor(text: string): { kind: string; tint?: string; varian
   if (/\bwere ?(wolf|rat|bear|boar|tiger|wölf)|\bwerwolf|lykanthrop/.test(t)) return null;
   // APEX 2.10: the walking dead stay humanoid figures (an ogre zombie is not an ogre), skeletal steeds and dragons excepted
   if (/\b(zombie|skeleton|ghoul|ghast|mummy|wight)\b/.test(t) && !/dragon|drache|horse|steed|pferd|ross\b/.test(t)) return null;
+  // APEX 3.7 – half human: these have figures of their own (figure.ts, ALSO), not the stand-in for beasts
+  if (/\b(medusa|harpy|harpyie|centaur|zentaur|lamia|drider|doppelg[aä]nger|changeling|grimlock|merfolk|merrow|sahuagin)\b/.test(t)) return null;
   const variant: CreatureVariant | undefined = /\b(cub|pup|puppy|kitten|calf|lamb|foal|fawn|piglet|kid|chick|duckling|hatchling|wyrmling|young|baby|juvenile|welpe|junges|kalb|lamm|fohlen|kitz|ferkel|küken|jung)\b/.test(t) ? 'young'
     : /\b(female|she|lioness|doe|hind|cow|ewe|sow|mare|vixen|hen|weibchen|löwin|hirschkuh|bärin|wölfin|stute|sau|henne|kuh|ricke|fähe)\b/.test(t) ? 'female' : undefined;
   const dragonTint = () => { for (const c of DRAGON_COLOURS) if (t.includes(c)) return c; const de: Record<string, string> = { rot: 'red', blau: 'blue', grün: 'green', schwarz: 'black', weiß: 'white', weiss: 'white', gold: 'gold', silber: 'silver', bronze: 'bronze', kupfer: 'copper', messing: 'brass', schatten: 'shadow', fee: 'fairy' }; for (const [k, v] of Object.entries(de)) if (t.includes(k)) return v; return undefined; };

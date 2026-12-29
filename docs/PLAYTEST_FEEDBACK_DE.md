@@ -2,9 +2,29 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 3.6 (Stand in 3.7)
+
+| Beobachtung | Stand |
+|---|---|
+| Kamera-Ausblendung mit Punkten, Schnitten und Schwarz | behoben, weich durchsichtig; Boden bleibt zu |
+| Hinweise wie „(sheet 30 ft)“ | entfernt, die App rechnet selbst |
+| Eigene Oberfläche je Klasse | erledigt für 13 Klassen |
+| Inventar als Hauptseite, Export | erledigt |
+| Javis AC 15 statt 16 | behoben |
+| Bestenliste des Obelisken | Knopf vorhanden |
+| Gegner ohne 3D-Modell | jedes Wesen hat ein Modell oder einen passenden Ersatz |
+| Uniques langweilig | überarbeitet, Stärke am Tisch prüfen |
+| Regeldatenbank | Nachschlagewerk, Bogen und eigene Einträge |
+| Erstellung und Level-Up | erste vollständige Fassung; Multiclassing offen |
+| Obere Stockwerke | erledigt; Brände bleiben unten, Flieger im Haus nur bis 5 ft |
+| Editor in drei Schritten, Farben der Objekte, Drehen, größere Karten | erledigt |
+| Zelte, Brunnendach, Stoff | neu gebaut |
+| Schnee und Regen auf neuen Böden | erledigt |
+| Kampfleiste verdeckt die Karte | steht jetzt darunter |
+
 ## Encounter-Test des GM zu APEX 3.1 (Dezember 2026)
 
-| # | Beobachtung | Priorität | Stand (zuletzt 3.6) |
+| # | Beobachtung | Priorität | Stand (zuletzt 3.7) |
 |---|---|---|---|
 | 18 | Die Musik ist grässlich | 1 | Ersetzt: acht Stücke auf Laute, Harfe und Flöte, dazu eigene Musikdateien. Geschmack bitte beurteilen |
 | 19 | Vieles muss man doppelt klicken, etwa bei Ready mit Fire Bolt | 1 | Umgesetzt: Klicks während der Serverantwort gingen verloren, der neueste wird jetzt nachgeholt |

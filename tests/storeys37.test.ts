@@ -17,6 +17,8 @@ import { createDemoState } from '../src/data/demo';
 import { enemiesOf } from '../src/game/sceneCombat';
 import { altitudeOf } from '../src/game/altitude';
 import { facing } from '../src/campaign/smartTiles';
+import { creatureFor } from '../src/game/creatureKinds';
+import { autoLook } from '../src/game/figure';
 import type { SceneDefinition } from '../src/server/scenes';
 import type { SceneSnapshot } from '../src/server/sceneRuntime';
 
@@ -84,4 +86,7 @@ describe('API: up and down the stairs', () => {
     v = await view(); expect(v.floor).toMatchObject({ now: 1, up: true, down: true }); expect(v.figures!.find((f) => f.id === e.id)).toMatchObject({ floor: 1 }); expect(v.figures!.find((f) => f.id === e.id)!.alt).toBeUndefined(); expect(st().sceneUpper![scene.id].length).toBeGreaterThan(5);
     const gm = (await request('gm', 'scene-runtime', undefined, { focus: scene.id, storey: '1' })).body as SceneSnapshot; expect(gm.floor!.now).toBe(1); expect(gm.scene!.map.hex!.heights).toBeTruthy(); expect(gm.floor!.stairs![`pc-${token}`]).toMatchObject({ now: 1, up: true });
   });
+});
+describe('half-human creatures', () => {
+  it('get a figure of their own instead of the stand-in for beasts', () => { for (const n of ['Medusa', 'Harpy', 'Centaur', 'Lamia', 'Drider']) { expect(creatureFor(`${n} monstrosity`), n).toBeNull(); expect(autoLook(`${n} monstrosity`, 's1'), n).toBeTruthy(); } expect(creatureFor('Hydra monstrosity')).toBeTruthy(); });
 });

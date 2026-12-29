@@ -267,7 +267,7 @@ export const BODY_TYPES_3D: Array<{ id: string; label: string; sex: FigureLook['
  * lines catch whole kinds, so no enemy – also a home-made one – stands on the map as a cardboard disc.
  */
 const ALSO: Array<[RegExp, string | string[], Partial<FigureLook>?]> = [
-  [/\bmummy\b|mumie/i, 'zombie', { skin: '#c9bfa2', torso: 'rags', legs: 'rags', boots: 'wraps', hair: 'none', hat: 'headband', cloak: 'tattered', primary: '#c8b98e', secondary: '#a89468', eyes: 'glowing', eyeColor: '#d8b25a', main: 'none' }],
+  [/\bmummy\b|mumie/i, 'zombie', { skin: '#c9bfa2', torso: 'rags', legs: 'rags', boots: 'wraps', hair: 'none', hat: 'none', cloak: 'tattered', primary: '#c8b98e', secondary: '#a89468', eyes: 'glowing', eyeColor: '#d8b25a', main: 'none' }],
   [/berserker/i, 'barbarian'], [/assassin|meuchel/i, 'rogue', { hat: 'mask', primary: '#2a2a2a', cloak: 'short' }], [/\bspy\b|spion/i, 'rogue', { hat: 'none', torso: 'coat', cloak: 'none', primary: '#3a2a1a' }],
   [/medusa/i, 'sorceress', { skin: '#8fae7a', hair: 'dreads', hairColor: '#4f6b3a', eyes: 'glowing', eyeColor: '#d8b25a', torso: 'dress', primary: '#1f5a5a', main: 'bow', mouth: 'fangs' }],
   [/harpy|harpyie/i, 'witch', { skin: '#c9a88a', hair: 'wild', hat: 'none', torso: 'rags', legs: 'rags', boots: 'bare', back: 'wings', main: 'club', off: 'none', mouth: 'snarl', nose: 'hooked', cloak: 'none' }],

@@ -54,7 +54,7 @@ import { SceneShelf } from './SceneShelf';
 import { WhoShelf } from './WhoShelf';
 import { craftOf } from '../campaign/crafts';
 import { paletteKey } from '../campaign/palette';
-import { facing } from '../campaign/smartTiles';
+import { facing, isWallish } from '../campaign/smartTiles';
 
 const HexScene3D = lazy(() => import('./map/HexScene3D'));
 
@@ -210,7 +210,7 @@ export function HexSceneEditor({
   }
   /** APEX 3.7 – turns what stands on a hex by thirty degrees; from where it looks now. */
   function turnBy(key: HexKey, by: number | null) {
-    if (!map.hex) return; const t = tilesNow.get(key); if (!t || tileDef(set, t.id as TileId)?.cost === 1 && !/chair|bench|bed|rug/.test(t.id)) return setMessage('Nothing to turn stands on this hex.');
+    if (!map.hex) return; const t = tilesNow.get(key); if (!t || isWallish(t.id) || tileDef(set, t.id as TileId)?.cost === 1 && !/chair|bench|bed|rug/.test(t.id)) return setMessage('Nothing to turn stands on this hex.');
     const h = parseKey(key), v = Math.sin(h.q * 73.1 + h.r * 19.7 + 77 * 12.9898) * 43758.5453, roll = v - Math.floor(v), now = facing(t.id, (k) => tilesNow.get(k) as never, key, roll) ?? roll * Math.PI * 2;
     change({ hex: turnThing(map.hex, key, by, now / (Math.PI / 6)) }); setMessage(by === null ? 'It looks where it wants again.' : `${tileDef(set, t.id as TileId)?.label ?? 'It'} turned. Click again to turn it further.`);
   }
@@ -291,7 +291,7 @@ export function HexSceneEditor({
   }
 
   const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers') && !(player && x === 'enemies'));
-  const go = (x: Shelf) => { setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
+  const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
   const preview = (point: { x: number; y: number }): HexKey[] => {

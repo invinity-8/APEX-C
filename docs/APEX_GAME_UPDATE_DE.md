@@ -1532,3 +1532,21 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Figuren.** 12 neue Wesen (Lithoid, Lithoid-Titan, Schattenpirscher, Uhrwerk, Himmelsrochen …), 9 neue Figuren, neue Helme und Gesichtstücher; der Kugelhelm ist jetzt ein Topfhelm. 53 neue Kartenteile.
 
 **Oberfläche.** Leder, Stein und Bronze statt Blaugrau mit Streifen, dahinter eine langsam atmende Glut. Der alte Hintergrund heißt im Theme-Menü „Obelisk“.
+
+## APEX 3.7 – Der Bogen lebt in der App
+
+**Eigene Zahlen.** Die App rechnet alles selbst: Rettungswürfe, Fertigkeiten, Zauber-DC, Rüstung, Tempo (`src/game/ownNumbers.ts`). Der Import eines Bogens ist nur ein Schnellstart. Javis Fall: 10 + 4 + 2 ergab 15, weil Evasion seit 3.5 halb zählte. Jetzt zählt die Rüstung am Körper voll, nur Kopf, Hände und Füße halb.
+
+**Hauptseite.** Figur mit Kugeln, Werten, Rettungswürfen und Resistenzen links, Ausrüstung an der Puppe rechts. +1 und −1 stehen an der Lebenskugel. Dreizehn Klassen haben eigene Hintergründe, Ornamente und Puppen (`src/ui/classArt.ts`). „Export character sheet“ schreibt ein PDF samt Ausrüstung.
+
+**Regeln.** Der Reiter 📚 Rules liest die SRD-Datenbank: Zauber, Klassen, Völker, Monster, Gegenstände, Suche. Eigene Einträge sieht nur die eigene Kampagne; fehlt eine Notiz, steht dort „See book“ mit der Quelle. ⚔ an einem Zauber heißt: Die App spielt ihn selbst.
+
+**Erstellen und aufsteigen.** „✦ Create character“ führt durch Volk, Klasse, Werte, Fertigkeiten, Stufe 1 und Zauber; „▲ Level up“ durch Trefferpunkte, Pfad, Verbesserungen und Zauber (`src/game/characterBuild.ts`, `LevelUp.tsx`). Angeboten wird zuerst, was die App spielt. Vor jeder Änderung bleibt der alte Bogen als Sicherung. Mehrere Klassen auf einmal gehen noch nicht.
+
+**Stockwerke.** Häuser können bis zu vier obere Etagen haben (`src/campaign/storeys.ts`). Auf einer Treppe erscheint oben links „▲ up the stairs“ (10 ft). Decken verdecken die Sicht, von oben sieht man weit, Gegner lauern oben und nehmen selbst die Treppe. Neu im Baukasten: Wachturm, hohes Stadthaus, Torhaus; Taverne, Gasthaus, Herrenhaus, Magierturm, Bibliothek, Lagerhaus, Kaserne und Burg haben Obergeschosse bekommen.
+
+**Szenen-Editor.** Drei Schritte: Biome, What happens, Who is there. Rote Fahne wählen, dann die Gruppe; „Recommended“ passt zu Ort und Lage. Zehn neue Biome. „What people build with“ färbt nur das Gebaute um (Gasthaus aus Basalt in der Feuerebene), mit Würfel (`src/campaign/crafts.ts`). „⟳ Turn things“ dreht Objekte um 30°. Neue Karten haben Radius 20 bis 22. Links oben auf der Karte wählt man die Etage, auf der gemalt wird.
+
+**Grafik.** Zelte, Pavillons, Jurten, Markisen, Banner und Wäsche sind echte Tücher mit Falten (`props37.ts`), kleine Dächer haben Schindeln. Schnee liegt oben auf Dächern, Bäumen und Zelten, nicht unter Dächern oder am Feuer; Regen macht nass. Was die Kamera verdeckt, wird weich durchsichtig. Die Aktionsleiste steht unter der Karte.
+
+**Uniques** haben einen starken Vorteil und einen passenden Preis. **Namen** sind kurz und gezählt („Goblin 2“), das Aussehen steht in der Beschreibung. **Obelisk:** Die Bestenliste hat einen Knopf.
