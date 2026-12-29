@@ -1,3 +1,4 @@
+import { thingMenu, withWay } from './thingMenu';
 import { loadStandard, saveStandard, type Standard } from './attackChoice';
 import { againOf, lastActOf, loadLast, saveLast, type LastAct } from './again';
 import { play } from '../audio/sound';
@@ -174,6 +175,16 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     menuAt: (k, p) => (standsAt(k) ? null : base.menuAt?.(k, p) ?? null),
     onHexContext: (k, p) => { const w = standsAt(k); if (w) openWindow!(w); else base.onHexContext?.(k, p); } };
   const clickThing = homeMap?.hex ? (x: number, y: number) => { const w = standsAt(hexKey(hexAt(homeMap, { x, y }))); if (w) openWindow!(w); } : undefined;
+
+  // APEX 3.6 – the map answers: look, open, light, topple … (only with empty hands and on one's own turn)
+  const handled = category === 'battle' && me && scene.scene.map && (scene.scene.map as SceneMap).hex && acting && !ready && !pick ? scene.scene.map as SceneMap : null;
+  if (handled && me) {
+    const at = scene.motion?.tokens.find((t) => t.tokenId === me.id) ?? (scene.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === me.id) ?? scene.spawn ?? null, plain = { menuAt: interaction.menuAt, intentAt: interaction.intentAt, go: interaction.onHexContext };
+    const menuOf = (k: string) => (!at || standsAt(k) ? null : thingMenu({ map: handled, from: at, busy: (h) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h) || (scene.items ?? []).some((i) => hexKey(hexAt(handled, i)) === h),
+      act: (deed, hex) => void sceneAction({ action: 'thing', deed, hex, tokenId: me.id }), ...(free || remaining ? { walk: (x: number, y: number) => void move(x, y, true) } : {}) }, k));
+    interaction.menuAt = (k, p) => { const m = p.alt ? null : menuOf(k); return m ? withWay(m, plain.intentAt?.(k) ?? null, () => plain.go?.(k, p)) : plain.menuAt?.(k, p) ?? null; };
+    interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); return m ? { icon: '✋', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
+  }
 
   // APEX 3.5 – walking off the edge: the GM is asked to let the land go on
   if (category === 'battle' && me && !/^Obelisk · /.test(scene.scene.name)) interaction.outside = (point) => [{ icon: '🗺', label: 'Walk on: ask the GM to extend the map', run: () => void sceneAction({ action: 'extendAsk', point }) }];

@@ -43,6 +43,7 @@ import { reconcileEquipment } from '../game/equipment.js';
 import { useOf } from '../game/potions.js';
 import { spellKey } from '../game/spellBook.js';
 import { dressEnemy, gearRules, rollEnemyGear, shareSpoils } from '../game/items/enemyGear.js';
+import { blastThings, burnMeanwhile, burnOn, syncThings, thingRequest } from './sceneThings.js';
 import { hpBonusOf, hurtShield, powersOf, resisted, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { climbFt } from '../campaign/climbing.js';
 import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene.js';
@@ -530,12 +531,16 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     const controls = (tokenId: string) => user.role === 'gm' || user.tokenIds.includes(tokenId);
     // the GM's "Next turn" ends the whole turn (block); ending one figure's turn ends only its part
     const only = typeof v.actor === 'string' ? v.actor : undefined;
+    let newRound = false;
     const res = await mutate(user, repo, (s) => {
       const r = endTurn(s, sceneId, v.encounterId as string, v.turnSerial as number, controls, user.role === 'gm' && !only && v.force !== false, only);
       if (r.ok && (activeEncounter(r.state, sceneId)?.turnSerial ?? 0) !== (activeEncounter(s, sceneId)?.turnSerial ?? 0)) turnStartNpcs(r.state, sceneId);
+      newRound = r.ok && (activeEncounter(r.state, sceneId)?.round ?? 0) > (activeEncounter(s, sceneId)?.round ?? 0) && !!Object.keys(s.sceneThings?.[sceneId]?.fire ?? {}).length;
       return r;
     });
     if (res.status === 200) await turnStartSheets(user, repo, sceneId, v.turnSerial as number);
+    // APEX 3.6 – a new round: fire spreads and burns
+    if (res.status === 200 && newRound) await burnOn(user, repo, scene);
     return res;
   }
   if (v.action === 'torch' && typeof v.enemyId === 'string') {
@@ -573,8 +578,13 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   if (v.action === 'hide') return hideRequest(user, repo, scene, v);
   if (v.action === 'useItem') return useItemRequest(user, repo, scene, v);
   if (v.action === 'jump') return jumpRequest(user, repo, scene, v);
+  if (v.action === 'thing' || v.action === 'thingsReset') { const st = (await repo.loadState(user.campaignId))?.state; if (st) await burnMeanwhile(user, repo, scene, st); return thingRequest(user, repo, (await repo.sceneRuntime.scene(user.campaignId, sceneId)) ?? scene, v); }
   if (v.action === 'extendAsk' || v.action === 'extendDecide') return extendRequest(user, repo, scene as never, v);
-  if (v.action === 'undo' || v.action === 'undoMove' || v.action === 'undoDecide') return undoRequest(user, repo, scene, v);
+  if (v.action === 'undo' || v.action === 'undoMove' || v.action === 'undoDecide') {
+    const was = (await repo.loadState(user.campaignId))?.state, before = was && structuredClone(was), done = await undoRequest(user, repo, scene, v), now = (await repo.loadState(user.campaignId))?.state;
+    if (before && now && done.status === 200 && (before.sceneThings?.[scene.id] || now.sceneThings?.[scene.id])) await syncThings(repo, user.campaignId, scene, before, now);
+    return done;
+  }
   if (v.action === 'pickup') return pickupRequest(user, repo, scene, v);
   if (v.action === 'dropItem' || v.action === 'giveItem') return handOverRequest(user, repo, scene, v);
   if (v.action === 'partySneak') {
@@ -1322,6 +1332,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const heal = spellHealing(plan.spell, plan.slotLevel || plan.spell.level);
   const source = { actor: casterActor, name: casterName, spell: plan.spell.name, concentration: conc };
   const spellMod = (nums.attack ?? 0) - (Number(/[+-]?\d+/.exec(sheet.combat.find((c) => /proficiency/i.test(c.label))?.value ?? '')?.[0]) || 2);
+  let blown = null as { keys: Set<string>; total: number; type: string } | null;
   const upcast = Math.max(0, (plan.slotLevel || plan.spell.level) - plan.spell.level);
   /** Numbers that depend on the caster or the slot: Heroism's temporary HP, Aid's hit points. */
   const modsOf = (m: EffectMods = {}): EffectMods => ({ ...m, ...(m.tempHpTurn === -1 ? { tempHpTurn: Math.max(1, spellMod) } : {}), ...(m.maxHp ? { maxHp: m.maxHp + (def?.maxHpPerSlot ?? 0) * upcast } : {}) });
@@ -1499,6 +1510,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     // area damage spell aimed at a point: every creature in the area saves, damage is applied
     const r = await resolveArea(user, repo, ctx, map, me, point, { name: `${plan.spell.name}${slotText}`, area, save: (plan.save?.slice(0, 3) ?? 'dex') as AbilityKey, dc, damage: plan.damage ?? '0', damageType: element ?? '', source: casterName, none: !!dmg && !plan.half, ...(powers.spellDamage && dmg ? { plus: powers.spellDamage } : {}) });
     lines.splice(0, lines.length, ...r.lines);
+    blown = { keys: r.keys, total: r.total, type: element ?? '' };
     steps.push((st) => r.apply(st, true));
     if (def?.effect) for (const t of r.failed) rider(t);
   } else if (plan.mode === 'attack' && targets[0] && nums.attack !== null && dmg) {
@@ -1554,6 +1566,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     if (calm) { const was = strain(s); for (const [id, n] of strain(st)) if (n < (was.get(id) ?? n)) struck = true; }
     return { ok: true, state: st, message: text };
   });
+  if (done.status === 200 && blown) { const more = await blastThings(user, repo, scene, map, blown.keys, blown.total, blown.type); if (more) (done.body as { message?: string }).message = `${(done.body as { message?: string }).message ?? ''}${more}`; }
   return calm && struck ? opening(user, repo, scene, map, caster, wasHidden, done) : done;
 }
 
@@ -1752,7 +1765,7 @@ interface AreaEffect { name: string; area: AreaSpec; save: AbilityKey; dc: numbe
  * Resolves an area: one damage roll, every creature in the area saves (d20 + its save bonus vs DC): full damage on
  * a failure, half on a success. NPC hit points change on the scene, characters' on their sheets.
  */
-async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, fx: AreaEffect): Promise<{ lines: string[]; failed: Side[]; dealt: number; apply: (s: GameState, quiet?: boolean) => GameState }> {
+async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, fx: AreaEffect): Promise<{ lines: string[]; failed: Side[]; dealt: number; /** the hexes and the full damage (for the things in them) */ keys: Set<string>; total: number; apply: (s: GameState, quiet?: boolean) => GameState }> {
   const failed: Side[] = []; let dealt = 0;
   const sceneId = ctx.sceneId!;
   const state = ctx.state!;
@@ -1789,7 +1802,7 @@ async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, 
     lines.push(`${f.name}: ${roll.text}${shelter ? ` (cover +${shelter})` : ''} → ${saved ? (noDamage || fx.none ? 'saved' : 'saved, half') : 'failed'}${noDamage || (saved && fx.none) ? '' : `: ${dmg} damage${hp}`}${!saved && fx.condition ? ` – ${fx.condition}` : ''}.`);
   }
   return {
-    lines, failed, dealt,
+    lines, failed, dealt, keys, total: rolled.total,
     apply: (s, quiet = false) => {
       let st = structuredClone(s);
       for (const h of npcHits) {
@@ -1827,8 +1840,8 @@ async function npcAreaRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   const figuresNow = await battleFigures(ctx, scene.id, map);
   const pre = useEconomy(activeEncounter(structuredClone(ctx.state!), scene.id), npcActor(npc.id), 'action', { gm: true });
   if (pre) return { status: 409, body: { error: pre } };
-  const r = await resolveArea(user, repo, ctx, map, npcAt, point, { name: area.name, area: { shape: area.shape, sizeFt: area.sizeFt }, save: area.save, dc: area.dc, damage: area.damage, damageType: area.damageType, source: npc.name, condition: area.condition, sourceActor: npcActor(npc.id) });
-  return mutate(user, repo, (s) => {
+  const r: Awaited<ReturnType<typeof resolveArea>> = await resolveArea(user, repo, ctx, map, npcAt, point, { name: area.name, area: { shape: area.shape, sizeFt: area.sizeFt }, save: area.save, dc: area.dc, damage: area.damage, damageType: area.damageType, source: npc.name, condition: area.condition, sourceActor: npcActor(npc.id) });
+  const hitIt = await mutate(user, repo, (s) => {
     const st = r.apply(s);
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, npcActor(npc.id), 'action', { gm: true });
@@ -1839,6 +1852,8 @@ async function npcAreaRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     if (e) e.version++;
     return { ok: true, state: st, message: r.lines.join(' ') };
   });
+  if (hitIt.status === 200) { const more = await blastThings(user, repo, scene, map, r.keys, r.total, area.damageType); if (more) (hitIt.body as { message?: string }).message += more; }
+  return hitIt;
 }
 
 /** Shield (reaction): +5 AC until the start of the caster's next turn, also against the triggering attack. */

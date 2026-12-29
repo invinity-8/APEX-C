@@ -465,6 +465,8 @@ export interface GameState {
   /** APEX 3.4 – how strong newly placed enemies are (missing: hardy). */
   foeStrength?: import('./sceneCombat.js').FoeStrength;
   /** APEX 3.5 – somebody wants to walk off the map (waiting for the GM). */
+  /** APEX 3.6 – what has been opened, burned or broken on a map (server/sceneThings.ts). */
+  sceneThings?: Record<string, { was: Record<string, string>; now: Record<string, string>; fire: Record<string, number>; seen: string[]; finds: number; at: number }>;
   sceneExtend?: Record<string, { by: string; name: string; at: string }>;
   sceneShield?: Record<string, Record<string, import('./gearSheet.js').ShieldLoss>>;
   sceneUsed?: Record<string, Record<string, string>>;

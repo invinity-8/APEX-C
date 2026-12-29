@@ -1,0 +1,182 @@
+/**
+ * APEX 3.6 – doing something with a thing on the map (op scene-turn, `thing`), fire that spreads, and what blasts leave.
+ * The rules are in game/things.ts; the dice fall here. The changed tiles are written into the published map, what stood
+ * there before is remembered in the state (`sceneThings`), so the GM can put everything back with `thingsReset`.
+ */
+import type { AuthUser, Repo } from './repo.js';
+import type { SceneResult } from './scenes.js';
+import type { GameState, Item } from '../game/types.js';
+import { decodeTiles, hexAt, hexCentre, heightLookup, paintHexes, tileDef } from '../campaign/hexScene.js';
+import { parseMap, type SceneMap } from '../campaign/maps.js';
+import { distance, hexKey, parseKey, type HexKey } from '../game/hex.js';
+import { currencyLabel, type CurrencyId } from '../game/items/currency.js';
+import { seededRng, weightedPick } from '../game/items/generate.js';
+import { draftItem, addToInventory, audit } from '../game/items/loot.js';
+import { rollDraft } from '../game/items/lootDraft.js';
+import { addOrbs } from '../game/items/orbs.js';
+import { sheetLevel } from '../game/progression.js';
+import { activeEncounter } from '../game/sceneTurns.js';
+import { activeActors, budgetOf, spend, useEconomy } from '../game/sceneActions.js';
+import { addEnemy, enemiesOf, logCombat, updateEnemy } from '../game/sceneCombat.js';
+import { DEEDS, blast, burnRounds, burnStep, deedsFor, fallsOn, hides, whatYouSee, wreckOf, type Burning, type Deed } from '../game/things.js';
+import { gearOf } from './sceneLocal.js';
+import { sceneContext } from './sceneRuntime.js';
+import { battleFigures, damagePc, healPc, mutate, playerInScene, type Scene } from './sceneTurns.js';
+
+/** What has changed on a map since it was published. */
+export interface SceneThings { was: Record<HexKey, string>; now: Record<HexKey, string>; fire: Burning; seen: HexKey[]; finds: number; at: number }
+const EMPTY: SceneThings = { was: {}, now: {}, fire: {}, seen: [], finds: 0, at: 0 };
+/** Real finds per scene: chests of the GM stay special, and nobody gets rich by searching barrels. */
+export const MAX_FINDS = 4;
+export const thingsOf = (s: Pick<GameState, 'sceneThings'>, scene: Pick<Scene, 'id'>): SceneThings => s.sceneThings?.[scene.id] ?? EMPTY;
+/** A map that is published anew starts afresh. */
+export async function forgetThings(user: AuthUser, repo: Repo, sceneId: string): Promise<void> {
+  await mutate(user, repo, (s) => { if (!s.sceneThings?.[sceneId]) return { ok: true, state: s }; const { [sceneId]: _gone, ...rest } = s.sceneThings; void _gone; return { ok: true, state: { ...s, sceneThings: rest } }; });
+}
+const err = (status: number, error: string): SceneResult => ({ status, body: { error } });
+const rand = () => crypto.getRandomValues(new Uint32Array(1))[0], rnd = () => rand() / 4294967296, die = (n: number) => 1 + (rand() % n), dice = (n: number, s: number) => Array.from({ length: n }, () => die(s)).reduce((a, b) => a + b, 0);
+const put = (s: GameState, id: string, t: SceneThings): GameState => ({ ...s, sceneThings: { ...s.sceneThings, [id]: t } });
+
+/** Writes tiles into the published map; tries again when somebody else changed the scene. */
+async function writeTiles(repo: Repo, cid: string, sceneId: string, change: Map<HexKey, string>): Promise<boolean> {
+  if (!change.size) return true; if (!repo.sceneCatalog) return false;
+  for (let i = 0; i < 5; i++) {
+    const row = await repo.sceneCatalog.get(cid, sceneId), map = row && parseMap(row.published_metadata); if (!row || !map?.hex) return false;
+    const by = new Map<string, HexKey[]>(); for (const [k, id] of change) by.set(id, [...(by.get(id) ?? []), k]);
+    let hex = map.hex; for (const [id, keys] of by) hex = paintHexes(hex, keys, id);
+    if (await repo.sceneCatalog.update(cid, sceneId, row.revision, { published_metadata: { ...map, hex } })) return true;
+  }
+  return false;
+}
+const remember = (t: SceneThings, map: SceneMap, change: Map<HexKey, string>): SceneThings => { const tiles = decodeTiles(map.hex!), was = { ...t.was }; for (const k of change.keys()) was[k] ??= tiles.get(k)?.id ?? 'grass'; return { ...t, was, now: { ...t.now, ...Object.fromEntries(change) } }; };
+/** After an undo: the map shows again what the state says. */
+export async function syncThings(repo: Repo, cid: string, scene: Scene, before: GameState, after: GameState): Promise<void> {
+  const a = thingsOf(before, scene), b = thingsOf(after, scene), change = new Map<HexKey, string>();
+  for (const k of new Set([...Object.keys(a.now), ...Object.keys(b.now)])) { const want = b.now[k] ?? a.was[k]; if (want && want !== a.now[k]) change.set(k, want); }
+  await writeTiles(repo, cid, scene.id, change);
+}
+
+/** Hurts whoever stands on some hexes. Returns the text. */
+async function hurt(user: AuthUser, repo: Repo, sceneId: string, map: SceneMap, keys: Set<HexKey>, roll: () => number, type: string, why: string, save?: { dc: number }): Promise<string> {
+  const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId }; if (!ctx.state) return '';
+  const lines: string[] = [], npcs: Array<{ id: string; n: number }> = [];
+  for (const f of (await battleFigures(ctx, sceneId, map)).filter((x) => !x.down && keys.has(hexKey(hexAt(map, x))) && (x.z ?? 0) - heightLookup(map)(hexKey(hexAt(map, x))) * 5 < 10)) {
+    let n = roll(), how = '';
+    if (save) { const mod = f.kind === 'pc' ? Number(/([+-]?\d+)/.exec((await gearOf(ctx, f.id)).saves.find((s) => /^dex/i.test(s.name))?.value ?? '0')?.[1] ?? 0) : (() => { const e = enemiesOf(ctx.state!, sceneId).find((x) => x.id === f.id); return e?.saves?.dex ?? Math.floor(((e?.abilities?.dex ?? 10) - 10) / 2); })(), d = die(20), ok = d + mod >= save.dc; how = ` (Dex save ${d + mod} vs DC ${save.dc}: ${ok ? 'jumps aside' : 'hit'})`; if (ok) n = 0; }
+    if (f.kind === 'pc') lines.push(`${f.name}${how}${n ? `: ${n} ${type}${await damagePc(user, repo, ctx, f.id, n, { type })}` : ''}`); else { if (n) npcs.push({ id: f.id, n }); lines.push(`${f.name}${how}${n ? `: ${n} ${type}` : ''}`); }
+  }
+  if (npcs.length) await mutate(user, repo, (s) => { let st = s; for (const x of npcs) { const r = updateEnemy(st, sceneId, x.id, { hpDelta: -x.n }); if (r.ok) st = r.state; } return { ok: true, state: st }; });
+  return lines.length ? ` ${why}: ${lines.join('; ')}.` : '';
+}
+
+/** `rounds` rounds of fire: it spreads, dies down and burns whoever stands in it. */
+export async function burnOn(user: AuthUser, repo: Repo, scene: Scene, rounds = 1): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    const fresh = await repo.sceneRuntime!.scene(user.campaignId, scene.id), map = fresh && parseMap(fresh.published_metadata); if (!map?.hex) return;
+    let step: ReturnType<typeof burnStep> | null = null;
+    const r = await mutate(user, repo, (s) => {
+      const t = thingsOf(s, scene); step = null; if (!Object.keys(t.fire).length) return { ok: true, state: s };
+      step = burnStep(decodeTiles(map.hex!), t.fire, t.was, rnd); const st = put(structuredClone(s), scene.id, { ...remember(t, map, step.change), fire: step.burning, at: Date.now() });
+      if (step.caught.length || (step.out.length && !Object.keys(step.burning).length)) logCombat(st, scene.id, step.caught.length ? `🔥 The fire spreads (${Object.keys(step.burning).length} hexes burn).` : '🔥 The fire has burned down.');
+      return { ok: true, state: st };
+    });
+    const done = step as ReturnType<typeof burnStep> | null; if (r.status !== 200 || !done) return;
+    await writeTiles(repo, user.campaignId, scene.id, done.change);
+    const said = await hurt(user, repo, scene.id, map, new Set(Object.keys(done.burning)), () => die(10), 'fire', 'In the flames');
+    if (said) await mutate(user, repo, (s) => { const st = structuredClone(s); logCombat(st, scene.id, `🔥${said}`); return { ok: true, state: st }; });
+  }
+}
+/** Outside initiative a round is six seconds: catches up with the time that has passed. */
+export async function burnMeanwhile(user: AuthUser, repo: Repo, scene: Scene, state: GameState): Promise<void> {
+  const t = thingsOf(state, scene); if (!Object.keys(t.fire).length || activeEncounter(state, scene.id)) return;
+  const n = Math.min(4, Math.floor((Date.now() - t.at) / 6000)); if (n > 0) await burnOn(user, repo, scene, n);
+}
+/** After an area spell: things in it burn or break. Returns the text ('' = nothing happened). */
+export async function blastThings(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, area: Iterable<HexKey>, damage: number, type: string): Promise<string> {
+  if (!map.hex || damage <= 0) return ''; const b = blast(decodeTiles(map.hex), area, damage, type, rnd); if (!b.change.size) return '';
+  const tiles = decodeTiles(map.hex), text = [b.broken.length ? `${[...new Set(b.broken.map((k) => tiles.get(k)!.label.toLowerCase()))].slice(0, 4).join(', ')} ${b.broken.length === 1 ? 'is' : 'are'} blown apart` : '', b.lit.length ? `${b.lit.length} hex${b.lit.length === 1 ? '' : 'es'} catch${b.lit.length === 1 ? 'es' : ''} fire` : '', b.quenched.length ? 'the flames freeze and die' : ''].filter(Boolean).join('; ');
+  await mutate(user, repo, (s) => { const st = structuredClone(s), t = remember(thingsOf(s, scene), map, b.change), fire = { ...t.fire }; for (const k of b.quenched) delete fire[k]; for (const k of b.lit) fire[k] = burnRounds(tiles.get(k)!.id); logCombat(st, scene.id, `💥 ${text[0].toUpperCase()}${text.slice(1)}.`); return { ok: true, state: put(st, scene.id, { ...t, fire, at: Date.now() }) }; });
+  await writeTiles(repo, user.campaignId, scene.id, b.change); return ` ${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
+/** A find: coins, an orb, now and then a thing. */
+function find(worth: 0 | 1 | 2, level: number, key: string, day: number): { text: string; give: (s: GameState, tokenId: string) => void } {
+  const gold = worth === 2 ? dice(4, 6) * (3 + level) : worth === 1 ? dice(3, 6) + level * 2 : die(6), more = rnd(), given: Array<{ c: CurrencyId; n: number }> = [{ c: 'gold', n: gold }]; let item: Item | null = null;
+  if (more < [0.12, 0.35, 0.7][worth]) given.push({ c: weightedPick<CurrencyId>(rnd, [{ value: 'fragment', weight: 45 }, { value: 'seal', weight: 25 }, { value: 'orb', weight: 12 }, { value: 'augment', weight: 8 }, { value: 'cleansing', weight: 5 }, { value: 'perfection', weight: 5 }])!, n: 1 });
+  if (rnd() < [0.02, 0.16, 0.5][worth]) { const e = rollDraft('minion', Math.max(1, level), ['weapon', 'armor', 'accessory', 'potion'], seededRng(rand()), key)[0]; if (e) item = draftItem(e, `${key}-i`, rand(), day); }
+  return { text: [...given.map((g) => currencyLabel(g.c, g.n)), ...(item ? [item.name] : [])].join(', '), give: (s, id) => { const t = structuredClone(s.tokens[id]); given.forEach((g, i) => addOrbs(t, g.c, g.n, `${key}-${i}`)); if (item) { addToInventory(t, item); audit(s, { by: 'Found on the map', action: 'give', tokenId: id, itemId: item.id, itemName: item.name, detail: 'Found on the map' }); } s.tokens = { ...s.tokens, [id]: t }; } };
+}
+
+export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
+  const gm = user.role === 'gm', cid = user.campaignId, map = parseMap(scene.published_metadata);
+  if (!map?.hex || scene.category !== 'battle') return err(400, 'Things are handled on battle maps.');
+  if (v.action === 'thingsReset') {
+    if (!gm) return err(403, 'Only the GM puts the map back.');
+    let back: Record<HexKey, string> = {}; const r = await mutate(user, repo, (s) => { const t = thingsOf(s, scene); back = t.was; const { [scene.id]: _gone, ...rest } = s.sceneThings ?? {}; void _gone; const st = structuredClone({ ...s, sceneThings: rest }); logCombat(st, scene.id, 'The map is as it was.'); return { ok: true, state: st, message: 'The map is as it was before anything was opened, burned or broken.' }; });
+    if (r.status === 200) await writeTiles(repo, cid, scene.id, new Map(Object.entries(back))); return r;
+  }
+  const deed = v.deed as Deed, key = v.hex, tokenId = typeof v.tokenId === 'string' ? v.tokenId : null;
+  if (!DEEDS.includes(deed) || typeof key !== 'string' || !/^-?\d{1,2},-?\d{1,2}$/.test(key)) return err(400, 'Unknown deed.');
+  if (!gm && (!tokenId || !user.tokenIds.includes(tokenId))) return err(403, 'This is not your character.');
+  if (!gm && !(await playerInScene(user, repo, scene.id))) return err(409, 'You are not in this scene.');
+  const ctx = { ...(await sceneContext(repo, cid)), sceneId: scene.id }; if (!ctx.state) return err(409, 'Campaign unavailable.');
+  const state = ctx.state, tiles = decodeTiles(map.hex), tile = tiles.get(key); if (!tile) return err(422, 'There is nothing there.');
+  const t0 = thingsOf(state, scene), info = deedsFor(tile.id, { searched: t0.seen.includes(key) }).find((d) => d.deed === deed); if (!info) return err(422, t0.seen.includes(key) && deed === 'look' ? 'You have already searched this.' : `That cannot be done with ${tile.label.toLowerCase()}.`);
+  const at = parseKey(key), figures = await battleFigures(ctx, scene.id, map), me = tokenId ? figures.find((f) => f.kind === 'pc' && f.id === tokenId) : undefined, name = tokenId ? state.tokens[tokenId]?.name ?? 'Someone' : 'The GM';
+  if (tokenId && !me) return err(409, 'This character is not on the map.'); if (me?.down && !gm) return err(409, `${name} cannot do that now.`);
+  if (me && !gm && distance(hexAt(map, me), at) > 1) return err(422, `${tile.label} is not within reach (5 ft).`);
+  if (/^(closeDoor|barDoor|shut)$/.test(deed) && figures.some((f) => !f.down && hexKey(hexAt(map, f)) === key)) return err(409, 'Somebody stands in the way.');
+  const enc = activeEncounter(state, scene.id), actor = tokenId ? `pc-${tokenId}` : null;
+  if (enc && actor && !gm && !activeActors(enc).includes(actor)) return err(409, 'It is not your turn.');
+  const pre = enc && actor && !gm && !(info.free && !budgetOf(enc, actor).interact) ? useEconomy(structuredClone(enc), actor, 'action', { gm }) : null; if (pre) return err(409, pre);
+  const sheet = tokenId ? await gearOf(ctx, tokenId) : null, day = state.day;
+  const num = (rows: Array<{ name: string; value?: string }> | undefined, re: RegExp) => { const m = /([+-]?\d+)/.exec(rows?.find((r) => re.test(r.name))?.value ?? ''); return m ? Number(m[1]) : null; }, ability = (re: RegExp) => { const a = sheet?.attributes.find((x) => re.test(x.name)); return a ? Math.floor((Number(a.value) - 10) / 2) : 0; };
+  // the check
+  let ok = true, roll = '';
+  if (info.check && !gm) { const c = info.check, bonus = c.skill === 'strength' ? ability(/^str/i) : c.skill === 'dexterity' ? ability(/^dex/i) : num(sheet?.skills, new RegExp(c.skill, 'i')) ?? ability(c.skill === 'athletics' ? /^str/i : c.skill === 'investigation' ? /^int/i : /^cha/i), axe = deed === 'fell' && (state.tokens[tokenId!]?.inventory ?? []).some((i) => /axe|\baxt\b/i.test(i.name)), a = die(20), b = axe ? die(20) : a, d = Math.max(a, b); ok = d + bonus >= c.dc; roll = ` (${c.skill} ${d}${bonus >= 0 ? '+' : '−'}${Math.abs(bonus)} = ${d + bonus} vs DC ${c.dc}${axe ? ', with the axe: advantage' : ''})`; }
+  const change = new Map<HexKey, string>(), low = tile.label.toLowerCase(), fire: Burning = {}, quench: HexKey[] = []; let text = '', after: (() => Promise<string>) | null = null, seen = false, loot: ReturnType<typeof find> | null = null, mimic = false, heal = 0;
+  const search = (chance: number, worth: 0 | 1 | 2, better = 0) => { seen = true; const h = rnd(); if (tokenId && t0.finds < MAX_FINDS && h < chance + better) { loot = find(worth, sheet ? sheetLevel(sheet) ?? 1 : 1, `fd-${rand().toString(36)}`, day); return true; } return false; };
+  const was = t0.was[key];
+  switch (deed) {
+    case 'look': { const h = hides(tile.id), got = search(h.chance, h.worth, ok ? 0.08 : -0.03); text = `${name} searches the ${low}${roll}. ${got ? 'There is something!' : whatYouSee(tile.id, rnd())}`; break; }
+    case 'open': {
+      if (tile.id === 'mimic') { mimic = true; change.set(key, tileDef('battle', 'charred') ? 'stone' : 'grass'); text = `${name} opens the chest – and the chest opens its eyes!`; break; }
+      if (!ok) { text = `${name} cannot move the lid${roll}.`; break; }
+      const h = hides(tile.id), again = t0.seen.includes(key), got = !again && search(h.chance, h.worth); if (/chest|trunks/.test(tile.id)) change.set(key, 'openchest'); text = `${name} opens the ${low}${roll}. ${got ? '' : again ? 'It is empty.' : whatYouSee(tile.id, rnd())}`.trim();
+      if (!got && !again && rnd() < 0.12 && tokenId) { const n = dice(1, 4); after = async () => ` A needle in the lock: ${n} poison damage${await damagePc(user, repo, ctx, tokenId, n, { type: 'poison' })}.`; } break;
+    }
+    case 'light': change.set(key, 'fire'); fire[key] = burnRounds(tile.id); text = `🔥 ${name} sets the ${low} on fire.`; break;
+    case 'douse': if (ok) { change.set(key, 'charred'); quench.push(key); text = `${name} puts the fire out${roll}.`; } else { const n = die(4); text = `${name} beats at the flames in vain${roll}.`; if (tokenId) after = async () => ` Singed: ${n} fire damage${await damagePc(user, repo, ctx, tokenId, n, { type: 'fire' })}.`; } break;
+    case 'openDoor': change.set(key, 'dooropen'); text = `${name} opens the ${low} wide.`; break;
+    case 'closeDoor': change.set(key, was && was !== 'dooropen' && was !== 'doorshut' ? was : 'door'); text = tile.id === 'doorshut' ? `${name} lifts the bar.` : `${name} closes the door.`; break;
+    case 'barDoor': change.set(key, 'doorshut'); text = `${name} shuts and bars the door.`; break;
+    case 'shut': change.set(key, 'shutters'); text = `${name} closes the shutters.`; break;
+    case 'unshut': change.set(key, 'window'); text = `${name} opens the shutters.`; break;
+    case 'clear': change.set(key, tile.id === 'web' ? 'cavefloor' : 'bones'); text = `${name} cuts the ${low} away.`; break;
+    case 'smash': if (ok) { change.set(key, wreckOf(tile.id)); text = `${name} smashes the ${low}${roll}.`; const h = hides(tile.id); if (!t0.seen.includes(key) && h.chance > 0.1 && search(h.chance, h.worth)) text += ' Something rolls out of it.'; } else text = `${name} throws themselves against the ${low}; it holds${roll}.`; break;
+    case 'topple': case 'fell': {
+      if (!ok) { text = `${name} ${deed === 'fell' ? 'hacks at' : 'pushes'} the ${low}; it stands${roll}.`; break; }
+      const on = fallsOn(me ? hexAt(map, me) : { q: at.q - 1, r: at.r }, at), hit = tiles.get(on); change.set(key, deed === 'fell' ? 'stump' : wreckOf(tile.id)); if (hit && hit.cost === 1 && deed === 'fell') change.set(on, 'log'); else if (hit && wreckOf(hit.id) !== 'log' && /table|crate|barrel|tent|stall|fence|cart|chair/.test(hit.id)) change.set(on, 'splinters');
+      text = `${name} ${deed === 'fell' ? 'fells' : 'topples'} the ${low}${roll}. It comes down with a crash.`; after = () => hurt(user, repo, scene.id, map, new Set([on]), () => dice(deed === 'fell' ? 3 : 2, 6), 'bludgeoning', 'Under it', { dc: 13 }); break;
+    }
+    case 'drink': text = `${name} drinks from the ${low}. ${['Cold and clear.', 'It tastes of iron and leaves.', 'Better than the last tavern.', 'Something moves at the bottom. Probably a frog.'][die(4) - 1]}`; if (tokenId && !t0.seen.includes(key)) { seen = true; heal = 1; } break;
+    case 'play': text = /bell/.test(tile.id) ? `🔔 ${name} rings the ${low}. Everybody within a mile has heard it.` : ok ? `🎵 ${name} plays the ${low}${roll}. For a moment nobody speaks.` : `🎵 ${name} plays the ${low}${roll}. A dog howls.`; break;
+    case 'pray': text = `🙏 ${name} says a prayer. ${['The wind stops for a breath.', 'Nothing answers. But nothing laughs either.', 'A candle flickers although there is none.', 'It is quiet, and that is enough.'][die(4) - 1]}`; break;
+  }
+  const found = loot as ReturnType<typeof find> | null; if (found) text += ` 💰 ${found.text}.`;
+  const res = await mutate(user, repo, (s) => {
+    const st = structuredClone(s), e = activeEncounter(st, scene.id), t = remember(thingsOf(s, scene), map, change);
+    if (e && actor && !gm) { const live = st.sceneEncounters![scene.id]; if (info.free && !budgetOf(e, actor).interact) spend(live, actor, { interact: true }); else { const no = useEconomy(live, actor, 'action', { gm }); if (no) return { ok: false, error: no }; } live.version++; }
+    if (seen && thingsOf(s, scene).seen.includes(key)) return { ok: false, error: 'Somebody was faster.' };
+    if (found && tokenId) found.give(st, tokenId);
+    logCombat(st, scene.id, text); const burning = { ...t.fire, ...fire }; for (const k of quench) delete burning[k];
+    let out = put(st, scene.id, { ...t, fire: burning, seen: seen ? [...t.seen, key].slice(-400) : t.seen, finds: t.finds + (found ? 1 : 0), at: Object.keys(t.fire).length ? t.at : Date.now() });
+    if (mimic) { const p = hexCentre(map, at), r = addEnemy(out, scene.id, `en-${rand().toString(16)}`, 'mimic', p, undefined, die(20)); if (r.ok) out = r.state; }
+    return { ok: true, state: out, message: text };
+  });
+  if (res.status !== 200) return res;
+  if (!(await writeTiles(repo, cid, scene.id, change))) return err(409, 'The map changed at the same time – look again.');
+  if (heal && tokenId) await healPc(user, repo, ctx, tokenId, heal, true);
+  if (after) { const more = await after(); if (more) { (res.body as { message?: string }).message = `${text}${more}`; await mutate(user, repo, (s) => { const st = structuredClone(s); logCombat(st, scene.id, more.trim()); return { ok: true, state: st }; }); } }
+  return res;
+}

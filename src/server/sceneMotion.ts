@@ -1,3 +1,5 @@
+import { activeEncounter } from '../game/sceneTurns.js';
+import { burnMeanwhile } from './sceneThings.js';
 import { parseMap, regionMilesPerHour, type MapNode } from '../campaign/maps.js';
 import { afterMove, tense } from './alertness.js';
 import { movementCost, snappedPoint } from '../campaign/sceneMovement.js';
@@ -63,6 +65,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const [scene, state] = await Promise.all([repo.sceneRuntime.scene(user.campaignId, v.sceneId), repo.loadState(user.campaignId)]);
   const token = state?.state.tokens[v.tokenId];
   if (!token || !scene || scene.is_legacy_arena || scene.archived || scene.is_draft) return { status: 404, body: { error: 'Token or scene unavailable.' } };
+  if (!internal && !v.caughtUp && v.action === 'move' && Object.keys(state!.state.sceneThings?.[scene.id]?.fire ?? {}).length && Date.now() - state!.state.sceneThings![scene.id].at >= 6000 && !activeEncounter(state!.state, scene.id)) { await burnMeanwhile(user, repo, scene, state!.state); return performMove(user, repo, { ...v, caughtUp: true }, declined, internal); }
   const map = parseMap(scene.published_metadata);
   if (!map || !['battle', 'region'].includes(scene.category)) return { status: 400, body: { error: 'This scene uses GM navigation or route travel.' } };
   const assignment = await repo.sceneRuntime.assignment(user.campaignId, user.id);
@@ -143,7 +146,7 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   const seen = map.hex ? [...await visionFor(ctx, map, clock, [{ tokenId: token.id, ...start }, { tokenId: token.id, ...to }], carriedLights(state!.state, scene.id, pcs.map(p => (p.tokenId === token.id ? { ...p, ...to } : p))), scene.id)] : [];
   const seenSet = new Set(seen);
   const observed = map.nodes.filter(n => n.kind !== 'spawn' && (n.visible || (n.discoverable && (map.hex ? seenSet.has(hexKeyAt(map, n)) : Math.hypot(n.x - to.x, n.y - to.y) <= (token.visionRadius + token.visionBonus) * map.cell)))).map(n => ({ ...n, targetScene: null, discoverable: false }));
-  const input = { action: v.action, sceneId: scene.id, sceneRevision: v.sceneRevision, tokenId: token.id, tokenVersion: v.tokenVersion, assignmentRevision: v.assignmentRevision, epoch: v.epoch, x: dest.x, y: dest.y, requestId: v.requestId };
+  const input = { action: v.action, sceneId: scene.id, /* APEX 3.6: a door that was opened or a tree that burns changes the map under the player – the way was checked on the new one */ sceneRevision: v.action === 'move' && state!.state.sceneThings?.[scene.id] ? scene.revision : v.sceneRevision, tokenId: token.id, tokenVersion: v.tokenVersion, assignmentRevision: v.assignmentRevision, epoch: v.epoch, x: dest.x, y: dest.y, requestId: v.requestId };
   const result = stop && cost === 0 ? { ok: true } : await repo.sceneMotion.localWrite(user, input, cost, mv.allowance, mv.epoch, observed, seen);
   // the new altitude (taking off, climbing, landing) – a stop for an opportunity attack keeps the old one at the start
   const endAlt = stop && cost === 0 ? air?.from ?? 0 : (stop && !stop.last && !air?.mode.fly) || athletics.stop !== null ? 0 : endAltWanted;
