@@ -117,12 +117,12 @@
 .editor-actions { margin-left: auto; display: inline-flex; align-items: center; gap: .6rem; }
 .editor-state { color: #b8ad97; }
 .editor-message { font-size: .78rem; color: #cfe0cf; margin: 0; }
-.editor-map { grid-column: 3; grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--color-gold-700); border-radius: .5rem; }
+.editor-map { grid-column: 3; grid-row: 1 / 3; position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--color-gold-700); border-radius: .5rem; }
 .editor-map > * { height: 100%; }
 .editor-map > .editor-hint { position: absolute; left: .6rem; top: .5rem; height: auto; margin: 0; padding: .15rem .55rem; border-radius: .4rem; background: rgba(17, 14, 12,.72); color: #d8ccb4; font-size: .7rem; pointer-events: none; max-width: 70%; }
 .editor-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid rgba(var(--apex-accent-rgb),.32); border-radius: .5rem; background: rgba(25, 20, 17,.95); position: relative; }
-.editor-panel.dock-left { grid-column: 1; grid-row: 2; width: 19rem; } .editor-panel.dock-left ~ .dock-left { grid-column: 2; }
-.editor-panel.dock-right { grid-column: 4; grid-row: 2; width: 19rem; } .editor-panel.dock-right ~ .dock-right { grid-column: 5; }
+.editor-panel.dock-left { grid-column: 1; grid-row: 1 / 3; } .editor-panel.dock-left ~ .dock-left { grid-column: 2; }
+.editor-panel.dock-right { grid-column: 4; grid-row: 1 / 3; } .editor-panel.dock-right ~ .dock-right { grid-column: 5; }
 .editor-panel.dock-bottom { grid-column: 1 / -1; grid-row: 3; } .editor-panel.dock-bottom ~ .dock-bottom { grid-row: 4; }
 .editor-panel.dock-free { position: fixed; z-index: 45; box-shadow: 0 18px 50px rgba(0,0,0,.6); }
 .editor-panel.is-folded.dock-left, .editor-panel.is-folded.dock-right { width: auto; align-self: start; }
@@ -678,26 +678,12 @@
 
 /* APEX 1.9 – battle layout: map in the centre, turn order over its top edge, action bar over its bottom edge,
    the detail panel docked right / left / below (components/BattleLayout.tsx) */
-.battle-layout { display: grid; gap: .5rem; min-height: 0; height: 100%; }
-.battle-layout.dock-right { grid-template-columns: minmax(0, 1fr) minmax(210px, 290px); }
-.battle-layout.dock-left { grid-template-columns: minmax(210px, 290px) minmax(0, 1fr); }
-.battle-layout.dock-left > .battle-dock { order: -1; }
-.battle-layout.dock-below { grid-template-rows: minmax(520px, 78vh) auto; height: auto; }
-.battle-layout.dock-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(520px, 1fr); }
-.battle-stage { position: relative; min-height: 520px; min-width: 0; border-radius: .6rem; overflow: hidden; border: 1px solid rgba(var(--apex-accent-rgb),.35); background: #13100e; }
 .battle-map > .hex-scene { position: absolute; inset: 0; padding: 0 !important; margin: 0; display: flex; flex-direction: column; }
 .battle-map > .hex-scene > .hex-scene-frame { flex: 1; min-height: 0; border: 0; border-radius: 0; }
-.battle-dock { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .5rem; padding-right: .15rem; }
-.battle-layout.dock-right .battle-dock, .battle-layout.dock-left .battle-dock { max-height: 100%; }
 /* APEX 2.9: between the dock switch (left) and the 2D/3D toggle (right) – never on top of them */
 .battle-overlay-top { position: absolute; top: .4rem; left: 8.9rem; right: 4.9rem; z-index: 20; display: flex; justify-content: center; pointer-events: none; }
 .battle-overlay-top > * { pointer-events: auto; max-width: 100%; min-width: 0; }
 .battle-overlay-top .initiative-bar { margin: 0; background: rgba(21, 17, 14,.82); backdrop-filter: blur(4px); border-radius: .6rem; }
-.battle-dock-switch { position: absolute; top: .5rem; left: .5rem; z-index: 21; display: flex; gap: 2px; padding: 2px; border-radius: .45rem; border: 1px solid rgba(var(--apex-accent-rgb),.45); background: rgba(21, 17, 14,.85); }
-.battle-dock-switch button { width: 1.7rem; height: 1.5rem; border-radius: .3rem; color: var(--color-marble-300); font-size: .85rem; }
-.battle-dock-switch button[aria-pressed="true"] { background: rgba(var(--apex-accent-rgb),.3); color: #f3e4bd; }
-.battle-overlay-bottom { position: absolute; left: 50%; bottom: .5rem; transform: translateX(-50%); z-index: 20; width: min(calc(100% - 1rem), 1040px); pointer-events: none; }
-.battle-overlay-bottom > * { pointer-events: auto; }
 .battle-hotbar { display: flex; flex-direction: column; align-items: center; }
 .battle-hotbar > * { width: 100%; }
 .hotbar-frame { display: flex; flex-direction: column; gap: .35rem; padding: .45rem .6rem .5rem; border-radius: .9rem; border: 1px solid rgba(var(--apex-accent-rgb),.7); background: linear-gradient(180deg, rgba(35, 29, 25,.94), rgba(19, 16, 14,.96)); box-shadow: 0 8px 28px rgba(0,0,0,.6), inset 0 1px 0 rgba(232,212,166,.12); }
@@ -725,19 +711,11 @@
 .hotbar-end:hover:not(:disabled) { filter: brightness(1.12); }
 @media (max-width: 1100px) { .hotbar-slots { grid-template-columns: repeat(7, 2.9rem); } .hotbar-slot { width: 2.9rem; height: 2.9rem; } }
 @media (max-width: 900px) {
-  .battle-layout.dock-right, .battle-layout.dock-left { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(440px, 64vh) auto; height: auto; }
-  .battle-layout.dock-left > .battle-dock { order: 0; }
-  .battle-dock-switch { display: none; }
-  .battle-overlay-bottom { width: calc(100% - .5rem); bottom: .25rem; }
   .hotbar-slots { display: flex; overflow-x: auto; justify-content: flex-start; }
   .hotbar-slot { flex: none; }
   .hotbar-economy { font-size: .65rem; }
   .battle-overlay-top { left: .4rem; right: 4.6rem; }
 }
-@media (max-width: 767px) {
-  .map-stage .player-scene > .battle-layout { order: 1; }
-}
-.battle-layout.dock-right > .battle-dock > .journal-toolbar:first-child { padding-right: 9rem; }
 /* APEX 1.9 – aim height (Shift + wheel) */
 .aim-level { position: absolute; top: .5rem; right: 4.2rem; z-index: 15; display: flex; align-items: center; gap: .35rem; padding: .2rem .55rem; border-radius: .45rem; border: 1px solid rgba(127,214,255,.6); background: rgba(11,34,51,.88); color: #bfefff; font: 600 .72rem/1.2 Inter, sans-serif; }
 .aim-level small { color: #7fa9bd; font-weight: 400; }
@@ -1170,6 +1148,22 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 .tile-group h4 small { font-weight: 400; letter-spacing: 0; text-transform: none; color: #9a8f7a; }
 .floor-chip { position: absolute; left: .5rem; top: 2.6rem; z-index: 21; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; border-radius: .5rem; border: 1px solid rgba(var(--apex-accent-rgb), .4); background: rgba(21, 17, 14, .86); font-size: .74rem; color: #d9ccb0; } .floor-chip b { padding: .1rem .35rem; color: var(--color-gold-200); } .floor-chip button { min-width: 1.7rem; padding: .16rem .45rem; border-radius: .35rem; font-weight: 700; } .floor-chip button:hover { background: rgba(255, 255, 255, .08); } .floor-chip button[aria-pressed=true] { background: rgba(var(--apex-accent-rgb), .32); color: #f6e8c4; } .floor-chip .is-go { background: #6b4a1e; color: #ffeec4; box-shadow: 0 0 12px -4px var(--color-gold-300); }
 /* APEX 3.7 – the action bar stands under the map instead of on it */
-.battle-stage { display: flex; flex-direction: column; } .battle-map { position: relative; flex: 1 1 auto; min-height: 400px; } .battle-overlay-bottom { position: relative; left: auto; bottom: auto; transform: none; width: min(100%, 1160px); margin: .35rem auto 0; flex: none; } .battle-overlay-bottom:empty { display: none; }
 .editor-map > .floor-chip { position: absolute !important; left: .6rem; top: 2.8rem; bottom: auto; width: auto; height: auto; min-height: 0; flex: none; }
 .map-painting { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; background: radial-gradient(circle at 50% 45%, #2a221b, #13100e 75%); z-index: 4; } .map-painting span { font: 600 1.05rem var(--font-display); letter-spacing: .06em; color: #cdb98a; animation: painting 1.6s ease-in-out infinite alternate; } @keyframes painting { from { opacity: .35; } to { opacity: 1; } }
+
+/* APEX 3.8 – the battle screen: all map, one low bar under it, a drawer at the edge */
+.battle-layout { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; } .battle-map { position: relative; flex: 1 1 auto; min-height: 320px; overflow: hidden; background: #13100e; }
+.battle-map > .hex-scene { position: absolute; inset: 0; padding: 0 !important; margin: 0; display: flex; flex-direction: column; } .battle-map > .hex-scene > .hex-scene-frame { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+.map-stage .player-scene:has(> .battle-layout) { padding: 0; overflow: hidden; } .battle-overlay-top { left: 11rem !important; }
+.battle-corner { position: absolute; left: .5rem; top: .5rem; z-index: 21; display: grid; gap: .3rem; justify-items: start; } .battle-corner .floor-chip { position: static; }
+.battle-drawer { position: absolute; top: 0; bottom: 0; right: 0; z-index: 32; width: min(23rem, 88%); padding: .6rem .6rem 1rem; overflow: auto; display: flex; flex-direction: column; gap: .5rem; border-left: 1px solid rgba(var(--apex-accent-rgb), .45); background: rgba(19, 15, 12, .95); box-shadow: -18px 0 40px rgba(0, 0, 0, .5); transform: translateX(102%); transition: transform .22s ease; } .battle-drawer.is-open { transform: none; }
+.battle-drawer-tab { position: absolute; right: 0; top: 50%; z-index: 31; width: 1.15rem; height: 4.2rem; transform: translateY(-50%); border: 1px solid rgba(var(--apex-accent-rgb), .5); border-right: 0; border-radius: .6rem 0 0 .6rem; background: rgba(27, 22, 17, .92); color: var(--color-gold-200); font-size: 1rem; } .battle-drawer.is-open + .battle-drawer-tab { right: min(23rem, 88%); z-index: 33; } .battle-drawer-tab b { position: absolute; left: -.55rem; top: -.45rem; min-width: 1.15rem; border-radius: 1rem; background: #c8483d; color: #fff; font: 700 .66rem/1.15rem Inter, sans-serif; }
+.battle-bar { position: relative; flex: none; z-index: 22; } .battle-bar .battle-hotbar { display: block; margin: 0; } .battle-bar .battle-hotbar > :not(.hotbar-frame) { position: absolute; left: .4rem; right: 1.6rem; bottom: calc(100% + .3rem); width: auto; margin: 0; } .battle-bar .target-strip { background: rgba(19, 15, 12, .8); }
+.battle-bar .hotbar-frame { display: flex; flex-flow: row wrap; align-items: center; gap: .22rem .8rem; padding: .28rem .6rem .36rem; border-radius: 0; border-width: 1px 0 0; box-shadow: none; } .battle-bar .combat-status { flex: 0 1 auto; padding: .08rem .5rem; font-size: .76rem; } .battle-bar .combat-status b { font-size: .8rem; } .battle-bar .combat-status-hint { display: none; } .battle-bar .hotbar-economy { flex: 1 1 20rem; font-size: .72rem; } .battle-bar .hotbar-frame > :last-child { flex: 1 0 100%; align-items: center; }
+.battle-bar .hotbar-slots, .battle-bar .hotbar-slots.size-l, .battle-bar .hotbar-slots.size-s { display: flex; flex-wrap: wrap; gap: .24rem; } .battle-bar .hotbar-slot { width: 2.75rem; height: 2.75rem; } .battle-bar .size-s .hotbar-slot { width: 2.3rem; height: 2.3rem; } .battle-bar .size-l .hotbar-slot { width: 3.4rem; height: 3.4rem; } .battle-bar .hotbar-slot[data-testid=quick-empty] { width: 1.5rem; } .battle-bar .hotbar-label { font-size: .5rem; max-width: 2.6rem; -webkit-line-clamp: 1; } .battle-bar .hotbar-icon { font-size: 1.12rem; }
+.battle-bar .hotbar-end { width: auto; height: 2.75rem; padding: 0 1rem; border-radius: 1.4rem; font-size: .74rem; } .battle-bar .hotbar-end br { display: none; } .battle-bar .hotbar-again { min-height: 2.75rem; height: 2.75rem; width: 5rem; padding: .1rem .3rem; } .battle-bar .hotbar-again > span { display: none; } .battle-bar .hotbar-again b { -webkit-line-clamp: 1; }
+.bar-more { flex: none; display: inline-flex; align-items: center; gap: .35rem; height: 2.75rem; padding: 0 .75rem; border-radius: .5rem; border: 1px solid #54483a; background: radial-gradient(circle at 50% 30%, #342b23, #1b1713); color: #e6d9bd; font-size: .8rem; font-weight: 600; } .bar-more:hover { border-color: var(--color-gold-300); } .bar-more.tone-spell { border-color: #5d5287; color: #d9cffb; } .bar-more.is-on { box-shadow: 0 0 0 1px var(--color-gold-300); }
+.vision-chip { display: flex; gap: .25rem; } .vision-chip select, .vision-chip button { height: 1.75rem; padding: 0 .5rem; border-radius: .45rem; border: 1px solid rgba(var(--apex-accent-rgb), .45); background: rgba(21, 17, 14, .88); color: #e6d9bd; font-size: .74rem; } .vision-chip button[aria-pressed=true] { background: rgba(var(--apex-accent-rgb), .4); color: #fff2cf; }
+@media (max-width: 900px) { .battle-bar .hotbar-slots { flex-wrap: nowrap; overflow-x: auto; } .battle-overlay-top { left: .4rem !important; top: 2.6rem; right: .4rem; } }
+.editor-panel-tools { display: grid; gap: .35rem; padding: .4rem .55rem; border-bottom: 1px solid rgba(var(--apex-accent-rgb), .2); } .editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; font-size: .76rem; } .editor-tools .editor-radius { flex: 1 1 15rem; display: flex; align-items: center; gap: .4rem; } .editor-tools .editor-radius input { flex: 1; min-width: 6rem; }
+.editor-panel-side { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 3; touch-action: none; } .editor-panel-side.is-right { left: -6px; } .editor-panel-side.is-left { right: -6px; } .editor-panel-side:hover, .editor-panel-side:focus-visible { background: rgba(var(--apex-accent-rgb), .5); outline: none; border-radius: 4px; }

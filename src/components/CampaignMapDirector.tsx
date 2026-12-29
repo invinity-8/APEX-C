@@ -20,6 +20,7 @@ import { areaHexes } from '../campaign/hexArea';
 import { altFor, approachHex, dashOptions, moveMenu, pcInteraction, type SpellTarget } from './pcInteraction';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
+import { VisionChip } from './VisionChip';
 import { NpcBar } from './NpcBar';
 import { EncounterPanel, SpawnMarkers } from './EncounterPanel';
 import { RandomEncounterWizard } from './RandomEncounterWizard';
@@ -1028,7 +1029,8 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
           shownScene.category === 'battle' && shownScene.map.hex ? (
             // APEX 1.9: the map in the centre, turn order over its top, the selected character's action bar over its
             // bottom, the GM tools docked to the side of the GM's choice
-            <BattleLayout label={shownScene.name}
+            <BattleLayout label={shownScene.name} alert={(snapshot.reactions ?? []).length + (snapshot.undo ?? []).filter((u) => u.asked).length + (snapshot.extend ? 1 : 0)}
+              corner={<VisionChip snapshot={snapshot} view={view} setView={setView} selected={selected} busy={busy} act={sceneTurn} aiOn={aiOn} />}
               floors={snapshot.floor && (() => { const st = selected && snapshot.floor.stairs?.[`${selected.kind}-${selected.id}`], fig = selected && (snapshot.figures ?? []).find((f) => (f.kind === 'pc' ? f.tokenId : f.id) === selected.id); return <FloorChip now={snapshot.floor.now} of={snapshot.floor.of} see={setStorey} busy={busy} {...(st && fig ? { who: fig.name } : {})} {...(st && fig && st.now === snapshot.floor.now ? { up: st.up, down: st.down, go: (n: number) => { if (fig.kind === 'pc') moveCharacter(fig.tokenId!, fig.x, fig.y, 'move', n); else sceneTurn({ action: 'enemyMove', id: fig.id, x: fig.x, y: fig.y, storey: n }); setStorey(n); } } : {})} />; })()}
               top={gmEncounter && <InitiativeBar encounter={gmEncounter} tokens={game.view.tokens} myTokenId={null} figures={initiativeFigures} tone={sceneTone(shownScene?.map?.palette)} onSelect={(p: { id: string; tokenId?: string }) => setSelected(p.tokenId ? { kind: 'pc', id: p.tokenId } : { kind: 'npc', id: p.id.replace(/^npc-/, '') })} elites={new Set(gmEnemies.filter((e) => e.elite).map((e) => `npc-${e.id}`))} />}
               map={<SceneSurface

@@ -1,37 +1,32 @@
 /**
- * Battle screen layout (APEX 1.9) for players and the GM: the map takes the centre and the full height, the turn
- * order lies over its top edge, the action bar (hotbar) stands below it (APEX 3.7: it covers nothing), and the detail panel (combat details,
- * spellbook, target menu, GM tools, log) docks to the right, the left or below – the viewer's choice, remembered
- * per device. Phones always dock below.
+ * Battle screen (APEX 3.8) for players and the GM: the map has the whole middle, one low bar of controls stands under
+ * it, and everything that is needed now and then – spellbook, target menu, log, GM tools – slides in from the right
+ * edge of the map when it is called for and goes away again.
  */
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-export type DockSide = 'right' | 'left' | 'below';
-const KEY = 'apex.battle.dock';
-const read = (): DockSide => { try { const v = localStorage.getItem(KEY); return v === 'left' || v === 'below' ? v : 'right'; } catch { return 'right'; } };
-
-export function BattleLayout({ top, map, dock, floors, label = 'Battle' }: { /** APEX 3.7 – floors of the houses */ floors?: ReactNode; top?: ReactNode; map: ReactNode; dock: (bar: HTMLElement | null) => ReactNode; label?: string }) {
-  const [side, setSideState] = useState<DockSide>(read);
-  const [bar, setBar] = useState<HTMLElement | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const setSide = (s: DockSide) => { setSideState(s); setCollapsed(false); try { localStorage.setItem(KEY, s); } catch { /* private mode */ } };
+const Drawer = createContext<{ open: boolean; set: (v: boolean) => void }>({ open: false, set: () => undefined });
+export const useDrawer = () => useContext(Drawer);
+/** Opens the drawer while something in it wants attention, and closes it again if it was opened for that. */
+export function useDrawerFor(wanted: boolean) {
+  const { set } = useDrawer(), [mine, setMine] = useState(false);
+  useEffect(() => { if (wanted) { set(true); setMine(true); } else if (mine) { set(false); setMine(false); } }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+export function BattleLayout({ top, map, dock, floors, corner, label = 'Battle', alert }: { /** APEX 3.7 – floors of the houses */ floors?: ReactNode; /** small controls in the upper left corner of the map */ corner?: ReactNode; top?: ReactNode; map: ReactNode; dock: (bar: HTMLElement | null) => ReactNode; label?: string; /** something in the drawer waits for an answer */ alert?: number }) {
+  const [bar, setBar] = useState<HTMLElement | null>(null), [open, set] = useState(false);
+  useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') set(false); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [open]);
   return (
-    <div className={`battle-layout dock-${side}${collapsed ? ' dock-collapsed' : ''}`} aria-label={label} data-testid="battle-layout">
-      <div className="battle-stage">
+    <Drawer.Provider value={{ open, set }}>
+      <div className="battle-layout" aria-label={label} data-testid="battle-layout">
         <div className="battle-map">
-        {map}
-        {floors}
-        <div className="battle-overlay-top">{top}</div>
-        <div className="battle-dock-switch" role="group" aria-label="Panel position">
-          {(['left', 'below', 'right'] as const).map((s) => (
-            <button key={s} type="button" aria-pressed={side === s && !collapsed} title={`Panel ${s === 'below' ? 'below the map' : `on the ${s}`}`} onClick={() => setSide(s)} data-testid={`dock-${s}`}>{s === 'left' ? '◧' : s === 'right' ? '◨' : '⬓'}</button>
-          ))}
-          <button type="button" aria-pressed={collapsed} title={collapsed ? 'Show the panel' : 'Hide the panel (map only)'} onClick={() => setCollapsed((c) => !c)} data-testid="dock-hide">{collapsed ? '▣' : '□'}</button>
+          {map}
+          <div className="battle-corner">{corner}{floors}</div>
+          <div className="battle-overlay-top">{top}</div>
+          <aside className={`battle-drawer${open ? ' is-open' : ''}`} aria-label="Details" aria-hidden={!open} inert={!open}>{dock(bar)}</aside>
+          <button type="button" className="battle-drawer-tab" aria-expanded={open} onClick={() => set(!open)} title={open ? 'Close (Esc)' : 'Actions, log and tools'} data-testid="drawer-tab">{open ? '›' : '‹'}{!open && alert ? <b>{alert}</b> : null}</button>
         </div>
-        </div>
-        <div className="battle-overlay-bottom" ref={setBar} data-testid="battle-hotbar-slot" />
+        <div className="battle-bar" ref={setBar} data-testid="battle-hotbar-slot" />
       </div>
-      <aside className="battle-dock" aria-label="Details" hidden={collapsed}>{dock(bar)}</aside>
-    </div>
+    </Drawer.Provider>
   );
 }

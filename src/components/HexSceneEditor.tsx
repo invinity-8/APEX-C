@@ -60,13 +60,13 @@ const HexScene3D = lazy(() => import('./map/HexScene3D'));
 
 type Tool = 'brush' | 'height' | 'house' | 'fill' | 'turn' | 'select' | 'spawn' | 'location' | 'label' | 'light' | 'enemies' | 'fauna';
 /** The shelves of the library under the map. */
-type Shelf = 'land' | 'scene' | 'light' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
+type Shelf = 'more' | 'land' | 'scene' | 'light' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
 const SHELF: Record<Shelf, { label: string; tool: Tool; hint: string }> = {
   land: { label: '1 · 🗺 Biome', tool: 'select', hint: 'In which land? Pick a biome – the map moves there – or build a landscape of it.' }, scene: { label: '2 · 🎭 What happens', tool: 'select', hint: 'What is going on here? Builds the whole map for it, in the land chosen before.' },
   enemies: { label: '3 · ⚔ Who is there', tool: 'enemies', hint: 'The red flags are your foes: pick a flag, then who stands there. They stay hidden until you let them appear.' }, light: { label: '🎨 Colours & light', tool: 'select', hint: 'What things are made of here, in which colours and in which light.' },
   tiles: { label: '🧱 Tiles', tool: 'brush', hint: 'Pick a tile and paint it on the map.' }, houses: { label: '🏠 Buildings', tool: 'house', hint: 'Pick a building, turn it and click where it stands.' },
   fill: { label: '🪄 Fill', tool: 'fill', hint: 'Click a room – or mark an area first – and it gets furnished.' }, height: { label: '⛰ Ground', tool: 'height', hint: 'Raise and lower the ground, or give the whole map a shape.' },
-  fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
+  fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, more: { label: '📥 Import & notes', tool: 'select', hint: 'A picture as a map, and your own notes to this scene.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
 };
 
 export function HexSceneEditor({
@@ -290,7 +290,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers') && !(player && x === 'enemies'));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies'));
   const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
@@ -313,15 +313,6 @@ export function HexSceneEditor({
       </div>
     )}
     <div className="editor-stage" data-testid="editor-stage">
-      <div className="editor-top" role="toolbar" aria-label="Hex map tools">
-        <HistoryButtons history={history} disabled={busy} />
-        <label className="editor-radius" title={`${3 * radius * (radius + 1) + 1} hexes · 1 hex = ${map.unitsPerCell} ${map.unit}`}>Map radius <button type="button" disabled={busy || radius <= MIN_HEX_RADIUS} aria-label="Smaller map" onClick={() => change(resizeHexScene(map, radius - 1), true)}>−</button><input type="range" disabled={busy} min={MIN_HEX_RADIUS} max={MAX_HEX_RADIUS} value={radius} aria-label="Hex radius" onChange={(e) => change(resizeHexScene(map, Number(e.target.value)), true)} data-testid="editor-radius" /><button type="button" disabled={busy || radius >= MAX_HEX_RADIUS} aria-label="Larger map" onClick={() => change(resizeHexScene(map, radius + 1), true)}>+</button><b>{radius}</b></label>
-        {(paints || tool === 'fill') && brushes}
-        {tool === 'brush' && <span className="editor-chosen"><TilePicture tile={tileDef(set, terrain) ?? TILESETS[set][0]} set={set} size={30} />{tileDef(set, terrain)?.label}</span>}
-        {tool === 'brush' && set === 'battle' && <label className="editor-check" title="A path through a wall becomes a door, over water a bridge, up a hill a ramp; a wall across a path leaves a door"><input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} data-testid="smart-brush" /> Smart neighbours</label>}
-        {set === 'battle' && <button type="button" className="editor-view" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="editor-toggle-3d" title={view3d ? 'Back to the flat map' : '3D view'}>{view3d ? '🗺 2D' : '🧊 3D'}</button>}
-        {actions && <span className="editor-actions">{actions}</span>}
-      </div>
       <div className="editor-map">
           {set === 'battle' && <FloorChip now={storey} of={floors + (raising && floors < MAX_STOREYS ? 1 : 0)} see={(n) => { setStoreyWish(n); if (n && (tool === 'house' || tool === 'height')) setTool('brush'); if (n <= floors) setRaising(false); }} add={floors < MAX_STOREYS && !raising ? () => { setRaising(true); setStoreyWish(floors + 1); setTool('brush'); setShelf('tiles'); setMessage(`Floor ${floors + 1}: paint walls, floors and furniture. Put stairs on the same hex of both floors to connect them.`); } : undefined} />}
           {view3d && set === 'battle' ? (
@@ -333,7 +324,15 @@ export function HexSceneEditor({
           )}
           <p className="editor-hint">{SHELF[shelf].hint}{view3d && set === 'battle' ? paints ? ' Left button paints, right button moves the map, middle button turns it.' : ' Drag moves the map, middle button turns it, wheel zooms.' : ''}</p>
       </div>
-      <MovablePanel id="library" title="Library" start={{ dock: 'bottom', h: 300 }} extra={<span className="shelf-tabs" role="tablist" aria-label="Library shelves">{shelves.map((x) => <button key={x} type="button" role="tab" aria-selected={shelf === x} disabled={busy} onClick={() => go(x)} data-testid={`shelf-${x}`}>{SHELF[x].label}</button>)}</span>}>
+      <MovablePanel id="library" title="Library" start={{ dock: 'right', w: 620, h: 320 }} head={<><div className="editor-tools" role="toolbar" aria-label="Hex map tools">
+        <HistoryButtons history={history} disabled={busy} />
+        <label className="editor-radius" title={`${3 * radius * (radius + 1) + 1} hexes · 1 hex = ${map.unitsPerCell} ${map.unit}`}>Map radius <button type="button" disabled={busy || radius <= MIN_HEX_RADIUS} aria-label="Smaller map" onClick={() => change(resizeHexScene(map, radius - 1), true)}>−</button><input type="range" disabled={busy} min={MIN_HEX_RADIUS} max={MAX_HEX_RADIUS} value={radius} aria-label="Hex radius" onChange={(e) => change(resizeHexScene(map, Number(e.target.value)), true)} data-testid="editor-radius" /><button type="button" disabled={busy || radius >= MAX_HEX_RADIUS} aria-label="Larger map" onClick={() => change(resizeHexScene(map, radius + 1), true)}>+</button><b>{radius}</b></label>
+        {(paints || tool === 'fill') && brushes}
+        {tool === 'brush' && <span className="editor-chosen"><TilePicture tile={tileDef(set, terrain) ?? TILESETS[set][0]} set={set} size={30} />{tileDef(set, terrain)?.label}</span>}
+        {tool === 'brush' && set === 'battle' && <label className="editor-check" title="A path through a wall becomes a door, over water a bridge, up a hill a ramp; a wall across a path leaves a door"><input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} data-testid="smart-brush" /> Smart neighbours</label>}
+        {set === 'battle' && <button type="button" className="editor-view" aria-pressed={view3d} onClick={() => setView3d(!view3d)} data-testid="editor-toggle-3d" title={view3d ? 'Back to the flat map' : '3D view'}>{view3d ? '🗺 2D' : '🧊 3D'}</button>}
+        {actions && <span className="editor-actions">{actions}</span>}
+      </div><span className="shelf-tabs" role="tablist" aria-label="Library shelves">{shelves.map((x) => <button key={x} type="button" role="tab" aria-selected={shelf === x} disabled={busy} onClick={() => go(x)} data-testid={`shelf-${x}`}>{SHELF[x].label}</button>)}</span></>}>
         {(shelf === 'land' || shelf === 'scene' || shelf === 'light' || shelf === 'height') && <SceneShelf page={shelf === 'land' ? 'land' : shelf === 'scene' ? 'what' : shelf === 'light' ? 'light' : 'relief'} go={(x) => go(x === 'land' ? 'land' : x === 'what' ? 'scene' : 'enemies')} map={map} set={set} busy={!!busy || importing} player={player} biome={biome} onBiome={moveTo} onSituation={(id) => situate(id)} onLayout={(id) => generate(id)} again={() => { const n = (seed + 1) >>> 0; if (sit) situate(sit, biome || 'meadow', n); else generate(preset, biome, n); }}
           preset={preset} situation={sit} seed={seed} setSeed={setSeed} people={people} setPeople={setPeople} animals={withFauna} setAnimals={setWithFauna} change={(x) => change(x)}
           relief={relief} setRelief={setRelief} strength={reliefStrength} setStrength={setReliefStrength} onRelief={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((x) => x.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }}
@@ -450,9 +449,7 @@ export function HexSceneEditor({
         )}
           </div>
         )}
-      </MovablePanel>
-      <MovablePanel id="scene" title="Import & notes" start={{ dock: 'right' }}>
-        <div className="scene-editor-inspector" aria-label="Hex map settings">
+        {shelf === 'more' && <div className="scene-editor-inspector" aria-label="Hex map settings">
         {!player && <fieldset disabled={busy || importing} className="scene-generator-panel">
           <legend>Import picture or PDF</legend>
           <p>A map picture (PNG, JPG, WebP) or the first page of a PDF is sampled into hex terrain by colour. Nothing is uploaded.</p>
@@ -471,7 +468,7 @@ export function HexSceneEditor({
           <p className="text-xs text-marble-400">Scale: {set === 'battle' ? '1 hex = 5 ft (one square in 5e).' : '1 hex = 3 miles · 8 hexes per day at speed 30 (Arena scale).'}</p>
           <label>GM notes <textarea maxLength={20000} value={map.gmNotes} onChange={(e) => change({ gmNotes: e.target.value })} /></label>
         </fieldset>
-        </div>
+        </div>}
       </MovablePanel>
     </div>
     </>

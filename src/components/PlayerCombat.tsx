@@ -31,6 +31,7 @@ import { formAllowed, wildShapeLevel } from '../game/abilities';
 const beastOptions = (sheet: CharacterSheet | null) => { const lvl = sheet ? wildShapeLevel(sheet) ?? 0 : 0; return beastsFor(undefined).filter((b) => !formAllowed(b, lvl)); };
 import { parseArea } from '../campaign/hexArea';
 import { beastIcon } from './map/effectIcons';
+import { useDrawer, useDrawerFor } from './BattleLayout';
 import { TargetStrip } from './TargetStrip';
 import { attackIcon, combatStatus, handHint } from './combatStatus';
 import { MODE_LABEL, REACTION_KINDS, REACTION_LABEL, modesFor, offerFor, reactionMode, type ReactionKind, type ReactionMode, type ReactionPrefs } from '../game/reactionPrefs';
@@ -195,7 +196,7 @@ export function PlayerCombat(given: Props) {
   ];
   const [quick, setQuickState] = useState<Array<QuickItem | null>>(() => loadQuick(tokenId));
   useEffect(() => setQuickState(loadQuick(tokenId)), [tokenId]);
-  const setQuick = (items: Array<QuickItem | null>) => { setQuickState(items); try { localStorage.setItem(`apex.quickbar.${tokenId}`, JSON.stringify(items)); } catch { /* private mode */ } };
+  const setQuick = (items: Array<QuickItem | null>) => { setQuickState(items); try { localStorage.setItem(`apex.quickbar2.${tokenId}`, JSON.stringify(items)); } catch { /* private mode */ } };
   // first use (nothing saved): attacks, the first spells, the common actions, features
   const shownQuick = quick.length ? quick : defaultQuick(allQuick);
   /** A new own button goes straight onto the bar: the first free slot. */
@@ -300,6 +301,7 @@ export function PlayerCombat(given: Props) {
   const status = combatStatus({ encounter, actor, myTurn: p.myTurn, free: p.free, pending: waiting, moveLeft, reaction: reactions.length > 0, hidden });
   // APEX 3.0 – every action exists once: what lies on the bar is not repeated in the panel
   const onBar = (q: QuickItem) => shownQuick.some((x) => sameQuick(x, q));
+  const barDrawer = useDrawer();
   const barNode = (
     <div className="battle-hotbar space-y-1.5 text-xs" data-testid="combat-bar">
       {reactions.filter((r) => r.kind === 'shield').map((r) => (
@@ -427,13 +429,16 @@ export function PlayerCombat(given: Props) {
           <button type="button" className="bar-gear" aria-expanded={customize} title="Customise the action bar" aria-label="Customise the action bar" onClick={() => setCustomize((v) => !v)} data-testid="bar-gear">⚙</button>
           {customize && <BarCustomize prefs={prefs} set={setPrefs} onReset={() => setQuick([])} onClose={() => setCustomize(false)} />}
           <QuickBar items={shownQuick} setItems={setQuick} render={quickView} onUse={useQuick} prefs={prefs} />
+          {!!sheet?.spells.length && !beast && <button type="button" className={`bar-more tone-spell${spellOpen ? ' is-on' : ''}`} aria-pressed={spellOpen} onClick={() => setSpellOpen((v) => !v)} title="All your spells" data-testid="bar-spells">✦ <span>Spells</span></button>}
+          <button type="button" className="bar-more" onClick={() => barDrawer.set(!barDrawer.open)} title="Everything else you can do" data-testid="bar-more">⋯ <span>More</span></button>
           {prefs.again && p.again && canAct && <button type="button" className="hotbar-again" onClick={p.again.run} title={p.again.title} data-testid="again"><span aria-hidden>↻</span><small>Again</small><b>{p.again.label}</b></button>}
-          {p.onEndTurn && p.myTurn && <button type="button" className={`hotbar-end${status.nothingLeft ? ' is-next' : ''}`} disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End<br />turn</button>}
+          {p.onEndTurn && p.myTurn && <button type="button" className={`hotbar-end${status.nothingLeft ? ' is-next' : ''}`} disabled={p.pending} onClick={p.onEndTurn} data-testid="end-turn-bar" title="End your turn">End <br />turn</button>}
         </div>
       </div>
     </div>
   );
 
+  useDrawerFor(spellOpen || readyOpen || ownOpen || !!enemy);
   return (
     <>
     {p.barTarget ? createPortal(barNode, p.barTarget) : null}
@@ -730,12 +735,14 @@ function sneakHint(snapshot: SceneSnapshot, tokenId: string, enemy: NonNullable<
 export type QuickItem = { k: 'attack'; i: number } | { k: 'spell'; id: string } | { k: 'act'; id: string } | { k: 'feature'; id: string } | { k: 'own'; id: string };
 type QuickView = { icon: string; label: string; title: string; cost?: 'action' | 'bonus'; level?: number; on?: boolean; disabled?: boolean; badge?: number | string; reach?: string; tone?: 'spell' | 'support' | 'feature' };
 const QUICK_MIME = 'application/x-apex-quick';
-const QUICK_SLOTS = 21;
+const QUICK_SLOTS = 24, PER_ROW = 12;
+/** APEX 3.8 – spells live behind one button; a bar filled by the old version loses them once (they can be put back). */
+const withoutSpells = (l: unknown) => (Array.isArray(l) ? l.filter((q) => q && (q as QuickItem).k !== 'spell') : []);
 function loadQuick(tokenId: string): Array<QuickItem | null> {
-  try { const v = JSON.parse(localStorage.getItem(`apex.quickbar.${tokenId}`) ?? '[]'); return Array.isArray(v) ? v.slice(0, QUICK_SLOTS) : []; } catch { return []; }
+  try { const v = JSON.parse(localStorage.getItem(`apex.quickbar2.${tokenId}`) ?? 'null') ?? withoutSpells(JSON.parse(localStorage.getItem(`apex.quickbar.${tokenId}`) ?? '[]')); return Array.isArray(v) ? v.slice(0, QUICK_SLOTS) : []; } catch { return []; }
 }
 function defaultQuick(all: QuickItem[]): Array<QuickItem | null> {
-  const pick = [...all.filter((q) => q.k === 'attack').slice(0, 3), ...all.filter((q) => q.k === 'spell').slice(0, 4), ...all.filter((q) => q.k === 'act' && ['dash', 'disengage', 'dodge', 'hide', 'search'].includes(q.id)), ...all.filter((q) => q.k === 'feature').slice(0, 3)];
+  const pick = [...all.filter((q) => q.k === 'attack').slice(0, 3), ...all.filter((q) => q.k === 'act' && ['dash', 'disengage', 'dodge', 'hide', 'search'].includes(q.id)), ...all.filter((q) => q.k === 'feature').slice(0, 3)];
   return Array.from({ length: QUICK_SLOTS }, (_, i) => pick[i] ?? null);
 }
 const sameQuick = (a: QuickItem | null, b: QuickItem | null) => !!a && !!b && a.k === b.k && (a.k === 'attack' ? a.i === (b as { i: number }).i : (a as { id: string }).id === (b as { id: string }).id);
@@ -751,8 +758,8 @@ function QuickBar({ items, setItems, render, onUse, prefs }: { prefs: BarPrefs; 
     window.addEventListener('dragstart', on); window.addEventListener('dragend', off); window.addEventListener('drop', off);
     return () => { window.removeEventListener('dragstart', on); window.removeEventListener('dragend', off); window.removeEventListener('drop', off); };
   }, []);
-  const used = slots.reduce((n, x, i) => (x ? Math.floor(i / 7) + 1 : n), 1);
-  const rows = Math.min(3, dragging ? Math.max(used + 1, prefs.rows) : Math.max(used, prefs.rows)) * 7;
+  const used = slots.reduce((n, x, i) => (x ? Math.floor(i / PER_ROW) + 1 : n), 1);
+  const rows = Math.min(2, dragging ? Math.max(used + 1, prefs.rows) : Math.max(used, prefs.rows)) * PER_ROW;
   // keys 1–9 use the first nine slots (not while typing)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

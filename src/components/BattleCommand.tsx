@@ -47,23 +47,12 @@ export function BattleCommand(p: Props) {
   const actor = selected ? refKey(selected) : '';
   const isTurn = !!encounter && isActiveActor(encounter, actor);
   const reactions = snapshot.reactions ?? [];
-  const viewOpts = ['all', 'party', 'enemies', ...(selected ? [actor.startsWith('pc-') ? actor : selected.id] : [])];
   return (
     <section className="battle-command space-y-2 rounded-lg border border-gold-700/50 bg-ink-950/85 p-2 text-xs" aria-label="Battle command" data-testid="battle-command">
-      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Vision">
-        <span className="text-marble-400">Vision:</span>
-        {viewOpts.map((v) => (
-          <button key={v} type="button" className="btn btn-ghost px-2 py-0.5" aria-pressed={p.view === v} onClick={() => p.setView(v)} data-testid={`view-${v.startsWith('pc-') || !VIEW_LABEL[v] ? 'figure' : v}`}>
-            {VIEW_LABEL[v] ?? `👁 ${fig?.name ?? 'Selected'}`}
-          </button>
-        ))}
-        <span className="ml-2 border-l border-ink-700 pl-2" />
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Sneaking">
         <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.busy} title="Every character rolls Stealth; opponents notice them only with enough passive Perception" onClick={() => p.act({ action: 'partySneak', on: true })} data-testid="party-sneak">🥷 Party sneak</button>
         <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.busy} onClick={() => p.act({ action: 'partySneak', on: false })}>Stop sneaking</button>
-        <span className="ml-2 border-l border-ink-700 pl-2" />
-        <button type="button" className={`btn px-2 py-0.5 ${p.aiOn ? 'btn-gold' : 'btn-ghost'}`} aria-pressed={!!p.aiOn} disabled={p.busy} title="Enemy AI: NPCs move, attack and end their turns by themselves (each by its tactic and mood – set per creature in its bar). Off: you steer them." onClick={() => p.act({ action: 'ai', on: !p.aiOn })} data-testid="ai-toggle">🤖 Enemy AI: {p.aiOn ? 'on' : 'off'}</button>
         {!encounter && snapshot.alert && <button type="button" className={`btn px-2 py-0.5 ${snapshot.alert.off ? 'btn-ghost' : 'btn-gold'}`} aria-pressed={!snapshot.alert.off} disabled={p.busy} title="Before the fight: enemies look and listen with every move of the party. By their temper they attack, hide or run – initiative starts by itself. Off: nothing happens until you start initiative." onClick={() => p.act({ action: 'alert', on: !!snapshot.alert!.off })} data-testid="alert-toggle">👂 Enemies notice: {snapshot.alert.off ? 'off' : 'on'}</button>}
-        {p.view !== 'all' && <span className="text-marble-500">grey hexes are out of sight{p.view.startsWith('pc-') || !VIEW_LABEL[p.view] ? '' : ' for everyone in this group'}</span>}
       </div>
 
       <StealthAlerts snapshot={snapshot} busy={p.busy} act={p.act} />
