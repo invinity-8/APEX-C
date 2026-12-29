@@ -148,7 +148,7 @@ export function buildTall(group: HexKey[], from: number, top: number, open: bool
 export function buildRoof(group: HexKey[], eave: number, seed: number): THREE.Group {
   const g = new THREE.Group(), loops = outline(group), sides: Side[] = loops.flatMap((l) => l.map((a, i) => { const b = l[(i + 1) % l.length]; return { a, b, len: Math.hypot(b.x - a.x, b.z - a.z) }; }));
   const [kind, colour] = ([['tile', '#a4543a'], ['thatch', '#b8965a'], ['slate', '#5b6670'], ['shingle', '#6b5a4a'], ['tile', '#8a5f46']] as Array<[Roof, string]>)[Math.abs(seed) % 5];
-  const wood = std('#5b4029', { roughness: 1 }), { rise } = raiseRoof(g, group, loops, sides, eave, 0.8, kind, surf(kind, colour), wood, 0.12);
+  const wood = std('#5b4029', { roughness: 1 }), { rise } = raiseRoof(g, group, loops, sides, eave + 0.1, 0.8, kind, surf(kind, colour), wood, 0.2);
   if (group.length > 9) { const w = worldOf(group.reduce((b, k) => (toWall(worldOf(k), loops) > toWall(worldOf(b), loops) ? k : b), group[0])), y = rise(w); box(g, std('#8f8678', { roughness: 1, flatShading: true }), 0.55, 1.5, 0.55, w.x + 0.5, y + 0.25, w.z + 0.3); }
   return g;
 }

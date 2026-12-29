@@ -1124,7 +1124,7 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 /* the class on the whole page: its scene far behind, its corners on the panels, its sign before the titles */
 :root[data-class] body::after { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--class-scene) center / cover no-repeat, radial-gradient(ellipse at 50% 40%, rgba(var(--class-glow), .16), transparent 60%); opacity: .2; }
 /* APEX 3.8 – on the character's own page the drawn world of the class is the room one stands in */
-:root[data-class] body:has(.hero-tabs)::after { opacity: .62; }
+:root[data-class] body:has(.hero-tabs)::after { opacity: .5; }
 :root[data-class] .bag-doll { background: linear-gradient(180deg, rgba(14, 11, 9, .5), rgba(14, 11, 9, .78)), var(--class-scene) center bottom / cover no-repeat; border-radius: 10px; }
 :root[data-class] .panel { border-color: rgba(var(--class-rgb), .3); background-image: var(--class-c0), var(--class-c1), radial-gradient(ellipse at 50% 0%, rgba(var(--class-glow), .2), transparent 62%), var(--apex-grain); background-repeat: no-repeat, no-repeat, no-repeat, repeat; background-position: left 2px top 2px, right 2px top 2px, 0 0, 0 0; background-size: 30px 30px, 30px 30px, auto, auto; }
 :root[data-class] .panel-title { color: rgb(var(--class-rgb)); } :root[data-class] .panel-title::before { content: ''; display: inline-block; width: 1.1em; height: 1.1em; margin-right: .45em; vertical-align: -.2em; background: var(--class-emblem) center / contain no-repeat; }

@@ -153,7 +153,7 @@ Die lokale Typprüfung der ersten Navigations- und Anzeigeänderungen wurde erfo
 - **Rüstungsteile Armour/Evasion:** Körper, Kopf, Hände und Füße jeweils leicht/mittel/schwer, in drei Stufen (Drop-Level 1/8/16). Leicht gibt mehr Evasion (Dex zählt), schwer mehr Armour. Jede Kombination landet bei höchstens 18 AC, Mixen ist also Stil, Gewicht und Stealth. SRD-Rüstungen bleiben komplette Anzüge.
 - **Neue Schilde:** Buckler +1, Scutum +3 (STR 15, schwer, Stealth-Nachteil).
 - **Mods:** Attributsboni auf allen Slots (+1 ab ilvl 10, +2 ab ilvl 24, max +2, nie über 20). Sie wirken auf AC, Angriffe und Initiative. Mod-Tiers skalieren mit dem Item-Level, nicht mit der Basis, deshalb können gute Mods auch auf schlechten Basen landen.
-- **Encumbrance prozentual:** ab 50 % Last −25 % Speed, ab 75 % −50 %, über 100 % keine Bewegung (GM kann auf SRD umstellen).
+- **Encumbrance (seit 3.8 entfernt):** ab 50 % Last −25 % Speed, ab 75 % −50 %, über 100 % keine Bewegung (GM kann auf SRD umstellen).
 - **Icons** je Basis (Waffenfamilie, Rüstungsslot und Gewichtsklasse, Schmuck …). Die Farbe zeigt die Gewichtsklasse, der Rahmen die Seltenheit.
 
 Details und Tabellen: `docs/game/ITEMIZATION_BALANCE.md` §17.
@@ -1550,3 +1550,23 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Grafik.** Zelte, Pavillons, Jurten, Markisen, Banner und Wäsche sind echte Tücher mit Falten (`props37.ts`), kleine Dächer haben Schindeln. Schnee liegt oben auf Dächern, Bäumen und Zelten, nicht unter Dächern oder am Feuer; Regen macht nass. Was die Kamera verdeckt, wird weich durchsichtig. Die Aktionsleiste steht unter der Karte.
 
 **Uniques** haben einen starken Vorteil und einen passenden Preis. **Namen** sind kurz und gezählt („Goblin 2“), das Aussehen steht in der Beschreibung. **Obelisk:** Die Bestenliste hat einen Knopf.
+
+## APEX 3.8 – Gegner mit Klasse, Fallen mit Gefühl
+
+**Gegner mit Klassen.** Jedes Volk kann Klasse und Stufe haben: Goblin-Schurkin, Ork-Schamane, Skelett-Magier (`src/game/npcClasses.ts`). Sie wirken echte Zauber mit Plätzen und Konzentration, nutzen Dodge, Dash, Disengage, Hide, Ready, Gelegenheitsangriffe und Counterspell. Die KI wartet mit dem Feuerball, bis mehrere dicht stehen, und schont die eigenen Leute (`npcSpells.ts`, `src/server/enemyAi.ts`). Fußvolk bleibt ohne Klasse, Anführer und Bosse haben eine; der CR wird aus den Werten geschätzt. Klasse, Stufe und Rang wählt der GM in der Enemy Library.
+
+**Fallen und Sterben.** Wer auf 0 fällt, würfelt seine Death Saves selbst, mit großer Animation und klarem Ergebnis; Freunde sehen, wer Hilfe braucht. Gegnerzüge werden erst angekündigt, dann ausgeführt. Bevor ein Schlag jemanden zu Boden bringt oder tötet, wird der GM gefragt und kann still Gnade zeigen. Spieler erfahren davon nichts. Im Obelisken gibt es das nicht (`src/server/dying.ts`).
+
+**Zufallskämpfe.** „Create Random Encounter“ und der Obelisk nutzen dieselbe Quelle: Biome, What happens und fertige Gruppen, passend zu Ort und Gruppenstufe (`src/game/living.ts`).
+
+**Group Hideout.** Ist Downtime „Home“, erscheint bei allen „Join group hideout“: eine gemeinsame Mitte mit Obelisk und sechs Grundstücke, die alle mitgestalten. Eigene Kisten bleiben eigene Kisten. „Send to …“ im Rucksack schickt einen Gegenstand an eine Person (`groupHome.ts`, `src/server/downtime.ts`).
+
+**Stufen gibt der GM.** „Manage party level“ löst den Aufstieg für alle aus: goldene Strahlen und Meldung, danach ein goldener Pfeil über der Figur, bis die Stufe genommen ist. Spieler können Aufstieg oder Respec erbitten. Auch ein PDF-Import mit höherer Stufe braucht diese Freigabe (`src/server/partyLevel.ts`).
+
+**Ausrüstung.** Neuer Slot Shoulders oben links mit zwölf Basen und drei Uniques. Eine volle Garnitur zählt mit Schultern genau einen Punkt mehr, niemand verliert Rüstung. Cloak liegt rechts, der Gürtel in der Mitte, Ringe links und rechts. Traglast gibt es nicht mehr.
+
+**Was man trägt, sieht man.** Jeder Slot kleidet nur seinen Teil: Brustplatte ohne Schulterstücke, Armschienen nur mit Handschuhen. Zwei gefundene Half Plates unterscheiden sich in Schnitt und Ton, die Farbe ist die des Itembilds (`src/game/outfit.ts`, `items/tints.ts`; neu erzeugen mit `dev/items.cjs` und `dev/item-tints.py`). Die Figur zeigt Getragenes von selbst; „Shows: own clothes“ schaltet es ab. Der Reiter Appearance enthält nur noch Körper, Gesicht, Haare, Kleidung und Reittier.
+
+**Gesichter** sind schmaler, haben Kieferlinie und echte Ohren. **Charakterseite:** Der gezeichnete Klassenhintergrund füllt die ganze Seite.
+
+**Karte und Editor.** Im Game-Tab ist fast alles Karte, darunter eine schmale Leiste. Die Bibliothek im Editor ist breit und ziehbar. Häuser haben ein bis fünf Etagen auf Klick und immer ein Dach; sieben neue Gebäude, ein richtiges Kriegsbanner, buntere Zelte. Eckpfeiler stechen nicht mehr durchs Dach. Das Einfrieren im Game-Tab ist behoben: Grafikprogramme entstehen neben der Seite, 41 statt 115.

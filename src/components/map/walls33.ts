@@ -80,7 +80,7 @@ export function opening(id: string, kind: WallKind, rnd: Rnd): THREE.Group {
   const w = new W(), h = HOLE[id] ?? HOLE.door, a = h.w / 2, T = top(h), depth = kind === 'stone' ? 0.78 : kind === 'timber' ? 0.26 : 0.36;
   const plank = ['#7d5636', '#6b4a30', '#59653f', '#5a4a5c'][Math.floor(rnd(3) * 4) % 4];
   if (kind === 'stone') {
-    w.m(panel(h, depth), masonry()); for (const x of [-0.65, -0.215, 0.215, 0.65]) w.b('#b3a993', 0.42, 0.15, 0.94, x, H + 0.07, 0, STONY);
+    w.m(panel(h, depth), masonry()); const crown = new THREE.Group(); crown.name = 'crown'; w.g.add(crown); for (const x of [-0.65, -0.215, 0.215, 0.65]) w.b('#b3a993', 0.42, 0.15, 0.94, x, H + 0.07, 0, STONY, 0, crown);
     for (const s of [-1, 1]) { const len = h.w ? L - a : 0; if (h.y0 === 0 && len > 0) w.b(DARK, len, 0.26, depth + 0.14, s * (a + len / 2), 0.13, 0, STONY); } if (h.y0 > 0 || !h.w) w.b(DARK, L * 2, 0.26, depth + 0.14, 0, 0.13, 0, STONY);
     // dressed stones round the opening
     if (h.w) { for (const s of [-1, 1]) for (let y = h.y0 + 0.16, i = 0; y < h.y1 - 0.05; y += 0.32, i++) w.b('#b5ab98', i % 2 ? 0.14 : 0.2, 0.28, depth + 0.1, s * (a + (i % 2 ? 0.06 : 0.09)), y, 0, STONY);

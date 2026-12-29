@@ -654,7 +654,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       for (const [fam, b] of inner) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); const m = new THREE.Mesh(g, surfaceMat(fam)); m.receiveShadow = true; t.dynamic.add(m); }
     }
     // props of every tile: trees, pines, bushes, rocks, furniture, fires, ruins … (merged below)
-    const props = new THREE.Group();
+    const props = new THREE.Group(); const crowns = new Map<HexKey, THREE.Object3D>();
     // APEX 3.0 – props join up with their neighbours (only with known ground: nothing hidden shows)
     const seen = new Set(keys);
     const look = (k: HexKey) => (seen.has(k) ? tiles.get(k) : undefined);
@@ -676,7 +676,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
       if (kit && RUGS.has(tile.id)) continue; // laid as whole rugs below
       const hand = isWallish(tile.id) ? undefined : turned.get(k), joined = hand === undefined ? joinedProp(tile.id, look, k, rnd) : null, wild = !!roleOf(tile.id);
       if (joined?.userData.empty) continue;
-      if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); continue; }
+      if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); const crown = joined.getObjectByName('crown'); if (crown) crowns.set(k, crown); continue; }
       const turn = hand ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
       const prop = kitProp(tile.id, rnd, anim.current, surroundings(tile.id, look, k, turn)) ?? tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
@@ -696,7 +696,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
     const covered = [...findBuildings(known3).filter((b) => b.roof).map((b) => ({ all: [...b.rooms.flat(), ...b.walls.filter((k) => !isHouse(tiles.get(k)!.id))], inside: b.rooms.flat() })), ...(p.map.roofs ?? []).map((r) => ({ all: r.map(([q, rr]) => hexKey({ q, r: rr })), inside: r.filter((x) => x[2] !== 1).map(([q, rr]) => hexKey({ q, r: rr })) }))];
     const roofed = new Set<HexKey>();
     for (const b of covered) {
-      if (!b.all.length || b.all.some((k) => roofed.has(k))) continue; b.all.forEach((k) => roofed.add(k));
+      if (!b.all.length || b.all.some((k) => roofed.has(k))) continue; b.all.forEach((k) => { roofed.add(k); crowns.get(k)?.removeFromParent(); });
       const base = Math.max(...b.all.map((k) => BASE + height(k) * LEVEL)), seed = parseKey(b.all[0]).q * 31 + b.all.length, over = tallOver(b.all), step = STOREY_LEVELS * LEVEL;
       const eave = base + (over.open ? 0 : WALL_TALL) + over.floors * step, obj = mergeByMaterial(over.floors ? buildTall(b.all, base + (over.floors > 0 ? Math.min(WALL_TALL, step) : 0), eave, over.open, seed, b.all.some((k) => /timber|logwall/.test(tiles.get(k)?.id ?? ''))) : buildRoof(b.all, eave, seed));
       obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const cm = craft ? craft.material(m.material as THREE.Material) : m.material as THREE.Material; m.material = sight.own(recolor ? recolor.material(cm) : cm, true); m.userData.roof = true; } });

@@ -231,7 +231,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         {side !== 'chest' && side !== 'shop' && <OrbCase currency={d.currency} inventory={items} rules={rules} using={orb} onUse={(id) => { setSide(null); setOrb(id); setPick(null); }} onStore={() => void tell(run({ type: 'orbsStore', tokenId: token.id }))} onTake={(id, n) => void tell(run({ type: 'orbsTake', tokenId: token.id, orb: id, amount: n, key: newEntryId('orb') }))}
           onForge={(kind, sets) => void tell(run({ type: kind === 'combine' ? 'combineFragments' : 'transmuteFragments', tokenId: token.id, sets, currencyRev: d.currencyRev ?? 0 }))} />}
       </div>
-      {!side && <p className="text-[11px] text-marble-500">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Click an orb, then the item it shall change. Drag to arrange.</p>}
+      {!side && <p className="w-fit rounded-md bg-ink-950/85 px-2 py-1 text-[11px] text-marble-400">Right-click: put on, take off or drink (Shift: second ring or off hand). Click: everything else. Click an orb, then the item it shall change. Drag to arrange.</p>}
       {picked && !side && (
         <section className="bag-detail" aria-label={`Selected: ${picked.name}`} data-testid="bag-detail">
           <div className="mb-2 flex flex-wrap gap-2">

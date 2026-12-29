@@ -1,8 +1,11 @@
-# Roadmap ab APEX 3.7
+# Roadmap ab APEX 3.8
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 3.7 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 3.8 (vor allem anderen)
+
+- 3.8 am Tisch prüfen: Stärke der Gegner mit Klasse (`src/game/npcClasses.ts`), Tempo der angekündigten Gegnerzüge, Death Saves mit mehreren Gefallenen, +1 Rüstung durch Schultern, Group Hideout mit allen gleichzeitig.
+- Noch offen aus 3.8: Fähigkeiten hoher Klassenstufen der Gegner (nur die im Kampf wichtigsten sind gebaut).
 
 - 3.7 am Tisch prüfen: Preise der Uniques (`src/game/items/uniques.ts`), Zauberangebot beim Aufstieg, Kampf über zwei Etagen, Bildrate auf Karten mit Radius 22.
 - Noch offen aus 3.7: mehrere Klassen beim Aufstieg, gedrehte Objekte in der 2D-Ansicht, eigene Drehung je Etage (bisher gilt sie für das Feld), Brände in oberen Etagen, 136 SRD-Zauber ohne eigene Wirkung.
