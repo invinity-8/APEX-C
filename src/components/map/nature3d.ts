@@ -63,9 +63,10 @@ export function natureMaterial(name: string, height: number, time: { value: numb
   // `simple`: a cheaper light model for weak devices
   const m = new (simple ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial)({ map: textures.get(name) ?? null, ...(simple ? {} : { roughness: stone ? 0.95 : 1, metalness: 0 }), ...(mask ? { side: THREE.DoubleSide, ...(name === 'Grass' ? {} : { alphaTest: 0.4 }) } : {}) });
   if (!stone) m.transparent = true; // drawn after the solid things, so a figure shows through the crown above it
-  const h = height.toFixed(3);
+  // APEX 3.8 – leaves are drawn once, not twice (back and front apart), and one program serves plants of every height
+  if (mask) m.forceSinglePass = true; const uHigh = { value: height };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = time;
+    sh.uniforms.uTime = time; sh.uniforms.uHigh = uHigh;
     if (!stone) {
       // see-through in front of figures: worked out per corner, not per pixel (cheap); really transparent since 3.7
       sh.uniforms.uWatch = watched.points; sh.uniforms.uWatchN = watched.count;
@@ -85,14 +86,14 @@ export function natureMaterial(name: string, height: number, time: { value: numb
       sh.fragmentShader = `varying float vHide;\n${sh.fragmentShader}`.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n          gl_FragColor.a = 1.0 - vHide * 0.86;');
     }
     if (mask) {
-      sh.vertexShader = `uniform float uTime;\nvarying float vUp;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vUp = clamp(position.y / ${h}, 0.0, 1.0);
+      sh.vertexShader = `uniform float uTime, uHigh;\nvarying float vUp;\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vUp = clamp(position.y / uHigh, 0.0, 1.0);
         ${sway ? `#ifdef USE_INSTANCING
           vec4 root = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           float gust = sin(uTime * 1.3 + root.x * 0.35 + root.z * 0.28) * 0.6 + sin(uTime * 2.9 + root.x * 1.3 + position.y) * 0.25;
-          transformed.x += gust * vUp * vUp * ${(height * 0.022).toFixed(4)};
-          transformed.z += gust * vUp * vUp * ${(height * 0.014).toFixed(4)};
-          transformed += normal * sin(uTime * 3.1 + position.x * 2.1 + position.z * 1.7) * ${(height * 0.0022).toFixed(4)};
+          transformed.x += gust * vUp * vUp * uHigh * 0.022;
+          transformed.z += gust * vUp * vUp * uHigh * 0.014;
+          transformed += normal * sin(uTime * 3.1 + position.x * 2.1 + position.z * 1.7) * uHigh * 0.0022;
         #endif` : ''}`);
       sh.fragmentShader = `varying float vUp;\n${sh.fragmentShader}`
         // both sides of a leaf are lit like the crown they belong to
@@ -109,7 +110,7 @@ export function natureMaterial(name: string, height: number, time: { value: numb
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\nfloat grey = dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15));\ndiffuseColor.rgb = pow(vec3(grey), vec3(0.85)) * ${c};`);
     }
   };
-  m.customProgramCacheKey = () => `nature:${name}:${h}:${rock}:${sway}:${simple}`;
+  m.customProgramCacheKey = () => `nature:${stone ? `stone:${rock}` : mask ? (tree ? 'tree' : 'leaf') : /^Bark_(NormalTree|Pine)$/.test(name) ? 'bark' : 'plain'}:${sway}:${simple}`;
   return m;
 }
 

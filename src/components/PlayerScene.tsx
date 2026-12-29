@@ -278,13 +278,11 @@ function useNpcPictures(participants: Array<{ id: string }>, figures: SceneFigur
   useEffect(() => {
     if (!want.length) return;
     let live = true;
-    void import('./map/figureSnapshot').then(({ figurePortrait }) => {
-      const out: Record<string, string> = {};
+    void import('./map/figureSnapshot').then(async ({ figurePortrait }) => {
       for (const f of want) {
-        const url = figurePortrait({ tokenId: f.id, x: 0, y: 0, name: f.name, color: f.color, enemy: { icon: f.icon ?? '?', condition: 'healthy', size: f.size, build: f.build, look: f.look, breed: f.breed, creature: f.creature, sex: f.sex, seed: f.seed } }, tone);
-        if (url) out[`npc-${f.id}`] = url;
+        const url = await figurePortrait({ tokenId: f.id, x: 0, y: 0, name: f.name, color: f.color, enemy: { icon: f.icon ?? '?', condition: 'healthy', size: f.size, build: f.build, look: f.look, breed: f.breed, creature: f.creature, sex: f.sex, seed: f.seed } }, tone);
+        if (!live) return; if (url) setPics((o) => (o[`npc-${f.id}`] === url ? o : { ...o, [`npc-${f.id}`]: url }));
       }
-      if (live) setPics(out);
     }).catch(() => undefined);
     return () => { live = false; };
   }, [sig, tone]); // eslint-disable-line react-hooks/exhaustive-deps

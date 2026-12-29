@@ -18,9 +18,14 @@ const cache = new Map<string, string | null>();
 /** Waits for the moving figures (at most a moment), so pictures show the same people as the map. */
 export const portraitsReady = () => new Promise<void>((ok) => { const t = setTimeout(ok, 2500); loadRig(() => loadBeasts(() => { clearTimeout(t); ok(); })); });
 
-export function figurePortrait(tk: SceneToken, tone?: string, size = 112, /** APEX 3.3 – the whole creature instead of its head (library) */ whole = false): string | null {
+/** One picture at a time, with a breath for the page in between (APEX 3.8: all at once they stopped it for seconds). */
+let queue: Promise<unknown> = Promise.resolve();
+const breath = () => new Promise<void>((ok) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => ok(), { timeout: 800 }) : setTimeout(ok, 30)));
+export function figurePortrait(...a: Parameters<typeof portrait>): Promise<string | null> { const run = queue.then(async () => { if (!cache.has(keyOf(...a))) await breath(); return portrait(...a); }); queue = run.catch(() => undefined); return run; }
+const keyOf = (tk: SceneToken, tone?: string, size = 112, whole = false) => { const e = tk.enemy; return JSON.stringify([!!rigData(), beastsReady(), e?.look, e?.breed, e?.creature, e?.seed ?? tk.tokenId, e?.sex, tk.name, tk.color, tone, size, whole]); };
+async function portrait(tk: SceneToken, tone?: string, size = 112, /** APEX 3.3 – the whole creature instead of its head (library) */ whole = false): Promise<string | null> {
   const e = tk.enemy;
-  const key = JSON.stringify([!!rigData(), beastsReady(), e?.look, e?.breed, e?.creature, e?.seed ?? tk.tokenId, e?.sex, tk.name, tk.color, tone, size, whole]);
+  const key = keyOf(tk, tone, size, whole);
   if (cache.has(key)) return cache.get(key)!;
   let url: string | null = null;
   try {
@@ -28,8 +33,8 @@ export function figurePortrait(tk: SceneToken, tone?: string, size = 112, /** AP
     const creature = cid ? buildCreature(cid.kind, cid.tint, false, cid.variant) : null;
     if (creature && e?.seed && e.breed && !(cid?.tint && cid.kind === 'dragon')) applyCoat(creature.group, individualOf(e.breed, e.seed, tone));
     const look = creature ? null : figureLook(tk);
-    if (creature) url = shoot(creature.group, size, !whole && creature.head ? new THREE.Vector3(...creature.head) : undefined);
-    else if (look) { const fig = buildLowPoly(look); url = shoot(fig.group, size, undefined, fig.head); }
+    if (creature) url = await shoot(creature.group, size, !whole && creature.head ? new THREE.Vector3(...creature.head) : undefined);
+    else if (look) { const fig = buildLowPoly(look); url = await shoot(fig.group, size, undefined, fig.head); }
   } catch { url = null; }
   cache.set(key, url);
   return url;
@@ -40,10 +45,11 @@ export function figurePortrait(tk: SceneToken, tone?: string, size = 112, /** AP
  * twice the size for crisp edges. Humanoids: head and shoulders around the head pivot; creatures: the head and the
  * front of the body (the whole model when its head is not known).
  */
-function shoot(obj: THREE.Object3D, size: number, creatureHead?: THREE.Vector3, figureHead?: THREE.Object3D): string | null {
+async function shoot(obj: THREE.Object3D, size: number, creatureHead?: THREE.Vector3, figureHead?: THREE.Object3D): Promise<string | null> {
   if (!renderer) {
     const canvas = document.createElement('canvas');
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.debug.checkShaderErrors = false; // reading the compiler's log stops the page for every new program
     renderer.outputColorSpace = THREE.SRGBColorSpace;
   }
   renderer.setPixelRatio(size <= 160 ? 2 : 1);
@@ -74,6 +80,7 @@ function shoot(obj: THREE.Object3D, size: number, creatureHead?: THREE.Vector3, 
   cam.position.set(focus.x + dist * 0.25, focus.y + dist * (humanoid ? 0.1 : 0.3), focus.z + dist);
   cam.lookAt(focus);
   renderer.setClearColor(0x000000, 0);
+  await renderer.compileAsync(scene, cam); // the driver compiles beside the page
   renderer.render(scene, cam);
   const url = renderer.domElement.toDataURL('image/png');
   obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });

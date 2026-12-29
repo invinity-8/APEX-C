@@ -80,24 +80,26 @@ export function installPatches(m: THREE.Material, patches: Patch[]): void {
 export function surfacePatch(kind: Surface, scale = 1): Patch | null {
   if (kind === 'smooth') return null;
   const L = LOOK[kind], id = ID[kind];
-  const freq = (L.freq / scale).toFixed(3);
+  // APEX 3.8 – kind and strength are values, not text in the program: all cloth, skin and metal share one program
+  const F = L.freq / scale, uSurfKind = { value: id }, uSurf = { value: new THREE.Vector4(F, L.tint, L.rough, (L.bump * 0.8) / F) };
   return {
-    key: `surf-${id}-${freq}`,
+    key: 'surf',
     apply: (shader) => {
+      Object.assign(shader.uniforms, { uSurfKind, uSurf });
       if (!shader.vertexShader.includes('varying vec3 vSurfPos;')) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurfPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfPos = position;');
-      if (!shader.fragmentShader.includes('float sHash(')) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}${HEIGHT}`);
+      if (!shader.fragmentShader.includes('float sHash(')) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform int uSurfKind;\nuniform vec4 uSurf;\n${COMMON}${HEIGHT}`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
 {
-  float sh = sHeight(vSurfPos * ${freq}, ${id});
-  float sv = sFbm(vSurfPos * ${(L.freq / scale / 5).toFixed(3)});
-  float sFade = 1.0 - smoothstep(0.12, 0.5, length(fwidth(vSurfPos * ${freq})));
-  diffuseColor.rgb *= 1.0 + (sv - 0.5) * ${(L.tint * 2).toFixed(3)} + (sh - 0.5) * ${(L.tint).toFixed(3)} * sFade;
+  float sh = sHeight(vSurfPos * uSurf.x, uSurfKind);
+  float sv = sFbm(vSurfPos * uSurf.x * 0.2);
+  float sFade = 1.0 - smoothstep(0.12, 0.5, length(fwidth(vSurfPos * uSurf.x)));
+  diffuseColor.rgb *= 1.0 + (sv - 0.5) * uSurf.y * 2.0 + (sh - 0.5) * uSurf.y * sFade;
 }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor + (sFbm(vSurfPos * ${(L.freq / scale / 3).toFixed(3)}) - 0.5) * ${(L.rough * 2).toFixed(3)}, 0.04, 1.0);`)
+roughnessFactor = clamp(roughnessFactor + (sFbm(vSurfPos * uSurf.x * 0.333) - 0.5) * uSurf.z * 2.0, 0.04, 1.0);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float sFadeN = 1.0 - smoothstep(0.12, 0.5, length(fwidth(vSurfPos * ${freq}))); if (sFadeN > 0.01) normal = sPerturb(-vViewPosition, normal, sHeight(vSurfPos * ${freq}, ${id}), ${((L.bump * 0.8) / (L.freq / scale)).toFixed(5)} * sFadeN, faceDirection); }`);
+{ float sFadeN = 1.0 - smoothstep(0.12, 0.5, length(fwidth(vSurfPos * uSurf.x))); if (sFadeN > 0.01) normal = sPerturb(-vViewPosition, normal, sHeight(vSurfPos * uSurf.x, uSurfKind), uSurf.w * sFadeN, faceDirection); }`);
     },
   };
 }

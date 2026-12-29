@@ -65,7 +65,11 @@ export class SightFog {
   /** Makes a material of this scene react to sight (in place). */
   patch<M extends THREE.Material>(m: M, glass = false): M {
     if (m.userData.sight) return m;
-    m.userData.sight = true; if (glass && !m.transparent) { m.userData.glass = true; m.transparent = this.glass; }
+    m.userData.sight = true; if (glass && !m.transparent) {
+      // APEX 3.8 – blending is always on (with an alpha of 1), so turning to glass only changes the drawing order. Before,
+      // every zoom across the threshold gave all materials another program and the page stood still while they compiled.
+      m.userData.glass = true; m.transparent = this.glass; m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.forceSinglePass = true;
+    }
     const clear = !!m.userData.glass, caps = glass || !!m.userData.snowy;
     const inner = m.onBeforeCompile, key = m.customProgramCacheKey();
     m.onBeforeCompile = (sh, r) => {
@@ -94,13 +98,14 @@ export class SightFog {
           float cap = smoothstep(0.72 - uSnowCap * 0.4, 0.9 - uSnowCap * 0.32, upW.y + drift) * open * smoothstep(0.02, 0.3, uSnowCap);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.90, 0.96), cap * 0.96);` : ''}
         }`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor *= 1.0 - 0.45 * uWetness;`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        roughnessFactor *= 1.0 - 0.45 * uWetness;`).replace('#include <opaque_fragment>', `${clear ? 'diffuseColor.a = 1.0;' : ''}
+        #include <opaque_fragment>
         vec2 sightUv = vSightW.xz / (uSightHalf * 2.0) + 0.5;
         float sight = all(greaterThan(sightUv, vec2(0.0))) && all(lessThan(sightUv, vec2(1.0))) ? mix(texture2D(uSightA, sightUv).r, texture2D(uSightB, sightUv).r, uSightMix) : 1.0;
         gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.59, 0.11))), gl_FragColor.rgb, 0.35 + 0.65 * sight) * sight;
         gl_FragColor.a *= 1.0 - glassy;`);
     };
-    m.customProgramCacheKey = () => `${key}|sight5${clear ? 'g' : ''}${caps ? 's' : ''}${m.userData.roof ? 'r' : ''}`;
+    m.customProgramCacheKey = () => `${key}|sight6${clear ? 'g' : ''}${caps ? 's' : ''}${m.userData.roof ? 'r' : ''}`;
     m.needsUpdate = true;
     return m;
   }

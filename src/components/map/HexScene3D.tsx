@@ -187,7 +187,12 @@ const FLICKER = new Set(['campfire', 'brazier', 'hearth', 'forge', 'lava', 'lamp
 
 type Cam = { tx: number; tz: number; yaw: number; pitch: number; dist: number };
 
+/** APEX 3.8 – when the graphics driver drops the picture (memory, sleep, a driver reset), the map is set up again by itself. */
 export default function HexScene3D(p: Props) {
+  const [life, setLife] = useState(0); return <Scene3D key={life} {...p} onLost={() => window.setTimeout(() => setLife((n) => (n < 6 ? n + 1 : n)), 900)} />;
+}
+function Scene3D(p: Props & { onLost: () => void }) {
+  const lostRef = useRef<(() => void) | null>(null); lostRef.current = p.onLost;
   const wrap = useRef<HTMLDivElement>(null);
   const three = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; ground: THREE.InstancedMesh[]; dynamic: THREE.Group; tokens: THREE.Group; overlay: THREE.Group; effects: THREE.Group; composer?: EffectComposer } | null>(null);
   /** Animated things: grass shader time, swaying crowns, water, running combat effects. */
@@ -211,6 +216,21 @@ export default function HexScene3D(p: Props) {
   useEffect(() => { dirty.current = true; });
   /** Camera moves only draw again – they no longer re-render the component (APEX 3.0). */
   const redraw = () => { dirty.current = true; };
+  // APEX 3.8 – new things bring new graphics programs. They are compiled beside the page while the last picture stays;
+  // drawing them at once stopped everything (the first look at a large map for more than ten seconds).
+  const fresh = useRef(true), holding = useRef(0), [painting, setPainting] = useState(true);
+  const prepare = (t: NonNullable<typeof three.current>) => {
+    fresh.current = false; const r = t.renderer, before = r.info.programs?.length ?? 0, was = r.getRenderTarget(); r.setRenderTarget(t.composer?.readBuffer ?? null);
+    let done: Promise<unknown>; try {
+      if (r.extensions.has('KHR_parallel_shader_compile')) done = r.compileAsync(t.scene, t.camera);
+      else { // no help from the browser: one program after the other, with the page in between
+        r.compile(t.scene, t.camera); const list = (r.info.programs ?? []).slice(before) as Array<{ getUniforms?: () => unknown }>;
+        done = (async () => { for (const x of list) { await new Promise((ok) => window.setTimeout(ok, 0)); try { x.getUniforms?.(); } catch { /* gone meanwhile */ } } })();
+      }
+    } catch { done = Promise.resolve(); } r.setRenderTarget(was);
+    if ((r.info.programs?.length ?? 0) === before) { setPainting(false); return; }
+    holding.current++; void Promise.race([done, new Promise((ok) => window.setTimeout(ok, 20000))]).catch(() => undefined).then(() => { holding.current--; if (!holding.current) setPainting(false); t.renderer.shadowMap.needsUpdate = true; redraw(); });
+  };
   const ox = p.map.width / 2, oy = p.map.height / 2;
   const height = useMemo(() => heightLookup(p.map), [p.map.hex]); // eslint-disable-line react-hooks/exhaustive-deps
   const tiles = useMemo(() => (p.map.hex ? decodeTiles(p.map.hex) : new Map<HexKey, TileDef>()), [p.map.hex]);
@@ -306,10 +326,11 @@ export default function HexScene3D(p: Props) {
     three.current = { renderer, scene, camera, ground: [], dynamic, tokens, overlay, effects };
     if (import.meta.env.DEV) (window as unknown as { __apex3d?: unknown }).__apex3d = three.current; // dev: inspect the scene from tests
     const resize = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); three.current?.composer?.setSize(w, h); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); redraw(); };
+    const lost = (e: Event) => { e.preventDefault(); lostRef.current?.(); }; renderer.domElement.addEventListener('webglcontextlost', lost);
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
-    return () => { ro.disconnect(); renderer.dispose(); el.removeChild(renderer.domElement); three.current = null; };
+    return () => { renderer.domElement.removeEventListener('webglcontextlost', lost); ro.disconnect(); renderer.dispose(); el.removeChild(renderer.domElement); three.current = null; };
   }, []);
 
   // --- APEX 2.5: sky, sun and fog from the time of day and the weather (or the map's 3D mood, APEX 2.1)
@@ -420,7 +441,7 @@ export default function HexScene3D(p: Props) {
       composer.setSize(w, h);
       t.composer = composer;
     }
-    t.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+    t.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); fresh.current = true;
     t.renderer.shadowMap.enabled = qcfg.shadow > 0;
     const sun = t.scene.children[1] as THREE.DirectionalLight;
     sun.castShadow = qcfg.shadow > 0;
@@ -870,7 +891,7 @@ export default function HexScene3D(p: Props) {
       t.dynamic.add(glow, flame); anim.current.lights.push(glow);
     }
     t.renderer.shadowMap.needsUpdate = true;
-    builtOnce.current = true;
+    builtOnce.current = true; fresh.current = true;
     redraw();
     };
     // newly discovered ground appears when the figure has arrived – never in the middle of its walk
@@ -1000,7 +1021,7 @@ export default function HexScene3D(p: Props) {
       });
     }
     for (const c of kept.values()) discard(c);
-    t.renderer.shadowMap.needsUpdate = true;
+    t.renderer.shadowMap.needsUpdate = true; fresh.current = true;
     redraw();
   }, [tokenKey, height, p.phase, quality, people, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
   // APEX 3.3 – a roof opens when someone of the party is under it (players: when they see inside); the GM can lift all roofs
@@ -1336,7 +1357,7 @@ export default function HexScene3D(p: Props) {
   // --- render loop (wind, water, combat effects); pauses while the tab is hidden
   useEffect(() => {
     let raf = 0;
-    const start = performance.now();
+    const start = performance.now(); let start0 = start;
     let last = 0;
     let tick = performance.now(); const overload = new Overload();
     const frame = (now: number) => {
@@ -1346,7 +1367,8 @@ export default function HexScene3D(p: Props) {
       // APEX 2.1 – render on demand: every frame only while something moves (effects, wind at medium/high, at most
       // the quality's frame rate); a still scene costs nothing
       const gap = now - tick; tick = now;
-      if (now - start > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
+      if (holding.current) { start0 = now; return; }
+      if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
       const animate = cfg.fps > 0;
@@ -1400,6 +1422,7 @@ export default function HexScene3D(p: Props) {
       sightRef.current?.lookAt(c.tx, camY.current, c.tz, 1 - THREE.MathUtils.smoothstep(c.dist, 15, 24));
       if (Math.abs(ty - camY.current) > 0.01) dirty.current = true;
       lampStep(t.scene, LAMPS[qualityRef.current], [...t.tokens.children.flatMap((c) => (c.userData.lit ? [c.userData.lit as THREE.Object3D] : [])), ...a.lights], sec);
+      if (fresh.current && builtOnce.current) { prepare(t); if (holding.current) { dirty.current = true; return; } }
       if (t.composer) t.composer.render(); else t.renderer.render(t.scene, t.camera);
       t.renderer.shadowMap.needsUpdate = false;
     };
@@ -1623,6 +1646,7 @@ export default function HexScene3D(p: Props) {
       <div ref={wrap} className="absolute inset-0 touch-none outline-none focus-visible:ring-2 focus-visible:ring-gold-400/50" tabIndex={0} role="application" data-testid="hex-scene-3d"
         aria-label={`${p.label}. 3D map. WASD or drag to pan, middle mouse button to orbit and tilt, mouse wheel zooms, Q/E orbit, R/F tilt, double-click a figure to centre it.`}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(e) => { touches.current.delete(e.pointerId); pinch.current = null; drag.current = null; }} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { hoverAt.current = null; setHover(null); over.current = false; }} onDoubleClick={onDouble} onContextMenu={onContext} onAuxClick={(e) => e.preventDefault()} onKeyDown={onKey} />
+      {painting && <div className="map-painting" role="status"><span>The land takes shape …</span></div>}
       {hover && hoverInfo && (
         <div className="pointer-events-none absolute bottom-3 right-3 rounded-md border border-ink-600 bg-ink-950/90 px-2 py-1 text-xs text-marble-100" style={{ bottom: "auto", top: "5rem" }} data-testid="hover-3d">
           <b>{hoverInfo.label}</b> · height {Math.round(height(hover) * (p.map.unitsPerCell || 5))} ft{hoverInfo.cost === null ? ' · impassable' : hoverInfo.cost > 1 ? ' · difficult' : ''}{p.reach?.has(hover) ? ` · reachable` : ''}
