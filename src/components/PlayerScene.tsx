@@ -22,6 +22,8 @@ import { CharacterPortrait } from './CharacterVisuals';
 import { api, ApiError } from '../online/api';
 import { SceneSurface } from './SceneSurface';
 import { DeathSaves, FallenFriends } from './DeathSaves';
+import { helpOptions } from './helpFallen';
+import { goodieMenu } from './goodieMenu';
 import { GroupHome } from './GroupHome';
 import { WorldTravel } from './WorldTravel';
 import type { SanctuarySettings } from '../server/sanctuary';
@@ -62,6 +64,13 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const [standard, setStandardState] = useState<Standard | null>(null);
   useEffect(() => { if (me?.id) setStandardState(loadStandard(me.id)); }, [me?.id]);
   const setStandard = (s: Standard | null) => { if (!me) return; setStandardState(s); saveStandard(me.id, s); };
+  // APEX 3.9 – Sneak Attack by itself, or held back until the player lets it go
+  const [sneakOn, setSneakState] = useState(true);
+  useEffect(() => { try { if (me?.id) setSneakState(localStorage.getItem(`apex.sneak.${me.id}`) !== 'held'); } catch { /* private mode */ } }, [me?.id]);
+  const setSneakOn = (on: boolean) => { setSneakState(on); try { if (me) localStorage.setItem(`apex.sneak.${me.id}`, on ? 'ready' : 'held'); } catch { /* private mode */ } };
+  // C: sneak, as long as no initiative runs (in a fight hiding costs an action and stays a button)
+  const sneakKey = useRef<() => void>(() => undefined);
+  useEffect(() => { const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (e.key.toLowerCase() !== 'c' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) || !document.querySelector('[data-sneak-key]') || document.querySelector('[aria-modal="true"]')) return; e.preventDefault(); sneakKey.current(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
   // … and the last thing done, for “Again”
   const [last, setLast] = useState<LastAct | null>(null);
   useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
@@ -142,6 +151,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   }
   async function sceneAction(input: Record<string, unknown>): Promise<boolean> {
     if (!scene?.scene) return false;
+    if (!sneakOn && (input.action === 'strike' || input.action === 'attack') && input.sneak === undefined) input = { ...input, sneak: false };
     const key = JSON.stringify(input);
     if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
     running.current = key;
@@ -169,7 +179,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const acting = category === 'battle' && (myTurn || free);
   const base: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
-    ready, setReady, standard, setStandard, token: game.view.tokens.find((t) => t.id === me.id)?.details,
+    ready, setReady, standard, setStandard, sneakHeld: !sneakOn, token: game.view.tokens.find((t) => t.id === me.id)?.details,
     setSpellTargets, act: (input) => sceneAction(input), move: (x, y, alt) => move(x, y, true, alt),
     openTargetMenu: (id) => setTarget(id), notify: setMessage,
     focusKey: myTurn && liveEncounter ? `${liveEncounter.id}:${liveEncounter.turnSerial ?? 0}` : null,
@@ -189,10 +199,12 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const handled = category === 'battle' && me && scene.scene.map && (scene.scene.map as SceneMap).hex && acting && !ready && !pick ? scene.scene.map as SceneMap : null;
   if (handled && me) {
     const at = scene.motion?.tokens.find((t) => t.tokenId === me.id) ?? (scene.figures ?? []).find((f) => f.kind === 'pc' && f.tokenId === me.id) ?? scene.spawn ?? null, plain = { menuAt: interaction.menuAt, intentAt: interaction.intentAt, go: interaction.onHexContext };
-    const menuOf = (k: string) => (!at || standsAt(k) ? null : thingMenu({ map: handled, from: at, busy: (h) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h) || (scene.items ?? []).some((i) => hexKey(hexAt(handled, i)) === h),
+    const busyAt = (h: string) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h);
+    const thingsOf = (k: string) => (!at || standsAt(k) ? null : thingMenu({ map: handled, from: at, busy: (h) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h) || (scene.items ?? []).some((i) => hexKey(hexAt(handled, i)) === h),
       act: (deed, hex) => void sceneAction({ action: 'thing', deed, hex, tokenId: me.id }), ...(free || remaining ? { walk: (x: number, y: number) => void move(x, y, true) } : {}) }, k));
+    const menuOf = (k: string) => { const extra = at ? goodieMenu({ map: handled, goodies: scene.goodies, key: k, from: at, tokenId: me.id, act: (input) => void sceneAction(input), busy: busyAt, ...(free || remaining ? { walk: (x: number, y: number) => move(x, y, true) } : {}) }) : [], rest = thingsOf(k); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
     interaction.menuAt = (k, p) => { const m = p.alt ? null : menuOf(k); return m ? withWay(m, plain.intentAt?.(k) ?? null, () => plain.go?.(k, p)) : plain.menuAt?.(k, p) ?? null; };
-    interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); return m ? { icon: '✋', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
+    interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); const secret = scene.goodies?.find((g) => !g.open && hexKey(hexAt(handled, g)) === k); if (m && secret && m[0]?.note) return { icon: m[0].icon, label: m[0].label, note: m[0].note, tone: 'menu' }; return m ? { icon: '✋', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
   }
 
   // APEX 3.5 – walking off the edge: the GM is asked to let the land go on
@@ -206,21 +218,23 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     : mineUndo?.asked ? { label: mineUndo.label, asked: true, run: () => void sceneAction({ action: 'undo', id: mineUndo.id, cancel: true }) }
     : lastWalk && walked > 0 ? { label: `${me.name} moved ${Math.round(walked)} ft.`, asked: false, run: () => void sceneAction({ action: 'undoMove', tokenId: me.id, x: lastWalk.x, y: lastWalk.y, ft: walked }) }
     : mineUndo ? { label: mineUndo.label, asked: false, run: () => void sceneAction({ action: 'undo', id: mineUndo.id }) } : null;
+  const sneaking = !!me && !!scene.self?.[me.id]?.effects.some((e) => e.key === 'hidden'), canSneak = category === 'battle' && !!me && !liveEncounter && !scene.dying?.[me.id];
+  sneakKey.current = () => { if (canSneak && !pending) void sceneAction({ action: 'hide', actor: { kind: 'pc', tokenId: me!.id }, ...(sneaking ? { off: true } : {}) }); };
   const canAttack = category === 'battle' && (free || myTurn) && attacks.length > 0;
   const status = !mv ? '' : free ? 'Free movement – no initiative running.' : mv.mode === 'turn' ? (myTurn ? `Your turn · ${remaining.toFixed(0)} ft left` : mv.reason ?? 'Waiting for your turn.') : `${remaining.toFixed(1)} of ${mv.allowance.toFixed(1)} miles left today (day ${scene.clock?.day ?? 1}${scene.clock?.phase === 'night' ? ', night' : ''})`;
   if (category === 'battle' && me) {
     // APEX 1.9: the map in the centre, turn order and action bar over it, details docked to a side of the player's choice
-    return <div className="player-scene">
+    return <div className="player-scene" data-sneak-key={canSneak ? '' : undefined}>
       <BattleLayout label={scene.scene.name}
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
         map={<><SceneSurface compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
           {/^(Hideout ·|Group hideout)/.test(scene.scene.name) && <div className="group-top"><GroupHome game={game} /></div>}
           <DeathSaves dying={scene.dying?.[me.id]} name={me.name} tokenId={me.id} encounter={liveEncounter} pending={pending} act={(input) => void sceneAction(input)} endTurn={() => void endTurn()} woke={(scene.vitals?.[me.id]?.hp ?? 0) > 0} />
-          {scene.dying && Object.keys(scene.dying).some((id) => id !== me.id) && <div className="fallen-corner"><FallenFriends dying={scene.dying} mine={me.id} names={(id) => (scene.figures ?? []).find((f) => f.tokenId === id)?.name ?? 'A friend'} near={(id) => { const f = (scene.figures ?? []).find((x) => x.tokenId === id), a = scene.motion?.tokens.find((t) => t.tokenId === me.id), m = scene.scene?.map; return !!f && !!a && !!m && distance(hexAt(m, a), hexAt(m, f)) <= 1; }} canAct={!pending && (free || myTurn)} act={(input) => void sceneAction(input)} /></div>}
+          {scene.dying && Object.keys(scene.dying).some((id) => id !== me.id) && <div className="fallen-corner"><FallenFriends dying={scene.dying} mine={me.id} names={(id) => (scene.figures ?? []).find((f) => f.tokenId === id)?.name ?? 'A friend'} help={(id) => { const f = (scene.figures ?? []).find((x) => x.tokenId === id), a = scene.motion?.tokens.find((t) => t.tokenId === me.id), m = scene.scene?.map; if (!f || !a || !m || scene.dying?.[me.id]) return null; const feet = distance(hexAt(m, a), hexAt(m, f)) * 5; return { feet, list: helpOptions({ me: me.id, target: id, name: f.name, feet, items: game.view.tokens.find((t) => t.id === me.id)?.details?.inventory ?? [], sheet: mySheet, stable: scene.dying?.[id]?.stable }) }; }} canAct={!pending && (free || myTurn)} act={(input) => void sceneAction(input)} /></div>}
         </>}
         dock={(bar) => <>
-          <PlayerCombat again={again} standard={standard} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
+          <PlayerCombat sneakOn={sneakOn} setSneakOn={setSneakOn} again={again} standard={standard} pickSpot={pickSpot} picking={!!pick} snapshot={scene} encounter={liveEncounter} tokenId={me.id} sheet={mySheet} attacks={attacksNow} myTurn={myTurn} free={free} pending={pending} act={(input) => void sceneAction(input)} token={game.view.tokens.find((t) => t.id === me.id)?.details} reactionPrefs={game.view.tokens.find((t) => t.id === me.id)?.details?.reactionPrefs} onReactionPref={(kind, mode) => void game.dispatch({ type: 'setReactionPref', tokenId: me.id, kind, mode })} target={target} setTarget={setTarget} ready={ready} setReady={setReady} spellTargets={spellTargets} setSpellTargets={setSpellTargets} movement={mv && mv.mode === 'turn' ? { allowance: mv.allowance, spent: mv.spent, dashed: mv.dashed } : null} barTarget={bar} undo={undo} torch={{ on: !!scene.torch, toggle: () => void sceneAction({ action: 'torch', tokenId: me.id, on: !scene.torch }) }} onEndTurn={() => void endTurn()} onTargetFigure={(id) => interaction.onTokenContext?.(id)} />
           {canAttack && attackIndex !== null && <p className="text-xs text-gold-200">{enemiesInSight.length ? 'Click an enemy on the map.' : 'No enemy in sight.'}</p>}
           {pick && <p className="text-gold-200">Click the hex you want to go to. <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setPick(null)}>Cancel</button></p>}
           {moveMode && <p>Choose a destination on the map. The server checks your path, terrain, walls and {free ? 'nothing else – movement is free' : 'your speed this turn'}.</p>}

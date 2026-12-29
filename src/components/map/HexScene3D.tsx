@@ -56,11 +56,15 @@ import { BOARD_LIFT, buildFrame, disposeFrame } from './frame3d';
 import { biomeHasSky, biomeOf, buildBackdrop, landColour, buildSky, buildWeather, lightFor, planeLight, seasonTint, unknownColour, type Backdrop, type Biome, type Light, type WeatherFx } from './environment3d';
 import type { Season, Weather, WeatherMix } from '../../game/worldTime';
 import { bearingArrow, type AwarenessRing, type StealthMark } from '../../game/stealth';
+import type { WatchField } from '../../game/watchField';
 import { rimEdges, waryText, type HeardView, type Wary } from '../../game/alertness';
 import { fromPixel } from '../../game/hex';
 import { individualOf, sceneTone } from '../../game/individual';
 import { applyCoat } from './coat3d';
 import { SightFog } from './fog3d';
+import { GATES } from '../../campaign/ways';
+import type { GoodieView } from '../../campaign/goodies';
+import { goodieModel } from './goodies3d';
 import { edgeDetails, isThinWall, joinedProp } from './smart3d';
 import { GroundLayer, type GroundThing } from './ground3d';
 import type { MapGhost } from './HexSceneMap';
@@ -114,10 +118,12 @@ interface Props {
   /** APEX 2.5 – time of day (hours), weather, season and snow of the scene. */
   env?: { /** APEX 3.3 – light the GM set by hand; the time of day only counts without it. */ light?: 'bright' | 'dim' | 'dark'; hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
   /** APEX 2.4 – sneaking: awareness rings of the opponents and (GM) spotted / heard marks. */
-  stealth?: { rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
+  stealth?: { /** APEX 3.9 – where the opponents look (red), and their eyes */ field?: WatchField & { eyes: Array<{ x: number; y: number; alt: number; passive: number }> }; rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
   /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
   ghosts?: MapGhost[];
   items?: GroundThing[];
+  /** APEX 3.9 – secrets that were found (GM: all; the editor reads them from the map). */
+  goodies?: GoodieView[];
 }
 
 /** APEX 2.1 – 3D quality (per device): resolution, shadows, grass and animation. 'auto' picks by the device. */
@@ -674,9 +680,9 @@ function Scene3D(p: Props & { onLost: () => void }) {
       }
       if (isHouse(tile.id)) continue; // whole houses below
       if (kit && RUGS.has(tile.id)) continue; // laid as whole rugs below
-      const hand = isWallish(tile.id) ? undefined : turned.get(k), joined = hand === undefined ? joinedProp(tile.id, look, k, rnd) : null, wild = !!roleOf(tile.id);
+      const own = turned.get(k), gate = own !== undefined && GATES.has(tile.id), hand = isWallish(tile.id) && !gate ? undefined : own, joined = hand === undefined || gate ? joinedProp(tile.id, look, k, rnd) : null, wild = !!roleOf(tile.id);
       if (joined?.userData.empty) continue;
-      if (joined?.children.length) { joined.position.set(w.x, top(k), w.z); props.add(joined); const crown = joined.getObjectByName('crown'); if (crown) crowns.set(k, crown); continue; }
+      if (joined?.children.length) { if (gate) { const inner = joined.rotation.y ? joined : joined.children.find((c) => c.rotation.y) ?? joined; inner.rotation.y = hand!; } joined.position.set(w.x, top(k), w.z); props.add(joined); const crown = joined.getObjectByName('crown'); if (crown) crowns.set(k, crown); continue; }
       const turn = hand ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
       const prop = kitProp(tile.id, rnd, anim.current, surroundings(tile.id, look, k, turn)) ?? tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
@@ -910,7 +916,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
   useEffect(() => () => { sightRef.current?.dispose(); sightRef.current = null; }, []);
 
   // --- figures: upright markers with portrait / icon, name, life bar
-  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
   const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
     const t = three.current;
@@ -938,13 +944,13 @@ function Scene3D(p: Props & { onLost: () => void }) {
         const g = fig.group;
         // APEX 3.2 – it falls before our eyes; movements go on although the figure was made anew
         const before = !same ? (old?.userData.fig as Fig | undefined) : undefined;
-        if (fig.mover && enemy?.condition === 'down' && old && !old.userData.down) { fig.mover.play(tk.tokenId.length % 2 ? 'Death01' : 'Death02', { hold: true }); fig.mover.update(0); }
+        if (fig.mover && (enemy?.condition === 'down' || tk.down) && old && !old.userData.down) { fig.mover.play(tk.tokenId.length % 2 ? 'Death01' : 'Death02', { hold: true }); fig.mover.update(0); }
         const carried = before ? old!.userData.pose : undefined;
         if (old && !same) discard(old);
         if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
         if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down', sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down, sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
         if (tk.sneaking && !fig.mover) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
@@ -1044,9 +1050,17 @@ function Scene3D(p: Props & { onLost: () => void }) {
     redraw();
   }, [groundKey, height, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { groundLayer.current?.dispose(); groundLayer.current = null; }, []);
+  // --- APEX 3.9 secrets: a small sign on the hex, with a glint until it is emptied
+  const secretLayer = useRef<THREE.Group | null>(null), secrets = p.goodies ?? (p.gm ? p.map.nodes.filter((n) => n.kind === 'goodie').map((n): GoodieView => ({ id: n.id, type: n.group ?? 'buried', x: n.x, y: n.y, hidden: true })) : []), secretKey = JSON.stringify(secrets);
+  useEffect(() => {
+    const t = three.current; if (!t) return; const grp = (secretLayer.current ??= new THREE.Group()); if (grp.parent !== t.scene) t.scene.add(grp);
+    grp.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); }); grp.clear();
+    for (const g of secrets) { const k = hexKey(hexAt(p.map, g)); if (!tiles.has(k)) continue; const m = goodieModel(g.type, parseKey(k).q * 7 + parseKey(k).r * 13, !!g.open, !!g.hidden), w = toWorld(center(parseKey(k))); m.position.set(w.x, top(k), w.z); m.rotation.y = 0.4; grp.add(m); }
+    redraw();
+  }, [secretKey, tiles, height]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 2.4 sneaking: awareness rings on the ground (following the relief) and “!” / “?” above the watchers
   const stealthGroup = useRef<THREE.Group | null>(null);
-  const stealthKey = JSON.stringify(p.stealth ?? null);
+  const stealthKey = JSON.stringify(p.stealth ? { ...p.stealth, field: p.stealth.field ? [p.stealth.field.eyes, p.stealth.field.seen.size, p.stealth.field.care.size] : null } : null);
   useEffect(() => {
     const t = three.current;
     if (!t) return;
@@ -1059,7 +1073,17 @@ function Scene3D(p: Props & { onLost: () => void }) {
     if (st) {
       const unit = p.map.unitsPerCell || 5;
       const groundAt = (x: number, z: number) => { const k = hexKey(fromPixel(x * HEX_SIZE, z * HEX_SIZE, HEX_SIZE)); return tiles.has(k) ? top(k) : BASE; };
-      for (const r of st.rings) {
+      if (st.field) {
+        const sheetOf = (keys: Iterable<HexKey>, color: number, opacity: number, y: number) => {
+          const pos: number[] = [];
+          for (const k of keys) { if (!tiles.has(k)) continue; const c = toWorld(center(parseKey(k))), h = top(k) + y; for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i + Math.PI / 6, b = a + Math.PI / 3; pos.push(c.x, h, c.z, c.x + Math.cos(b), h, c.z + Math.sin(b), c.x + Math.cos(a), h, c.z + Math.sin(a)); } }
+          if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 4; m.userData.watch = true; grp.add(m);
+        };
+        sheetOf([...st.field.seen].filter((k) => !st.field!.care.has(k)), 0xff3a22, 0.13, 0.1); sheetOf(st.field.care.keys(), 0xff2414, 0.36, 0.1);
+        for (const e of st.field.eyes) { const k = hexKey(hexAt(p.map, e)), c = toWorld(center(parseKey(k))), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(`👁 ${e.passive}`, '#ff9a8a', false), transparent: true, depthTest: false })); sp.scale.set(1.9, 0.48, 1); sp.position.set(c.x, top(k) + (e.alt / 5) * LEVEL + 3.1, c.z); sp.renderOrder = 8; grp.add(sp); }
+      }
+      for (const r of st.field ? [] : st.rings) {
         const k = hexKey(hexAt(p.map, r)); const c = toWorld(center(parseKey(k)));
         const rad = (r.ft / unit) * Math.sqrt(3);
         const pts: THREE.Vector3[] = [];
@@ -1342,11 +1366,14 @@ function Scene3D(p: Props & { onLost: () => void }) {
   const camLift = useRef(0);
   const over = useRef(false);
   useEffect(() => {
-    const typing = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable); };
+    // APEX 3.9 – the keys work as soon as the map is there, wherever the pointer or the focus is: only text fields and open
+    // dialogs keep them (a ticked box or a used list does not)
+    const typing = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|color|file)$/.test((el as HTMLInputElement).type)) || (el.tagName === 'SELECT' && !over.current)); };
+    const mine = () => { const el = wrap.current; if (!el || !el.offsetParent) return false; if (over.current || document.activeElement === el) return true; const box = document.querySelector('[aria-modal="true"]'); return (!box || box.contains(el)) && [...document.querySelectorAll('[data-map3d]')].filter((x) => (x as HTMLElement).offsetParent)[0] === el; };
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (!['w', 'a', 's', 'd'].includes(k) || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
-      if (!over.current && document.activeElement !== wrap.current) return;
+      if (!['w', 'a', 's', 'd'].includes(k) || e.ctrlKey || e.metaKey || typing(e)) return;
+      if (!mine()) return;
       e.preventDefault(); keys.current.add(k); dirty.current = true;
     };
     const up = (e: KeyboardEvent) => { keys.current.delete(e.key.toLowerCase()); };
@@ -1645,7 +1672,7 @@ function Scene3D(p: Props & { onLost: () => void }) {
 
   return (
     <div className="relative h-full w-full select-none" style={{ minHeight: 360 }}>
-      <div ref={wrap} className="absolute inset-0 touch-none outline-none focus-visible:ring-2 focus-visible:ring-gold-400/50" tabIndex={0} role="application" data-testid="hex-scene-3d"
+      <div ref={wrap} data-map3d className="absolute inset-0 touch-none outline-none focus-visible:ring-2 focus-visible:ring-gold-400/50" tabIndex={0} role="application" data-testid="hex-scene-3d"
         aria-label={`${p.label}. 3D map. WASD or drag to pan, middle mouse button to orbit and tilt, mouse wheel zooms, Q/E orbit, R/F tilt, double-click a figure to centre it.`}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(e) => { touches.current.delete(e.pointerId); pinch.current = null; drag.current = null; }} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { hoverAt.current = null; setHover(null); over.current = false; }} onDoubleClick={onDouble} onContextMenu={onContext} onAuxClick={(e) => e.preventDefault()} onKeyDown={onKey} />
       {painting && <div className="map-painting" role="status"><span>The land takes shape …</span></div>}
@@ -1819,7 +1846,7 @@ function idleStep(tokens: THREE.Group, sec: number) {
     const rigged = !!(a.userData.fig as Fig | undefined)?.mover;
     const t = sec + ia.phase;
     // turn (slowly) towards the nearest opponent in sight range
-    if (ia.target !== null && ia.target !== undefined && ia.kind !== 'standee' && !a.userData.moving) {
+    if (ia.target !== null && ia.target !== undefined && ia.kind !== 'standee' && !a.userData.moving && !a.userData.down) {
       let d = ia.target - a.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
       a.rotation.y += d * 0.04;
       yawMemory.set(a.userData.tokenId as string, a.rotation.y);

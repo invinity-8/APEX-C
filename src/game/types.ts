@@ -464,6 +464,8 @@ export interface GameState {
   foeStrength?: import('./sceneCombat.js').FoeStrength;
   /** APEX 3.5 – somebody wants to walk off the map (waiting for the GM). */
   /** APEX 3.6 – what has been opened, burned or broken on a map (server/sceneThings.ts). */
+  /** APEX 3.9 – secrets found and emptied per scene (server/goodies.ts). */
+  sceneGoodies?: Record<string, Record<string, import('../campaign/goodies.js').GoodieState>>;
   sceneThings?: Record<string, { was: Record<string, string>; now: Record<string, string>; fire: Record<string, number>; seen: string[]; finds: number; at: number }>;
   sceneExtend?: Record<string, { by: string; name: string; at: string }>;
   sceneShield?: Record<string, Record<string, import('./gearSheet.js').ShieldLoss>>;
@@ -473,6 +475,8 @@ export interface GameState {
   sceneFx?: Record<string, import('./sceneFx.js').SceneFx[]>;
   /** APEX 3.8 – the party's level as the GM set it (enemies with a class follow it; levelling up is allowed up to it). */
   party?: import('../server/partyLevel.js').PartyLevels;
+  /** APEX 3.9 – the vote on a rest, the last one granted, Hit Dice spent */
+  rest?: import('./rest.js').RestState;
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */
   sceneUpper?: Record<string, string[]>;
   /** APEX 1.9 – altitude above the ground per scene and creature (flying). */

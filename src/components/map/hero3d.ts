@@ -182,7 +182,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const boneM = S('#d8d0b8', 'bone', { rough: 0.7 });
   const glowC = look.eyeColor === '#141210' ? '#7fd6ff' : look.eyeColor;
   const gear: GearMats = { metal, metalD, leather, leatherD, prim: S(look.primary, 'leather', { rough: 0.7 }), sec: S(look.secondary, 'cloth'), gold, wood: S('#5a3e26', 'wood', { rough: 0.8 }), glow: skin(glowC, { glow: 1.6 }), flame: skin('#ffb347', { glow: 1.8 }), bone: boneM, dark };
-  const armed = (o: OutfitPart | undefined): GearMats => (o ? { ...gear, metal: S(o.metal, 'metal', { metal: 0.75, rough: 0.5 - o.fine * 0.13 }), metalD: S(tone(o.metal, 0.6), 'metal', { metal: 0.65, rough: 0.55 }), gold: S(o.fine ? o.trim : tone(o.trim, 0.75), 'metal', { metal: 0.85, rough: 0.35 }), prim: S(o.cloth, 'leather', { rough: 0.7 }), ...(o.fine === 2 ? { glow: skin(o.trim, { glow: 1.6 }) } : {}) } : gear);
+  const armed = (o: OutfitPart | undefined): GearMats => (o ? { ...gear, metal: S(o.metal, 'metal', { metal: 0.75, rough: 0.5 - o.fine * 0.13 }), metalD: S(tone(o.metal, 0.6), 'metal', { metal: 0.65, rough: 0.55 }), gold: S(o.fine ? o.trim : tone(o.trim, 0.75), 'metal', { metal: 0.85, rough: 0.35 }), prim: S(o.cloth, 'leather', { rough: 0.7 }), sec: S(o.trim, 'cloth'), cut: o.cut, fine: o.fine, ...(o.fine === 2 ? { glow: skin(o.trim, { glow: 1.6 }) } : {}) } : { ...gear, cut: (look.primary.charCodeAt(2) + look.secondary.charCodeAt(4) * 3 + look.main.length) % 6 });
   // ---- skeleton of the figure (canonical human, scaled by the ancestry at the end)
   const L = a.leg * b.leg * (fem ? 0.97 : 1) * (1 + (shp.legs ?? 0) * 0.07);
   // APEX 2.12 – measured against real proportions (height H ≈ 1.9): hip joint ≈ 0.49 H, knee ≈ 0.27 H, shoulders
@@ -333,7 +333,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const hands: THREE.Group[] = [];
   const holds = (sx: number) => (sx > 0 ? look.main !== 'none' : look.off !== 'none');
   const shieldOff = ['towershield', 'roundshield', 'kiteshield', 'buckler'].includes(look.off);
-  const twoHanded = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'staff', 'spear', 'bow', 'crossbow', 'scythe', 'trident'].includes(look.main);
+  const twoHanded = ['greatsword', 'greataxe', 'warhammer', 'halberd', 'staff', 'quarterstaff', 'spear', 'bow', 'crossbow', 'scythe', 'trident'].includes(look.main);
   for (const sx of [1, -1]) {
     const sh: V3 = [sx * shX, shY - 0.02, lean(shY)];
     let elbow: V3, wrist: V3;

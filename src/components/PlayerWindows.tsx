@@ -23,7 +23,8 @@ export function PlayerWindows({ game, me, run, open, setOpen, obelisk, toMap }: 
       if (k === 'escape' && open) { setOpen(null); return; }
       // not while another dialog (a prompt, a found item) wants an answer
       if (document.querySelector('[aria-modal="true"]:not([data-player-window])')) return;
-      if (k === 'c') setOpen(open === 'bag' ? null : 'bag');
+      // APEX 3.9 – on a battle map without initiative C sneaks (PlayerScene); I always opens the pack
+      if (k === 'i' || (k === 'c' && (open || !document.querySelector('[data-sneak-key]')))) setOpen(open === 'bag' ? null : 'bag');
       if (k === 'x') void run({ type: 'setWeaponSet', tokenId: me.id, set: equipmentOf({ equipment: me.details?.equipment }).activeSet === 1 ? 2 : 1 });
   };
   useEffect(() => { const key = (e: KeyboardEvent) => onKey.current(e); window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);

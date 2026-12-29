@@ -72,13 +72,13 @@ export function HeroBoard({ game, token, look, canEdit, onNumbers, children }: {
         <p>{ws ? `🐾 ${ws.formName}` : ''}{o?.es ? <span className="text-sky-300" title="Energy Shield: takes damage first, full again after every fight"> ◐ {o.es.value}/{o.es.max}</span> : null}{hp?.temp ? <span className="text-[#8cc4ec]" title="Temporary hit points"> 🛡 {hp.temp}</span> : null}</p>
         {may && hp && !o?.inTrial && <div className="hero-buttons" title="Shift: five at once">
           <button type="button" aria-label="Lose 1 hit point" onClick={(e) => void v.hpChange('damage', step(1)(e))}>−1</button>
-          <button type="button" aria-label="Heal 1 hit point" onClick={(e) => void v.hpChange('heal', step(1)(e))}>+1</button>
+          {game.view.role === 'gm' && <button type="button" aria-label="Heal 1 hit point" onClick={(e) => void v.hpChange('heal', step(1)(e))}>+1</button>}
           <button type="button" aria-label="One temporary hit point more" title="Temporary hit points: +1 (Shift: +5, right-click: take them away)" onClick={(e) => void v.temp((hp.temp ?? 0) + step(1)(e))} onContextMenu={(e) => { e.preventDefault(); void v.temp(0); }}>🛡+1</button></div>}
       </div>
       <div className="hero-orb hero-orb-res">
         <Orb label="Main resource" testId="orb-resource" size={118} halves={o?.secondary ? [{ value: o.primary, palette: ORB_COLOURS.arcane }, { value: o.secondary, palette: ORB_COLOURS.verdant }] : [{ value: o?.primary ?? null, palette: ORB_COLOURS.arcane }]} />
         <p className="truncate" title={o?.primary?.label}>{o?.primary?.label ?? 'No resource'}</p>
-        {may && slots.length > 0 && o?.orbs.primary?.type === 'spellSlots' ? <div className="hero-slots" aria-label="Spell slots">{slots.map(({ level, resource: r }) => <button key={r.id} type="button" title={`Level ${level} slots: ${r.current} of ${r.max ?? '–'}. Click: spend one, right-click: get one back`} onClick={() => r.current > 0 && void v.adjust('resource', -1, r.id)} onContextMenu={(e) => { e.preventDefault(); if (r.max === null || r.current < r.max) void v.adjust('resource', 1, r.id); }}>
+        {may && slots.length > 0 && o?.orbs.primary?.type === 'spellSlots' ? <div className="hero-slots" aria-label="Spell slots">{slots.map(({ level, resource: r }) => <button key={r.id} type="button" title={`Level ${level} slots: ${r.current} of ${r.max ?? '–'}. Click: spend one${game.view.role === 'gm' ? ', right-click: give one back' : ''}`} onClick={() => r.current > 0 && void v.adjust('resource', -1, r.id)} onContextMenu={(e) => { e.preventDefault(); if (game.view.role === 'gm' && (r.max === null || r.current < r.max)) void v.adjust('resource', 1, r.id); }}>
           <small>{level}</small>{Array.from({ length: Math.min(6, r.max ?? r.current) }, (_, i) => <i key={i} data-full={i < r.current} />)}</button>)}</div>
           : may && main ? <div className="hero-buttons"><button type="button" aria-label={`Use 1 ${main.name}`} onClick={() => void v.adjust('resource', -1, main.id)}>−1</button><button type="button" aria-label={`Regain 1 ${main.name}`} onClick={() => void v.adjust('resource', 1, main.id)}>+1</button></div> : null}
       </div>

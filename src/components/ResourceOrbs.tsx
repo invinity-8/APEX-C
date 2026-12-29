@@ -176,9 +176,9 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
               <button className="btn btn-ghost h-7 w-9 px-0" aria-label="Lose 1 hit point" onClick={() => void hpChange('damage', 1)}>
                 −1
               </button>
-              <button className="btn btn-ghost h-7 w-9 px-0" aria-label="Heal 1 hit point" onClick={() => void hpChange('heal', 1)}>
+              {game.view.role === 'gm' && <button className="btn btn-ghost h-7 w-9 px-0" aria-label="Heal 1 hit point" onClick={() => void hpChange('heal', 1)}>
                 +1
-              </button>
+              </button>}
               <button className="btn btn-ghost h-7 px-1.5 text-[#8cc4ec]" aria-label="One temporary hit point more" title="Temporary hit points: +1 (right-click: take them away)" onClick={() => void temp((hp.temp ?? 0) + 1)} onContextMenu={(e) => { e.preventDefault(); void temp(0); }}>
                 🛡+1
               </button>
@@ -211,9 +211,9 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
                     <button className="px-1 text-marble-300 hover:text-gold-200 disabled:opacity-30" aria-label={`Spend a level ${level} slot`} disabled={resource.current <= 0} onClick={() => void adjust('resource', -1, resource.id)}>
                       −
                     </button>
-                    <button className="px-1 text-marble-300 hover:text-gold-200 disabled:opacity-30" aria-label={`Regain a level ${level} slot`} disabled={resource.max !== null && resource.current >= resource.max} onClick={() => void adjust('resource', 1, resource.id)}>
+                    {game.view.role === 'gm' && <button className="px-1 text-marble-300 hover:text-gold-200 disabled:opacity-30" aria-label={`Regain a level ${level} slot`} disabled={resource.max !== null && resource.current >= resource.max} onClick={() => void adjust('resource', 1, resource.id)}>
                       +
-                    </button>
+                    </button>}
                   </>
                 )}
               </div>

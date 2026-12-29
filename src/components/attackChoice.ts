@@ -15,6 +15,7 @@ import { parseBonus, parseDamage, parseRangeFt } from '../game/sceneCombat';
 import { damageRange } from '../game/potions';
 import { characterLevel, planSpell, spellRangeFt } from '../game/sceneActions';
 import { supportive } from '../game/spellEffects';
+import { classLevel } from '../game/abilities';
 import { heavyForSmall, weaponUse } from '../game/weaponRules';
 import { parseArea } from '../campaign/hexArea';
 
@@ -95,6 +96,18 @@ export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
     if (!/spell attack/i.test(s.description)) Object.assign(list[list.length - 1], { edge: null, reasons: ['saving throw'], cover: 0, coverWhy: '' });
   }
   return list.sort((a, b) => b.score - a.score);
+}
+
+/** APEX 3.9 – would this attack be a Sneak Attack? (null: this character or weapon has none.) The server decides by the same rule. */
+export interface SneakView { dice: string; ok: boolean; why: string }
+export function sneakView(i: Pick<ChoiceInput, 'snapshot' | 'tokenId' | 'attacks' | 'sheet' | 'token'> & { used: boolean }, f: Fig, c: Pick<AttackChoice, 'what' | 'edge' | 'reasons'>): SneakView | null {
+  const rogue = i.sheet && !i.sheet.wildShape && i.sheet.abilities.some((x) => /sneak attack/i.test(x.name)) ? classLevel(i.sheet, 'rogue') : null, map = i.snapshot.scene?.map; if (!rogue || c.what.k !== 'attack' || !map?.hex) return null;
+  const a = i.attacks[c.what.i], r = parseRangeFt(`${a.range} ${a.notes}`), dice = `${Math.ceil(rogue / 2)}d6`;
+  if (!r.rangeFt && !/finesse|dagger|rapier|shortsword|scimitar|whip/i.test(`${a.name} ${a.notes}`)) return null;
+  if (i.used) return { dice, ok: false, why: 'used this turn' }; if (c.edge === 'dis') return { dice, ok: false, why: 'you have disadvantage' };
+  if (c.edge === 'adv') return { dice, ok: true, why: c.reasons[0] ?? 'advantage' };
+  const at = hexAt(map, f), ally = (i.snapshot.figures ?? []).find((x) => x !== f && (x.kind === 'pc' ? x.tokenId !== i.tokenId && !i.snapshot.dying?.[x.tokenId ?? ''] : x.side === 'ally' && x.condition !== 'down') && !(x.effects ?? []).some((e) => e.mods?.incapacitated) && distance(hexAt(map, x), at) <= 1);
+  return ally ? { dice, ok: true, why: `${ally.name} stands next to it` } : { dice, ok: false, why: 'needs advantage or an ally next to the target' };
 }
 
 /** "+" / "−" with the reasons, for the pointer and the menu. */

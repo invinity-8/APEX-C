@@ -97,7 +97,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   if (creature && enemy?.seed && enemy.breed && !(creatureId?.tint && creatureId.kind === 'dragon')) applyCoat(creature.group, individualOf(enemy.breed, enemy.seed, opts.tone));
   const look = creature ? null : figureLook(tk);
   const scale = enemy?.size ? sizeScale(enemy.size) : creature ? sizeScale(creature.size) : look && look.mount !== 'none' && look.mount ? 1.6 : 1;
-  const down = enemy?.condition === 'down';
+  const down = enemy?.condition === 'down' || !!tk.down;
   const g = new THREE.Group();
   const baseR = Math.max(0.42, 0.6 * Math.min(scale, 2.6));
   g.add(mesh(new THREE.CylinderGeometry(baseR, baseR * 1.06, 0.12, 32), std(0x1d1a16, { roughness: 0.5 }), 0, 0.06, 0));

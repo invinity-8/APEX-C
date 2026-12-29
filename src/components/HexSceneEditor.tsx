@@ -37,7 +37,9 @@ import {
   type ReliefStyle,
 } from '../campaign/hexScene';
 import { HistoryButtons, type EditHistory } from '../state/editHistory';
-import { smartPaint } from '../campaign/smartTiles';
+import { linksOf, smartPaint } from '../campaign/smartTiles';
+import { GATES } from '../campaign/ways';
+import { GOODIES, GOODIE_FT, fits, goodie, goodieNode, hideGoodies } from '../campaign/goodies';
 import { loadPictureForSampling } from '../campaign/pictureSampling';
 import { ORIGIN, hexKey, hexesInRange, parseKey, type HexKey } from '../game/hex';
 import type { SceneDefinition } from '../server/scenes';
@@ -58,14 +60,15 @@ import { facing, isWallish } from '../campaign/smartTiles';
 
 const HexScene3D = lazy(() => import('./map/HexScene3D'));
 
-type Tool = 'brush' | 'height' | 'house' | 'fill' | 'turn' | 'floors' | 'select' | 'spawn' | 'location' | 'label' | 'light' | 'enemies' | 'fauna';
+type Tool = 'brush' | 'height' | 'house' | 'fill' | 'turn' | 'floors' | 'select' | 'spawn' | 'location' | 'label' | 'light' | 'enemies' | 'fauna' | 'goodie';
 /** The shelves of the library under the map. */
-type Shelf = 'more' | 'land' | 'scene' | 'light' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'markers';
+type Shelf = 'more' | 'land' | 'scene' | 'light' | 'tiles' | 'houses' | 'fill' | 'height' | 'enemies' | 'fauna' | 'goodies' | 'markers';
 const SHELF: Record<Shelf, { label: string; tool: Tool; hint: string }> = {
   land: { label: '1 · 🗺 Biome', tool: 'select', hint: 'In which land? Pick a biome – the map moves there – or build a landscape of it.' }, scene: { label: '2 · 🎭 What happens', tool: 'select', hint: 'What is going on here? Builds the whole map for it, in the land chosen before.' },
   enemies: { label: '3 · ⚔ Who is there', tool: 'enemies', hint: 'The red flags are your foes: pick a flag, then who stands there. They stay hidden until you let them appear.' }, light: { label: '🎨 Colours & light', tool: 'select', hint: 'What things are made of here, in which colours and in which light.' },
   tiles: { label: '🧱 Tiles', tool: 'brush', hint: 'Pick a tile and paint it on the map.' }, houses: { label: '🏠 Buildings', tool: 'house', hint: 'Pick a building, turn it and click where it stands.' },
   fill: { label: '🪄 Fill', tool: 'fill', hint: 'Click a room – or mark an area first – and it gets furnished.' }, height: { label: '⛰ Ground', tool: 'height', hint: 'Raise and lower the ground, or give the whole map a shape.' },
+  goodies: { label: '💎 Hidden Goodies', tool: 'goodie', hint: 'Ten kinds of secrets. Players see nothing until somebody walks past and notices it.' },
   fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, more: { label: '📥 Import & notes', tool: 'select', hint: 'A picture as a map, and your own notes to this scene.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
 };
 
@@ -128,6 +131,7 @@ export function HexSceneEditor({
   const [groupId, setGroupId] = useState<string>(groups[0]?.id ?? '');
   const [composeCount, setComposeCount] = useState(2);
   const [withFauna, setWithFauna] = useState(true);
+  const [secret, setSecret] = useState('buried');
   const [species, setSpecies] = useState('sheep');
   const [faunaCount, setFaunaCount] = useState(4);
   // APEX 2.3 – relief: hills, terraces, valleys … for any battle map
@@ -213,8 +217,8 @@ export function HexSceneEditor({
   }
   /** APEX 3.7 – turns what stands on a hex by thirty degrees; from where it looks now. */
   function turnBy(key: HexKey, by: number | null) {
-    if (!map.hex) return; const t = tilesNow.get(key); if (!t || isWallish(t.id) || tileDef(set, t.id as TileId)?.cost === 1 && !/chair|bench|bed|rug/.test(t.id)) return setMessage('Nothing to turn stands on this hex.');
-    const h = parseKey(key), v = Math.sin(h.q * 73.1 + h.r * 19.7 + 77 * 12.9898) * 43758.5453, roll = v - Math.floor(v), now = facing(t.id, (k) => tilesNow.get(k) as never, key, roll) ?? roll * Math.PI * 2;
+    if (!map.hex) return; const t = tilesNow.get(key); if (!t || !GATES.has(t.id) && (isWallish(t.id) || tileDef(set, t.id as TileId)?.cost === 1 && !/chair|bench|bed|rug/.test(t.id))) return setMessage('Nothing to turn stands on this hex.');
+    const h = parseKey(key), v = Math.sin(h.q * 73.1 + h.r * 19.7 + 77 * 12.9898) * 43758.5453, roll = v - Math.floor(v), now = GATES.has(t.id) ? -(linksOf((k) => tilesNow.get(k) as never, key).angle ?? 0) : facing(t.id, (k) => tilesNow.get(k) as never, key, roll) ?? roll * Math.PI * 2;
     change({ hex: turnThing(map.hex, key, by, now / (Math.PI / 6)) }); setMessage(by === null ? 'It looks where it wants again.' : `${tileDef(set, t.id as TileId)?.label ?? 'It'} turned. Click again to turn it further.`);
   }
   function nodeChange(patch: Partial<MapNode>) {
@@ -226,6 +230,11 @@ export function HexSceneEditor({
     if (tool === 'brush' || tool === 'height' || tool === 'house' || tool === 'fill') return;
     if (tool === 'floors') { if (!map.hex) return; const n = wantFloors ?? 2, r = refloor(map.hex, key, n, variant); if (!r) return setMessage('There is no house here. Click inside one.'); change({ hex: r.hex }); setVariant((v) => v + 1); setStoreyWish(-1); return setMessage(`This house has ${r.floors} floor${r.floors > 1 ? 's' : ''} now.`); }
     if (tool === 'turn') { setThing(key); return turnBy(key, 1); }
+    if (tool === 'goodie') {
+      const g = goodie(secret)!; if (at?.kind === 'goodie') { setSelected(at.id); return setMessage(`${at.label} – choose another hex, or remove it under Markers.`); }
+      if (!fits(map, g, key)) return setMessage(`${g.label} does not fit here. ${g.id === 'hiddenwall' ? 'It needs a wall beside open ground.' : g.by ? 'It needs something fitting beside it (water, a tree, barrels …).' : 'It needs another kind of ground.'}`);
+      const n = goodieNode(map, g, key, crypto.randomUUID()); change({ nodes: [...map.nodes, n] }); setSelected(n.id); return setMessage(`${g.icon} ${g.label} hidden. Perception DC ${g.dc} for whoever passes within ${GOODIE_FT} ft.`);
+    }
     if (!passable(shownMap, parseKey(key)) && tool !== 'label' && tool !== 'light') return setMessage(`Impassable hexes cannot hold a ${tool}. Paint passable terrain first.`);
     const p = hexCentre(map, parseKey(key));
     if (tool === 'enemies') return placeGroup(groupId, p);
@@ -266,11 +275,11 @@ export function HexSceneEditor({
     const plan = buildSituation(id, land, radius, n), s0 = situation(id); if (!plan || !s0) return;
     const next = replaceTerrain(map, plan.hex), local = LAND_GROUPS[land], who = local && (n % 3 || ['hell', 'fire', 'air', 'sea', 'shadow', 'fey', 'clockwork', 'heaven'].includes(land)) ? local[n % local.length] : s0.group, gr = people && !player && battleScene ? groups.find((g) => g.id === who) ?? groups.find((g) => g.id === s0.group) : undefined;
     const mark = (h: { q: number; r: number }, o: Partial<MapNode>): MapNode => ({ id: crypto.randomUUID(), ...hexCentre(next, h), label: '', kind: 'location', visible: false, width: 50, height: 50, description: '', targetScene: null, ...o });
-    const spawn = map.nodes.find((x) => x.kind === 'spawn'), keep = map.nodes.filter((x) => x.kind !== 'spawn' && x.kind !== 'enemies' && x.kind !== 'fauna' && x.kind !== 'light');
+    const spawn = map.nodes.find((x) => x.kind === 'spawn'), keep = map.nodes.filter((x) => x.kind !== 'spawn' && x.kind !== 'enemies' && x.kind !== 'fauna' && x.kind !== 'light' && x.kind !== 'goodie');
     const foes = gr ? plan.foes.slice(0, 1).map((h) => mark(h, { kind: 'enemies', group: gr.id, label: gr.name, description: s0.note })) : [];
     for (const l of plan.above ?? []) { const g2 = people && !player && battleScene ? groups.find((g) => g.id === l.group) : undefined; if (g2) foes.push(mark(l.at, { kind: 'enemies', group: g2.id, label: g2.name, up: l.up, description: 'On the top floor.' })); }
     setStoreyWish(-1);
-    change({ ...next, land: undefined, craft: craftOf(land), palette: paletteFor(land), nodes: [...keep, { ...(spawn ?? mark(plan.start, { kind: 'spawn', label: 'Arrival' })), ...hexCentre(next, plan.start) }, ...foes] }, true);
+    change({ ...next, land: undefined, craft: craftOf(land), palette: paletteFor(land), nodes: [...keep, { ...(spawn ?? mark(plan.start, { kind: 'spawn', label: 'Arrival' })), ...hexCentre(next, plan.start) }, ...foes, ...(player ? [] : hideGoodies({ ...next, nodes: [mark(plan.start, { kind: 'spawn' })] }, 3, n))] }, true);
     setSit(id); setSeed(n); setMessage(`${s0.label} – ${biomeDef(land)?.label}. ${s0.note}${foes.length ? ` ${foes[0].label} wait there (hidden).` : ''} Undo takes it back.`);
   }
   /** Moves the map that is there to another land; buildings, markers and paths stay where they are. */
@@ -294,7 +303,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && x === 'enemies') && !(shared && (x === 'land' || x === 'scene' || x === 'more')));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && (x === 'enemies' || x === 'goodies')) && !(shared && (x === 'land' || x === 'scene' || x === 'more')));
   const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
@@ -386,6 +395,12 @@ export function HexSceneEditor({
             <div className="card-row">{FAUNA.map((f) => <button key={f.id} type="button" role="radio" aria-checked={species === f.id} className="theme-card" onClick={() => { setSpecies(f.id); setTool('fauna'); }}><b>{f.label}</b></button>)}</div>
           </div>
         )}
+        {shelf === 'goodies' && (
+          <div className="shelf-page" data-testid="goodie-picker">
+            <div className="shelf-options"><button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => { const list = hideGoodies(map, 4, Math.floor(Math.random() * 1e6)); if (!list.length) return setMessage('No fitting place found on this map.'); change({ nodes: [...map.nodes, ...list] }); setMessage(`Hidden: ${list.map((n) => n.label.toLowerCase()).join(', ')}.`); }} data-testid="goodies-auto">🎲 Hide four for me</button>{map.nodes.some((n) => n.kind === 'goodie') && <button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => change({ nodes: map.nodes.filter((n) => n.kind !== 'goodie') })}>Remove all ({map.nodes.filter((n) => n.kind === 'goodie').length})</button>}<span className="text-marble-500">Or pick one and click a hex. Loot fits the finder’s level.</span></div>
+            <div className="card-row">{GOODIES.map((g) => <button key={g.id} type="button" role="radio" aria-checked={secret === g.id} className="theme-card" title={g.note} onClick={() => { setSecret(g.id); setTool('goodie'); }}><b>{g.icon} {g.label}</b><small>{g.note}</small></button>)}</div>
+          </div>
+        )}
         {shelf === 'enemies' && <WhoShelf groups={groups} blocks={groupsCtx.blocks} recommended={recommendedGroups(sit, land)} flags={map.nodes.filter((n) => n.kind === 'enemies')} selected={current?.kind === 'enemies' ? current.id : null} select={setSelected} chosen={groupId} choose={(id) => { setGroupId(id); setTool('enemies'); }} appoint={appoint} remove={(id) => { change({ nodes: map.nodes.filter((n) => n.id !== id) }); setSelected(null); }} howMany={howMany} setHowMany={setHowMany} compose={composeGroups} composeCount={composeCount} setComposeCount={setComposeCount} where={sit ? situation(sit)?.label ?? null : null} busy={busy} />}
         {shelf === 'markers' && (
           <div className="shelf-page"><div className="shelf-options" role="radiogroup" aria-label="Markers">{([['select', '◎ Select'], ['spawn', '⇣ Arrival'], ['location', '◆ Place'], ['label', '✎ Label'], ['light', '🔥 Light']] as Array<[Tool, string]>).filter(([t]) => (t !== 'light' || set === 'battle') && !(player && t === 'spawn')).map(([t, l]) => <button key={t} type="button" role="radio" aria-checked={tool === t} className={`btn ${tool === t ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} disabled={busy} onClick={() => setTool(t)}>{l}</button>)}<span className="text-marble-500">Pick one and click a hex. A selected marker shows its fields below.</span></div>
@@ -396,7 +411,7 @@ export function HexSceneEditor({
               {map.nodes.map((n) => (
                 <li key={n.id} className={selected === n.id ? 'is-selected' : ''}>
                   <button type="button" className="scene-layer-select" aria-pressed={selected === n.id} onClick={() => setSelected(n.id)}>
-                    {n.kind === 'spawn' ? '⇣ ' : n.kind === 'label' ? '✎ ' : n.kind === 'light' ? '🔥 ' : n.kind === 'enemies' ? '⚔ ' : n.kind === 'fauna' ? '🐾 ' : '◆ '}
+                    {n.kind === 'spawn' ? '⇣ ' : n.kind === 'label' ? '✎ ' : n.kind === 'light' ? '🔥 ' : n.kind === 'enemies' ? '⚔ ' : n.kind === 'fauna' ? '🐾 ' : n.kind === 'goodie' ? '💎 ' : '◆ '}
                     {n.label}
                   </button>
                 </li>
@@ -428,7 +443,7 @@ export function HexSceneEditor({
                 </select>
               </label>
             )}
-            {current.kind !== 'spawn' && current.kind !== 'enemies' && (
+            {current.kind !== 'spawn' && current.kind !== 'enemies' && current.kind !== 'goodie' && (
               <>
                 <label>
                   <input type="checkbox" checked={current.visible} onChange={(e) => nodeChange({ visible: e.target.checked })} /> Revealed to players

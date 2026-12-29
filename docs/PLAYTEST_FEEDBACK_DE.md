@@ -2,6 +2,23 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 3.8 (Stand in 3.9)
+
+| Beobachtung | Stand |
+|---|---|
+| Short und Long Rest fehlen | erledigt, mit Abstimmung und GM-Übersicht |
+| WASD geht erst nach Klick mit dem Mausrad | behoben |
+| Gefallene bleiben stehen | behoben, sie liegen |
+| Death Save mitten auf dem Schirm, mehr Wege zu helfen | erledigt |
+| Heilen nur durch den GM, Zauberplätze zurückgeben | erledigt |
+| Quarterstaff wie eine Keule, Schilde mau | neu gebaut |
+| Verstecken unklar, Sichtbereiche nicht zu sehen | rote Felder mit Alt, Auskunft zu jedem Feld |
+| Sneak Attack geschieht unbemerkt | wählbar, vorher angezeigt, beim Treffer genannt |
+| Überraschung fühlt sich unfair an | Nebel ab 60 ft, wer ihn spürt, ist bereit |
+| Gegner in der Wand | Startplätze nur noch auf erreichbarem Boden |
+| Schienen im Zickzack, Torbogen schief | durchgehende Kurven, freie Winkel |
+| Mehr zu entdecken | Hidden Goodies |
+
 ## Rückmeldung zu 3.7 (Stand in 3.8)
 
 | Beobachtung | Stand |

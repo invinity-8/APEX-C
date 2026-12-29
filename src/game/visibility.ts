@@ -219,6 +219,8 @@ export interface TrackerView {
 
 export interface ViewModel {
   /** APEX 3.8 – the party's level, who may rise (and how far), who may be made anew, the player's own request. */
+  /** APEX 3.9 – resting together */
+  rest?: import('./rest.js').RestState;
   party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
   /** APEX 2.13 – the campaign's colours and fonts, chosen by the GM for everybody. */
   uiTheme?: import('../ui/theme.js').UiTheme;
@@ -365,6 +367,7 @@ export function buildGmView(state: GameState): ViewModel {
     lootRolls: lootRollsView(state, 'gm'),
     merchant: state.merchant ? structuredClone(state.merchant) : null,
     party: partyView(state),
+    ...(state.rest ? { rest: state.rest } : {}),
     sceneAnnouncements: structuredClone(state.sceneAnnouncements ?? []),
     sceneEncounter: null,
   };
@@ -505,6 +508,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     lootRolls: lootRollsView(state, [viewerId], sceneId),
     merchant: merchantView(state, redactItem),
     party: partyView(state),
+    ...(state.rest ? { rest: state.rest } : {}),
     sceneAnnouncements: sceneId ? (state.sceneAnnouncements ?? []).filter(a => a.sceneId === sceneId).slice(-20).map(a => ({ ...a })) : [],
     sceneEncounter: visibleEncounter,
   };

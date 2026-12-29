@@ -110,7 +110,9 @@ function noise(out: AudioNode, t: number, e: Env, filter: BiquadFilterType, f0: 
 // ---------------------------------------------------------------- effects
 export type Sfx = 'swing' | 'hit' | 'crit' | 'miss' | 'bow' | 'bite' | 'growl' | 'heal' | 'buff' | 'click' | 'fire' | 'cold' | 'lightning' | 'thunder' | 'radiant' | 'necrotic' | 'acid' | 'poison' | 'psychic' | 'force' | 'arcane'
   /** APEX 2.10 – recorded: a blade slicing, an axe / club chopping, a footstep, gear equipped, a page, a book, coins, a door, something dropped */
-  | 'slice' | 'chop' | 'step' | 'equip' | 'page' | 'book' | 'coins' | 'door' | 'drop';
+  | 'slice' | 'chop' | 'step' | 'equip' | 'page' | 'book' | 'coins' | 'door' | 'drop'
+  /** APEX 3.9 – blades meet: a fight begins */
+  | 'clash';
 export function play(s: Sfx, delay = 0) {
   if (!settings.sfx) return;
   const c = audio(); if (!c || c.state !== 'running' || !sfxBus) return;
@@ -128,6 +130,15 @@ export function play(s: Sfx, delay = 0) {
     case 'coins': if (!sample('coins', t, 0.8)) [2637, 3136, 2794].forEach((f, i) => tone(o, t + i * 0.05, f, { d: 0.18, peak: 0.1 }, 'triangle')); break;
     case 'door': if (!sample('door', t, 0.8)) tone(o, t, 180, { a: 0.1, d: 0.6, peak: 0.15 }, 'sawtooth', 120); break;
     case 'drop': if (!sample('drop', t, 0.8)) tone(o, t, 110, { d: 0.12, peak: 0.4 }, 'sine', 60); break;
+    case 'clash': {
+      sample('whoosh', t, 0.9, 0.9);
+      // two blades: a hard click, then the long, slightly off-key ring of steel, twice
+      for (const [k, base, loud] of [[0.1, 1180, 1], [0.34, 1420, 0.8]] as const) {
+        noise(o, t + k, { d: 0.05, peak: 0.9 * loud }, 'highpass', 3200);
+        [1, 1.52, 2.31, 2.97, 4.18].forEach((m, i) => tone(o, t + k, base * m, { a: 0.002, d: 1.5 / (1 + i * 0.7), peak: (0.2 * loud) / (1 + i * 0.6) }, i % 2 ? 'triangle' : 'sine', base * m * 0.994));
+      }
+      tone(o, t + 0.1, 70, { a: 0.01, d: 0.9, peak: 0.6 }, 'sine', 42); break;
+    }
     case 'crit': play('hit', delay); critBell(o, t); break;
     case 'bow': tone(o, t, 220, { d: 0.18, peak: 0.4 }, 'sawtooth', 90); noise(o, t + 0.03, { a: 0.03, d: 0.35, peak: 0.25 }, 'highpass', 2500, 900); break;
     case 'bite': for (const k of [0, 0.09]) { noise(o, t + k, { d: 0.07, peak: 0.8 }, 'bandpass', 1400, 600, 2); tone(o, t + k, 120, { d: 0.08, peak: 0.5 }, 'square', 60); } break;

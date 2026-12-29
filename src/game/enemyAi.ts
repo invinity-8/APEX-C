@@ -87,6 +87,7 @@ export interface AiFigure {
 /** A spell in the hand of the planner. */
 export interface AiSpell { id: string; name: string; level: number; slot: number; kind: NpcSpellKind; cost: 'action' | 'bonus' | 'reaction'; rangeFt: number; /** average damage or healing of one bolt / one target */ dmg: number; shots: number; shape?: NpcArea['shape']; sizeFt?: number; fromSelf?: boolean; condition?: string; key?: string; conc?: boolean; targets?: number; none?: boolean }
 export interface AiSelf extends AiFigure {
+  /** APEX 3.9 – about where an opponent was heard that nobody on its side sees. */ rumour?: { x: number; y: number };
   profile: AiProfile;
   attacks: NpcAttack[];
   /** Attacks of the Attack action still open this turn (multiattack). */
@@ -151,7 +152,13 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
   const tr = (k: Trait) => me.traits?.[k] ?? 0;
   // a leader steadies its troops first (bonus action)
   if ((me.rallyable ?? 0) > 0 && me.bonusFree && me.morale !== 'broken') return { kind: 'rally', why: `rallies ${me.rallyable} wavering ${me.rallyable === 1 ? 'comrade' : 'comrades'}` };
-  if (!foes.length) return { kind: 'end', why: 'sees no opponent' };
+  if (!foes.length) {
+    // APEX 3.9 – nobody in sight: it goes where they were heard last, without knowing the exact spot
+    const goal = me.rumour && me.moveLeft >= unit && mood !== 'cowardly' && me.morale !== 'broken' ? pos(me.rumour) : null; if (!goal || distance(here, goal) <= 2) return { kind: 'end', why: me.rumour ? 'listens – they must be near' : 'sees no opponent' };
+    const taken = new Set(others.filter((f) => !f.down).map((f) => hexKey(pos(f)))), way = hexReach(map, me, me.moveLeft, { ...(me.flyFt ? { fly: true } : {}), ...(me.climbFt ? { climb: true } : {}) });
+    let best: HexKey | null = null, score = distance(here, goal); for (const [k, r] of way) { if (taken.has(k)) continue; const d = distance(parseKey(k), goal) + r.cost * 0.001; if (d < score - 0.5) { score = d; best = k; } }
+    if (!best) return { kind: 'end', why: 'listens – they must be near' }; const c = hexCentre(map, parseKey(best)); return { kind: 'move', x: c.x, y: c.y, why: 'searches for the intruders' };
+  }
   const rules = sightRules(map);
   const sees = (from: Axial, fromAlt: number, f: AiFigure) => rules.line(from, pos(f), { a: fromAlt / 5, b: f.alt / 5 });
   const dToMe = (f: AiFigure) => feet(here, me.alt, pos(f), f.alt);

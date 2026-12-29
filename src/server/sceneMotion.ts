@@ -4,6 +4,7 @@ import { parseMap, regionMilesPerHour, type MapNode } from '../campaign/maps.js'
 import { afterMove, tense } from './alertness.js';
 import { movementCost, snappedPoint } from '../campaign/sceneMovement.js';
 import type { AuthUser, Repo } from './repo.js';
+import { noticeGoodies } from './goodies.js';
 import { carriedLights, clockFor, hexKeyAt, movementFor, sheetOf, gearOf, visionFor } from './sceneLocal.js';
 import { enemiesOf, logCombat } from '../game/sceneCombat.js';
 import { pcAthletics } from '../game/perception.js';
@@ -176,9 +177,12 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
     const walked = v.action === 'move' ? hexMovementCost(map, start, to, air?.mode) : null;
     alarm = await afterMove(user, repo, scene, full, { kind: 'pc', id: token.id }, walked?.ok ? (athletics.stop !== null ? walked.path.slice(0, Math.max(1, athletics.stop)) : walked.path) : [hexAt(map, dest)]);
   }
+  // APEX 3.9 – whoever walks past a secret may notice it
+  let noticed = '';
+  if (result.ok && category === 'battle' && full.hex && (v.action === 'move' || v.action === 'place') && full.nodes.some((n) => n.kind === 'goodie')) { const way = v.action === 'move' ? hexMovementCost(map, start, dest, air?.mode) : null; noticed = await noticeGoodies(user, repo, scene, full, state!.state, token.id, way?.ok ? way.path : [hexAt(map, dest)]).catch(() => ''); }
   const slipped = result.ok && athletics.slip ? ' ' + await fallDamage(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, athletics.slip, 'slips while climbing') : '';
   const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}${slipped}` : '';
-  const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText || alarm ? `Movement saved.${checksText}${jumped}${alarm ? ` ${alarm}` : ''}` : undefined;
+  const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText || alarm || noticed ? `Movement saved.${checksText}${jumped}${noticed ? ` ${noticed}` : ''}${alarm ? ` ${alarm}` : ''}` : undefined;
   return { status: result.ok ? 200 : 409, body: { ...result, ...(message ? { message, ...(stop ? { paused: true } : {}) } : {}), ...(result.ok ? { position: dest, spent: mv.spent + cost, allowance: mv.allowance, hourlyMilesAtBaseSpeed: scene.category === 'region' ? regionMilesPerHour(token.speedFt ?? 30) : undefined } : {}) } };
 }
 

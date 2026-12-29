@@ -5,6 +5,7 @@
  *  - CharacterSummary: compact sheet summary of the selected (or chosen) character.
  */
 import { ManageParty } from './PartyLevel';
+import { RestPanel } from './Rest';
 import { hpBonusOf } from '../game/gearSheet';
 import { effectiveStats } from '../game/effectiveStats';
 import { useEffect, useState } from 'react';
@@ -37,7 +38,7 @@ export function PartyHealth({ game, view, onSelect, selectedTokenId }: { game: G
   const vitals = usePartyVitals(game);
   const party = view.tokens.filter((t) => t.kind === 'player' && (!vitals || vitals.some((v) => v.tokenId === t.id)));
   if (!party.length) return <p className="text-xs text-marble-500">No player characters.</p>;
-  return (<div className="space-y-2">{view.role === 'gm' && game.mode === 'online' && <ManageParty game={game} />}
+  return (<div className="space-y-2">{view.role === 'gm' && game.mode === 'online' && <ManageParty game={game} />}{game.mode === 'online' && <RestPanel game={game} />}
     <ul className="space-y-1.5" aria-label="Party health">
       {party.map((t) => {
         const hp = vitals?.find((v) => v.tokenId === t.id)?.hp ?? null;

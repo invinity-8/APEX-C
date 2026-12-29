@@ -17,11 +17,11 @@ const WEAPONS: Array<[RegExp, FigureLook['main']]> = [
   [/greatsword|zweihänder|claymore/, 'greatsword'], [/longsword|bastard/, 'longsword'], [/scimitar|sabre|saber|falchion|cutlass/, 'scimitar'], [/rapier|shortsword|short sword|\bsword/, 'sword'],
   [/greataxe/, 'greataxe'], [/battleaxe|battle axe|handaxe|hand axe|\baxe/, 'axe'], [/maul|warhammer|war hammer/, 'warhammer'], [/light hammer|\bhammer/, 'hammer'],
   [/morningstar|\bmace/, 'mace'], [/flail/, 'flail'], [/halberd|glaive|poleaxe/, 'halberd'], [/spear|pike|lance|javelin/, 'spear'], [/trident/, 'trident'],
-  [/dagger|knife|dirk|stiletto/, 'dagger'], [/greatclub|\bclub|cudgel/, 'club'], [/quarterstaff|\bstaff/, 'staff'], [/wand|rod\b/, 'wand'],
+  [/dagger|knife|dirk|stiletto/, 'dagger'], [/greatclub|\bclub|cudgel/, 'club'], [/quarterstaff|\bbo\b/, 'quarterstaff'], [/\bstaff/, 'staff'], [/wand|rod\b/, 'wand'],
   [/crossbow/, 'crossbow'], [/longbow|shortbow|\bbow/, 'bow'], [/whip/, 'whip'], [/sickle/, 'sickle'], [/scythe/, 'scythe'], [/war pick|\bpick/, 'pick'], [/torch/, 'torch'], [/lute|lyre|flute|drum/, 'lute'],
 ];
 const OFF: Array<[RegExp, FigureLook['off']]> = [
-  [/tower shield|pavise/, 'towershield'], [/kite shield|heater/, 'kiteshield'], [/buckler/, 'buckler'], [/shield/, 'roundshield'],
+  [/tower shield|pavise|scutum/, 'towershield'], [/kite shield|heater/, 'kiteshield'], [/buckler/, 'buckler'], [/shield/, 'roundshield'],
   [/orb|crystal|sphere/, 'orb'], [/holy symbol|reliquary|amulet of faith|emblem/, 'holy'], [/book|tome|grimoire|spellbook/, 'book'], [/lantern/, 'lantern'], [/torch/, 'torch'], [/handaxe|hand axe/, 'handaxe'], [/dagger|knife/, 'dagger'], [/potion/, 'potion'], [/skull/, 'skull'],
 ];
 
@@ -75,7 +75,7 @@ export function gearLook(base: FigureLook | undefined, worn: Worn[]): FigureLook
   const main = at(['main1', 'main2']); note('main', main);
   if (main) { const t = text(main); look.main = WEAPONS.find(([re]) => re.test(t))?.[1] ?? (main.item.equip?.properties?.includes('ranged') ? 'bow' : 'sword'); }
   const off = at(['off1', 'off2']); note('off', off);
-  if (off) { const t = text(off); look.off = OFF.find(([re]) => re.test(t))?.[1] ?? (off.item.equip?.kind === 'shield' ? 'roundshield' : 'dagger'); }
+  if (off) { const t = text(off); look.off = OFF.find(([re]) => re.test(t))?.[1] ?? (off.item.equip?.kind === 'shield' ? 'roundshield' : 'dagger'); if (look.off === 'roundshield' && !/round/.test(t) && (outfit.off?.cut ?? 0) % 2 === 0) look.off = 'kiteshield'; }
   if (main && main.item.equip?.properties?.includes('two-handed')) look.off = 'none';
   if ((look.main === 'bow' || look.main === 'crossbow') && look.back === 'none') look.back = 'quiver';
   look.outfit = outfit;

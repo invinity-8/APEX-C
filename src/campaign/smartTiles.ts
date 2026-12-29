@@ -4,6 +4,7 @@
  * by step; a wall drawn across a path leaves a door. Drawing: `linksOf` tells walls, fences, doors and bridges where
  * they continue, so both map views can join them. Pure and deterministic.
  */
+import { freeAngle, wayOf } from './ways.js';
 import { neighbors, hexKey, hexesInRange, distance, parseKey, type Axial, type HexKey } from '../game/hex.js';
 import { decodeTiles, heightLookup, paintHexes, setHeights, tileSetOf, type HexSceneData, type TileId } from './hexScene.js';
 
@@ -69,7 +70,7 @@ const joins = (me: string, other: string) => { const a = FAMILY[me], b = FAMILY[
 /** Things that stand in the line of a wall, and things that lie along a way. */
 const IN_LINE = new Set([...OPENINGS, 'celldoor', 'door', 'gate', 'fencegate', 'hedgearch', 'watergate']);
 const ALONG = new Set(['bridge', 'pier', 'rails', 'minecart', 'boardwalk', 'minebeam', 'steppingstones']);
-export const JOINED = new Set(['timberwall', 'logwall', 'bars', 'celldoor', 'railing', ...OPENINGS, 'fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier']);
+export const JOINED = new Set(['timberwall', 'logwall', 'bars', 'celldoor', 'railing', ...OPENINGS, 'fence', 'palisade', 'hedge', 'stonewall', 'door', 'gate', 'bridge', 'pier', 'rails', 'minecart', 'minebeam', 'boardwalk']);
 /** Screen angle of a direction (0 = east, clockwise because y points down). */
 export const dirAngle = (d: number) => (-Math.PI / 3) * d;
 
@@ -81,6 +82,7 @@ export function linksOf(look: Look, k: HexKey): { links: number[]; angle: number
   const me = look(k)?.id ?? '';
   const around = neighbors(parseKey(k)).map((n) => look(hexKey(n)));
   if (ALONG.has(me)) {
+    const w = wayOf(look, k); if (w) return { links: [], angle: w.angle };
     const same = me === 'rails' || me === 'minecart' || me === 'minebeam' ? /^(rails|minecart|minebeam)$/ : null;
     const solid = around.map((t) => (!t ? 0 : same?.test(t.id) ? 4 : PATH.has(t.id) ? 3 : t.id === me ? 2 : t.cost !== null && !/water|shallow|lilies|boat/.test(t.id) ? 1 : 0));
     let best = 0, dir: number | null = null;
@@ -93,6 +95,8 @@ export function linksOf(look: Look, k: HexKey): { links: number[]; angle: number
   let far = 0, pair: [number, number] | null = null;
   for (const a of links) for (const b of links) { const gap = Math.min((b - a + 6) % 6, (a - b + 6) % 6); if (gap > far) { far = gap; pair = [a, b]; } }
   if (pair) { const [a, b] = pair.map(dirAngle); return { links, angle: Math.atan2(Math.sin(a) - Math.sin(b), Math.cos(a) - Math.cos(b)) }; }
+  // APEX 3.9 – a gate between rocks or at the end of a wall: any angle that closes the gap
+  const free = freeAngle(look, k); if (free !== null) return { links, angle: free };
   if (links.length) return { links, angle: dirAngle(links[0]) };
   // a door on its own: at right angles to the path that leads to it
   const way = around.findIndex((t) => !!t && (PATH.has(t.id) || FLOOR.has(t.id)));

@@ -6,6 +6,7 @@
 import { parseKey, type HexKey } from '../../game/hex';
 import type { HexView } from '../../game/visibility';
 import { tileDef } from '../../campaign/hexScene';
+import { isRail, isWay, wayOf, wayPoints } from '../../campaign/ways';
 import { JOINED, beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
 import { HEX_SIZE, center, corner } from './geometry';
 import { EDGE, h32, type PaintEnv, type Tone } from './painter';
@@ -60,12 +61,17 @@ export function drawJoined2d(ctx: Ctx, h: HexView, env: PaintEnv, tone: Tone) {
   const { q, r } = parseKey(h.key);
   const rnd = (i: number) => h32(q, r, i);
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  if (id === 'bridge' || id === 'pier') {
-    ctx.translate(x, y); ctx.rotate(angle ?? 0);
-    ctx.fillStyle = tone('#120c06', 0.35); ctx.fillRect(-APOTHEM, -S * 0.5 + 4, APOTHEM * 2, S + 2);
-    for (let i = 0; i < 9; i++) { const w = (APOTHEM * 2) / 9; ctx.fillStyle = tone(i % 2 ? '#a0744a' : '#8f653d', 1, (rnd(900 + i) - 0.5) * 0.1); ctx.fillRect(-APOTHEM + i * w, -S * 0.55, w - 0.8, S * 1.1); }
-    ctx.strokeStyle = tone('#5b3d20'); ctx.lineWidth = 3;
-    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(-APOTHEM, s * S * 0.55); ctx.lineTo(APOTHEM, s * S * 0.55); ctx.stroke(); }
+  if (isWay(id)) {
+    const w = wayOf(look, h.key as HexKey) ?? { mid: { x: 0, y: 0 }, ends: [{ x: -APOTHEM / S, y: 0 }, { x: APOTHEM / S, y: 0 }], angle: 0 }, rail = isRail(id);
+    const at = (p: { x: number; y: number; a: number }, z: number) => [x + (p.x - Math.sin(p.a) * z) * S, y + (p.y + Math.cos(p.a) * z) * S] as const;
+    for (let br = 0; br < w.ends.length - 1; br++) {
+      const pts = wayPoints(w, br, 9), trace = (z: number, width: number, colour: string, alpha = 1) => { ctx.strokeStyle = tone(colour, alpha); ctx.lineWidth = width; ctx.beginPath(); pts.forEach((p, i) => { const [a, b] = at(p, z); if (i) ctx.lineTo(a, b); else ctx.moveTo(a, b); }); ctx.stroke(); };
+      if (!rail) { ctx.lineCap = 'butt'; trace(0, S * 1.16, '#120c06', 0.3); trace(0, S * 1.1, '#8f653d'); }
+      for (let i = 0; i < 9; i++) { const p = pts[i], q2 = pts[i + 1], m = { x: (p.x + q2.x) / 2, y: (p.y + q2.y) / 2, a: (p.a + q2.a) / 2 }, half = rail ? 0.5 : 0.55, [a, b] = at(m, -half), [c, d] = at(m, half); if (rail && i % 2) continue; ctx.strokeStyle = tone(rail ? '#5a3d22' : i % 2 ? '#a0744a' : '#7d5733', 1, (rnd(900 + i) - 0.5) * 0.1); ctx.lineWidth = rail ? 4 : S * 0.17; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+      for (const z of rail ? [-0.3, 0.3] : [-0.55, 0.55]) trace(z, rail ? 2.6 : 3, rail ? '#b4b0aa' : '#5b3d20');
+    }
+    if (id === 'minebeam') { ctx.translate(x + w.mid.x * S, y + w.mid.y * S); ctx.rotate(w.angle); ctx.fillStyle = tone('#5f4126'); ctx.fillRect(-4, -S * 0.95, 8, S * 1.9); ctx.fillStyle = tone('#ffc45a'); ctx.beginPath(); ctx.arc(0, 0, 3, 0, TAU); ctx.fill(); }
+    if (id === 'minecart') { ctx.translate(x + w.mid.x * S, y + w.mid.y * S); ctx.rotate(w.angle); ctx.fillStyle = tone('#7a5a3a'); ctx.strokeStyle = tone('#3a3836'); ctx.lineWidth = 2.5; ctx.fillRect(-S * 0.5, -S * 0.36, S, S * 0.72); ctx.strokeRect(-S * 0.5, -S * 0.36, S, S * 0.72); for (let i = 0; i < 6; i++) { ctx.fillStyle = tone(rnd(i) > 0.7 ? '#d9ae4a' : '#837b6e'); ctx.beginPath(); ctx.arc((rnd(i + 5) - 0.5) * S * 0.7, (rnd(i + 9) - 0.5) * S * 0.45, 4, 0, TAU); ctx.fill(); } }
     ctx.restore(); return;
   }
   if (id === 'door' || id === 'gate') {

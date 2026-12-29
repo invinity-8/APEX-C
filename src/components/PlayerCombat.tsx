@@ -5,6 +5,7 @@
  */
 import { NEAR_LABEL } from '../game/alertness';
 import { canHideFrom, offHandNow } from './pcInteraction';
+import { classLevel } from '../game/abilities';
 import { ammoLeft, ammoOf } from '../game/ammunition';
 import type { Item } from '../game/types';
 import { BarCustomize, OwnButtonForm } from './BarCustomize';
@@ -68,6 +69,8 @@ interface Props {
   /** APEX 1.9: the battle layout's hotbar slot over the map – the action bar renders there (portal). */
   barTarget?: HTMLElement | null;
   /** End this character's turn (shown as the big button in the action bar). */
+  /** APEX 3.9 – Sneak Attack: used by itself, or held back for a later attack */
+  sneakOn?: boolean; setSneakOn?: (on: boolean) => void;
   onEndTurn?: () => void;
   /** APEX 2.0: act on a figure from the target strip (same as right-clicking it on the map). */
   onTargetFigure?: (id: string) => void;
@@ -106,7 +109,8 @@ export function PlayerCombat(given: Props) {
   const me2 = snapshot.self?.[tokenId];
   const hidden = !!me2?.effects.some((e) => e.key === 'hidden');
   const rogue = !!sheet?.abilities.some((x) => /sneak attack/i.test(x.name));
-  const [sneakOn, setSneakOn] = useState(true);
+  const sneakOn = p.sneakOn ?? true, setSneakOn = (on: boolean) => p.setSneakOn?.(on);
+  const sneakDie = rogue && sheet ? `${Math.ceil((classLevel(sheet, 'rogue') ?? 1) / 2)}d6` : '';
   const features = sheet ? battleFeatures(sheet) : [];
   const canSmite = !!sheet?.abilities.some((x) => /divine smite/i.test(x.name));
   const [slot, setSlot] = useState<Record<string, number>>({});
@@ -412,6 +416,7 @@ export function PlayerCombat(given: Props) {
           {waiting ? <span className="combat-status-hint"><i className="action-spin" /> waiting for the server …</span> : (p.myTurn || p.free) && <span className="combat-status-hint">{handHint(readySpellNow ? { kind: 'spell', name: readySpellNow.name } : inHand ? { kind: 'attack', name: inHand.name.replace(' (equipped)', ''), reach: attackIcon(inHand).reach } : null)}</span>}
           {near.length > 0 && canAct && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, itemId: near[0].id })} title={encounter && b.interact ? 'Your free interaction is used: this takes your action' : 'Free once per turn'} data-testid="pickup">✋ Pick up {near[0].name}{encounter && b.interact ? ' (action)' : ''}</button>}
           {!encounter && toGather > 0 && <button type="button" className="status-chip" disabled={p.pending} onClick={() => p.act({ action: 'pickup', tokenId, all: true })} data-testid="gather">✋ Gather my {mineLying.length ? 'weapons' : 'ammunition'} ({toGather})</button>}
+          {rogue && !beast && <button type="button" className={`status-chip sneak-chip${b.sneak ? ' is-spent' : sneakOn ? ' is-on' : ''}`} aria-pressed={sneakOn} disabled={!!b.sneak} onClick={() => setSneakOn(!sneakOn)} title={`Sneak Attack, ${sneakDie}, once per turn with a finesse or ranged weapon: when you have advantage, or an ally stands next to the target.\nReady: the next attack that qualifies and hits uses it. Held: you save it for a later attack this turn.\nThe pointer over an enemy tells whether it would work.`} data-testid="sneak-chip">🗡 Sneak Attack {sneakDie}: <b>{b.sneak ? 'used this turn' : sneakOn ? 'ready' : 'held back'}</b></button>}
           {p.undo && <button type="button" className={`status-chip${p.undo.asked ? ' is-asked' : ''}`} disabled={p.pending} onClick={p.undo.run} title={p.undo.asked ? 'Click to withdraw the request' : `${p.undo.label}\nThe GM decides whether it is taken back.`} data-testid="undo-last">{p.undo.asked ? '⏳ Waiting for the GM · withdraw' : '↶ Undo last action'}</button>}
         </div>
         <div className="hotbar-economy">
@@ -453,7 +458,7 @@ export function PlayerCombat(given: Props) {
       {!p.barTarget && barNode}
       {!encounter && (
         <div className="explore-bar" data-testid="explore-bar" aria-label="Exploring">
-          <button type="button" className={`btn px-2.5 py-1 ${hidden ? 'btn-gold' : 'btn-ghost'}`} aria-pressed={hidden} disabled={p.pending} onClick={hideNow} title={HIDE_TEXT(hidden)} data-testid="explore-sneak">🥷 {hidden ? 'Sneaking – stop' : 'Sneak'}</button>
+          <button type="button" className={`btn px-2.5 py-1 ${hidden ? 'btn-gold' : 'btn-ghost'}`} aria-pressed={hidden} disabled={p.pending} onClick={hideNow} title={HIDE_TEXT(hidden)} data-testid="explore-sneak">🥷 {hidden ? 'Sneaking – stop' : 'Sneak'} <kbd>C</kbd></button>
           <button type="button" className="btn btn-ghost px-2.5 py-1" disabled={p.pending} onClick={() => p.act({ action: 'standard', act: 'search', actor: { kind: 'pc', tokenId } })} title="Perception check: finds what hides in sight, and hears what is behind walls or in the dark (harder with distance)" data-testid="explore-search">👂 Search &amp; listen</button>
           <p>{p.snapshot.heard?.length ? <>You hear {p.snapshot.heard.slice(0, 3).map((h) => `${h.sound} (${NEAR_LABEL[h.near]})`).join(', ')} – the red glow shows where.</> : 'No initiative: move freely. With every move enemies look and listen – once one is sure of you, the fight begins.'}</p>
         </div>
