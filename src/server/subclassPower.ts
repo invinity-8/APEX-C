@@ -71,7 +71,7 @@ export async function powerRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   if (heal) { if (p.pool) { let left = roll(heal); for (const f of on) { const h = (await sheetOf(ctx, f.id)).hitPoints!, n = Math.min(left, Math.floor(h.max / 2) - h.current); if (n > 0) { left -= n; await mend(side(f), n); } } } else for (const f of on) await mend(side(f), Math.max(1, roll(heal))); }
   if (temp) { const to = p.save || p.aim === 'enemy' ? [at] : on, n = Math.max(1, roll(temp)); for (const f of to) await protect(side(f), p.pool ? Math.max(1, Math.floor(n / to.length)) : n); }
   if (p.pull) { const how = drag(map, figures, failed.length ? failed : on.map(side), point ?? at, p.pull); if (how) { lines.push(how.text); steps.push((s) => how.apply(s, scene.id)); } }
-  if (p.effect && p.aim === 'self') lines.push(`${p.effect.name}.`);
+  if (p.effect && p.aim === 'self' && p.effect.name !== p.name) lines.push(`${p.effect.name}.`);
   if (!on.length && !p.summon) lines.push('Nobody it could reach is near.');
   const text = lines.join(' ');
   return mutate(user, repo, (s) => {

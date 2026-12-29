@@ -39,8 +39,12 @@ export function endAction(id: number, ok: boolean, text?: string) {
   const label = n?.label ?? '';
   // APEX 4.1 – nothing left to do it with: the empty sign in the bar blinks, no message
   const gone = ok ? null : spentBy(text); if (gone) { blink(gone); dismissAction(id); return; }
+  // APEX 4.2 – the result of a spell is told when it has arrived, not while it still flies
+  if (ok && text && label === 'Cast spell' && typeof window !== 'undefined') { put({ id, label, state: 'done', at: Date.now() }); timers.set(id, setTimeout(() => put({ id, label, state: 'done', text, at: Date.now() }, readable(text)), CAST_MS)); return; }
   put({ id, label, state: ok ? 'done' : 'failed', text, at: Date.now() }, ok ? readable(text ?? '') : 12_000);
 }
+/** About what winding up and flying take (spellStyle.ts). */
+const CAST_MS = 2400;
 export function noteError(text: string) { put({ id: nextId++, label: 'Not possible', state: 'failed', text, at: Date.now() }, 7000); }
 export function noteInfo(label: string, text?: string) { put({ id: nextId++, label, state: 'info', text, at: Date.now() }, readable(text ?? '')); }
 

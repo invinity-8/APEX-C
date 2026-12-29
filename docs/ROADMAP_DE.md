@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.1
+# Roadmap ab APEX 4.2
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.1 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.2 (vor allem anderen)
+
+- 4.2 am Tisch prüfen: Tempo der Zauber (`spellStyle.ts`: Ausholen, Flug), Preise und Gold der Händler (`traders.ts`: `purseFor`, `ART_PRICE`), Werte der Subklassen-Kräfte (`subclassPowers.ts`) und der Buchzauber (`bookSpells.ts`, `bookEffects.ts`) gegen eure Bücher.
+- Noch offen aus 4.2: **die Bücher selbst.** In der Datenbank liegen nur die Namen von 61 Subklassen. Zeilen in `dnd_spells` und `dnd_magic_items` mit `data.source` (`XGtE`, `TCoE`, `VGtM`, `EGtW`) werden sofort gelesen und gehen den eingebauten Zahlen vor. Magische Items der Bücher stehen nur im Nachschlagewerk, noch ohne Wirkung. Beschworene Wesen führt der GM. Völker der Bücher bringen Werte, aber ihre Merkmale noch nicht als Regeln.
 
 - 4.1 am Tisch prüfen: Preise am Runentisch und Zufluss der Materialien (`crafting.ts`), Stärke und Häufigkeit der Artefakte (`ARTIFACT_CHANCE`), Attack Speed und Mana mit vollen Sets, 55 % Pfeile zurück (`FOUND`), Kampfleiste auf kleinen Bildschirmen, Speicher auf dem schwachen Rechner.
 - Noch offen aus 4.1: weitere Gäste im Group Hideout (Questgeber; Plätze liefert `guestSpots`), eigene Bilder für die neuen Items auf dem Sprite-Blatt (sie werden gezeichnet), Pier, Tor, Turm und Leiter als neue Modelle.

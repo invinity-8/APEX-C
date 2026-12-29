@@ -55,3 +55,7 @@
 /* APEX 4.2 – the spell slots stand above the small buttons, not in the way of the turn */
 .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-frame { grid-template-columns: auto minmax(8.5rem, 1fr) auto auto; }
 .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-small { flex-wrap: wrap; max-width: 14.5rem; justify-content: flex-end; } .battle-bar .slot-tracker { gap: .25rem; justify-content: flex-end; } .battle-bar .slot-tracker > span { padding: .05rem .3rem; }
+/* the tools stand in one column: the row of actions keeps the width */
+.battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-side > :is(.cb-buttons, .cb-small) { grid-column: 2; } .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-side > :is(.hotbar-end, .hotbar-again) { grid-column: 1; }
+/* narrow screens: the headline, what is left of the turn and the actions stand below each other */
+@media (min-width: 901px) and (max-width: 1320px) { .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-frame { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'orbs status side' 'orbs turn side' 'row row row'; grid-template-rows: auto auto auto; gap: .3rem .7rem; } .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-turn { justify-content: flex-start; } .battle-layout:is([data-dock='bottom'], [data-dock='top']) .cb-turn .turn-token { width: 3.1rem; height: 2.7rem; } }

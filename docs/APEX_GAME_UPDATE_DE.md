@@ -1658,3 +1658,17 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Leistung.** Figuren brauchen rund 85 % weniger Speicher (`slim3d.ts`; vier Figuren: 13,7 → 2,0 MB). 3D-Ansichten geben beim Schließen alles sofort frei. Geräte mit wenig Speicher zeichnen ohne Kantenglättung.
 
 **Aussehen.** Größe, Beine, Schultern und Masse wirken mehr als doppelt so stark, die Vorschau zeigt den Unterschied. Zwölf neue Dinge für den Rücken und alle alten neu gebaut, sechs neue Waffenmodelle, sechs Griffe für Schwerter, vierzehn Kartenobjekte neu (`props41.ts`). Die Hände zeigen immer die echten Waffen.
+
+## APEX 4.2 – Zauber, Subklassen, Händler auf Knopfdruck
+
+**Zaubern.** Ein Zauber kommt in die Hand und bleibt dort sichtbar, für alle. Die Geste hängt an der Klasse (`HOLD_OF` in `src/game/spellStyle.ts`). Dann Ziel wählen, mit Enter oder „Cast“ bestätigen, Esc wählt neu; „always at once“ überspringt die Nachfrage. Jeder Zauber hat eine Bewegungsart, Farben und ein Tempo (`styleOf`), gezeichnet in `src/components/map/spell3d.ts`, geführt von `castStage.ts`. Trefferpunkte, Stürze, Brände und die Meldung warten auf den Einschlag.
+
+**Bücher.** `bookSpells.ts` nennt 131 Zauber aus Xanathar, Tasha und Wildemount mit Stufe, Klassen, Reichweite und Dauer, `bookEffects.ts` ihre Wirkung auf der Karte. Sie stehen im Rules-Tab (Filter „Book“) und bei der Zauberwahl jeder passenden Klasse. `bookThings.ts` ergänzt Völker aus Volo und Wildemount, Subklassen und magische Items als Namen und Eckdaten. Regeltexte werden nicht erfunden: Dort steht „See book“. Was in der Datenbank eine Quelle trägt, geht vor.
+
+**Subklassen.** `subclassPowers.ts` enthält über 90 Kräfte (Channel Divinity, Twilight Sanctuary, Hexblade’s Curse, Rage-Arten …). Sie liegen in der Kampfleiste, zahlen ihre Ressource und wirken über `src/server/subclassPower.ts`. Auren sieht man auf der Karte, sie wirken am Ende jedes Zuges. Die Klassenseite im Rules-Tab listet sie.
+
+**Händler.** Im Game-Tab unter Merchant: Wandering trader, Armourer, Alchemist, Dealer in the arcane, Fletcher & trapper, Dealer in the shadows. Ein Klick würfelt Name, Ware, Preise und Gold nach Stufe der Gruppe und Ausrüstung der Helden (`src/game/items/traders.ts`) und lässt sie ins Group Hideout laufen. „New wares“ würfelt neu, „Send away“ schickt sie fort. Von Hand Hinzugefügtes bleibt. Munition geht im Zehnerbündel.
+
+**Grafik.** Feuer (`fire3d.ts`), Pflaster und Kiesel (`stones3d.ts`), abgerundete Händler mit eigenen Tieren (`trader3d.ts`). Die Kampfleiste bricht auf schmalen Bildschirmen sauber um.
+
+Keine Datenbankmigration.
