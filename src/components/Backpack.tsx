@@ -202,7 +202,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
             {/* the drawing stays bare: what is worn shows in the slots and on the big figure, not twice */}<div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={{}} body={d.bodyType} cls={cls} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
           </div>
-          <div className="bag-artifacts" aria-label="Artifacts" data-testid="artifacts"><h4>Artifacts <small title="Three at a time. A magic weapon or mail in use takes one, too.">{artifactsWorn({ inventory: items, equipment: d.equipment }).length}/3</small></h4><div>{ARTIFACT_SOCKETS.map((x) => { const held = heldArtifacts[x]; return held ? <span key={x} className="bag-art-held" title={`${held.name} is in hand or worn – it takes this artifact slot`} data-testid={`art-held-${x}`}><ItemIcon item={held} bare size={40} /><i aria-hidden>🔒</i></span> : socket(x, 'auto'); })}</div></div>
+          <div className="bag-artifacts" aria-label="Artifacts" data-testid="artifacts"><h4>Artifacts <small title="Three at a time. A magic weapon or mail in use takes one, too.">{artifactsWorn({ inventory: items, equipment: d.equipment }).length}/3</small></h4><div>{ARTIFACT_SOCKETS.map((x) => { const held = heldArtifacts[x]; return held ? <span key={x} className="bag-socket bag-art-held" title={`${held.name} is in hand or worn – it takes this artifact slot`} data-testid={`art-held-${x}`}><ItemIcon item={held} bare size={40} /><i aria-hidden>🔒</i></span> : socket(x, 'auto'); })}</div></div>
           <div className="bag-sets">
             {([1, 2] as const).map((n) => (
               <div key={n} className={`bag-set ${eq.activeSet === n ? 'bag-set-on' : ''}`}>

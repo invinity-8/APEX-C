@@ -137,6 +137,9 @@ const weapon = (n: string, trim: string, gem: string): string => {
   if (/sling/.test(n)) return line('M10 14Q14 50 22 62M38 14Q34 50 26 62', '#8a6a44', 2.600) + path('M14 60Q24 54 34 60Q30 74 24 74Q18 74 14 60Z', LEATHER) + dot(24, 62, 5, '#8d8a83', '#0b0a09');
   if (/blowgun/.test(n)) return pole(6, 82, '#a98a4c') + rowsOf(14, 76, 10, (y) => line(`M21.500 ${y}H26.500`, '#5a4420', 1.600));
   if (/whip/.test(n)) return line('M24 60Q8 54 12 40Q18 26 32 34Q42 42 30 50Q18 52 20 42Q24 36 30 42', '#0b0a09', 4.400) + line('M24 60Q8 54 12 40Q18 26 32 34Q42 42 30 50Q18 52 20 42Q24 36 30 42', '#7a4a26', 2.600) + wrap(58, 82);
+  // APEX 4.5 – a wand is a short straight rod, an orb a crystal ball, a rune rod dark metal: none of them a staff or a blade
+  if (/crystal orb|sphere/.test(n)) return path('M12 70L16 58H32L36 70Z', GOLD) + line('M15 64H33', dark(GOLD), 1.2) + dot(24, 40, 18, '#4f86b8', '#0b0a09') + dot(24, 41, 13, '#7fb4dc') + dot(20, 35, 6, '#cfe8fa') + dot(18, 32, 2.2, '#fff');
+  if (/wand|rune rod/.test(n)) { const m = /rod/.test(n), c = m ? '#4a4d55' : WOOD; return line('M24 80V24', '#0b0a09', 8) + line('M24 80V24', c, 5.4) + line('M23 78V26', light(c, 0.4), 1.2) + wrap(62, 78) + dot(24, 82, 4.2, trim) + (m ? [32, 42, 52].map((y) => line(`M22 ${y}L26 ${y + 4}M26 ${y}L22 ${y + 4}`, '#7fd4ff', 1.2)).join('') : line('M20 46Q24 43 28 46M20 50Q24 47 28 50', trim, 1.6)) + path('M24 6L30 16L24 26L18 16Z', '#7fd4ff') + path('M24 6L30 16H18Z', '#d6f2ff'); }
   if (/staff|wand|focus/.test(n)) return line('M24 86Q21 60 25 40Q21 24 24 18', '#0b0a09', 5.600) + line('M24 86Q21 60 25 40Q21 24 24 18', WOOD, 3.600) + line('M24 20Q12 18 15 8Q19 2 26 5Q34 9 30 16', '#0b0a09', 5) + line('M24 20Q12 18 15 8Q19 2 26 5Q34 9 30 16', WOOD, 3) + dot(23, 11.500, 4, gem, '#0b0a09') + dot(21.800, 10, 1.200, '#fff');
   return blade(4, 10, 62) + guard(62, 10, trim) + wrap(65, 79) + pommel(81);
 };

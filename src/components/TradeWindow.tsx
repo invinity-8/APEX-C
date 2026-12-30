@@ -13,7 +13,7 @@ import { ItemTip, tipOf, type TipAt } from './items/ItemTip';
 export function TradeWindow({ game, me, run }: { game: GameApi; me: TokenView; run: (c: Command) => Promise<DispatchResult> }) {
   const [busy, setBusy] = useState(false), [note, setNote] = useState(''), [tip, setTip] = useState<TipAt | null>(null), trade = game.view.trade; if (!trade || !me.details) return null;
   const pack = me.details.inventory, on = new Map(trade.mine.items.map((x) => [x.id, x.n])), gold = balanceOf({ currency: me.details.currency }, 'gold');
-  const go = async (c: Command) => { setBusy(true); setNote(''); try { const r = await run(c); if (!r.ok) setNote(r.error ?? 'That did not work.'); } finally { setBusy(false); } };
+  const go = async (c: Command) => { setTip(null); setBusy(true); setNote(''); try { const r = await run(c); if (!r.ok) setNote(r.error ?? 'That did not work.'); } finally { setBusy(false); } };
   const set = (items: Array<{ id: string; n: number }>, g = trade.mine.gold) => void go({ type: 'tradeSet', tokenId: me.id, tradeId: trade.id, items, gold: g });
   const lay = (i: Item, n: number) => set([...trade.mine.items.filter((x) => x.id !== i.id), ...(n > 0 ? [{ id: i.id, n: Math.min(n, i.quantity) }] : [])]);
   const thing = (i: Item, act: (() => void) | undefined, label: string) => <button key={i.id} type="button" className="trade-thing" disabled={busy || !act} aria-label={`${label} ${i.name}`} onClick={act} onMouseEnter={(e) => setTip(tipOf(i, e.currentTarget))} onMouseLeave={() => setTip(null)}><ItemIcon item={i} size={44} bare />{i.quantity > 1 && <b>{i.quantity}</b>}<small>{i.identified === false ? 'Unidentified' : i.name}</small></button>;

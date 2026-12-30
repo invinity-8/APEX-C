@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.4
+# Roadmap ab APEX 4.5
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.4 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.5 (vor allem anderen)
+
+- 4.5 am Tisch prüfen: Dauer einer Aktion mit allen Spielern (vorher rund 500 ms), Feuer mit mehreren Leuten, Fragen nach Shield und Silvery Barbs auf den echten Geräten, Handel zwischen zwei Geräten, neues Group Hideout.
+- Noch offen aus 4.5: Verbrauch bei Supabase ansehen (Usage, Egress) und über den Pro-Plan entscheiden; Shield gegen Magic Missile und Absorb Elements als Reaktion; Silvery Barbs einmal frei durch Fey Touched (kostet immer einen Platz); Reaktionen, wenn ein Spieler nicht auf der Game-Seite ist (der GM kann antworten).
 
 - 4.4 am Tisch prüfen: Bildrate mit den neuen Köpfen auf dem schwachen Rechner, Merkmale der Völker im echten Kampf, Feats aus dem Player’s Handbook gegen das Buch (`featList.ts`), Beute und Schwierigkeit der neuen Goodies (`src/campaign/goodies.ts`), das bestehende Group Hideout nach dem ersten Betreten.
 - Noch offen aus 4.4: Im Import fehlen Monsterwerte aus Volo’s und Wildemount, einige Völker (Aarakocra, Genasi, Tortle, Sea Elf, Orc of Exandria), Hintergrund-Varianten aus Wildemount und die Texte zu Mastermind, Swashbuckler und Storm Sorcery. Fortune’s Favor und Gift of Alacrity haben im Import eine Aktion, die App bleibt bei einer Minute.

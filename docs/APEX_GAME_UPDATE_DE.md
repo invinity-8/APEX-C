@@ -1716,3 +1716,19 @@ Keine Datenbankmigration.
 **Group Hideout.** Straße vom Rand zur Mitte, dort kommen alle an. Grundstücke grenzen mit Bäumen, Felsen und Wasser aus dem Land ihrer Besitzer statt mit Zäunen. Auf jedem steht ein Tor: Das eigene führt nach Hause, an fremden klopft man, die Besitzer lassen ein. Einmalig kommen Dinge der Klasse dazu (`homeStyle.ts`). Selbst Gebautes bleibt stehen.
 
 **Obelisk.** Verbrauchte Tränke kommen nicht mehr zurück; geworfene Waffen schon.
+
+## APEX 4.5 – Tempo, Reaktionen, Handel
+
+**Tempo.** Der Spielstand (rund 440 KB) wurde bei fast jeder Anfrage ganz gelesen und bei jeder Aktion ganz geschrieben. Jetzt wandern nur die Teile, die sich geändert haben: `src/server/stateCache.ts` hält den Stand je Serverprozess in Stücken, die Datenbank entscheidet immer über die Fassung (`apex_load_state`, `apex_save_state`, Migration `20261230170000_apex_state_parts.sql`). Fehlen die Funktionen, läuft der alte Weg weiter. Feuer rechnet versäumte Runden in einem Schritt (`burnOn` in `sceneThings.ts`), und nur die erste Anfrage tut es. Die Geräte fassen Meldungen zusammen (`PING_GAP_MS`).
+
+**Reaktionen.** Ein Treffer wartet auf alle, die ihn ändern können (`src/server/hitReactions.ts`): Shield, Uncanny Dodge und Silvery Barbs (60 ft, in Sicht, der niedrigere Wurf zählt, der Getroffene hat Vorteil beim nächsten Angriff). Gelingt einem Gegner der Rettungswurf gegen einen Zauber, kann Silvery Barbs ihn wiederholen lassen. Gefragt wird in der Mitte der Karte (`ReactionPanels.tsx`), „⚙ Reactions“ hat Haken: erlaubt, fragen oder von selbst, nur wenn es etwas ändert, einen Platz behalten. Endet der Zug ohne Antwort, gilt der Wurf.
+
+**Group Hideout.** Game → Hideouts → „Group Hideout in another land“: ein Klick auf ein Biom baut es neu. Plätze, Ecken und Tore bleiben, die gemeinsame Mitte wird ersetzt. „As it was before“ holt die letzte Fassung zurück. Ein Hideout aus der Zeit vor 4.5 wird beim ersten Aufruf einmal neu aufgesetzt; die alte Karte liegt im Archiv unter „Group hideout – before“.
+
+**Hausregeln.** Mage Armor hält bis zur langen Rast, gilt auch mit Rüstung (der höhere Wert zählt) und gibt 13 + Geschick + halber Intelligenz-Modifikator (`src/game/spells.ts`). Temporäre Trefferpunkte addieren sich nie. Schaden geht erst auf den Energy Shield, dann auf temporäre Trefferpunkte, dann auf das Leben. „of Kindling“ lädt den Energy Shield je Zug um 1 oder 2 auf und findet sich ab Itemlevel 1.
+
+**Items.** 5 Fragmente ergeben ein Seal of Revelation (`fragmentsPerSeal`); der Tausch 10 Fragmente gegen einen Orb of Renewal ist weg. Ein Artefakt in der Hand belegt sichtbar einen der drei Plätze. Zauberstab, Kugel und Buch erscheinen in beiden Händen als das, was sie sind.
+
+**Handel.** Im Rucksack „Trade with …“ öffnet den Tisch für zwei (`src/game/trade.ts`, `TradeWindow.tsx`): beide legen Dinge und Gold hin, beide stimmen zu, dann wechselt alles auf einmal. Ein angeklicktes Ding zeigt „Send to …“ direkt über dem Rucksack. Beides geht nicht im Kampf und nicht im Obelisk.
+
+**Außerdem.** Der GM sieht unter Character auch Helden, die gerade nicht gespielt werden („Not in play now“), und kann sie bearbeiten. Händler bleiben in ihrem Lager und erscheinen nicht mehr auf der nächsten Karte.
