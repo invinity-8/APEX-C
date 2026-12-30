@@ -280,13 +280,13 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
       }
       case 'GET state': {
         // Clients pass the version they already have: nothing is re-downloaded if it did not change.
+        // APEX 4.5: the version comes with the (partial) state, and everything a view needs is asked for at the same time
         const since = Number(req.query.since);
-        if (Number.isInteger(since) && since > 0) {
-          const v = (await repo.stateVersion(user.campaignId)) ?? 0;
-          if (v === since) return ok({ unchanged: true, version: v });
-        }
+        if (user.role !== 'gm') cached.warmScene(user.campaignId, user.id);
+        const stored = await repo.loadState(user.campaignId);
+        if (Number.isInteger(since) && since > 0 && stored?.version === since) return ok({ unchanged: true, version: since });
         // APEX 2.1: the GM's Arena hexes (the bulk of the state, ~280 KB) are only sent when they changed
-        return ok(trimHexes(await campaignPayload(user, repo, req.query.as), req.query.hexes));
+        return ok(trimHexes(await campaignPayload(user, repo, req.query.as, stored), req.query.hexes));
       }
       case 'GET command-status':
         return ok(await commandStatus(user, req.query.requestId, repo));

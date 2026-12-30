@@ -35,6 +35,8 @@ export const SYNC_TIMING = {
   unavailableAfter: 3,
 };
 
+/** Views are renewed by other people's actions at most this often (ms). */
+export const PING_GAP_MS = 450;
 /** Next heartbeat delay: regular interval, or exponential backoff with ±25 % jitter after failures. */
 export function nextBeatDelay(failures: number, realtimeLive: boolean, rand = Math.random): number {
   if (failures <= 0) return realtimeLive ? SYNC_TIMING.live : SYNC_TIMING.noRealtime;
@@ -309,14 +311,17 @@ export function useOnlineGame(
   // Realtime: version pings on the campaign's secret broadcast topic (handed out by the server).
   useEffect(() => {
     const client = supabase();
+    let waiting: ReturnType<typeof setTimeout> | null = null, sheets: ReturnType<typeof setTimeout> | null = null;
+    const follow = () => { if (waiting) return; const gap = Date.now() - lastSyncAt.current; waiting = setTimeout(() => { waiting = null; if (acting.current === 0 && pinged.current > versionRef.current) void refresh(); }, Math.max(60, PING_GAP_MS - gap)); };
     const channel = client
       .channel(syncTopic, { config: { broadcast: { self: false } } })
       .on('broadcast', { event: 'version' }, (msg) => {
         const v = Number((msg.payload as { version?: number } | undefined)?.version ?? 0);
         pinged.current = Math.max(pinged.current, v);
-        if (acting.current === 0 && v > versionRef.current) void refresh();
+        // APEX 4.5 – one action of somebody else can write several times, and several people act at once: one refresh for all of it
+        if (acting.current === 0 && v > versionRef.current) follow();
       })
-      .on('broadcast', { event: 'sheet' }, () => setSheetRevision((r) => r + 1))
+      .on('broadcast', { event: 'sheet' }, () => { sheets ??= setTimeout(() => { sheets = null; setSheetRevision((r) => r + 1); }, 700); })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           setRealtime('live');
@@ -326,6 +331,7 @@ export function useOnlineGame(
         }
       });
     return () => {
+      if (waiting) clearTimeout(waiting); if (sheets) clearTimeout(sheets);
       void client.removeChannel(channel);
     };
   }, [campaignId, refresh, syncTopic]);

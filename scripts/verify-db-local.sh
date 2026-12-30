@@ -9,7 +9,7 @@ $PSQL -q -v ON_ERROR_STOP=1 < supabase/tests/local_supabase_stub.sql
 for pass in 1 2; do
   for f in supabase/migrations/*.sql; do
     # taken over unchanged from production (another tool wrote them, not repeatable): applied once
-    if [ $pass = 2 ] && [[ "$f" == *_dnd_reference_poc.sql || "$f" == *_dnd_srd_reference.sql || "$f" == *_dnd_subclass_index.sql ]]; then continue; fi
+    if [ $pass = 2 ] && [[ "$f" == *_dnd_reference_poc.sql || "$f" == *_dnd_srd_reference.sql || "$f" == *_dnd_subclass_index.sql || "$f" == *_create_private_dnd_owned_*.sql ]]; then continue; fi
     $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < "$f" > /dev/null 2>&1 || { echo "FAILED: $f (pass $pass)"; exit 1; }
   done
 done
