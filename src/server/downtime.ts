@@ -7,18 +7,22 @@ import type { AuthUser, Repo } from './repo.js';
 import type { SceneResult, SceneSummary } from './scenes.js';
 import type { GameState } from '../game/types.js';
 import { emptyMap, parseMap, type SceneMap } from '../campaign/maps.js';
-import { decodeTiles, hexAt, newHexScene, paintHexes, type HexPreset } from '../campaign/hexScene.js';
+import { biomeDef } from '../campaign/biomes.js';
+import { decodeTiles, hexAt, hexCentre, newHexScene, paintHexes, type HexPreset } from '../campaign/hexScene.js';
 import { sceneTemplate } from '../campaign/templates.js';
 import { distance, hexKey, hexesInRange } from '../game/hex.js';
 import {
+  GROUP_V,
   CAMP_KEEP, DEFAULT_KEEP, KEEPSAKES, HIDEOUT_PRESETS, campPresetFor, downtimeOf, downtimePlace, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
   type DowntimeState, type Hideout, type Keepsake,
 } from '../game/downtime.js';
 import { gmActor, recallAllTrials, update } from './obelisk.js';
-import { mergeHome, moveIn, moveOut, newGroupHome, PLOTS, refreshHome } from '../campaign/groupHome.js';
+import { mergeHome, moveIn, moveOut, newGroupHome, PLOTS, regrow } from '../campaign/groupHome.js';
 import { giveItem } from '../game/groundItems.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { placeArrivals } from './sceneTurns.js';
+import { placePc } from './sceneMotion.js';
+import { sceneContext } from './sceneRuntime.js';
 import { parseStoredSheet } from './sceneLocal.js';
 import { wakeAll } from './dying.js';
 import { plotCentre } from '../campaign/groupHome.js';
@@ -75,11 +79,41 @@ async function setUpClass(repo: Repo, cid: string, userId: string, tokenIds: str
   if (!(await publish(repo, cid, h.sceneId, furnish(map, cls, hexAt(map, s), 3, 6, 6, 7, 'class')))) return;
   await update(repo, cid, by, (st) => { const d = downtimeOf(st), o = d.hideouts[userId]; if (o) st.downtime = { ...d, hideouts: { ...d.hideouts, [userId]: { ...o, deco: cls } } }; });
 }
-/** A group hideout from before 4.4 gets its road, the borders of the owners' lands and the gates – once. */
-async function renewGroup(repo: Repo, cid: string, by: string, dt: DowntimeState): Promise<void> {
-  const g = dt.group; if (!g || g.v === 44) return; const cur = parseMap((await repo.sceneCatalog!.get(cid, g.sceneId))?.published_metadata); if (!cur?.hex) return; const profiles = await repo.profiles(cid);
-  const homes = await Promise.all(g.plots.map(async (id) => { if (!id) return null; const h = dt.hideouts[id]; return { home: h ? parseMap((await repo.sceneCatalog!.get(cid, h.sceneId))?.published_metadata) : null, preset: h?.preset, cls: await classOf(repo, cid, profiles.find((p) => p.userId === id)?.tokenIds ?? []) }; }));
-  if (await publish(repo, cid, g.sceneId, refreshHome(cur, homes, g.biome))) await update(repo, cid, by, (s) => { const d = downtimeOf(s); if (d.group?.sceneId === g.sceneId) s.downtime = { ...d, group: { ...d.group, v: 44 } }; });
+/** The maps and classes of everybody who lives on a plot. */
+async function neighbours(repo: Repo, cid: string, dt: DowntimeState): Promise<Parameters<typeof regrow>[2]> {
+  const profiles = await repo.profiles(cid);
+  return Promise.all((dt.group?.plots ?? []).map(async (id) => { if (!id) return null; const h = dt.hideouts[id]; return { home: h ? parseMap((await repo.sceneCatalog!.get(cid, h.sceneId))?.published_metadata) : null, preset: h?.preset, cls: await classOf(repo, cid, profiles.find((p) => p.userId === id)?.tokenIds ?? []) }; }));
+}
+/** Whoever stands in what is now a wall or a tree steps back onto the green. */
+async function seatAll(repo: Repo, by: AuthUser, sceneId: string): Promise<void> {
+  const scene = await repo.sceneRuntime!.scene(by.campaignId, sceneId), map = scene && parseMap(scene.published_metadata); if (!map?.hex) return;
+  const ctx = await sceneContext(repo, by.campaignId), pcs = await ctx.pcs!(sceneId, map), tiles = decodeTiles(map.hex), taken = new Set<string>(), free = hexesInRange({ q: 0, r: 0 }, 5).sort((a, b) => distance(a, { q: 1, r: 1 }) - distance(b, { q: 1, r: 1 }));
+  for (const p of pcs) {
+    const k = hexKey(hexAt(map, p)), t = tiles.get(k); if (t && t.cost !== null && !taken.has(k)) { taken.add(k); continue; }
+    const to = free.find((h) => { const x = tiles.get(hexKey(h)); return !!x && x.cost !== null && !taken.has(hexKey(h)); }); if (!to) continue; taken.add(hexKey(to)); await placePc({ ...by, role: 'gm' }, repo, sceneId, p.tokenId, hexCentre(map, to));
+  }
+}
+/**
+ * APEX 4.5 – the group hideout in a new land: the green, the road and the borders come fresh out of the generator, everybody
+ * keeps the plot, the corner of the own hideout and the gate. The map from before stays in the archive (one click back).
+ */
+async function regrowGroup(repo: Repo, by: AuthUser, biome: string): Promise<boolean> {
+  const cid = by.campaignId, dt = downtimeOf((await repo.loadState(cid))!.state), g = dt.group; if (!g) return false;
+  const cur = parseMap((await repo.sceneCatalog!.get(cid, g.sceneId))?.published_metadata), map = furnishedGroup(regrow(biome, rand32() % 100000, await neighbours(repo, cid, dt)), g.plots);
+  let last = g.last; if (cur) { const keep = last && (await repo.sceneCatalog!.get(cid, last.sceneId)) && g.v === GROUP_V ? last.sceneId : null; const id = keep && (await publish(repo, cid, keep, cur)) ? keep : await createScene(repo, cid, 'Group hideout – before', cur); if (id) { last = { sceneId: id, biome: g.biome }; const sc = await repo.sceneCatalog!.get(cid, id); if (sc && !sc.archived) await repo.sceneCatalog!.update(cid, id, sc.revision, { archived: true }).catch(() => null); } }
+  return setGroup(repo, by, map, biome, last);
+}
+async function setGroup(repo: Repo, by: AuthUser, map: SceneMap, biome: string, last?: { sceneId: string; biome: string }): Promise<boolean> {
+  const cid = by.campaignId, id = downtimeOf((await repo.loadState(cid))!.state).group?.sceneId; if (!id || !(await publish(repo, cid, id, map))) return false;
+  // what burned, stood open or lay open there belongs to the old land
+  await update(repo, cid, by.id, (s) => { const d = downtimeOf(s); if (d.group?.sceneId === id) s.downtime = { ...d, group: { ...d.group, biome, v: GROUP_V, ...(last ? { last } : {}) } }; if (s.sceneThings?.[id]) { s.sceneThings = { ...s.sceneThings }; delete s.sceneThings[id]; } });
+  await seatAll(repo, by, id).catch(() => undefined); return true;
+}
+/** A group hideout from an older generator is set up anew – once, whoever comes first. */
+async function renewGroup(repo: Repo, by: AuthUser, dt: DowntimeState): Promise<void> {
+  const g = dt.group; if (!g || g.v === GROUP_V) return; let mine = false;
+  await update(repo, by.campaignId, by.id, (s) => { const d = downtimeOf(s); mine = !!d.group && d.group.v !== GROUP_V; if (mine) s.downtime = { ...d, group: { ...d.group!, v: GROUP_V, last: undefined } }; });
+  if (mine && !(await regrowGroup(repo, by, g.biome).catch(() => false))) await update(repo, by.campaignId, by.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, v: g.v } }; });
 }
 const furnished = (map: SceneMap) => withChest(withObelisk(map));
 /** The common ground: the Obelisk, and a chest on every plot somebody lives on. */
@@ -131,8 +165,9 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
   const cid = user.campaignId;
   const stored = await repo.loadState(cid);
   if (!stored) return err(409, 'The campaign has not been initialised yet.');
-  const dt = downtimeOf(stored.state);
+  let dt = downtimeOf(stored.state);
   if (method === 'GET') {
+    if (dt.group && dt.group.v !== GROUP_V) { await renewGroup(repo, user, dt).catch(() => undefined); dt = downtimeOf((await repo.loadState(cid))?.state ?? stored.state); }
     if (user.role === 'gm') {
       const list = await players(repo, cid);
       return { status: 200, body: { ...dt, active: list.some(({ p, a }) => downtimePlace(dt, p.userId, a?.scene_id) !== 'away'), presets: HIDEOUT_PRESETS, players: list.map(({ p, a }) => ({ userId: p.userId, name: p.displayName, tokenIds: p.tokenIds, sceneId: a?.scene_id ?? null, place: downtimePlace(dt, p.userId, a?.scene_id) })) } };
@@ -162,9 +197,9 @@ async function groupView(repo: Repo, cid: string, dt: DowntimeState, user: AuthU
 
 /** APEX 4.1 – the group hideout is there before the first one moves in: the GM waits there, merchants come by. */
 export async function foundGroup(gm: AuthUser, repo: Repo, state: GameState): Promise<string | null> {
-  const cid = gm.campaignId, g = downtimeOf(state).group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null; if (g && sc && !sc.archived) { await renewGroup(repo, cid, gm.id, downtimeOf(state)); return g.sceneId; }
+  const cid = gm.campaignId, g = downtimeOf(state).group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null; if (g && sc && !sc.archived) { await renewGroup(repo, gm, downtimeOf(state)); return g.sceneId; }
   const id = await createScene(repo, cid, 'Group hideout', newGroupHome('meadow', rand32() % 100000)); if (!id) return null; let now = id;
-  const r = await update(repo, cid, gm.id, (s) => { const d = downtimeOf(s); if (d.group && d.group.sceneId !== g?.sceneId) { now = d.group.sceneId; return; } s.downtime = { ...d, group: { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow', v: 44 } }; }); return r.ok ? now : null;
+  const r = await update(repo, cid, gm.id, (s) => { const d = downtimeOf(s); if (d.group && d.group.sceneId !== g?.sceneId) { now = d.group.sceneId; return; } s.downtime = { ...d, group: { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow', v: GROUP_V } }; }); return r.ok ? now : null;
 }
 /** Battle maps on which nobody stands go into the archive (they can be brought back); fights that were left running there end. */
 async function archiveOthers(gm: AuthUser, repo: Repo, state: GameState): Promise<SceneResult> {
@@ -180,6 +215,17 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
   const cid = gm.campaignId, rt = repo.sceneRuntime!;
   const dt = downtimeOf(state);
   if (v.action === 'group') { const id = await foundGroup(gm, repo, state); return id ? { status: 200, body: { ok: true, message: 'The group hideout is ready.', sceneId: id } } : err(409, 'The group hideout could not be founded.'); }
+  // ---- APEX 4.5: the group hideout in another land with one click, and back
+  if (v.action === 'groupLand') {
+    const b = typeof v.biome === 'string' ? biomeDef(v.biome) : null; if (!b) return err(400, 'Unknown land.');
+    const id = await foundGroup(gm, repo, state); if (!id) return err(409, 'The group hideout could not be founded.');
+    return (await regrowGroup(repo, gm, b.id)) ? { status: 200, body: { ok: true, message: `The group hideout now lies here: ${b.label}. Everybody kept their plot.`, sceneId: id } } : err(409, 'The group hideout changed meanwhile. Try again.');
+  }
+  if (v.action === 'groupBack') {
+    const g = dt.group, old = g?.last ? parseMap((await repo.sceneCatalog!.get(cid, g.last.sceneId))?.published_metadata) : null; if (!g?.last || !old) return err(404, 'There is no earlier group hideout.');
+    const now = parseMap((await repo.sceneCatalog!.get(cid, g.sceneId))?.published_metadata); if (now) await publish(repo, cid, g.last.sceneId, now);
+    return (await setGroup(repo, gm, old, g.last.biome, { sceneId: g.last.sceneId, biome: g.biome })) ? { status: 200, body: { ok: true, message: 'The group hideout is as it was before.', sceneId: g.sceneId } } : err(409, 'The group hideout changed meanwhile. Try again.');
+  }
   if (v.action === 'archiveOthers') return archiveOthers(gm, repo, state);
   if (v.action === 'start') {
     if (v.mode !== 'road' && v.mode !== 'home') return err(400, 'Choose on the road or at home.');
@@ -308,21 +354,21 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     if (dt.mode !== 'home' || !(await restsNow(repo, cid, user.id, state))) return err(409, 'The group hideout is open when the GM sends everyone home.');
     const gm = await gmActor(user, repo); if (!gm) return err(503, 'The campaign has no active GM profile.');
     const a = (await repo.sceneRuntime!.assignments(cid)).find((x) => x.user_id === user.id), scene = dt.group ? await repo.sceneCatalog!.get(cid, dt.group.sceneId) : null; let group = scene && !scene.archived ? dt.group : undefined, target: string;
-    if (v.action === 'joinGroup' && group) await renewGroup(repo, cid, user.id, dt);
+    if (v.action === 'joinGroup' && group) await renewGroup(repo, user, dt);
     if (v.action === 'joinGroup') {
       const home = own ? parseMap((await repo.sceneCatalog!.get(cid, own.sceneId))?.published_metadata) : null;
-      if (!group) { const map = newGroupHome('meadow', rand32() % 100000), id = await createScene(repo, cid, 'Group hideout', map); if (!id) return err(409, 'The group hideout could not be founded.'); group = { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow', v: 44 }; }
+      if (!group) { const map = newGroupHome('meadow', rand32() % 100000), id = await createScene(repo, cid, 'Group hideout', map); if (!id) return err(409, 'The group hideout could not be founded.'); group = { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow', v: GROUP_V }; }
       let plot = group.plots.indexOf(user.id);
       if (plot < 0) {
         plot = Number.isInteger(v.plot) && (v.plot as number) >= 0 && (v.plot as number) < PLOTS && !group.plots[v.plot as number] ? (v.plot as number) : group.plots.findIndex((x) => !x); if (plot < 0) return err(409, 'All six plots are taken.');
         // the plot is taken first: two who arrive at once do not get the same one
         let got = -1; const made = group; const r = await update(repo, cid, user.id, (s) => { const d = downtimeOf(s), g = d.group && d.group.sceneId === made.sceneId ? d.group : d.group && dt.group?.sceneId !== d.group.sceneId ? d.group : made; got = g.plots.indexOf(user.id); if (got < 0) got = g.plots[plot] ? g.plots.findIndex((x) => !x) : plot; if (got < 0) return 'All six plots are taken.'; group = { ...g, plots: g.plots.map((x, i) => (i === got ? user.id : x)) }; s.downtime = { ...d, group }; }); if (!r.ok) return err(409, r.error); plot = got;
-        const people = group.plots.filter(Boolean).length; for (let i = 0; i < 4; i++) { const cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex && (await publish(repo, cid, group.sceneId, moveIn(cur, plot, home, people, { preset: own?.preset, cls: await classOf(repo, cid, user.tokenIds) })))) break; }
+        const people = group.plots.filter(Boolean).length; for (let i = 0; i < 4; i++) { const cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex && (await publish(repo, cid, group.sceneId, moveIn(cur, plot, home, people, { preset: own?.preset, cls: await classOf(repo, cid, user.tokenIds), biome: group.biome })))) break; }
       }
       target = group.sceneId; if (own && home) { const put = withHomeGate(home); if (put !== home) await publish(repo, cid, own.sceneId, put); }
     } else {
       if (!own) return err(409, 'You have no hideout of your own yet.'); target = own.sceneId;
-      if (v.action === 'leaveGroup' && group && group.plots.includes(user.id)) { const plot = group.plots.indexOf(user.id), cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex) await publish(repo, cid, group.sceneId, moveOut(cur, plot)); await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, plots: d.group.plots.map((x) => (x === user.id ? null : x)) } }; }); }
+      if (v.action === 'leaveGroup' && group && group.plots.includes(user.id)) { const plot = group.plots.indexOf(user.id), cur = parseMap((await repo.sceneCatalog!.get(cid, group.sceneId))?.published_metadata); if (cur?.hex) await publish(repo, cid, group.sceneId, moveOut(cur, plot, group.biome)); await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, plots: d.group.plots.map((x) => (x === user.id ? null : x)) } }; }); }
     }
     // APEX 4.0 – groups from before get their chests, and whoever comes here dead does not stay so
     if (group && target === group.sceneId) { const cur = parseMap((await repo.sceneCatalog!.get(cid, target))?.published_metadata), put = cur && furnishedGroup(cur, group.plots); if (put && put !== cur) await publish(repo, cid, target, put); }

@@ -1378,3 +1378,4 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 .rx-switch { display: inline-flex; border: 1px solid #5b4a33; border-radius: .5rem; overflow: hidden; } .rx-switch button { padding: .35rem .8rem; } .rx-switch button[aria-checked="true"] { background: #c9a45c; color: #1a130b; font-weight: 600; } .rx-window details summary { cursor: pointer; font-size: .82rem; color: #a99c82; padding-top: .6rem; }
 .cb-react { border: 1px solid #6b5636; border-radius: .4rem; padding: .3rem .6rem; font-size: .8rem; color: #e6cf95; } .cb-react:hover { background: rgba(201,164,92,.15); }
 @media (prefers-reduced-motion: reduce) { .rx-ask { animation: none; } }
+.group-lands summary { cursor: pointer; padding: .3rem .2rem; color: #e6cf95; } .group-lands .biome-family { display: flex; margin: .35rem 0; } .group-lands .biome-family > b { width: 100%; }
