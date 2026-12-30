@@ -16,6 +16,8 @@ export interface SceneFx {
     | 'ping'
     /** APEX 4.2 – somebody casts: the whole show (gesture, flight, impact); the blows, marks and healing of the same cast carry its `cast` id and wait for it */
     | 'spell'
+    /** APEX 4.4 – something was found: the pictures rise over the hero */
+    | 'loot'
     /** a spell is held ready in the hand (label '' = put away) */
     | 'hold';
   /** The cast an event belongs to. */
@@ -35,6 +37,8 @@ export interface SceneFx {
   /** Area: the hexes it covers (hex keys), drawn as a coloured flash. */
   hexes?: string[];
   amount?: number;
+  /** loot: coins and orbs (`orb`) or things (`base`), how many */
+  got?: Array<{ orb?: string; base?: string; n: number; name: string; kind?: string; rarity?: string }>;
   /** Short label (spell or effect name). */
   label?: string;
   element: FxElement;

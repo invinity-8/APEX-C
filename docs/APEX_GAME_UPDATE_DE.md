@@ -1696,3 +1696,23 @@ Keine Datenbankmigration.
 **Karten.** 16 neue Objekte (`tiles43.ts`, `props43.ts`: altes Portal, Heldennische, Leuchtfeuer, Belagerungsturm, Pilzhaus …), zehn Biome (Mist fen, Lavender hills, Ironwood, Drowned city, Storm coast, Ember grove, Bone waste, Frozen mirror, Dreamscape, The torn edge) und zehn Szenarien (`situations.ts`). Gedrehte Objekte stehen auch in der 2D-Ansicht gedreht. „Undo“ kann keine Feder verdoppeln.
 
 Keine Datenbankmigration.
+
+## APEX 4.4 – Bücher, Völker, Gesichter
+
+**Bücher.** Xanathar’s, Tasha’s, Volo’s und Wildemount liegen in einem privaten Schema (`dnd_owned`). Nur der Server liest sie, über die Funktion `apex_owned_rules()`, und zeigt sie angemeldeten Mitgliedern: Zauber, Subklassen, Feats, Völker, Hintergründe, magische Items, dazu der Artificer. Kein Buchtext steht im Repository. Die Migration `20261230150000` legt die Funktion an und nimmt der Öffentlichkeit das Leserecht auf alle `dnd_*`-Tabellen; zwei weitere Migrationen (`20261230133143`, `20261230133700`) dokumentieren, was in der Datenbank schon ausgeführt ist.
+
+**Völker und Feats.** Merkmale wirken nach ihrem Namen auf dem Bogen (`src/game/traits.ts`): Relentless Endurance, Savage Attacks, Brutal Critical, Lucky, Resistenzen und so weiter. Aktive Kräfte (Atem, Stone’s Endurance …) stehen in `racePowers.ts` und erscheinen im Kampf. Neue Helden: Drachenahn mit Atem und Farbe, Variant Human, Custom Lineage, eigener Hintergrund, 72 Feats zur Wahl (`featList.ts`), auch beim Level-Up. Feats aus dem Player’s Handbook sind ohne Buchtext aus dem Wissen des Entwicklers gebaut und sollten gegengelesen werden.
+
+**Figuren.** Haare neu: Jede Frisur wächst aus Strähnen, die fallen und am Kopf entlanggleiten (`hair3d.ts`). Gesichter sind gemalt (`facePaint.ts`): Iris, Wimpern, Brauen aus einzelnen Haaren, Lippen, Bartschatten. Drachenblütige bekommen einen eigenen Kopf je Ahn (`dragonHead.ts`), Metalle glänzen; Echsenvolk ist flach, gefleckt, mit Rückensegel. Tieflinge tragen große Hörner und Schlitzaugen. Kapuzen sind Stoff statt Kugeln.
+
+**Funde.** Gefundenes steigt als Bild über dem Helden auf. Zehn neue Goodies: Schlösser (Diebeswerkzeug oder Dietrich, Dexterity), arkane Siegel (Arcana oder ein Zauberplatz), Tiere und Leute (Animal Handling, Nature, Persuasion …). Ein Fehlschlag bleibt gemerkt, andere dürfen es versuchen; am Schloss gibt ein Dietrich einen weiteren Versuch. Dietriche entstehen am Runentisch aus Iron, Thorn, Veil. Der GM sieht alle Rezepte im Game-Tab unter „Loot, Merchant, Currency → Recipes“ und im Arsenal.
+
+**Items.** Die Beschreibung steht direkt neben dem Item. Alt zeigt Prefix und Suffix mit Namen, Tier, Spanne und was die Werte bedeuten. Resistenzen und Endurance sind Ampullen, voll beim Höchstwert.
+
+**Händler.** Bis zu vier zugleich, jeder mit eigener Ware und eigenem Gold. Der Besuch hat einen Beginn; wer später kommt, sieht sie sitzen.
+
+**Accounts.** „Campaign → Players & access“: New player (Vorname und erstes Kennwort, startet mit zwei schwarzen Federn), Archive (kein Anmelden mehr, der Held ruht mit allem, was er hat), Bring back.
+
+**Group Hideout.** Straße vom Rand zur Mitte, dort kommen alle an. Grundstücke grenzen mit Bäumen, Felsen und Wasser aus dem Land ihrer Besitzer statt mit Zäunen. Auf jedem steht ein Tor: Das eigene führt nach Hause, an fremden klopft man, die Besitzer lassen ein. Einmalig kommen Dinge der Klasse dazu (`homeStyle.ts`). Selbst Gebautes bleibt stehen.
+
+**Obelisk.** Verbrauchte Tränke kommen nicht mehr zurück; geworfene Waffen schon.

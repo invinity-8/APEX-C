@@ -210,6 +210,8 @@ export interface Repo {
   /** Profiles of one campaign, or – with campaignId null – of all campaigns. */
   profiles(campaignId: string | null): Promise<Profile[]>;
   updateProfile(campaignId: string, key: string, patch: Partial<Pick<Profile, 'tokenIds' | 'active'>>): Promise<void>;
+  /** APEX 4.4 – a new player: name, key and place in the list; without a password and not active. */
+  createProfile(campaignId: string, p: { key: string; displayName: string; sort: number }): Promise<void>;
   credential(campaignId: string, key: string): Promise<Credential | null>;
   /** Password timestamps of all profiles (one query). campaignId null = all campaigns, keyed "campaign:key". */
   credentialDates(campaignId: string | null): Promise<Record<string, string>>;

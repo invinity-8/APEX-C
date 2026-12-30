@@ -19,7 +19,7 @@ export interface RuleBonus { ability: string; bonus: number }
 export interface RuleRace { slug: string; name: string; speed: number; size: string; bonuses: RuleBonus[]; choose?: number; languages: string[]; about: string; source?: string }
 export interface RuleSubrace { slug: string; raceSlug: string; name: string; description: string; bonuses: RuleBonus[]; source?: string }
 export interface RuleTrait { slug: string; name: string; races: string[]; subraces: string[]; description: string }
-export interface RuleFeature { slug: string; name: string; level: number; description: string; subclassSlug: string | null; parent: string | null; own?: boolean }
+export interface RuleFeature { slug: string; name: string; level: number; description: string; subclassSlug: string | null; parent: string | null; own?: boolean; /** APEX 4.4 – an optional class feature (Tasha): the table decides, nobody gets it by itself */ optional?: boolean }
 export interface RuleLevel { level: number; pb: number; cantrips: number | null; known: number | null; slots: number[]; specific: Record<string, unknown> }
 export interface RuleMonster { slug: string; name: string; size: string; type: string; cr: number; xp: number | null; hp: number; alignment: string | null }
 export interface RuleThing { slug: string; name: string; category: string; /** rarity of magic items, price of gear */ note?: string; source?: string }
@@ -27,7 +27,7 @@ export interface RuleRef { category: string; slug: string; name: string }
 export type CustomKind = 'subclass' | 'spell' | 'feature';
 export interface CustomData { note?: string; dice?: string; action?: string; range?: string; uses?: string; book?: string; page?: string; school?: string; /** a subclass: its feature levels */ levels?: number[] }
 export interface CustomRule { id: string; kind: CustomKind; name: string; classSlug: string | null; subclassSlug: string | null; level: number; data: CustomData; author: string; mine: boolean; updatedAt: string }
-export interface RulesCore { attribution: string; ruleset: string; classes: RuleClass[]; subclasses: RuleSubclass[]; races: RuleRace[]; subraces: RuleSubrace[]; traits: RuleTrait[]; backgrounds: Array<{ slug: string; name: string; description: string }>; feats: Array<{ slug: string; name: string; description: string }>; own: CustomRule[]; /** false: the table for own entries does not exist yet */ ownReady: boolean }
+export interface RulesCore { attribution: string; ruleset: string; classes: RuleClass[]; subclasses: RuleSubclass[]; races: RuleRace[]; subraces: RuleSubrace[]; traits: RuleTrait[]; backgrounds: Array<{ slug: string; name: string; description: string }>; feats: Array<{ slug: string; name: string; description: string; /** APEX 4.4 */ source?: string; needs?: string }>; own: CustomRule[]; /** false: the table for own entries does not exist yet */ ownReady: boolean }
 export interface ClassBook { slug: string; levels: RuleLevel[]; subclassLevels: Record<string, number[]>; features: RuleFeature[] }
 
 /** SRD names without the wizards they were named after → the names our spell tables know. */

@@ -5,6 +5,9 @@
  */
 import { SKILLS, classesOf, modOf, ownNumbers, type AbilityId, ABILITY_IDS, ABILITY_LABEL } from './ownNumbers.js';
 import { sheetLevel } from './progression.js';
+import { ANCESTRIES } from './traits.js';
+import { HUMAN_VARIANT, LINEAGE, peopleSkills } from './peoples.js';
+import type { FeatPick } from './featList.js';
 import { classLevel } from './abilities.js';
 import { emptySheet, newEntryId, type CharacterSheet, type SheetAbility, type SheetResource } from './sheet.js';
 import { subclassOf, toSheetSpell, type ClassBook, type CustomRule, type RuleClass, type RuleFeature, type RulesCore, type RuleSpellFull, type RuleSubclass, seeBook, SOURCE_BOOK } from './rules5e.js';
@@ -26,8 +29,8 @@ export const subclassesFor = (core: RulesCore, cls: string): RuleSubclass[] => [
 export function featuresUpTo(core: RulesCore, book: ClassBook, sub: RuleSubclass | null, level: number, only = false): RuleFeature[] {
   const fits = (l: number) => (only ? l === level : l <= level);
   const own = core.own.filter((c) => c.kind === 'feature' && c.classSlug === book.slug && (!c.subclassSlug || c.subclassSlug === sub?.slug) && fits(c.level)).map(ownFeature);
-  const missing = sub && sub.source !== 'SRD' ? (sub.featureLevels ?? []).filter((l) => fits(l) && !own.some((o) => o.subclassSlug === sub.slug && o.level === l)).map((l): RuleFeature => ({ slug: `book:${sub.slug}:${l}`, name: `${sub.name} (level ${l})`, level: l, description: `See book${SOURCE_BOOK[sub.source] ? `: ${SOURCE_BOOK[sub.source]}` : ''}`, subclassSlug: sub.slug, parent: null })) : [];
-  return [...book.features.filter((f) => fits(f.level) && !f.parent && !PLACEHOLDER.test(f.name) && (!f.subclassSlug || f.subclassSlug === sub?.slug)), ...own, ...missing].sort((a, b) => a.level - b.level);
+  const missing = sub && sub.source !== 'SRD' ? (sub.featureLevels ?? []).filter((l) => fits(l) && !own.some((o) => o.subclassSlug === sub.slug && o.level === l) && !book.features.some((f) => f.subclassSlug === sub.slug && f.level === l)).map((l): RuleFeature => ({ slug: `book:${sub.slug}:${l}`, name: `${sub.name} (level ${l})`, level: l, description: `See book${SOURCE_BOOK[sub.source] ? `: ${SOURCE_BOOK[sub.source]}` : ''}`, subclassSlug: sub.slug, parent: null })) : [];
+  return [...book.features.filter((f) => fits(f.level) && !f.parent && !f.optional && !PLACEHOLDER.test(f.name) && (!f.subclassSlug || f.subclassSlug === sub?.slug)), ...own, ...missing].sort((a, b) => a.level - b.level);
 }
 const resourcesAt = (cls: string, l: ClassBook['levels'][number] | undefined): LevelPlan['resources'] => {
   const x = (k: string) => Number(l?.specific[k]) || 0, out: LevelPlan['resources'] = [];
@@ -40,7 +43,7 @@ const resourcesAt = (cls: string, l: ClassBook['levels'][number] | undefined): L
 /** Every class on the sheet with its level. */
 export const levelsOf = (sheet: Pick<CharacterSheet, 'details'>): Array<{ cls: string; level: number }> => { const l = classesOf(sheet); return l.map((cls) => ({ cls, level: classLevel(sheet, cls) ?? (l.length === 1 ? sheetLevel(sheet) ?? 0 : 1) })); };
 /** APEX 4.3 – a second class asks for a 13 in what matters to it, and in what matters to the one there is. */
-export const NEEDS: Record<string, AbilityId[][]> = { barbarian: [['str']], bard: [['cha']], cleric: [['wis']], druid: [['wis']], fighter: [['str', 'dex']], monk: [['dex'], ['wis']], paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']] };
+export const NEEDS: Record<string, AbilityId[][]> = { artificer: [['int']], barbarian: [['str']], bard: [['cha']], cleric: [['wis']], druid: [['wis']], fighter: [['str', 'dex']], monk: [['dex'], ['wis']], paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']] };
 export function mayAdd(sheet: CharacterSheet, cls: string): string | null {
   const now = levelsOf(sheet).map((x) => x.cls); if (now.includes(cls)) return null; if (now.length >= 3) return 'Three classes are enough for one life.';
   for (const c of [...now, cls]) for (const any of NEEDS[c] ?? []) if (!any.some((a) => scoreOf(sheet, a) >= 13)) return `Needs ${any.map((a) => ABILITY_LABEL[a]).join(' or ')} 13${c === cls ? '' : ` (for ${c})`}.`; return null;
@@ -119,23 +122,23 @@ export function addSpells(sheet: Pick<CharacterSheet, 'spells'>, spells: RuleSpe
 }
 
 // ---------------------------------------------------------------- a new character
-export interface NewHero { name: string; race: string | null; subrace: string | null; /** a people that is not in the library */ otherRace?: string; speed: number; cls: string; scores: Record<AbilityId, number>; /** bonuses to choose (half-elves, other peoples) */ extra: Partial<Record<AbilityId, number>>; background: string; skills: string[] }
+export interface NewHero { name: string; race: string | null; subrace: string | null; /** a people that is not in the library */ otherRace?: string; speed: number; cls: string; scores: Record<AbilityId, number>; /** bonuses to choose (half-elves, other peoples) */ extra: Partial<Record<AbilityId, number>>; background: string; skills: string[]; /** APEX 4.4 – the dragon of a dragonborn; skills of the people; custom lineage; an own background; the feat */ ancestry?: string; bornSkills?: string[]; small?: boolean; gift?: 'darkvision' | 'skill'; tools?: string; feature?: string; feat?: FeatPick | null }
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 export const POINTS = 27;
 export const costOf = (n: number) => (n <= 13 ? n - 8 : n === 14 ? 7 : 9);
-export const raceBonuses = (core: RulesCore, h: Pick<NewHero, 'race' | 'subrace' | 'extra'>): Record<AbilityId, number> => { const out = Object.fromEntries(ABILITY_IDS.map((a) => [a, h.extra[a] ?? 0])) as Record<AbilityId, number>; for (const b of [...(core.races.find((r) => r.slug === h.race)?.bonuses ?? []), ...(core.subraces.find((r) => r.slug === h.subrace)?.bonuses ?? [])]) if (b.ability in out) out[b.ability as AbilityId] += b.bonus; return out; };
+export const raceBonuses = (core: RulesCore, h: Pick<NewHero, 'race' | 'subrace' | 'extra'>): Record<AbilityId, number> => { const out = Object.fromEntries(ABILITY_IDS.map((a) => [a, h.extra[a] ?? 0])) as Record<AbilityId, number>; for (const b of [...(h.race === 'human' && h.subrace === HUMAN_VARIANT ? [] : core.races.find((r) => r.slug === h.race)?.bonuses ?? []), ...(core.subraces.find((r) => r.slug === h.subrace)?.bonuses ?? [])]) if (b.ability in out) out[b.ability as AbilityId] += b.bonus; return out; };
 export function newHero(core: RulesCore, h: NewHero, keep: CharacterSheet = emptySheet()): CharacterSheet {
-  const cls = core.classes.find((c) => c.slug === h.cls)!, race = core.races.find((r) => r.slug === h.race), sub = core.subraces.find((r) => r.slug === h.subrace), plus = raceBonuses(core, h), people = sub?.name ?? race?.name ?? (h.otherRace?.trim() || 'Custom Lineage');
+  const cls = core.classes.find((c) => c.slug === h.cls)!, race = core.races.find((r) => r.slug === h.race), sub = core.subraces.find((r) => r.slug === h.subrace), plus = raceBonuses(core, h), dragon = race && /dragonborn/.test(race.slug) ? ANCESTRIES.find((a) => a.id === h.ancestry) ?? ANCESTRIES[3] : null, people = `${dragon ? `${dragon.name} ` : ''}${race?.slug === 'human' && h.subrace === HUMAN_VARIANT ? 'Variant Human' : sub?.name ?? race?.name ?? (h.otherRace?.trim() || 'Custom Lineage')}`, born = peopleSkills(h.race, h.subrace);
   const e = (label: string, value: string) => ({ id: newEntryId('d'), label, value });
   const traits = core.traits.filter((t) => (race && t.races.includes(race.slug)) || (sub && t.subraces.includes(sub.slug)));
-  const skilled = new Set(h.skills.map((x) => x.toLowerCase())); for (const t of traits) { const m = /^Skill Versatility|Keen Senses|Menacing/i.exec(t.name)?.[0]; if (m === 'Keen Senses') skilled.add('perception'); if (m === 'Menacing') skilled.add('intimidation'); }
+  const skilled = new Set([...h.skills, ...born.fixed, ...(h.bornSkills ?? [])].map((x) => x.toLowerCase())); for (const t of traits) { const m = /^Skill Versatility|Keen Senses|Menacing/i.exec(t.name)?.[0]; if (m === 'Keen Senses') skilled.add('perception'); if (m === 'Menacing') skilled.add('intimidation'); }
   return ownNumbers({
     ...emptySheet(), notes: keep.notes, appearance: keep.appearance, orbs: keep.orbs,
     details: [e('Character name', h.name), e('Race, class & level', `Level 1 ${people} ${cls.name}`), e('Background', h.background || 'Custom Background')],
     attributes: ABILITY_IDS.map((a) => ({ id: newEntryId('a'), name: ABILITY_LABEL[a], value: String(Math.min(20, h.scores[a] + plus[a])), modifier: '' })),
-    combat: [e('Hit dice', `1d${cls.hitDie}`), e('Speed (walking)', `${race?.speed ?? h.speed}ft.`), ...(traits.some((t) => /darkvision/i.test(t.name)) ? [e('Vision / senses', 'Darkvision')] : [])],
+    combat: [e('Hit dice', `1d${cls.hitDie}`), e('Speed (walking)', `${/wood-elf/.test(sub?.slug ?? '') ? 35 : race?.speed ?? h.speed}ft.`), ...(h.race === LINEAGE ? [e('Size', h.small ? 'Small' : 'Medium')] : []), ...((h.race === LINEAGE ? h.gift === 'darkvision' : traits.some((t) => /darkvision/i.test(t.name)) || /darkvision/i.test(race?.source ? race.about : '')) ? [e('Vision / senses', 'Darkvision')] : [])],
     saves: cls.saves.map((a) => ({ id: newEntryId('s'), name: `${ABILITY_LABEL[a as AbilityId]} save`, value: '', proficient: true })),
     skills: Object.keys(SKILLS).filter((k) => skilled.has(k.toLowerCase())).map((k) => ({ id: newEntryId('k'), name: k, value: '', proficient: true })),
-    abilities: [{ id: newEntryId('f'), name: 'Proficiencies & languages', text: [cls.proficiencies.join(', '), race?.languages.length ? `Languages: ${race.languages.join(', ')}` : ''].filter(Boolean).join('\n') }, ...traits.map((t) => ({ id: newEntryId('f'), name: t.name, text: `${people}\n${t.description}`.slice(0, 5900) }))],
+    abilities: [{ id: newEntryId('f'), name: 'Proficiencies & languages', text: [cls.proficiencies.join(', '), race?.languages.length ? `Languages: ${race.languages.join(', ')}` : '', h.tools?.trim() ? `From the background: ${h.tools.trim()}` : ''].filter(Boolean).join('\n') }, ...(h.feature?.trim() ? [{ id: newEntryId('f'), name: `Background: ${h.background.trim() || 'Custom Background'}`, text: h.feature.trim().slice(0, 5900) }] : []), ...traits.map((t) => ({ id: newEntryId('f'), name: t.name, text: `${people}\n${dragon && /^(draconic ancestry|breath weapon|damage resistance)$/i.test(t.name) ? `Ancestry: ${dragon.name} – ${dragon.type}, ${dragon.shape === 'cone' ? '15-ft cone' : '30-ft line'}, ${dragon.save === 'dex' ? 'Dexterity' : 'Constitution'} save\n` : ''}${t.description}`.slice(0, 5900) })), ...(dragon && !traits.some((t) => /breath weapon/i.test(t.name)) ? [{ id: newEntryId('f'), name: 'Breath Weapon', text: `${people}\nAncestry: ${dragon.name} – ${dragon.type}, ${dragon.shape === 'cone' ? '15-ft cone' : '30-ft line'}` }] : [])],
   });
 }

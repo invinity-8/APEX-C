@@ -637,6 +637,9 @@
 
 /* APEX 1.6 – combat feedback on the battle map (components/map/CombatFx.tsx) */
 .fx-float { animation: fx-float 1.6s cubic-bezier(.2,.8,.3,1) both; transform-box: fill-box; transform-origin: center; }
+/* APEX 4.4 – found things rise over the hero */
+.fx-found { animation: fx-found 3.6s cubic-bezier(.2,.8,.3,1) both; transform-box: fill-box; transform-origin: 50% 100%; pointer-events: none; }
+@keyframes fx-found { 0% { opacity: 0; transform: translateY(46px) scale(.2); } 14% { opacity: 1; transform: translateY(-10px) scale(1.12); } 22%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-30px); } }
 .fx-float-crit { animation-name: fx-float-crit; }
 @keyframes fx-float { 0% { opacity: 0; transform: translateY(6px) scale(.6); } 15% { opacity: 1; transform: translateY(0) scale(1.15); } 30% { transform: translateY(-4px) scale(1); } 100% { opacity: 0; transform: translateY(-34px) scale(1); } }
 @keyframes fx-float-crit { 0% { opacity: 0; transform: scale(.4) rotate(-8deg); } 18% { opacity: 1; transform: scale(1.45) rotate(3deg); } 35% { transform: translateY(-4px) scale(1.1) rotate(0); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }
@@ -1001,7 +1004,21 @@ input[type=text], input[type=search], input:not([type]), textarea { cursor: text
 .bag-price { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 700; color: #f7e4a8; background: rgba(11, 10, 8, .86); }
 .bag-detail { margin-top: .75rem; }
 .bag-detail > ul { list-style: none; }
-.bag-tip { position: fixed; z-index: 120; width: 330px; max-height: 370px; overflow: hidden; pointer-events: none; }
+.bag-tip { position: fixed; z-index: 400; width: 330px; max-height: calc(100vh - 8px); overflow: hidden; pointer-events: none; }
+.bag-tip[data-alt] { width: 390px; }
+/* APEX 4.4 – Alt: what the lines mean */
+.tip-more { display: block; margin: .1rem 0 .3rem 1.7rem; padding-left: .45rem; border-left: 2px solid #5b4a2c; color: #b7ab92; font-size: .66rem; line-height: 1.35; } .tip-more b { color: #e7d3a0; } .tip-more i { color: #8f866f; font-style: normal; }
+.tip-bar { position: relative; display: block; height: 4px; margin: .2rem 0; border-radius: 3px; background: #2c251a; } .tip-bar::after { content: ''; position: absolute; top: -2px; width: 3px; height: 8px; border-radius: 2px; background: #ffd97a; left: calc(var(--luck) * 100% - 1px); }
+.tip-hint { margin-top: .4rem; font-size: .62rem; color: #8f866f; } .tip-hint kbd { border: 1px solid #5b4a2c; border-radius: .2rem; padding: 0 .25rem; color: #d8c79c; }
+/* APEX 4.4 – somebody knocks at the gate */
+.gate-call { position: fixed; left: 50%; top: 11rem; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: .8rem; max-width: calc(100vw - 1rem); padding: .7rem 1rem; border-radius: .8rem; border: 1px solid #5ab8ff88; background: linear-gradient(#141c28f5, #0d1118f5); color: #e6eefb; font-size: .8rem; box-shadow: 0 10px 40px #000a, 0 0 28px #3f9ae055; animation: gate-in .5s cubic-bezier(.2,1.3,.4,1); } .gate-call b { display: block; font: 700 .95rem Cinzel, Georgia, serif; color: #cfe6ff; } .gate-call i { width: 2.4rem; height: 2.4rem; flex: none; border-radius: 50%; background: conic-gradient(#0d2a4d, #6cc4ff, #123a66, #a8e0ff, #0d2a4d); animation: gate-turn 4s linear infinite; box-shadow: inset 0 0 12px #000a, 0 0 14px #5ab8ff88; }
+@keyframes gate-in { from { opacity: 0; transform: translate(-50%, -20px) scale(.92); } } @keyframes gate-turn { to { transform: rotate(360deg); } }
+/* APEX 4.4 – resistances in ampoules */
+.vials { display: flex; flex-wrap: wrap; justify-content: center; gap: .15rem .3rem; } .vials li.vial { display: grid; justify-items: center; gap: 0; padding: 0; border: 0; background: none; width: 3.1rem; line-height: 1.1; cursor: help; } .vial svg { width: 2.05rem; height: auto; filter: drop-shadow(0 2px 3px #0009); overflow: visible; }
+.vial b { font-size: .78rem; font-variant-numeric: tabular-nums; color: #8f866f; } .vial b small { font-size: .55rem; } .vial span { font-size: .52rem; letter-spacing: .03em; color: #8f866f; } .vial[data-on='true'] b { color: #f6ecd2; } .vial[data-on='true'] span { color: #c9bc9d; } .vial[data-full] svg { filter: drop-shadow(0 0 5px #ffd97a99); }
+.vial-liquid { animation: vial-wave 5s linear infinite; } @keyframes vial-wave { to { transform: translateX(34px); } }
+.vial-bubble { animation: vial-bubble 3.6s ease-in infinite; opacity: 0; } @keyframes vial-bubble { 10% { opacity: .9; } 45% { opacity: .5; } 60%, 100% { transform: translateY(-22px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .vial-liquid, .vial-bubble { animation: none; } }
 .bag-overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: start center; overflow-y: auto; padding: 4rem 1rem 1rem; background: rgba(7, 6, 5, .62); }
 .bag-overlay > .panel { width: min(100%, 66rem); }
 
@@ -1338,3 +1355,9 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 .bag-artifacts > div { display: flex; gap: .4rem; } .bag-artifacts h4 { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #eba08a; } .bag-artifacts > small { font-size: 10px; color: #c9a294; }
 .see-book { margin-top: .5rem; font-style: italic; color: rgb(var(--marble-400, 170 160 145)); } .power-list { margin: .6rem 0; padding: .6rem .8rem; border-left: 2px solid rgba(var(--apex-accent-rgb), .6); background: rgba(0, 0, 0, .18); border-radius: .4rem; } .power-list p { margin: .35rem 0; font-size: .82rem; line-height: 1.45; } .power-list small { opacity: .7; }
 .fallen-alert > small { justify-self: center; padding: .5rem .9rem; border-radius: .7rem; border: 1px solid rgba(var(--apex-accent-rgb), .5); background: rgba(12, 10, 9, .94); color: #efe6d2; font-size: .82rem; }
+/* APEX 4.4 – the ten dragons of a dragonborn */
+.dragon-chip { display: grid; grid-template-columns: 1.7rem auto; column-gap: .5rem; align-items: center; text-align: left; padding: .3rem .6rem .3rem .35rem; border: 1px solid #4a4034; border-radius: 9px; background: rgba(12, 10, 8, .6); }
+.dragon-chip i { grid-row: 1 / 3; width: 1.7rem; height: 1.7rem; border-radius: 50% 50% 50% 14%; background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--scale) 55%, white), var(--scale) 45%, color-mix(in srgb, var(--scale) 55%, black)); box-shadow: inset -3px -4px 6px var(--belly), 0 0 0 1px #0008; }
+.dragon-chip i[data-metal] { background: conic-gradient(from 210deg at 45% 40%, var(--scale), color-mix(in srgb, var(--scale) 35%, white), var(--scale), color-mix(in srgb, var(--scale) 50%, black), var(--scale)); }
+.dragon-chip b { font-size: .82rem; color: #efe6d4; } .dragon-chip small { font-size: .68rem; color: #a99e8a; }
+.dragon-chip:hover { border-color: var(--scale); } .dragon-chip[aria-pressed='true'] { border-color: var(--color-gold-300); box-shadow: 0 0 12px color-mix(in srgb, var(--eye) 45%, transparent); }

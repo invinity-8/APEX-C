@@ -92,7 +92,7 @@ import { travelRequest } from './sceneTravel.js';
 import { sanctuaryRequest } from './sanctuary.js';
 import { obeliskRequest, update, trialView } from './obelisk.js';
 import { normaliseTheme } from '../ui/theme.js';
-import { heroesRequest } from './heroes.js';
+import { restHeroes, heroesRequest } from './heroes.js';
 import { downtimeRequest } from './downtime.js';
 import { journalImageRequest } from './journalImages.js';
 import { kenneyPreviewRequest } from './kenneyPreview.js';
@@ -1423,6 +1423,25 @@ async function runAdminAction(user: AuthUser, body: Record<string, unknown>, rep
         await repo.revokeProfileSessions(cid, p.key);
         await repo.rotateSyncTopic(cid);
       }
+      return adminOverview(cid, repo);
+    }
+    case 'createProfile': {
+      const name = typeof body.name === 'string' ? body.name.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim() : '';
+      if (!/^[\p{L}\p{N}][\p{L}\p{N} .’'-]{1,31}$/u.test(name)) throw new HttpError(400, 'A name has 2 to 32 letters.', 'bad_name');
+      const problem = passwordProblem(body.password); if (problem) throw new HttpError(400, problem, 'bad_password');
+      const all = await repo.profiles(cid); if (all.length >= 24) throw new HttpError(409, 'There is no room for more profiles.');
+      // the name is what they sign in with: nobody else may have it, as a name or as a key, archived or not
+      const others = await repo.profiles(null); if (others.some((p) => nameKey(p.displayName) === nameKey(name) || p.key === nameKey(name))) throw new HttpError(409, `Somebody is called ${name} already. Add an initial.`, 'name_taken');
+      const stem = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'player'; let key = stem; for (let i = 2; all.some((p) => p.key === key); i++) key = `${stem}-${i}`;
+      await repo.createProfile(cid, { key, displayName: name, sort: all.length + 1 });
+      await repo.setCredential(cid, key, await hashPassword(body.password as string), user.id); await repo.updateProfile(cid, key, { active: true });
+      const made = (await repo.profiles(cid)).find((p) => p.key === key); if (made) await ensureMember(repo, made);
+      return adminOverview(cid, repo);
+    }
+    case 'archiveProfile': {
+      const p = await profile(); if (isSelf(p) || p.role === 'gm') throw new HttpError(400, 'The Game Master stays.');
+      const no = await restHeroes(user, repo, p); if (no) throw new HttpError(409, no);
+      await repo.updateProfile(cid, p.key, { active: false }); await repo.revokeProfileSessions(cid, p.key); await repo.rotateSyncTopic(cid);
       return adminOverview(cid, repo);
     }
     case 'revokeSessions': {

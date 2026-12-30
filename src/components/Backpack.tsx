@@ -27,7 +27,8 @@ import { newEntryId } from '../game/sheet';
 import { api } from '../online/api';
 import { DEFAULT_CONTAINERS, INVENTORY_LIMITS, canMerge } from '../game/inventory';
 import { ItemIcon, paperOf } from './items/ItemIcon';
-import { CurrencyIcon, ItemInspect } from './items/ItemUi';
+import { CurrencyIcon } from './items/ItemUi';
+import { ItemTip, tipOf, type TipAt } from './items/ItemTip';
 import { CraftTable } from './items/CraftTable';
 import { OrbCase } from './items/OrbCase';
 import { orbOf, orbProblem, haveOrbs, type NewOrb, isMaterial } from '../game/items/orbs';
@@ -42,7 +43,7 @@ const CELL = 'var(--bag-cell)';
 const KEY = (id: string) => `apex.bag.${id}`;
 const load = (id: string): Record<string, Cell> => { try { return JSON.parse(localStorage.getItem(KEY(id)) ?? '{}') as Record<string, Cell>; } catch { return {}; } };
 
-interface Hover { item: Item; x: number; y: number }
+type Hover = TipAt;
 
 /** One grid of items (pack or chest). */
 function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropItem, dim, label, testId, price, tone, flash, more = 0 }: {
@@ -60,7 +61,7 @@ function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropIt
           data-tone={tone?.(item) ?? undefined} className={`bag-item ${flash === item.id ? 'bag-item-flash' : ''} ${picked === item.id ? 'bag-item-on' : ''} ${dim?.(item) ? 'opacity-25' : ''}`} style={{ gridColumn: x + 1, gridRow: `${y + 1} / span ${h}`, '--rarity': RARITY_STYLE[item.rarity ?? 'normal'].color } as React.CSSProperties}
           draggable onDragStart={(e) => { e.dataTransfer.setData(DND, item.id); onHover(null); }}
           onContextMenu={(e) => { e.preventDefault(); onHover(null); onContext(item, e.shiftKey); }} onClick={() => onPick(item)}
-          onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); onHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => onHover(null)}>
+          onMouseEnter={(e) => onHover(tipOf(item, e.currentTarget))} onMouseLeave={() => onHover(null)}>
           <ItemIcon item={item} bare size={44} />
           {item.quantity > 1 && <span className="bag-count">{item.quantity}</span>}
           {item.identified === false && <span className="bag-mark">?</span>}
@@ -78,12 +79,14 @@ const DOLL: Array<{ slot: EquipSlot; area: string }> = [
 type Side = 'chest' | 'shop' | 'salvage' | null;
 type Ask = { text: string; yes: string; go: () => void } | null;
 
-export function Backpack({ game, token, run, isGm = false, atHome = false, merchant = null, open: openSide = null, children }: {
+export function Backpack({ game, token, run, isGm = false, atHome = false, merchant: first = null, merchants = [], open: openSide = null, children }: {
   game: GameApi; token: TokenView; run: Run; isGm?: boolean;
   /** The character is at camp or at home: the chest stands there. */
   atHome?: boolean;
   /** An open merchant: his stall can be shown. */
   merchant?: Merchant | null;
+  /** APEX 4.4 – all who are here, to go from one to the next */
+  merchants?: Merchant[];
   /** What is opened first. */
   open?: Side;
   children?: ReactNode;
@@ -93,7 +96,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const eq = equipmentOf({ equipment: d?.equipment }), byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const wornIds = new Set(Object.values(eq.slots).filter(Boolean) as string[]);
   const [at, setAt] = useState(() => load(token.id));
-  const [craft, setCraft] = useState(false);
+  const [craft, setCraft] = useState(false), [stall, setStall] = useState<string | undefined>(first?.id), merchant = merchants.find((m) => m.id === stall) ?? first;
   const [pick, setPick] = useState<string | null>(null), [hover, setHover] = useState<Hover | null>(null), [q, setQ] = useState('');
   const [over, setOver] = useState<EquipSlot | null>(null), [dragId, setDragId] = useState<string | null>(null);
   const [said, setSaid] = useState(''), [ask, setAsk] = useState<Ask>(null), [numbers, setNumbers] = useState(false), [wish, setWish] = useState(false), [props, setProps] = useState<Item | null>(null);
@@ -124,13 +127,13 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
     const o = merchant ? sellOffer(merchant, { inventory: items, equipment: d.equipment }, i) : null; if (!merchant || !o) return;
     if ('refused' in o) { setSaid(o.refused); return; }
     if (o.gold > merchant.gold) { setSaid(`${merchant.name} cannot pay ${o.gold} gold.`); return; }
-    const go = () => { setAsk(null); void tell(run({ type: 'merchantSell', tokenId: token.id, itemId: i.id, quantity: i.quantity, rev: i.rev ?? 0, merchantRev: merchant.rev })); };
+    const go = () => { setAsk(null); void tell(run({ type: 'merchantSell', tokenId: token.id, itemId: i.id, quantity: i.quantity, rev: i.rev ?? 0, merchantRev: merchant.rev, ...(merchant.id ? { merchantId: merchant.id } : {}) })); };
     if (i.rarity === 'rare' || i.quantity > 1) setAsk({ text: `Sell ${i.quantity > 1 ? `${i.quantity} × ` : ''}${i.name} for ${o.gold} gold?`, yes: 'Sell', go }); else go();
   };
   const buy = (i: Item) => {
     const s = merchant?.stock.find((x) => x.item.id === i.id); if (!merchant || !s) return;
     if (balanceOf(purse, s.currency) < s.price) { setSaid(`${i.name} costs ${currencyLabel(s.currency, s.price)}.`); return; }
-    setAsk({ text: `Buy ${s.lot && s.lot > 1 ? `${Math.min(s.lot, s.item.quantity)} × ` : ''}${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0 })); } });
+    setAsk({ text: `Buy ${s.lot && s.lot > 1 ? `${Math.min(s.lot, s.item.quantity)} × ` : ''}${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0, ...(merchant.id ? { merchantId: merchant.id } : {}) })); } });
   };
   // ---- salvage: click what may go; uniques ask first
   const maySalvage = (i: Item) => canSalvage(me, i, actor).ok;
@@ -177,13 +180,13 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData(DND), i = byId.get(id); if (i && slotAccepts(slot, i.equip)) equip(id, slot); }}
         draggable={!!item} onDragStart={(e) => { if (item) e.dataTransfer.setData(DND, item.id); setHover(null); }}
         onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => { if (orb && item) { applyTo(item); return; } setPick(item && pick !== item.id ? item.id : null); }}
-        onMouseEnter={(e) => { if (!item) return; const r = e.currentTarget.getBoundingClientRect(); setHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => setHover(null)}>
+        onMouseEnter={(e) => { if (item) setHover(tipOf(item, e.currentTarget)); }} onMouseLeave={() => setHover(null)}>
         {item ? <ItemIcon item={item} size={44} bare /> : both ? <span className="bag-both"><ItemIcon item={both} size={44} bare /><b>both hands</b></span> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
       </button>
     );
   };
   const cls = ((sheet && classesOf(sheet)[0]) || classIn(token.title)) as ClassId | null;
-  const tab = (id: Exclude<Side, null>, label: string, title: string) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id} title={title} onClick={() => setSide(side === id ? null : id)} data-testid={`side-${id}`}>{label}</button>;
+  const tab = (id: Exclude<Side, null>, label: string, title: string, mine = true) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id && mine ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id && mine} title={title} onClick={() => setSide(side === id && mine ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
     <div className="bag-window" data-testid="backpack">
       <div className="bag-top">
@@ -215,7 +218,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         <input className="min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-marble-50" placeholder="Find …" aria-label="Find an item" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className="btn btn-ghost px-2.5 py-1 text-xs" onClick={tidy}>Tidy up</button>
         {atHome && !isGm && tab('chest', '🧰 Chest', 'Your chest at camp and at home')}
-        {merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
+        {merchants.length > 1 && !isGm ? merchants.map((m) => <span key={m.id ?? 'first'} onClickCapture={() => setStall(m.id)}>{tab('shop', `🏛 ${m.name}`, 'Buy and sell', m.id === merchant?.id)}</span>) : merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
         {tab('salvage', '⚒ Salvage', 'Break equipment up into Arcane Fragments')}
         <button type="button" className={`btn px-2.5 py-1 text-xs ${wish ? 'btn-active' : 'btn-ghost'}`} aria-pressed={wish} onClick={() => setWish(!wish)} data-testid="bag-wish">{isGm ? '＋ New thing' : '＋ Ask for a thing'}</button>
       </div>
@@ -253,7 +256,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       {numbers && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="All bonuses" onClick={() => setNumbers(false)}><div className="panel max-w-2xl p-3 text-xs" onClick={(e) => e.stopPropagation()}><div className="mb-2 flex justify-between"><b className="font-display text-lg text-gold-200">Where the numbers come from</b><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setNumbers(false)}>✕</button></div>
         <DerivedPanel derived={derived} eq={eq} items={byId} run={run} tokenId={token.id} onConfig={isGm ? (c) => void run({ type: 'setEquipConfig', tokenId: token.id, ...c }) : undefined} /></div></div>}
       {children}
-      {hover && <div className="bag-tip" style={{ left: Math.min(hover.x + 10, window.innerWidth - 340), top: Math.max(8, Math.min(hover.y, window.innerHeight - 380)) }} aria-hidden="true"><ItemInspect item={hover.item} inventory={items} equipment={d.equipment} rules={rules} gmView={isGm} /></div>}
+      {hover && <ItemTip at={hover} inventory={items} equipment={d.equipment} rules={rules} gmView={isGm} />}
     </div>
   );
 }

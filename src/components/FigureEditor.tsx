@@ -3,6 +3,7 @@
  * their hero, the GM for NPCs and enemy stat blocks. Left: live 3D preview (drag to turn). Right: tabs with every
  * part (◀ ▶ to flip through, or pick directly), colour swatches, presets and a dice button.
  */
+import { ANCESTRIES } from '../game/traits';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import {
@@ -128,7 +129,7 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
             {current.colours.map((k) => (
               <div key={k} className="flex flex-wrap items-center gap-1">
                 <span className="w-24 shrink-0 text-marble-300">{COLOUR_LABELS[k]}</span>
-                {SWATCHES[k].map((c) => <button key={c} type="button" aria-label={`${COLOUR_LABELS[k]} ${c}`} aria-pressed={look[k] === c} className={`h-5 w-5 rounded-full border ${look[k] === c ? 'border-gold-200 ring-2 ring-gold-400/70' : 'border-ink-600'}`} style={{ background: c }} onClick={() => set(k, c)} />)}
+                {k === 'skin' && look.body === 'dragonborn' ? ANCESTRIES.map((a) => <button key={a.id} type="button" className="dragon-chip" aria-pressed={look.skin === a.look[0]} title={`Breath weapon: ${a.type}, ${a.shape === 'cone' ? '15-ft cone' : '30-ft line'}`} style={{ '--scale': a.look[0], '--belly': a.look[1], '--eye': a.look[3] } as React.CSSProperties} onClick={() => set(k, a.look[0])}><i aria-hidden data-metal={a.kin === 'metallic' || undefined} /><b>{a.name}</b><small>{a.type}</small></button>) : SWATCHES[k].map((c) => <button key={c} type="button" aria-label={`${COLOUR_LABELS[k]} ${c}`} aria-pressed={look[k] === c} className={`h-5 w-5 rounded-full border ${look[k] === c ? 'border-gold-200 ring-2 ring-gold-400/70' : 'border-ink-600'}`} style={{ background: c }} onClick={() => set(k, c)} />)}
                 <input type="color" aria-label={`${COLOUR_LABELS[k]} – any colour`} className="h-5 w-7 cursor-pointer rounded border border-ink-600 bg-transparent" value={look[k]} onChange={(e) => set(k, e.target.value.toLowerCase())} />
               </div>
             ))}

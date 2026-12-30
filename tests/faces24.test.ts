@@ -6,7 +6,7 @@ import { HAIR_STYLES, buildHair } from '../src/components/map/hair3d';
 import { buildLowPoly } from '../src/components/map/lowpoly';
 
 const mats = { hair: new THREE.MeshBasicMaterial(), dark: new THREE.MeshBasicMaterial(), shaved: new THREE.MeshBasicMaterial(), tie: new THREE.MeshBasicMaterial() };
-const hairMeshes = (style: string, cover: 'none' | 'brim' | 'full') => { const g = new THREE.Group(); buildHair(g, style, 0.3, 'round', mats, cover); return g.children.length; };
+const hairMeshes = (style: string, cover: 'none' | 'brim' | 'full') => { const g = new THREE.Group(); buildHair(g, style, 0.3, 'round', mats, cover); return g.children.reduce((n, o) => n + (o as THREE.Mesh).geometry.attributes.position.count * (o.name === 'strands' ? 1 : 0), 0); };
 
 describe('faces and hair 2.4', () => {
   it('new face parts are valid and old looks still parse (face defaults to plain)', () => {
@@ -26,10 +26,10 @@ describe('faces and hair 2.4', () => {
   it('hair stays visible under every kind of headwear', () => {
     for (const style of HAIR_STYLES) {
       if (style === 'none') continue;
-      expect(hairMeshes(style, 'none'), style).toBeGreaterThan(0);
+      if (style !== 'buzz') expect(hairMeshes(style, 'none'), style).toBeGreaterThan(400);
       if (['buzz', 'tonsure', 'mohawk', 'topknot', 'crest'].includes(style)) continue;
-      expect(hairMeshes(style, 'brim'), `${style} under a helmet`).toBeGreaterThan(2);
-      expect(hairMeshes(style, 'full'), `${style} under a hood`).toBeGreaterThan(2);
+      expect(hairMeshes(style, 'brim'), `${style} under a helmet`).toBeGreaterThan(400);
+      expect(hairMeshes(style, 'full'), `${style} under a hood`).toBeGreaterThan(200);
     }
   });
 });

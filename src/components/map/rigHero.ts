@@ -146,13 +146,18 @@ function sew(look: FigureLook): Pattern {
       for (let k = 0; k < 3; k++) { const A = verts[t[k]], B = verts[t[(k + 1) % 3]], x = s[k], y = s[(k + 1) % 3]; if (x > 0) poly.push(A); if (x > 0 !== y > 0) { const c = between(A, B, x / (x - y)); poly.push(c); cut.push(c); } }
       for (let k = 1; k < poly.length - 1; k++) for (const v of [poly[0], poly[k], poly[k + 1]]) push(a, v, lift(v));
       // the edge folds in to the body: cloth has a thickness
-      if (cut.length === 2) { const [c, d] = cut, hc = lift(c), hd = lift(d); for (const [v, h] of [[c, hc], [d, hd], [c, 0], [d, hd], [d, 0], [c, 0]] as Array<[V, number]>) push(a, v, h); for (const [v, h] of [[d, hd], [c, hc], [c, 0], [d, hd], [c, 0], [d, 0]] as Array<[V, number]>) push(a, v, h); }
+      if (cut.length === 2) {
+        const [c, d] = cut, hc = lift(c), hd = lift(d), at = (v: V, h: number) => v.p.clone().addScaledVector(v.n, h), n = at(d, hd).sub(at(c, hc)).cross(at(d, 0).sub(at(c, hc))).normalize();
+        // the narrow side of the cloth has normals of its own (with those of the body it glittered)
+        const side = (list: Array<[V, number]>, k: number) => { for (const [v, h] of list) { push(a, v, h); const q = a.nor.length - 3; a.nor[q] = n.x * k; a.nor[q + 1] = n.y * k; a.nor[q + 2] = n.z * k; } };
+        side([[c, hc], [d, hd], [c, 0], [d, hd], [d, 0], [c, 0]], 1); if (m.side !== THREE.DoubleSide) side([[d, hd], [c, hc], [c, 0], [d, hd], [c, 0], [d, 0]], -1);
+      }
     }
   };
   /** Any object fixed to one bone, given in the bind pose's space. */
   const fix = (o: THREE.Object3D, bone: BoneName) => {
     o.updateMatrixWorld(true); const b = boneIndex(bone), v = new THREE.Vector3(), nm = new THREE.Matrix3();
-    o.traverse((x) => { const m = x as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; if (!g.attributes.normal) g.computeVertexNormals(); const a = acc(m.material), P = g.attributes.position, N = g.attributes.normal, paints = !!a.col, K = g.attributes.color; nm.getNormalMatrix(m.matrixWorld); const flip = m.matrixWorld.determinant() < 0, order = flip ? [0, 2, 1] : [0, 1, 2]; for (let i = 0; i < P.count; i += 3) for (const k of order) { v.fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld); a.pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i + k).applyMatrix3(nm).normalize(); a.nor.push(v.x, v.y, v.z); a.uv.push(0, 0); if (paints) { if (K) a.col!.push(K.getX(i + k), K.getY(i + k), K.getZ(i + k)); else a.col!.push(1, 1, 1); } a.ji.push(b, 0, 0, 0); a.jw.push(1, 0, 0, 0); } m.geometry.dispose(); });
+    o.traverse((x) => { const m = x as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; if (!g.attributes.normal) g.computeVertexNormals(); const a = acc(m.material), P = g.attributes.position, N = g.attributes.normal, paints = !!a.col, K = g.attributes.color, UV = (m.material as THREE.MeshStandardMaterial).map ? g.attributes.uv : undefined; nm.getNormalMatrix(m.matrixWorld); const flip = m.matrixWorld.determinant() < 0, order = flip ? [0, 2, 1] : [0, 1, 2]; for (let i = 0; i < P.count; i += 3) for (const k of order) { v.fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld); a.pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i + k).applyMatrix3(nm).normalize(); a.nor.push(v.x, v.y, v.z); if (UV) a.uv.push(UV.getX(i + k), UV.getY(i + k)); else a.uv.push(0, 0); if (paints) { if (K) a.col!.push(K.getX(i + k), K.getY(i + k), K.getZ(i + k)); else a.col!.push(1, 1, 1); } a.ji.push(b, 0, 0, 0); a.jw.push(1, 0, 0, 0); } m.geometry.dispose(); });
   };
 
   /** Six cuts of a breastplate: smooth, ridged, banded, muscled, quilted with plates, with a crest – half plates with bare hips. */

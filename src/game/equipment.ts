@@ -20,6 +20,8 @@ import { resistanceReduction } from './items/resistance.js';
 import { combinePieces, halves, defenceOf, type Defence, type PieceInput, type PieceSlot } from './items/armour.js';
 import { baseItem } from './items/bases.js';
 import { featsOf, trainedWeapon } from './feats.js';
+import { traitsOf } from './traits.js';
+import { classLevel } from './abilities.js';
 
 export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'gloves' | 'boots' | 'cloak' | 'amulet' | 'belt' | 'ring1' | 'ring2' | 'main1' | 'off1' | 'main2' | 'off2' | 'art1' | 'art2' | 'art3';
 export const EQUIP_SLOTS: EquipSlot[] = ['head', 'shoulders', 'amulet', 'cloak', 'chest', 'belt', 'gloves', 'ring1', 'ring2', 'boots', 'main1', 'off1', 'main2', 'off2', 'art1', 'art2', 'art3'];
@@ -467,6 +469,10 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     if (r.armour) ways.push({ value: r.byArmour, steps: [{ label: 'Base 10', value: 10, op: '=' }, { label: `Armour: ${named('armour')}`, value: r.armour, op: '+' }, { label: 'Dexterity does not count with armour', value: 0, op: 'cap' }] });
     ways.push({ value: r.byEvasion, steps: [{ label: eq.resting ? 'Unarmored (resting): 10' : 'Base 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, ...(r.evasion ? [{ label: `Evasion: ${named('evasion')}`, value: Math.floor(r.evasion), op: '+' as const }] : [])] });
     if (mageArmorActive) ways.push({ value: 13 + dex, steps: [{ label: 'Mage Armor (active): base AC 13', value: 13, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }] });
+    // APEX 4.4 – scales (lizardfolk, Dragon Hide) and the bare skin of barbarians and monks
+    const born = traitsOf(sheet), shielded = worn.some((w) => w.item.equip!.kind === 'shield');
+    if (born.naturalArmor) ways.push({ value: born.naturalArmor + dex, steps: [{ label: `Natural armour: ${born.naturalArmor}`, value: born.naturalArmor, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }] });
+    if (!armor) for (const [cls, a] of [['barbarian', 'con'], ['monk', 'wis']] as const) if (classLevel(sheet, cls) && !(cls === 'monk' && shielded)) { const n = mods[a] ?? 0; ways.push({ value: 10 + dex + n, steps: [{ label: 'Unarmored Defense: 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, { label: `${a === 'con' ? 'Constitution' : 'Wisdom'} modifier (${cls})`, value: n, op: '+' }] }); }
     const extra = eq.unarmoredAbility ? mods[eq.unarmoredAbility] : undefined;
     if (!armor && extra !== undefined) ways.push({ value: 10 + dex + extra, steps: [{ label: 'Unarmored: 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, { label: `Unarmored defence (${eq.unarmoredAbility!.toUpperCase()} modifier, set manually)`, value: extra, op: '+' }] });
     const way = ways.reduce((a, b) => (b.value > a.value ? b : a));
@@ -483,6 +489,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     }
     if (way.steps.some((x) => /^(Armour|Evasion):/.test(x.label)) && armor && featsOf(sheet).defense) { value += 1; steps.push({ label: 'Fighting style: Defense', value: 1, op: '+' }); }
     if (!armor && !worn.some((w) => w.item.equip!.kind === 'shield')) for (const w of worn) { const n = w.item.identified === false ? 0 : uniqueDef(w.item.uniqueId)?.powers?.bareAc ?? 0; if (n) { value += n; steps.push({ label: w.item.name, value: n, op: '+' }); } }
+    if (born.dualWielder && worn.filter((w) => w.item.equip!.kind === 'weapon').length > 1) { value += 1; steps.push({ label: 'Dual Wielder', value: 1, op: '+' }); }
     if (eq.acOther) {
       value += eq.acOther;
       steps.push({ label: eq.acOtherLabel || 'Other modifiers', value: eq.acOther, op: '+' });

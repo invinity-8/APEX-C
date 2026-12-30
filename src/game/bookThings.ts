@@ -29,6 +29,9 @@ export const BOOK_RACES: RuleRace[] = [
 ];
 const sub = (source: Book, raceSlug: string, name: string, ab: string, description: string): RuleSubrace => ({ slug: slugOf(name), raceSlug, name, description, bonuses: bonus(ab), source });
 export const BOOK_SUBRACES: RuleSubrace[] = [
+  sub('PHB', 'dwarf', 'Mountain Dwarf', 'S+2', 'Strong and tall for a dwarf; trained with light and medium armour.'), sub('PHB', 'elf', 'Wood Elf', 'W+1', 'Fleet of foot (35 ft); hides behind leaves, rain and snow.'), sub('PHB', 'elf', 'Drow', 'H+1', 'Sees 120 ft in the dark, suffers in sunlight; dancing lights, faerie fire (level 3) and darkness (level 5).'),
+  sub('PHB', 'halfling', 'Stout Halfling', 'C+1', 'Hardy: advantage on saves against poison, resistant to it.'), sub('PHB', 'gnome', 'Forest Gnome', 'D+1', 'The minor illusion cantrip; small beasts understand you.'),
+  sub('PHB', 'human', 'Variant', '', '+1 to two scores of your choice, one skill and one feat – instead of +1 to everything.'),
   sub('VGtM', 'aasimar', 'Protector Aasimar', 'W+1', 'From level 3: wings of light for a minute, extra radiant damage.'), sub('VGtM', 'aasimar', 'Scourge Aasimar', 'C+1', 'From level 3: a consuming light that burns everybody near – you too.'), sub('VGtM', 'aasimar', 'Fallen Aasimar', 'S+1', 'From level 3: a frightening shroud, extra necrotic damage.'),
   sub('EGtW', 'elf', 'Pallid Elf', 'W+1', 'Keen in Insight and Investigation; light, sleep and invisibility of the moon.'), sub('EGtW', 'halfling', 'Lotusden Halfling', 'W+1', 'Druidcraft, entangle and spike growth; hard to track in the woods.'),
 ];

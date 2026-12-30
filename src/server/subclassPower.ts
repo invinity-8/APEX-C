@@ -35,6 +35,7 @@ export async function powerRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   const enc = activeEncounter(state, scene.id), turnKey = `${enc?.id ?? 'free'}:${enc?.turnSerial ?? 0}`; if (p.perTurn && enc && state.sceneUsed?.[scene.id]?.[`${tokenId}:${id}`] === turnKey) return no(409, `${p.name} works once per turn.`);
   if (p.cost === 'free') { if (enc && !isActiveActor(enc, actor)) return no(409, 'Only on your turn.'); } else { const pre = useEconomy(activeEncounter(structuredClone(state), scene.id), actor, p.cost, { gm: user.role === 'gm' }); if (pre) return no(409, pre); }
   // ---- whom it means
+  c.friends = figures.filter((f) => f !== at && !f.down && f.side === at.side && feetBetween(map)(at, f) <= 30).length;
   const party = at.side, ft = feetBetween(map), side = (f: Figure): Side => (f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id }), typeOf = (f: Figure) => (f.kind === 'npc' ? statBlock(state, enemiesOf(state, scene.id).find((e) => e.id === f.id)?.templateId ?? '')?.type ?? '' : 'humanoid');
   let on: Figure[] = [], point: { x: number; y: number; z?: number } | null = null, hexes: Set<string> | undefined; const aim = v.point as { x?: unknown; y?: unknown } | undefined;
   if (p.aim === 'self') on = [at];
@@ -64,9 +65,11 @@ export async function powerRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
     const f = on[0], who = side(f), mods = attackMods(state, scene.id, { attacker: actor, target: actorOf(who), melee: false, distanceFt: ft(at, f), hostileAdjacent: figures.some((x) => !x.down && x.side !== party && ft(x, at) <= 5) });
     const r = await rollAgainst(user, repo, ctx, name, { name: p.name, bonus: c.pb + c.mod(p.ability), damage: parseDamage(damage)!, reachFt: 5, kind: 'spell', damageType: p.type }, who, '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, attacker: me, quiet: true }); if (typeof r === 'string') return no(404, r); lines.push(r.text); steps.push((s) => { const st = r.apply(s); for (const x of mods.onceUsed) removeEffect(st, scene.id, actor, x); return st; }); if (r.hit) { failed.push(who); mark(who); }
   } else if (p.save) for (const f of on) {
-    const who = side(f), r = await rollSave(ctx, who, p.save), ok = r.total >= dc; if (!ok) failed.push(who); const n = !damage ? 0 : ok ? (p.half ? Math.floor(whole / 2) : p.id === 'trip-attack' || p.id === 'menacing-attack' ? whole : 0) : whole;
+    const who = side(f), r = await rollSave(ctx, who, p.save, 0, { magic: p.cost !== 'free' && p.ability !== 'str', poison: p.type === 'poison', condition: p.effect?.condition }), ok = r.total >= dc; if (!ok) failed.push(who); const n = !damage ? 0 : ok ? (p.half ? Math.floor(whole / 2) : p.id === 'trip-attack' || p.id === 'menacing-attack' ? whole : 0) : whole;
     lines.push(`${f.name}: ${r.text} vs DC ${dc} → ${ok ? 'resists' : p.effect?.name ?? 'fails'}${damage ? `,${await hurt(who, n)}` : ''}.`); if (!ok) mark(who); else if (!n) fx({ kind: 'resist', from: actor, to: actorOf(who), label: p.name, element: el, ranged: true });
   } else for (const f of on) { const who = side(f); if (damage) { lines.push(`${f.name}:${await hurt(who, whole)}.`); failed.push(who); } mark(who); }
+  if (p.burnsSelf && whole) lines.push(`${name}:${await hurt(me, whole)}.`);
+  if (p.also) { const a = p.also; steps.push((s) => { addEffect(s, scene.id, actor, { id: fid(), key: a.key, name: a.name, source, mods: typeof a.mods === 'function' ? a.mods(c) : a.mods ?? {}, ...(a.turns ? { turns: a.turns } : {}) } as SceneEffect); return s; }); }
   const heal = txt(p.heal, c), temp = txt(p.temp, c);
   if (heal) { if (p.pool) { let left = roll(heal); for (const f of on) { const h = (await sheetOf(ctx, f.id)).hitPoints!, n = Math.min(left, Math.floor(h.max / 2) - h.current); if (n > 0) { left -= n; await mend(side(f), n); } } } else for (const f of on) await mend(side(f), Math.max(1, roll(heal))); }
   if (temp) { const to = p.save || p.aim === 'enemy' ? [at] : on, n = Math.max(1, roll(temp)); for (const f of to) await protect(side(f), p.pool ? Math.max(1, Math.floor(n / to.length)) : n); }

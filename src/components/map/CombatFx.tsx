@@ -4,7 +4,8 @@
  * a floating number (damage red/element-coloured, healing green, "Miss" grey, critical hits gold and bigger),
  * a ring for buffs and debuffs, and a coloured flash over the hexes of an area spell. Pure SVG + CSS animations.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { lootCard, type Got } from './lootPop';
 import type { SceneFx, FxElement } from '../../game/sceneFx';
 import { hexCorners, parseKey } from '../../game/hex';
 import { HEX_SIZE, center } from './geometry';
@@ -52,8 +53,14 @@ export function CombatFx({ fx, posOf, spot }: { spot?: (p: { x: number; y: numbe
 
 /** A ping: three rings and the name (SVG animation, five seconds). */
 const Ping = ({ f, at }: { f: Live; at: { x: number; y: number } }) => <g transform={`translate(${at.x},${at.y})`} data-testid="ping">{[0, 0.4, 0.8].map((b) => <circle key={b} r={6} fill="none" stroke={f.color ?? '#ffe39a'} strokeWidth={4}><animate attributeName="r" from="6" to={HEX_SIZE * 2.2} dur="1.2s" begin={`${b}s`} repeatCount="3" /><animate attributeName="opacity" from="1" to="0" dur="1.2s" begin={`${b}s`} repeatCount="3" /></circle>)}<text y={-HEX_SIZE} textAnchor="middle" fontSize={15} fontWeight={700} fill={f.color ?? '#ffe39a'} stroke="#000" strokeWidth={3} paintOrder="stroke">{f.label}</text></g>;
+/** APEX 4.4 – found things rise over the hero (the same cards as on the 3D map). */
+function Found({ got, at }: { got: Got[]; at: { x: number; y: number } }) {
+  const [, redraw] = useState(0), list = got.slice(0, 5), cards = useMemo(() => list.map((g) => lootCard(g, () => redraw((n) => n + 1))), [got]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <g transform={`translate(${at.x},${at.y})`} data-testid="found">{cards.map((c, i) => <image key={i} className="fx-found" style={{ animationDelay: `${i * 130}ms` }} href={c.toDataURL()} width={HEX_SIZE * 1.9} height={HEX_SIZE * 2.3} x={(i - (cards.length - 1) / 2) * HEX_SIZE * 1.8 - HEX_SIZE * 0.95} y={-HEX_SIZE * 3} />)}</g>;
+}
 function FxItem({ f, posOf, spot }: { f: Live; posOf: (actor: string) => { x: number; y: number } | null; spot?: (p: { x: number; y: number }) => { x: number; y: number } }) {
   if (f.kind === 'hold') return null;
+  if (f.kind === 'loot') { const at = f.to ? posOf(f.to) : null; return at ? <Found got={f.got ?? []} at={at} /> : null; }
   if (f.kind === 'spell') { const at = f.from ? posOf(f.from) : null, st = castStyle(f); return at ? <g transform={`translate(${at.x},${at.y})`}>{[0, 1].map((i) => <circle key={i} r={HEX_SIZE * (0.75 + i * 0.3)} fill="none" stroke={st.colors[i]} strokeWidth={3 - i} strokeDasharray={i ? '3 7' : '14 6 3 6'}><animateTransform attributeName="transform" type="rotate" from="0" to={i ? '-200' : '200'} dur="1.5s" repeatCount="1" /><animate attributeName="opacity" values="0;1;1;0" dur="1.5s" fill="freeze" /></circle>)}<text y={HEX_SIZE * 1.6} textAnchor="middle" fontSize={11} fontWeight={700} fill={st.colors[0]} stroke="#000" strokeWidth={3} paintOrder="stroke"><animate attributeName="opacity" values="0;1;1;0" dur="1.8s" fill="freeze" />{f.spell?.name}</text></g> : null; }
   if (f.kind === 'ping') return f.point && spot ? <Ping f={f} at={spot(f.point)} /> : null;
   const to = f.to ? posOf(f.to) : f.point && f.hexes?.length ? center(parseKey(f.hexes[Math.floor(f.hexes.length / 2)])) : null;

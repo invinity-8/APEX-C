@@ -81,6 +81,7 @@ export function ItemInspect({
   containers = [],
   rules = DEFAULT_ITEM_RULES,
   gmView = false,
+  explain,
   onClose,
 }: {
   item: Item;
@@ -90,6 +91,8 @@ export function ItemInspect({
   rules?: ItemRules;
   /** The GM sees hidden modifiers of unidentified items (marked as hidden from the player). */
   gmView?: boolean;
+  /** APEX 4.4 – Alt is held: names, tiers and ranges of the modifiers and what the values mean; false: a hint that this exists */
+  explain?: boolean;
   onClose?: () => void;
 }) {
   const eq = equipmentOf({ equipment });
@@ -132,6 +135,7 @@ export function ItemInspect({
           ))}
         </ul>
       )}
+      {explain && !hidden && explainBase(item).length > 0 && <div className="tip-more" data-testid="tip-base">{explainBase(item).map(([k, t]) => <p key={k}><b>{k}</b> {t}</p>)}</div>}
       <div className="mt-2 border-t border-ink-700 pt-1.5" aria-label="Modifiers">
         {hidden && !gmView && <p className="italic text-marble-400">Unidentified – its modifiers are unknown. Use a Seal of Revelation to reveal them.</p>}
         {hidden && gmView && <p className="mb-1 text-[10px] uppercase tracking-wider text-amber-300">Hidden from the player until identified</p>}
@@ -145,7 +149,8 @@ export function ItemInspect({
               const res = e.type === 'resistance' ? totals.resistances[e.element] : null;
               return (
                 <li key={i} data-mod={m.modId}>
-                  <ModLine def={def} m={m} fixed={item.rarity === 'unique'} color={def.flavor ? '#b9b2a2' : r?.color} />
+                  <ModLine def={def} m={m} fixed={item.rarity === 'unique'} color={def.flavor ? '#b9b2a2' : r?.color} plain={explain !== undefined} />
+                  {explain && <ModMore def={def} m={m} fixed={item.rarity === 'unique'} />}
                   {res && equippedActive && (
                     <div className="pl-2 text-[11px] text-marble-400">
                       {e.type === 'resistance' && `${e.element[0].toUpperCase()}${e.element.slice(1)} Resistance total: ${res.total} points${res.total > res.value ? ` (capped at ${res.cap})` : ''} · Effective damage reduction: ${formatReduction(res.reduction)}`}
@@ -206,6 +211,7 @@ export function ItemInspect({
           </ul>
         </details>
       )}
+      {explain === false && !hidden && (!!item.mods?.length || explainBase(item).length > 0) && <p className="tip-hint"><kbd>Alt</kbd> names, tiers, ranges and what it all means</p>}
       {base && base.source.name === 'SRD 5.1' && <p className="mt-1 text-[10px] text-marble-600">Base statistics: SRD 5.1, CC BY 4.0.</p>}
     </div>
   );
@@ -214,14 +220,39 @@ export function ItemInspect({
 export const EQUIP_ORDER = EQUIP_SLOTS;
 
 /** APEX 3.6 – one modifier with its tier (T1 = best) and the range it was rolled in; the bar shows how lucky the roll was. */
-export function ModLine({ def, m, fixed, color }: { def: ModDef; m: { tier: number; value: number }; fixed?: boolean; color?: string }) {
+export function ModLine({ def, m, fixed, color, plain }: { def: ModDef; m: { tier: number; value: number }; fixed?: boolean; color?: string; /** without the range (Alt shows it) */ plain?: boolean }) {
   const i = rollInfo(def, m), ranged = i.max > i.min;
   return (
     <span className="mod-line">
       {!fixed && <b className={`mod-tier t${Math.min(6, i.rank)}`} title={`${def.affix === 'prefix' ? 'Prefix' : 'Suffix'} “${def.name}”, tier ${i.rank} of ${i.of} (1 is the best)`}>T{i.rank}</b>}
       <span style={{ color }}>{modText(def, m.value)}</span>
-      {!fixed && ranged && <small title={`This tier rolls ${i.min} to ${i.max}`}>{i.min}–{i.max}<i aria-hidden style={{ '--luck': i.luck } as React.CSSProperties} /></small>}
+      {!fixed && !plain && ranged && <small title={`This tier rolls ${i.min} to ${i.max}`}>{i.min}–{i.max}<i aria-hidden style={{ '--luck': i.luck } as React.CSSProperties} /></small>}
       {def.flavor && <small>{def.flavor}</small>}
     </span>
   );
+}
+
+/** APEX 4.4 – what stands behind a modifier: prefix or suffix and its name, the tier and what it can roll, where the tier begins, what it does. */
+function ModMore({ def, m, fixed }: { def: ModDef; m: { tier: number; value: number }; fixed?: boolean }) {
+  const i = rollInfo(def, m), tier = def.tiers[def.tiers.length - i.rank], next = def.tiers[def.tiers.length - i.rank + 1];
+  if (fixed) return <span className="tip-more">{def.description && def.description !== def.text ? def.description.replaceAll('{v}', String(m.value)) : 'Always like this on this unique.'}</span>;
+  return (
+    <span className="tip-more" data-testid="mod-more">
+      <b>{def.affix === 'prefix' ? 'Prefix' : 'Suffix'} “{def.name}”</b> · tier {i.rank} of {i.of}{i.rank === 1 ? ' (the best)' : ''}<br />
+      {i.max > i.min ? <>rolls {i.min} to {i.max}, this one is <b>{m.value}</b><span className="tip-bar" style={{ '--luck': i.luck } as React.CSSProperties} /></> : <>always {i.min}<br /></>}
+      <i>from item level {tier?.ilvl ?? 1}{next ? `; tier ${i.rank - 1} (${next.min === next.max ? next.min : `${next.min}–${next.max}`}) from ${next.ilvl}` : ''}</i>
+      {def.description && <><br />{def.description.replaceAll('{v}', String(m.value))}</>}
+    </span>
+  );
+}
+/** What the numbers of the thing itself mean. */
+const PROPERTY: Record<string, string> = { finesse: 'Strength or Dexterity, whichever is better.', light: 'Good for fighting with two weapons.', heavy: 'Small creatures have disadvantage.', reach: 'Reaches 10 ft.', thrown: 'Can be thrown; it lies where it lands.', 'two-handed': 'Needs both hands.', versatile: 'More damage in two hands (the value in brackets).', loading: 'One shot per action, bonus action or reaction.', ammunition: 'Uses up ammunition; disadvantage beyond the normal range and next to an enemy.' };
+export function explainBase(item: Item): Array<[string, string]> {
+  const e = item.equip, base = baseItem(item.baseId), out: Array<[string, string]> = [];
+  if (e?.kind === 'weapon') { out.push(['Damage', `${e.damage ?? '?'} ${e.damageType ?? ''}: rolled on a hit, plus Strength or Dexterity. A critical hit rolls the dice twice.`]); for (const p of e.properties ?? []) { const k = Object.keys(PROPERTY).find((x) => p.toLowerCase().startsWith(x)); if (k) out.push([p, PROPERTY[k]]); } }
+  const slot = e && ({ armor: 'body', head: 'head', shoulders: 'shoulders', gloves: 'hands', boots: 'feet' } as Partial<Record<string, 'body' | 'head' | 'shoulders' | 'hands' | 'feet'>>)[e.kind], own = slot && e ? defenceOf(slot, e, base?.equip) : null;
+  if (own) out.push(own.kind === 'armour' ? ['Armour', 'Counts towards your Armor Class; Dexterity does not.'] : own.kind === 'evasion' ? ['Evasion', 'Counts towards your Armor Class together with your Dexterity.'] : ['Energy Shield', 'Takes damage before your hit points and is full again after every fight.']);
+  if (e?.acBonus) out.push(['AC', 'Added to your Armor Class while it is worn.']);
+  if (item.itemLevel !== undefined && item.mods?.length) out.push(['Item level', `${item.itemLevel}: decides which tiers of modifiers can be on it. T1 is the best tier.`]);
+  return out;
 }

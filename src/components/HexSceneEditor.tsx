@@ -68,7 +68,7 @@ const SHELF: Record<Shelf, { label: string; tool: Tool; hint: string }> = {
   enemies: { label: '3 · ⚔ Who is there', tool: 'enemies', hint: 'The red flags are your foes: pick a flag, then who stands there. They stay hidden until you let them appear.' }, light: { label: '🎨 Colours & light', tool: 'select', hint: 'What things are made of here, in which colours and in which light.' },
   tiles: { label: '🧱 Tiles', tool: 'brush', hint: 'Pick a tile and paint it on the map.' }, houses: { label: '🏠 Buildings', tool: 'house', hint: 'Pick a building, turn it and click where it stands.' },
   fill: { label: '🪄 Fill', tool: 'fill', hint: 'Click a room – or mark an area first – and it gets furnished.' }, height: { label: '⛰ Ground', tool: 'height', hint: 'Raise and lower the ground, or give the whole map a shape.' },
-  goodies: { label: '💎 Hidden Goodies', tool: 'goodie', hint: 'Ten kinds of secrets. Players see nothing until somebody walks past and notices it.' },
+  goodies: { label: '💎 Hidden Goodies', tool: 'goodie', hint: 'Hidden things, locks for nimble hands, seals for casters, and beings that like to be asked. Players see nothing until somebody walks past and notices it.' },
   fauna: { label: '🐾 Animals', tool: 'fauna', hint: 'Peaceful animals for the background.' }, more: { label: '📥 Import & notes', tool: 'select', hint: 'A picture as a map, and your own notes to this scene.' }, markers: { label: '📍 Markers', tool: 'select', hint: 'Arrival, places, labels and lights.' },
 };
 

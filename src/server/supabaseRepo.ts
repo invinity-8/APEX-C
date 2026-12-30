@@ -323,6 +323,11 @@ export class SupabaseRepo implements Repo {
     },
     one: async (table, match) => { const { data, error } = await this.db.from(table).select('*').match(match).maybeSingle(); if (error) throw new Error(`read ${table}: ${error.message}`); return data as Record<string, unknown> | null; },
     search: async (q, max) => check(await this.db.rpc('dnd_search', { q, max_results: max }), 'search the rules') as Array<{ kind: string; slug: string; name: string; excerpt: string }>,
+    owned: async () => {
+      const { data, error } = await this.db.rpc('apex_owned_rules');
+      if (error) { if (/^(42883|PGRST202|42P01|3F000)$/.test(error.code ?? '') || /does not exist|schema cache/i.test(error.message)) return null; throw new Error(`own books: ${error.message}`); }
+      return data as import('./ownedBooks.js').OwnedElement[];
+    },
     customs: async (campaignId) => {
       const { data, error } = await this.db.from('apex_custom_rules').select('id,author_id,author_key,kind,name,class_slug,subclass_slug,level,data,updated_at').eq('campaign_id', campaignId).order('name').limit(700);
       if (error) { if (/^(42P01|PGRST205)$/.test(error.code ?? '') || /does not exist|schema cache/i.test(error.message)) return null; throw new Error(`own rules: ${error.message}`); }
@@ -392,6 +397,10 @@ export class SupabaseRepo implements Repo {
     if (patch.active !== undefined) row.active = patch.active;
     if (patch.tokenIds !== undefined) row.token_ids = patch.tokenIds;
     check(await this.db.from('apex_profiles').update(row).eq('campaign_id', campaignId).eq('profile_key', key), 'update profile');
+  }
+
+  async createProfile(campaignId: string, p: { key: string; displayName: string; sort: number }): Promise<void> {
+    check(await this.db.from('apex_profiles').insert({ campaign_id: campaignId, profile_key: p.key, display_name: p.displayName, character_name: '', role: 'player', token_ids: [], sort: p.sort }), 'create profile');
   }
 
   // ---------------------------------------------------------------- credentials & sessions

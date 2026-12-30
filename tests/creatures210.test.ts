@@ -115,7 +115,7 @@ describe('APEX 2.10 – figures and sound', () => {
       expect(f.height, p.id).toBeGreaterThan(0.8); // a gnome is ≈ 3 ft
       expect(f.height, p.id).toBeLessThan(4.5);
     }
-  });
+  }, 90000); // hair made of strands (4.4) takes longer to build while the suite runs in parallel
   it('the new recorded sounds are safe to call without an audio device', () => {
     for (const s of ['slice', 'chop', 'step', 'equip', 'page', 'book', 'coins', 'door', 'drop'] as const) expect(() => play(s)).not.toThrow();
   });

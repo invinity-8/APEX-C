@@ -161,7 +161,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     if (items.length) extra.items = items;
     const heard = heardView(ctx.state, s.id, full, positions, visible, new Set(extra.figures.map((f) => f.id)), passive);
     if (heard.length) extra.heard = heard;
-    const secrets = goodiesFor(ctx.state, s.id, full, false, visible); if (secrets.length) extra.goodies = secrets;
+    const secrets = goodiesFor(ctx.state, s.id, full, false, visible, user.tokenIds); if (secrets.length) extra.goodies = secrets;
     const mine = undoRecords(ctx.state, s.id).filter((r) => r.by === user.id).at(-1);
     if (mine) extra.undo = [undoView(mine)];
     extra.self = Object.fromEntries(user.tokenIds.map((id) => {

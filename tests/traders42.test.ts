@@ -1,7 +1,7 @@
 /** APEX 4.2 – merchants out of the box: wares that fit, prices one can pay, what the GM laid out stays. */
 import { describe, expect, it } from 'vitest';
 import { purseFor, rollTrader, TRADE_IDS } from '../src/game/items/traders';
-import { executeMerchant, itemValue, merchantView } from '../src/game/items/merchant';
+import { executeMerchant, itemValue, merchantView, merchantsOf } from '../src/game/items/merchant';
 import { createDemoState } from '../src/data/demo';
 import { parseCommand } from '../src/server/validate';
 import { TRADER_LOOKS } from '../src/components/map/trader3d';
@@ -22,7 +22,14 @@ describe('travelling traders', () => {
     expect(parseCommand({ type: 'merchantSpawn', kind: 'smith', seed: 5 })).toEqual({ ok: true, command: { type: 'merchantSpawn', kind: 'smith' } }); expect(parseCommand({ type: 'merchantSpawn', kind: 'dragon' }).ok).toBe(false);
     const s = state(1), gm = { role: 'gm' } as const; s.merchant = { active: false, name: 'x', gold: 0, buyRate: 50, rev: 0, stock: [{ id: 'mine', price: 7, currency: 'gold', item: { id: 'mine', name: 'Map', kind: 'misc', quantity: 1, description: '' } as Item }] };
     expect(executeMerchant(s, { role: 'player', tokenId: 'sinna' }, { type: 'merchantSpawn', kind: 'hunter', seed: 5 }).ok).toBe(false); const a = executeMerchant(s, gm, { type: 'merchantSpawn', kind: 'hunter', seed: 5 }); expect(a.ok).toBe(true); expect(a.state.merchant).toMatchObject({ active: true, kind: 'hunter', visit: 1 }); expect(a.state.merchant!.stock[0].id).toBe('mine');
-    const b = executeMerchant(a.state, gm, { type: 'merchantSpawn', kind: 'hunter', seed: 6, wares: true }); expect(b.state.merchant).toMatchObject({ visit: 1, name: a.state.merchant!.name }); expect(b.state.merchant!.stock.filter((x) => x.id === 'mine')).toHaveLength(1); expect(executeMerchant(b.state, gm, { type: 'merchantSpawn', kind: 'shade', seed: 7 }).state.merchant).toMatchObject({ visit: 2, kind: 'shade' });
+    const b = executeMerchant(a.state, gm, { type: 'merchantSpawn', kind: 'hunter', seed: 6, wares: true }); expect(b.state.merchant).toMatchObject({ visit: 1, name: a.state.merchant!.name }); expect(b.state.merchant!.stock.filter((x) => x.id === 'mine')).toHaveLength(1); expect(merchantsOf(executeMerchant(b.state, gm, { type: 'merchantSpawn', kind: 'shade', seed: 7 }).state).map((m) => m.kind)).toEqual(['hunter', 'shade']);
     const id = Object.values(b.state.tokens).find((t) => t.kind === 'player')!.id, t = b.state.tokens[id]; t.currency = { gold: 5 }; const ar = b.state.merchant!.stock.find((x) => x.item.baseId === 'srd-arrow')!, r = executeMerchant(b.state, { role: 'player', tokenId: id }, { type: 'merchantBuy', tokenId: id, stockId: ar.id, quantity: 2, merchantRev: b.state.merchant!.rev, currencyRev: t.currencyRev ?? 0 }); expect(r.ok, JSON.stringify(r)).toBe(true); expect(r.state.tokens[id].inventory.find((x) => x.baseId === 'srd-arrow')!.quantity).toBe(20); expect(r.state.tokens[id].currency!.gold).toBe(3); expect(merchantView(r.state, (i) => i)!.stock.find((x) => x.id === ar.id)!.item.quantity).toBe(20);
+  });
+  it('APEX 4.4 – several at once: each with purse and wares of its own; a trade names the one it means', () => {
+    const gm = { role: 'gm' } as const; let s = state(5); const send = (c: Record<string, unknown>) => { const r = executeMerchant(s, gm, c as never); expect(r.ok, JSON.stringify(r)).toBe(true); s = r.state; };
+    send({ type: 'merchantSpawn', kind: 'smith', seed: 1 }); send({ type: 'merchantSpawn', kind: 'hunter', seed: 2 }); send({ type: 'merchantSpawn', kind: 'shade', seed: 3 }); expect(merchantsOf(s).map((m) => m.kind)).toEqual(['smith', 'hunter', 'shade']); expect(executeMerchant(s, gm, { type: 'merchantSpawn', kind: 'hunter', seed: 9 }).ok).toBe(false);
+    const h = merchantsOf(s)[1], id = Object.values(s.tokens).find((t) => t.kind === 'player')!.id; s.tokens[id].currency = { gold: 50 }; const arrow = h.stock.find((x) => x.item.baseId === 'srd-arrow')!; expect(h.since).toBeGreaterThan(0);
+    const cmd = parseCommand({ type: 'merchantBuy', tokenId: id, stockId: arrow.id, quantity: 1, merchantRev: h.rev, currencyRev: s.tokens[id].currencyRev ?? 0, merchantId: h.id }); expect(cmd.ok).toBe(true); const r = executeMerchant(s, { role: 'player', tokenId: id }, (cmd as unknown as { command: never }).command); expect(r.ok, JSON.stringify(r)).toBe(true); expect(merchantsOf(r.state)[1].gold).toBe(h.gold + arrow.price); expect(r.state.merchant!.gold).toBe(s.merchant!.gold);
+    s = r.state; send({ type: 'merchantSetup', active: false, merchantId: h.id }); expect(merchantsOf(s).map((m) => m.kind)).toEqual(['smith', 'shade']); expect(executeMerchant(s, gm, { type: 'merchantSetup', active: false, merchantId: 'm-none' }).ok).toBe(false); expect(parseCommand({ type: 'merchantSetup', active: true, merchantId: '../x' }).ok).toBe(false);
   });
 });

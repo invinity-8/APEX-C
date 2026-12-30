@@ -253,7 +253,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
       {tab === 'hero' && (
         <section data-testid="character-inventory">
           {sheetEmpty(sheet) && data && <p className="panel mb-3 p-3 text-sm text-marble-300">No character data yet. Import a character sheet for a quick start, or fill in the Details by hand.</p>}
-          <Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} atHome={atHome} merchant={isGm ? null : game.view.merchant ?? null} />
+          <Backpack key={token.id} game={game} token={token} run={run} isGm={isGm} atHome={atHome} merchant={isGm ? null : game.view.merchant ?? null} merchants={isGm ? [] : game.view.merchants} />
         </section>
       )}
 

@@ -23,9 +23,9 @@ describe('reading the library', () => {
   });
   it('a level 20 druid has the slots of the book; the core names every class, people and later subclass', async () => {
     expect((await book('druid')).levels.at(-1)!.slots).toEqual([4, 3, 3, 3, 3, 2, 2, 1, 1]);
-    const c = await core(); expect(c.classes).toHaveLength(12); expect(c.attribution).toContain('SRD 5.1'); expect(c.classes.find((x) => x.slug === 'rogue')!.skills).toMatchObject({ choose: 4 }); expect(c.classes.find((x) => x.slug === 'cleric')!.subclassAt).toBe(1);
+    const c = await core(); expect(c.classes).toHaveLength(13); expect(c.attribution).toContain('SRD 5.1'); expect(c.classes.find((x) => x.slug === 'rogue')!.skills).toMatchObject({ choose: 4 }); expect(c.classes.find((x) => x.slug === 'cleric')!.subclassAt).toBe(1);
     expect(c.subclasses.find((s) => s.name === 'Clockwork Soul')).toMatchObject({ source: 'TCoE', classSlug: 'sorcerer', featureLevels: [1, 6, 14, 18] });
-    expect(c.subclasses.some((s) => s.classSlug === 'artificer')).toBe(true); expect(subclassesFor(c, 'artificer')).toHaveLength(4); expect((await book('artificer')).levels).toEqual([]);
+    expect(c.subclasses.some((s) => s.classSlug === 'artificer')).toBe(true); expect(subclassesFor(c, 'artificer')).toHaveLength(4); expect((await book('artificer')).levels).toHaveLength(20);
   });
   it('searches, shows one entry with its data, refuses nonsense', async () => {
     const r = (await get({ part: 'search', q: 'wild shape' })).body as { results: Array<{ kind: string; slug: string }> }; expect(r.results.length).toBeGreaterThan(2); expect(r.results[0].kind).toBe('feature');

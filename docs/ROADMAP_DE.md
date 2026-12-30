@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.3
+# Roadmap ab APEX 4.4
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.3 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.4 (vor allem anderen)
+
+- 4.4 am Tisch prüfen: Bildrate mit den neuen Köpfen auf dem schwachen Rechner, Merkmale der Völker im echten Kampf, Feats aus dem Player’s Handbook gegen das Buch (`featList.ts`), Beute und Schwierigkeit der neuen Goodies (`src/campaign/goodies.ts`), das bestehende Group Hideout nach dem ersten Betreten.
+- Noch offen aus 4.4: Im Import fehlen Monsterwerte aus Volo’s und Wildemount, einige Völker (Aarakocra, Genasi, Tortle, Sea Elf, Orc of Exandria), Hintergrund-Varianten aus Wildemount und die Texte zu Mastermind, Swashbuckler und Storm Sorcery. Fortune’s Favor und Gift of Alacrity haben im Import eine Aktion, die App bleibt bei einer Minute.
 
 - 4.3 am Tisch prüfen: Anmelden mit Vornamen, Heldenwahl nach dem ersten Start (alle vier sehen genau ihren Helden), Häufigkeit der Federn (`QUILL_CHANCE` in `src/game/heroes.ts`), ein echter Tod bis zur Kiste im Group Hideout, ein Level-Up mit zweiter Klasse, neue Szenarien mit euren Gegnergruppen, Tempo der Gesichter auf dem schwachen Rechner.
 - Noch offen aus 4.3: Hexenmeister mit zweiter Klasse teilen sich die Liste der Zauberplätze (Hinweis steht im Fenster); die Halle zeigt die Gestalt zum Zeitpunkt des Todes, sie lässt sich nicht nachträglich ändern.

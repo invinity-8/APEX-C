@@ -17,7 +17,7 @@ import { reconcileEquipment } from './equipment.js';
 import { addToInventory } from './items/loot.js';
 
 export type DowntimeMode = 'road' | 'home';
-export interface Hideout { sceneId: string; preset: HexPreset; keep: Keepsake[]; name: string }
+export interface Hideout { sceneId: string; preset: HexPreset; keep: Keepsake[]; name: string; /** APEX 4.4 – things of this class have been set up once */ deco?: string }
 export interface DowntimeState {
   active: boolean;
   mode: DowntimeMode;
@@ -29,7 +29,9 @@ export interface DowntimeState {
   /** At home: every player's own hideout, kept between downtimes. */
   hideouts: Record<string, Hideout>;
   /** APEX 3.8 – the hideout they share: who lives on which plot (campaign/groupHome.ts). */
-  group?: { sceneId: string; plots: Array<string | null>; biome: string };
+  group?: { sceneId: string; plots: Array<string | null>; biome: string; /** APEX 4.4: with road, borders and gates */ v?: number };
+  /** APEX 4.4 – somebody stands at the gate of a hideout and would like to come in. */
+  knocks?: Array<{ id: string; from: string; name: string; to: string; at: number }>;
 }
 
 export const HIDEOUT_PRESETS: Array<{ id: HexPreset; label: string }> = [
@@ -56,12 +58,12 @@ export const DEFAULT_KEEP: Keepsake[] = ['crates', 'campfire', 'tent'];
 export const CAMP_KEEP: Keepsake[] = ['campfire', 'tent', 'tent', 'cart', 'crates', 'woodpile', 'bed'];
 
 /**
- * APEX 3.2 – where somebody really is: downtime counts only for those who stand in the camp or in their own hideout.
+ * APEX 3.2 – where somebody really is: downtime counts only for those who stand in the camp, in a hideout of their own, the shared one, or (4.4) as a guest in somebody else's.
  * (The GM may send the party straight to a battle map; nobody is "at home" then, whatever the switch says.)
  */
 export function downtimePlace(dt: Pick<DowntimeState, 'active' | 'campSceneId' | 'hideouts' | 'group'>, userId: string, sceneId: string | null | undefined): 'camp' | 'home' | 'away' {
   if (!dt.active || !sceneId) return 'away';
-  return sceneId === dt.campSceneId ? 'camp' : sceneId === dt.hideouts[userId]?.sceneId || sceneId === dt.group?.sceneId ? 'home' : 'away';
+  return sceneId === dt.campSceneId ? 'camp' : sceneId === dt.hideouts[userId]?.sceneId || sceneId === dt.group?.sceneId || Object.values(dt.hideouts).some((h) => h.sceneId === sceneId) ? 'home' : 'away';
 }
 export const emptyDowntime = (): DowntimeState => ({ active: false, mode: 'road', from: {}, hideouts: {} });
 export const downtimeOf = (s: { downtime?: DowntimeState }): DowntimeState => s.downtime ?? emptyDowntime();

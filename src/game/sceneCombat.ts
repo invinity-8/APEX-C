@@ -251,13 +251,19 @@ export interface AttackOptions {
   /** APEX 3.4 – critical hits from this number on (uniques), extra damage once on a critical hit. */
   critFrom?: number;
   critFlat?: number;
+  /** APEX 4.4 – weapon dice that only a critical hit adds (Brutal Critical, Savage Attacks); a 1 is rolled again (halflings); a third die with advantage (Elven Accuracy); the weapon dice twice, the better counts (Savage Attacker) */
+  critDice?: Array<{ n: number; label: string }>;
+  lucky?: boolean;
+  third?: boolean;
+  savage?: boolean;
   /** Halve the damage (resistance, e.g. a raging target hit by a physical attack). */
   halve?: string;
 }
 /** Resolves one attack with the given random source (1..sides). Advantage/disadvantage roll two d20. */
 export function resolveAttack(attacker: string, target: string, weapon: string, bonus: number, damage: { count: number; sides: number; mod: number }, ac: number, die: (sides: number) => number, o: AttackOptions = {}): AttackRoll {
   const mode = o.mode ?? 'normal';
-  const d20s = mode === 'normal' ? [die(20)] : [die(20), die(20)];
+  const throwIt = () => { const n = die(20); return o.lucky && n === 1 ? die(20) : n; };
+  const d20s = mode === 'normal' ? [throwIt()] : mode === 'adv' && o.third ? [throwIt(), throwIt(), throwIt()] : [throwIt(), throwIt()];
   const d20 = mode === 'adv' ? Math.max(...d20s) : mode === 'dis' ? Math.min(...d20s) : d20s[0];
   const bonusDice = (o.toHitDice ?? []).map((spec) => { const m = /^(-)?(\d{1,2})d(\d{1,3})$/.exec(spec.trim()); if (!m) return 0; let t = 0; for (let i = 0; i < Number(m[2]); i++) t += die(Number(m[3])); return m[1] ? -t : t; });
   const extra = bonusDice.reduce((a, b) => a + b, 0) + (o.toHitFlat ?? 0);
@@ -266,10 +272,13 @@ export function resolveAttack(attacker: string, target: string, weapon: string, 
   const hit = d20 === 20 || (d20 !== 1 && total >= ac);
   const crit = d20 === 20 || (hit && natural) || (hit && !!o.autoCrit);
   const mult = crit ? 2 : 1;
-  const rolls = hit ? Array.from({ length: damage.count * mult }, () => die(damage.sides)) : [];
+  const cast = () => Array.from({ length: damage.count * mult }, () => die(damage.sides)), sumOf = (l: number[]) => l.reduce((a, b) => a + b, 0);
+  let rolls = hit ? cast() : [], better = 0; if (hit && o.savage) { const again = cast(); if (sumOf(again) > sumOf(rolls)) { better = sumOf(again) - sumOf(rolls); rolls = again; } }
   let dmg = hit ? Math.max(1, rolls.reduce((a, b) => a + b, 0) + damage.mod) : 0;
   const extras: string[] = [];
   if (hit) {
+    if (better) extras.push(`+${better} Savage Attacker`);
+    if (crit) for (const x of o.critDice ?? []) { const v = sumOf(Array.from({ length: x.n }, () => die(damage.sides))); dmg += v; extras.push(`+${v} ${x.label}`); }
     for (const x of o.extraDice ?? []) {
       const flat = /^(?:\d{1,2}d\d{1,3}\+)?(\d{1,3})$/.exec(x.dice), m = /^(\d{1,2})d(\d{1,3})/.exec(x.dice);
       if (flat) { dmg += Number(flat[1]); extras.push(`+${flat[1]} ${x.label}`); }

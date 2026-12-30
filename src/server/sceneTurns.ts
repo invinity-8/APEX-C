@@ -23,13 +23,14 @@ import { heroesOf, QUILL_CHANCE, QUILL_NAME, quillItem, quillOf } from '../game/
 import { dropItem, giveItem, groundItems, takeGroundItem, throwItem } from '../game/groundItems.js';
 import { endInitiative, endTurn, initiativeBonus, joinInitiative, setClock, type InitiativeEntry } from '../game/sceneTurns.js';
 import { orderParticipants } from '../game/sceneOperations.js';
-import type { GameState } from '../game/types.js';
+import type { GameState, Token } from '../game/types.js';
+import { innateLeft } from '../game/featList.js';
 import type { AuthUser, Repo } from './repo.js';
 import { sceneContext } from './sceneRuntime.js';
 import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, partyEyes, sheetOf, gearOf, visionFor, type SceneViewContext } from './sceneLocal.js';
 import { itemSpell, spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction, interactionsLeft, useInteraction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
-import { rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
+import { type SceneEffect, rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
 export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
 import { attackExtras } from './combatFeatures.js';
@@ -75,6 +76,7 @@ import { casterClass } from '../game/spellStyle.js';
 import { callUp, drag } from './spellHelp.js';
 import { auraTicks, powerRequest } from './subclassPower.js';
 import { POWERS } from '../game/subclassPowers.js';
+import { traitsOf, type Traits } from '../game/traits.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
 import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiSpell, type AiStep } from '../game/enemyAi.js';
@@ -962,7 +964,8 @@ export async function concentrationCheck(ctx: Ctx, actor: string, damage: number
   if (actor.startsWith('pc-')) bonus = pcSaveBonus(await gearOf(ctx, actor.slice(3)), 'con') + (powersOf(state.tokens[actor.slice(3)]).focus ?? 0);
   else { const e = enemiesOf(state, sceneId).find((x) => `npc-${x.id}` === actor); bonus = e?.saves?.con ?? (e?.abilities ? Math.floor((e.abilities.con - 10) / 2) : 0); }
   const dc = concentrationDc(damage);
-  const d = die(20);
+  const own = actor.startsWith('pc-') ? await traitsAt(ctx, actor.slice(3)) : null, one = () => { const n = die(20); return own?.lucky && n === 1 ? die(20) : n; };
+  const d = own?.steady ? Math.max(one(), one()) : one();
   const broken = d + bonus < dc;
   return { text: ` Concentration (${c.spell}): Con save d20 ${d} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)} = ${d + bonus} vs DC ${dc} → ${broken ? 'lost' : 'kept'}.`, broken };
 }
@@ -1036,6 +1039,11 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
   const notes: string[] = [], powers = sheet.wildShape ? { names: [] } as ReturnType<typeof powersOf> : powersOf(token);
   // APEX 3.7 – the price of a legend: weak to an element, frail to blows
   const raw = amount; for (const w of powers.weak ?? []) if (new RegExp(w.element, 'i').test(o.type ?? '')) amount += Math.floor((raw * w.pct) / 100); if (amount > raw) notes.push(`weakness +${amount - raw}`);
+  // APEX 4.4 – blood and feats: immune, resistant, a master of heavy armour (Protection from Energy has halved it already)
+  const born = traitsOf(sheet), kind = (o.type ?? '').toLowerCase(), halvedBefore = !!ctx.state && !!ctx.sceneId && effectsOf(ctx.state, ctx.sceneId, pcActor(tokenId)).some((e) => e.mods.resistEnergy);
+  if (kind && born.immune.includes(kind)) return ` (immune to ${kind})`;
+  if (kind && born.resist.includes(kind) && !halvedBefore) { const n = Math.floor(amount / 2); notes.push(`resistant to ${kind} −${amount - n}`); amount = n; }
+  if (o.blow && born.heavyMaster && !sheet.wildShape && (!kind || PHYSICAL.test(kind)) && wearsHeavy(token)) { const n = Math.min(3, amount); amount -= n; notes.push(`Heavy Armor Master −${n}`); }
   let left = resisted(sheet, token, amount, o.type, rules);
   if (left < amount) notes.push(`resistance −${amount - left}`);
   if (o.blow && powers.frail && left > 0) { left += powers.frail; notes.push(`frail +${powers.frail}`); }
@@ -1058,6 +1066,11 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
     const wardFx = effectsOf(ctx.state, ctx.sceneId, pcActor(tokenId)).find((e) => e.mods.deathWard);
     if (wardFx) { hurt = { ...hurt, sheet: { ...hurt.sheet, hitPoints: { ...hurt.sheet.hitPoints!, current: 1 } } }; notes.push('Death Ward'); await mutate(user, repo, (s) => { const st = structuredClone(s); removeEffect(st, ctx.sceneId!, pcActor(tokenId), wardFx.id); return { ok: true, state: st }; }); }
   }
+  // APEX 4.4 – Relentless Endurance: once per long rest a half-orc stands at 1 instead of falling (unless the blow kills outright)
+  if (born.relentless && !hurt.sheet.wildShape && (hurt.sheet.hitPoints?.current ?? 1) <= 0 && sheet.hitPoints.current > 0 && left - sheet.hitPoints.current - sheet.hitPoints.temp < sheet.hitPoints.max) {
+    const once = spendUse(hurt.sheet, { id: 'power:relentless' as never, name: 'Relentless Endurance', cost: 'free', resource: 'Relentless Endurance', max: 1, current: null, text: '' });
+    if (typeof once !== 'string') { hurt = { ...hurt, sheet: { ...once, hitPoints: { ...once.hitPoints!, current: 1 } } }; notes.push('Relentless Endurance: 1 hit point left'); if (ctx.sceneId) await mutate(user, repo, (s) => { const st = structuredClone(s); pushFx(st, ctx.sceneId!, [{ kind: 'buff', to: pcActor(tokenId), label: 'Relentless Endurance!', element: 'force' }]); return { ok: true, state: st }; }); }
+  }
   const stored = await repo.saveSheet(user.campaignId, tokenId, hurt.sheet, row?.version ?? 0, user.id);
   // APEX 3.8 – down: dying, and everybody sees it
   if (stored !== null && ctx.sceneId && ctx.state && !hurt.sheet.wildShape && (hurt.sheet.hitPoints?.current ?? 1) <= 0 && sheet.hitPoints.current > 0) { const over = Math.max(0, left - sheet.hitPoints.current - sheet.hitPoints.temp), max = sheet.hitPoints.max; await mutate(user, repo, (s) => { const st = structuredClone(s); fell(st, ctx.sceneId!, tokenId, { over, max, by: o.by }); return { ok: true, state: st }; }); }
@@ -1066,6 +1079,7 @@ export async function damagePc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: st
   const max = (hurt.sheet.hitPoints?.max ?? 0) + hpBonusOf(hurt.sheet, token, rules);
   return stored === null ? ' (the sheet changed meanwhile – apply the damage by hand)' : `${reverted} (${notes.length ? `${notes.join(', ')}; ` : ''}${hurt.sheet.wildShape ? `${hurt.sheet.wildShape.formName} ${hurt.sheet.wildShape.hp}/${hurt.sheet.wildShape.maxHp}, ` : ''}${hurt.sheet.hitPoints?.current}/${max} HP)`;
 }
+const wearsHeavy = (t: Token | undefined) => { const id = t?.equipment?.slots.chest, x = id ? t!.inventory.find((i) => i.id === id) : undefined; return (x?.equip?.armorType ?? baseItem(x?.baseId)?.equip?.armorType) === 'heavy'; };
 /** The price of a legend in hit points: never the last one, no resistance helps. Returns the sentence. */
 async function pay(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: string, n: number, how: string): Promise<string> {
   const row = await repo.loadSheet(user.campaignId, tokenId), sheet = row ? parseStoredSheet(row.data) : null; if (!sheet?.hitPoints || sheet.wildShape) return '';
@@ -1217,6 +1231,7 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   const from = positionOf(figures, attacker), to = positionOf(figures, target);
   if (!from || !to || to.down) return { status: 404, body: { error: 'Target or attacker not on the map.' } };
   if (effectsOf(ctx.state, scene.id, actorOf(target)).some((e) => e.mods.away)) return { status: 422, body: { error: `${to.name} is not here right now (banished).` } };
+  const born = sheet && !sheet.wildShape ? traitsOf(sheet) : null; if (born?.reach && !strike.rangeFt && !asReaction) strike.reachFt += born.reach;
   const reach = inReach(map, from, to, strike.reachFt, strike.longRangeFt ?? strike.rangeFt);
   if (!reach.ok) return { status: 422, body: { error: `${to.name} is out of reach or not in line of sight (${reach.distanceFt} ft, ${strike.name}: ${strike.longRangeFt ?? strike.rangeFt ?? strike.reachFt} ft).` } };
   if (incapacitated(ctx.state, scene.id, actorOf(attacker))) return { status: 409, body: { error: `${from.name} is incapacitated.` } };
@@ -1225,15 +1240,17 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   const flanking = melee && reach.distanceFt <= 5 && figures.some((f) => f !== from && f !== to && !f.down && f.side === from.side && f.reachFt >= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)) && flanks(hexAt(map, from), hexAt(map, to), hexAt(map, f)));
   const mods = attackMods(ctx.state, scene.id, {
     attacker: actorOf(attacker), target: actorOf(target), melee, distanceFt: reach.distanceFt, flanking,
-    longRange: !!strike.rangeFt && reach.distanceFt > strike.rangeFt, heavy: heavyForSmall(use, sheet),
-    hostileAdjacent: figures.some((f) => !f.down && f.side !== from.side && feetBetween(map)(f, from) <= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))),
+    longRange: !!strike.rangeFt && reach.distanceFt > strike.rangeFt && !born?.farShot, heavy: heavyForSmall(use, sheet),
+    hostileAdjacent: !born?.closeShot && figures.some((f) => !f.down && f.side !== from.side && feetBetween(map)(f, from) <= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))),
     manual: adv === 'adv' || adv === 'dis' ? adv : undefined,
   });
   // APEX 4.1 – Cloak of Displacement: the blow goes a little to the left, as long as nobody has found the right spot this round
   if (target.kind === 'pc' && powersOf(ctx.state.tokens[target.tokenId]).displaced && ctx.state.sceneUsed?.[scene.id]?.[`${target.tokenId}:displaced`] !== roundKey(ctx.state, scene.id)) { mods.mode = mods.mode === 'adv' ? 'normal' : 'dis'; mods.reasons.push('− target displaced'); }
+  // APEX 4.4 – Pack Tactics: a friend stands next to the target
+  if (born?.pack && mods.mode !== 'adv' && figures.some((f) => f !== from && f !== to && !f.down && f.side === from.side && feetBetween(map)(f, to) <= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)))) { mods.mode = mods.mode === 'dis' ? 'normal' : 'adv'; mods.reasons.push('+ Pack Tactics'); }
   const extras = await attackExtras(ctx, map, attacker, target, strike, melee, mods, figures, sheet, smite, sneakWanted !== false);
   if (typeof extras === 'string') return { status: 422, body: { error: extras } };
-  const cover = coverFor(map, figures, from, to);
+  const seenCover = coverFor(map, figures, from, to), cover: Cover = born?.noCover && strike.rangeFt ? { ...seenCover, ac: 0 } : seenCover;
   // APEX 3.4 – what the weapon and the worn uniques add: banes, critical damage, extra dice, fury
   const armed = attacker.kind === 'pc' && !sheet?.wildShape ? ctx.state.tokens[attacker.tokenId] : undefined, powers = powersOf(armed, strike.itemId), weapon = armed?.inventory.find((x) => x.id === strike.itemId);
   const foe = target.kind === 'npc' ? enemiesOf(ctx.state, scene.id).find((x) => x.id === target.id) : undefined, foeType = foe ? `${statBlock(ctx.state, foe.templateId)?.type ?? ''}` : '';
@@ -1252,7 +1269,10 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   if (powers.firstStrike && activeEncounter(ctx.state, scene.id)?.round === 1) extras.flat.push({ value: powers.firstStrike, label: 'first round' });
   if (powers.executioner && foe && foe.hp * 2 < foe.maxHp) extras.flat.push({ value: powers.executioner, label: 'merciless' });
   if (powers.fury && armed && sheet?.hitPoints && sheet.hitPoints.current * 2 <= sheet.hitPoints.max && mods.mode !== 'adv') { mods.mode = mods.mode === 'dis' ? 'normal' : 'adv'; mods.reasons.push(`+ fury (${powers.names.join(', ')})`); }
-  const r = await rollAgainst(user, repo, ctx, from.name, strike, target, asReaction ? ' (readied, reaction)' : viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker, cover, ...(powers.critFrom ? { critFrom: powers.critFrom } : {}), ...(critFlat ? { critFlat } : {}) });
+  // APEX 4.4 – blood and feats on the blow
+  const blows = strike.damageType ?? '', critDice = born ? born.crit.filter((x) => (melee || x.any) && (!x.type || x.type === blows)).map(({ n, label }) => ({ n, label })) : [], fightNow = activeEncounter(ctx.state, scene.id), savageKey = `${fightNow?.id ?? 'free'}:${fightNow?.turnSerial ?? 0}`, savage = !!born?.savage && melee && ctx.state.sceneUsed?.[scene.id]?.[`${actorOf(attacker)}:savage`] !== savageKey;
+  if (born?.surprise && fightNow?.round === 1 && effectsOf(ctx.state, scene.id, actorOf(target)).some((e) => e.key === 'surprised')) extras.dice.push({ dice: '2d6', label: 'Surprise Attack' });
+  const r = await rollAgainst(user, repo, ctx, from.name, strike, target, asReaction ? ' (readied, reaction)' : viaBonus ? ' (bonus action)' : '', { mode: mods.mode, reasons: mods.reasons, toHitDice: mods.toHitDice, toHitFlat: mods.toHit, autoCrit: mods.autoCrit, extraDice: extras.dice, extraFlat: extras.flat, attacker, cover, ...(powers.critFrom ? { critFrom: powers.critFrom } : {}), ...(critFlat ? { critFlat } : {}), ...(critDice.length ? { critDice } : {}), ...(born?.lucky ? { lucky: true } : {}), ...(born?.elvenAccuracy && (strike.finesse || strike.kind !== 'melee') ? { third: true } : {}), ...(savage ? { savage: true } : {}) });
   if (typeof r === 'string') return { status: 404, body: { error: r } };
   let after = '';
   if (r.hit && armed && attacker.kind === 'pc') {
@@ -1297,6 +1317,13 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     for (const id of mods.onceUsed) removeEffect(st, scene.id, actorOf(attacker), id);
     if (reveal(st, scene.id, actorOf(attacker))) logCombat(st, scene.id, `${from.name} is no longer hidden (attacked).`);
     if (r.hit) extras.after(st);
+    if (savage && r.hit) st.sceneUsed = { ...(st.sceneUsed ?? {}), [scene.id]: { ...(st.sceneUsed?.[scene.id] ?? {}), [`${actorOf(attacker)}:savage`]: savageKey } };
+    if (r.hit && born && target.kind === 'npc' && enemiesOf(st, scene.id).some((x) => x.id === target.id && !x.defeated)) {
+      const crit = /CRITICAL HIT/.test(r.text), put = (key: string, name: string, m: SceneEffect['mods']) => addEffect(st, scene.id, actorOf(target), { id: `fx-${crypto.randomUUID().slice(0, 8)}`, key, name, mods: m, source: { actor: actorOf(attacker), name: from.name }, untilStartOf: actorOf(attacker) } as SceneEffect);
+      if (born.slasher && blows === 'slashing') { put('hamstrung', 'Slowed (Slasher)', { speed: -10 }); if (crit) put('grievous', 'Grievous wound (Slasher)', { attack: 'dis' }); }
+      if (born.crusher && blows === 'bludgeoning') { const shove = drag(map, figures, [target], from, -5); if (shove) { shove.apply(st, scene.id); logCombat(st, scene.id, shove.text); } if (crit) put('reeling', 'Reeling (Crusher)', { attacked: 'adv' }); }
+      if (born.sentinel && asReaction) put('pinned', 'Held in place (Sentinel)', { speedZero: true });
+    }
     // drawing the other weapon set is part of the attack (free object interaction)
     if (strike.switchSet && attacker.kind === 'pc') {
       const t = st.tokens[attacker.tokenId];
@@ -1418,11 +1445,14 @@ const hasted = (state: GameState, sceneId: string, actor: string) => effectsOf(s
 const CONCENTRATION_SPELLS = new Set(['bless', 'bane', 'shield of faith', "hunter's mark", 'hex', 'hold person', 'hold monster', 'faerie fire', 'web', 'entangle', 'invisibility', 'blur', 'tasha’s hideous laughter', 'barkskin', 'haste', 'stoneskin', 'greater invisibility', 'heroism', 'divine favor', 'fly']);
 
 /** A saving throw with everything on it (Bless, Bane, Mind Sliver …). */
-export async function rollSave(ctx: Ctx, who: Side, ability: AbilityKey, extra = 0): Promise<{ total: number; text: string }> {
-  const b = (await saveOf(ctx, who, ability)) + extra, d = die(20), fx = effectsOf(ctx.state!, ctx.sceneId!, actorOf(who)).filter((e) => e.mods.saveDie);
+export async function rollSave(ctx: Ctx, who: Side, ability: AbilityKey, extra = 0, /** APEX 4.4 – against what: peoples and feats know better */ about: { magic?: boolean; poison?: boolean; condition?: string } = {}): Promise<{ total: number; text: string }> {
+  const born = who.kind === 'pc' ? await traitsAt(ctx, who.tokenId) : null, why = born?.save(ability, about) ?? null, one = () => { const n = die(20); return born?.lucky && n === 1 ? die(20) : n; }, first = one(), d = why ? Math.max(first, one()) : first;
+  const b = (await saveOf(ctx, who, ability)) + extra, fx = effectsOf(ctx.state!, ctx.sceneId!, actorOf(who)).filter((e) => e.mods.saveDie);
   const dice = fx.map((e) => ({ name: e.name.replace(/ \(.*/, ''), n: rollBonusDie(e.mods.saveDie!, die) })), total = d + b + dice.reduce((n, x) => n + x.n, 0);
-  return { total, text: `${ability.toUpperCase()} save d20 ${d} ${b >= 0 ? '+' : '−'} ${Math.abs(b)}${dice.map((x) => ` ${x.n >= 0 ? '+' : '−'} ${Math.abs(x.n)} ${x.name}`).join('')} = ${total}` };
+  return { total, text: `${ability.toUpperCase()} save d20 ${d}${why ? ` (advantage: ${why})` : ''} ${b >= 0 ? '+' : '−'} ${Math.abs(b)}${dice.map((x) => ` ${x.n >= 0 ? '+' : '−'} ${Math.abs(x.n)} ${x.name}`).join('')} = ${total}` };
 }
+/** APEX 4.4 – what blood and feats do for this character; a beast's body (Wild Shape) keeps only what the mind has. */
+export async function traitsAt(ctx: Ctx, tokenId: string): Promise<Traits> { return traitsOf(await sheetOf(ctx, tokenId)); }
 /** Saving throw bonus of any creature on the scene. */
 async function saveOf(ctx: Ctx, who: Side, ability: AbilityKey): Promise<number> {
   if (who.kind === 'pc') return pcSaveBonus(await gearOf(ctx, who.tokenId), ability);
@@ -1465,8 +1495,10 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   if (running) v = { ...v, slotLevel: running.value ?? v.slotLevel };
   // worn mana: an extra slot per level, once per long rest – used when the own ones are gone
   const mana = !held && !running && !inside && !gift && spellSlots(sheet).some((x) => x.level === v.slotLevel && x.current < 1) && manaSlots(ctx.state.tokens[myId]).some((x) => x.level === v.slotLevel && !x.used);
-  const free = !!held || !!running || gift || mana || !!inside;
-  const plan = planSpell(free ? { ...sheet, resources: sheet.resources.map((x) => (/slot/i.test(x.name) ? { ...x, current: Math.max(1, x.current) } : x)) } : sheet, v.spellId as string, v.slotLevel as number, lvl);
+  // APEX 4.4 – a spell of blood or a feat: once per rest without a slot, before any slot is touched
+  const born = !held && !running && !inside && wanted && wanted.level > 0 && v.slotLevel === wanted.level ? innateLeft(sheet, wanted.name) : null;
+  const free = !!held || !!running || gift || mana || !!inside || !!born;
+  const plan = planSpell(free ? { ...sheet, resources: [...sheet.resources.map((x) => (/slot/i.test(x.name) ? { ...x, current: Math.max(1, x.current) } : x)), ...(born && !spellSlots(sheet).some((x) => x.level === wanted!.level) ? [{ id: 'innate', name: `Spell slots (level ${wanted!.level})`, current: 1, max: 1 }] : [])] } : sheet, v.spellId as string, v.slotLevel as number, lvl);
   if ('error' in plan) return { status: 422, body: { error: plan.error } };
   const def = spellEffectOf(plan.spell);
   const figures = await battleFigures(ctx, scene.id, map);
@@ -1496,6 +1528,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     const saved = await repo.saveSheet(user.campaignId, myId, spendSlot(sheet, plan.slotLevel), row?.version ?? 0, user.id);
     if (saved === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } };
   }
+  if (born) { const next = structuredClone(sheet), r = next.resources.find((x) => x.id === born.id); if (r && (r.max ?? 1) < 90) r.current = Math.max(0, r.current - 1); if ((await repo.saveSheet(user.campaignId, myId, next, row?.version ?? 0, user.id)) === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } }; }
   // APEX 3.8 – an enemy caster in sight may break the spell
   const broken = me && activeEncounter(ctx.state, scene.id) ? enemyCounter(ctx, map, figures, me, plan.slotLevel || plan.spell.level, (x) => aiControls(ctx.state!, scene.id, x)) : null;
   if (broken) {
@@ -1513,7 +1546,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const bonus = inside?.attack ?? (nums.attack ?? 0) + eff.derived.bonuses.spellAttack.value;
   const dc = inside?.dc ?? (nums.dc !== null ? nums.dc + eff.derived.bonuses.spellDc.value : null);
   const casterName = ctx.state.tokens[myId].name;
-  const slotText = inside ? '' : plan.slotLevel ? ` (${ordinal(plan.slotLevel)}-level slot${plan.slotLevel > plan.spell.level ? ', upcast' : ''})` : ' (cantrip)';
+  const slotText = inside ? '' : born ? ' (innate, no slot)' : plan.slotLevel ? ` (${ordinal(plan.slotLevel)}-level slot${plan.slotLevel > plan.spell.level ? ', upcast' : ''})` : ' (cantrip)';
   const conc = !running && (plan.spell.concentration || CONCENTRATION_SPELLS.has(plan.spell.name.trim().toLowerCase()));
   const lines: string[] = [`${casterName} casts ${plan.spell.name}${slotText}${held ? ' – readied, with the reaction' : ''}${conc ? ' – concentration' : ''}${running ? ' – it still runs, no slot' : gift ? ` – no slot (${powers.names.join(', ')})` : mana ? ' – from worn mana' : inside ? ` from the ${wonder!.item.name}` : ''}.`];
   const steps: Array<(st: GameState) => GameState> = [];
@@ -2002,11 +2035,11 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
     const side: Side = f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id };
     // APEX 3.1: cover from the centre of the blast (or the caster of a cone / line) helps Dexterity saves
     const shelter = fx.save === 'dex' ? coverBetween(map, blast, f).ac : 0;
-    let roll = await rollSave(ctx, side, fx.save, shelter); const life = lives.get(f.id);
-    if (life !== undefined && roll.total < fx.dc && rolled.total >= life) { mercied.push(f.id); for (let i = 0; i < 200 && roll.total < fx.dc; i++) roll = await rollSave(ctx, side, fx.save, shelter); }
+    const about = { magic: fx.sourceActor?.startsWith('npc-') !== false, poison: /poison/i.test(fx.damageType), condition: fx.condition }; let roll = await rollSave(ctx, side, fx.save, shelter, about); const life = lives.get(f.id);
+    if (life !== undefined && roll.total < fx.dc && rolled.total >= life) { mercied.push(f.id); for (let i = 0; i < 200 && roll.total < fx.dc; i++) roll = await rollSave(ctx, side, fx.save, shelter, about); }
     const saved = roll.total >= fx.dc;
     if (!saved) failed.push(side);
-    const evades = fx.save === 'dex' && f.kind === 'npc' && !!enemiesOf(state, sceneId).find((x) => x.id === f.id)?.talent?.evasion;
+    const evades = fx.save === 'dex' && (f.kind === 'npc' ? !!enemiesOf(state, sceneId).find((x) => x.id === f.id)?.talent?.evasion : (await sheetOf(ctx, f.id)).abilities.some((a) => /^evasion$/i.test(a.name.trim())));
     const dmg = energyHalved(state, sceneId, actorOf(side), fx.damageType, saved ? (fx.none || evades ? 0 : Math.floor(rolled.total / 2)) : evades ? Math.floor(rolled.total / 2) : rolled.total);
     dealt += dmg;
     let hp = '';
@@ -2446,7 +2479,7 @@ async function hideRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
   if (v.off === true) return mutate(user, repo, (s) => { const st = structuredClone(s); reveal(st, scene.id, actor); logCombat(st, scene.id, `${name} stops sneaking.`); return { ok: true, state: st, message: `${name} stops sneaking.` }; });
   let bonus = 0;
   let cunning = false;
-  if (who.kind === 'pc') { const sh = await gearOf(ctx, who.tokenId); bonus = pcStealth(sh); cunning = sh.abilities.some((a) => /cunning action/i.test(a.name)); }
+  if (who.kind === 'pc') { const sh = await gearOf(ctx, who.tokenId); bonus = pcStealth(sh); cunning = sh.abilities.some((a) => /cunning action|nimble escape/i.test(a.name)) || /\bgoblin\b/i.test(sh.details.find((d) => /race/i.test(d.label))?.value ?? ''); }
   else { const e = enemiesOf(ctx.state, scene.id).find((x) => x.id === who.id); if (!e) return { status: 404, body: { error: 'Creature not found.' } }; bonus = npcStealth(e); cunning = !!e.talent?.nimble || /nimble escape/i.test(statBlock(ctx.state, e.templateId)?.traits.map((t) => t.name).join(' ') ?? ''); }
   const viaBonus = v.viaBonus === true;
   if (viaBonus && !cunning && user.role !== 'gm') return { status: 422, body: { error: 'Hiding as a bonus action needs Cunning Action.' } };
@@ -2800,7 +2833,6 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     const st = structuredClone(s), t = st.tokens[me.tokenId], it = t.inventory.find((x) => x.id === itemId);
     if (!it) return { ok: false, error: `${item.name} is used up.` };
     // APEX 4.0 – inside the Obelisk it is noted: it comes back afterwards
-    const trial = Object.values(st.obelisk?.runs ?? {}).find((x) => x.sceneId === scene.id); if (trial) { const list = trial.used?.[me.tokenId] ?? [], had = list.find((x) => x.id === it.id); trial.used = { ...(trial.used ?? {}), [me.tokenId]: had ? list.map((x) => (x === had ? { ...x, quantity: x.quantity + 1 } : x)) : [...list, { ...structuredClone(it), quantity: 1 }] }; }
     if (it.quantity > 1) it.quantity -= 1; else { t.inventory = t.inventory.filter((x) => x.id !== itemId); reconcileEquipment(t); }
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, actor, kind, { gm: user.role === 'gm', haste: kind === 'action' && hasted(st, scene.id, actor) });

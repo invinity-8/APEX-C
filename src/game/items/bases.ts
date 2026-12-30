@@ -238,6 +238,7 @@ const OTHER: I[] = [
   ['Crossbow Bolt', 'consumable', 'ammunition', 0.075, 0.05, true, SRD, 'For every crossbow. After a fight about half can be found again.'],
   ['Sling Bullet', 'consumable', 'ammunition', 0.075, 0.002, true, SRD, 'For the sling. After a fight about half can be found again.'],
   ['Blowgun Needle', 'consumable', 'ammunition', 0.02, 0.02, true, SRD, 'For the blowgun. After a fight about half can be found again.'],
+  ['Lockpick', 'consumable', 'tools', 0.05, 5, true, APEX, 'For locks: with it anybody may try, Dexterity (thieves’ tools). It breaks when the lock wins.'],
   ['Fire Arrow', 'consumable', 'ammunition', 0.05, 5, true, APEX, 'An arrow with a burning head: +1d4 fire damage. It burns up.'],
   ['Frost Bolt', 'consumable', 'ammunition', 0.075, 5, true, APEX, 'A bolt with a tip of ice that never melts – until it hits: +1d4 cold damage. It shatters.'],
   ['Mess Kit', 'gear', 'adventuring gear', 1, 0.2, false, SRD, ''],

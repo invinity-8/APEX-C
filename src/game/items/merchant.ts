@@ -37,6 +37,10 @@ export interface MerchantStock {
 }
 
 export interface Merchant {
+  /** APEX 4.4 – several may camp at once: the first has no id, the others stand in state.merchants */
+  id?: string;
+  /** when this visit began (ms): whoever joins later finds them sitting */
+  since?: number;
   active: boolean;
   /** APEX 4.2 – the kind of trader (traders.ts): its look, its animals, its wares */
   kind?: TradeId;
@@ -57,7 +61,9 @@ export const DEFAULT_MERCHANT: Merchant = { active: false, name: 'Imperial Quart
 /** Reference value multiplier by rarity (base SRD price × multiplier). */
 export const RARITY_VALUE: Record<string, number> = { normal: 1, magic: 3, rare: 8 };
 
-export type MerchantCommand =
+export const MAX_MERCHANTS = 4;
+export type MerchantCommand = MerchantOrder & { /** which of several; none = the first */ merchantId?: string };
+type MerchantOrder =
   | { type: 'merchantSetup'; active?: boolean; name?: string; gold?: number; buyRate?: number }
   | { type: 'merchantSpawn'; kind: TradeId; /** only new wares, the same person */ wares?: boolean; seed?: number }
   | { type: 'merchantStockAdd'; stagedId: string; price: number; currency: CurrencyId }
@@ -116,7 +122,19 @@ function cloneMerchant(prev: GameState): GameState {
 const bump = (state: GameState) => (state.merchant!.rev += 1);
 const unitLabel = (price: number, c: CurrencyId) => currencyLabel(c, price);
 
+/** APEX 4.4 – all who are here, the first one first. */
+export const merchantsOf = (s: Pick<GameState, 'merchant' | 'merchants'>): Merchant[] => [...(s.merchant?.active ? [s.merchant] : []), ...(s.merchants ?? []).filter((m) => m.active)];
+/** One order for one of several merchants: the rules know a single one, so the one that is meant steps forward and back again. */
 export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantCommand): Result {
+  const others = prev.merchants ?? [], more = cmd.type === 'merchantSpawn' && !cmd.wares && !cmd.merchantId && !!prev.merchant?.active;
+  if (!cmd.merchantId && !more) return executeOne(prev, actor, cmd);
+  if (more) { if (actor.role !== 'gm') return fail(prev, 'Only the Game Master can do that.'); if (merchantsOf(prev).some((m) => m.kind === cmd.kind)) return fail(prev, 'This merchant is here already – ask for new wares.'); if (merchantsOf(prev).length >= MAX_MERCHANTS) return fail(prev, `The camp has room for ${MAX_MERCHANTS} merchants. Send one away first.`); }
+  const chosen = more ? { ...DEFAULT_MERCHANT, id: `m-${cmd.type === 'merchantSpawn' ? (cmd.seed ?? 0).toString(36) : ''}-${others.length}` } : others.find((m) => m.id === cmd.merchantId); if (!chosen) return fail(prev, 'This merchant has moved on.');
+  const r = executeOne({ ...prev, merchant: chosen }, actor, cmd); if (!r.ok) return fail(prev, r.error);
+  const after = r.state.merchant!, rest = more ? [...others, after] : others.map((m) => (m.id === chosen.id ? after : m)), state: GameState = { ...r.state, merchants: rest.filter((m) => m.active || m.stock.some((s) => !s.rolled && !s.sold)) }; if (prev.merchant) state.merchant = prev.merchant; else delete state.merchant;
+  return { ...r, state };
+}
+function executeOne(prev: GameState, actor: Actor, cmd: MerchantCommand): Result {
   if (MERCHANT_GM_COMMANDS.has(cmd.type) && actor.role !== 'gm') return fail(prev, 'Only the Game Master can do that.');
   const m0 = merchantOf(prev);
   switch (cmd.type) {
@@ -127,7 +145,7 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       if (cmd.gold !== undefined) m.gold = Math.max(0, Math.min(MERCHANT_LIMITS.gold, Math.floor(cmd.gold)));
       if (cmd.buyRate !== undefined) m.buyRate = Math.max(0, Math.min(100, Math.floor(cmd.buyRate)));
       if (cmd.active !== undefined && cmd.active !== m.active) {
-        m.active = cmd.active;
+        m.active = cmd.active; if (cmd.active) m.since = Date.now();
         addLog(state, 'event', cmd.active ? `🏛 ${m.name} has opened shop.` : `🏛 ${m.name} has closed shop.`);
       }
       bump(state);
@@ -137,7 +155,7 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
       if (cmd.seed === undefined) return fail(prev, 'The dice are missing.');
       const state = cloneMerchant(prev), m = state.merchant!, t = rollTrader(prev, cmd.kind, cmd.seed), own = m.stock.filter((s) => !s.rolled && !s.sold); // what the GM laid out stays
       m.stock = [...own, ...t.stock].slice(0, MERCHANT_LIMITS.stock);
-      if (!cmd.wares || m.kind !== cmd.kind) { m.name = t.name; m.gold = t.gold; m.buyRate = t.buyRate; m.kind = cmd.kind; m.visit = (m.visit ?? 0) + 1; }
+      if (!cmd.wares || m.kind !== cmd.kind) { m.name = t.name; m.gold = t.gold; m.buyRate = t.buyRate; m.kind = cmd.kind; m.visit = (m.visit ?? 0) + 1; m.since = Date.now(); }
       if (!m.active || !cmd.wares) addLog(state, 'event', `${TRADES[cmd.kind].icon} ${m.name} (${TRADES[cmd.kind].label.toLowerCase()}) has arrived.`);
       m.active = true; bump(state); audit(state, { by: 'GM', action: 'trade', itemId: m.stock[0]?.id ?? 'merchant', itemName: m.name, detail: `${TRADES[cmd.kind].label}: ${t.stock.length} offers, ${m.gold} gold` });
       return { ok: true, state, message: `${m.name} is here with ${t.stock.length} offers.` };
@@ -246,8 +264,7 @@ export function executeMerchant(prev: GameState, actor: Actor, cmd: MerchantComm
 }
 
 /** What players see: nothing while closed; otherwise offers (items redacted by the caller's rules) and the purse. */
-export function merchantView(state: GameState, redact: (i: Item) => Item): Merchant | null {
-  const m = state.merchant;
-  if (!m?.active) return null;
-  return { ...m, stock: m.stock.map((s) => ({ ...s, item: redact(structuredClone(s.item)) })) };
+export function merchantViews(state: GameState, redact: (i: Item) => Item): Merchant[] {
+  return merchantsOf(state).map((m) => ({ ...m, stock: m.stock.map((s) => ({ ...s, item: redact(structuredClone(s.item)) })) }));
 }
+export const merchantView = (state: GameState, redact: (i: Item) => Item): Merchant | null => merchantViews(state, redact)[0] ?? null;

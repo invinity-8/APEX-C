@@ -6,7 +6,6 @@
  * jaw has an edge. `faceAt` returns a point on the same surface, so eyes, brows and the mouth sit exactly on it.
  */
 import * as THREE from 'three';
-import { paintHead, type Paint } from './mouth3d';
 
 export interface FaceShape {
   /** cranium width / height / depth (head radii) */
@@ -32,14 +31,15 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   let px = x * f.w * lerp(1, f.jaw, low * (0.55 + 0.45 * ss(-0.3, 0.6, z)));
   // a skull is no egg: the crown is flatter, the sides rise steeply before they turn over
   let py = y * f.h * (y > 0 ? 1.03 - 0.115 * y * y : 1 + 0.045 * y * y);
-  px *= 1 + 0.075 * ss(0.15, 0.7, y) * (1 - ss(0.75, 1, y));
+  px *= 1 + 0.045 * ss(0.15, 0.7, y) * (1 - ss(0.75, 1, y));
   let pz = z * f.d * (z < 0 ? 1.05 : 1);
   // the lower back of the head runs into the neck; the temples are a little flatter
   if (z < 0.25) pz *= lerp(1, 0.8, low * ss(0.25, -0.6, z));
   px *= 1 - 0.06 * g(x, y, Math.sign(x) * 0.85, 0.35, 0.25, 0.3) * ss(-0.2, 0.4, z);
   let d = 0;
   d += f.brow * g(x, y, 0, 0.2, 0.52, 0.075) * face;
-  d -= (0.07 + (f.deep ?? 0) * 0.03) * (g(x, y, 0.31, 0.035, 0.13, 0.085) + g(x, y, -0.31, 0.035, 0.13, 0.085)) * face;
+  // the sockets, and in them the round of the ball under its lids (APEX 4.4: eyes as far apart as one eye is wide)
+  d -= (0.075 + (f.deep ?? 0) * 0.03) * (g(x, y, 0.345, 0.045, 0.17, 0.1) + g(x, y, -0.345, 0.045, 0.17, 0.1)) * face; d += 0.046 * (g(x, y, 0.36, 0.022, 0.12, 0.062) + g(x, y, -0.36, 0.022, 0.12, 0.062)) * face;
   const nx = x - f.crook * ss(-0.05, -0.3, y);
   d += f.nose * (0.75 * g(nx, y, 0, -0.05 - f.noseLen * 0.05, 0.065 * f.noseW, 0.15 * f.noseLen) + g(nx, y, 0, -0.24 - f.noseLen * 0.03, 0.08 * f.noseW, 0.065)) * face;
   d += (f.bulb ?? 0) * 0.05 * g(nx, y, 0, -0.25, 0.1, 0.085) * face; d += (f.upturn ?? 0) * (0.05 * g(nx, y, 0, -0.19, 0.06, 0.05) - 0.03 * g(nx, y, 0, -0.08, 0.06, 0.06)) * face;
@@ -56,24 +56,28 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   d += f.lips * (0.8 * g(x, y, 0, -0.405, 0.14, 0.03) + g(x, y, 0, -0.475, 0.12, 0.033)) * face;
   d -= 0.018 * g(x, y, 0, -0.6, 0.14, 0.045) * face;
   d += f.chin * g(x, y, 0, -0.78, 0.16, 0.09) * face;
+  // the lower face draws in from the cheekbone to the chin; under the ear the jaw turns, it does not bulge
+  d -= 0.05 * g(side, y, 0.8, -0.6, 0.3, 0.34) * (1 - 0.6 * ss(0.2, -0.5, z)); d -= 0.025 * g(side, y, 0.5, -0.74, 0.2, 0.2) * face;
   // the philtrum
   d += 0.012 * g(x, y, 0, -0.36, 0.03, 0.035) * face;
   return out.set(px * (1 + d), py * (1 + d), pz * (1 + d));
 }
 
 /** The head mesh (radius `hr`). */
-export function headGeometry(f: FaceShape, hr: number, paint?: Paint): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 60, 44);
+export function headGeometry(f: FaceShape, hr: number): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 68, 58);
   geo.rotateX(Math.PI / 2); // the pole looks forward: the face gets the densest vertices
   const pos = geo.attributes.position;
   const v = new THREE.Vector3(), p = new THREE.Vector3();
-  const dirs = new Float32Array(pos.count * 3);
+  const uv = geo.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).normalize(); dirs.set([v.x, v.y, v.z], i * 3);
+    v.fromBufferAttribute(pos, i).normalize();
+    // more rings where the face is; the picture of the face lies on it as seen from the front, behind the ears it runs out
+    const th = Math.acos(Math.max(-1, Math.min(1, v.z))) / Math.PI, t2 = Math.PI * th * (0.68 + 0.32 * th), q = Math.hypot(v.x, v.y) || 1; v.set((v.x / q) * Math.sin(t2), (v.y / q) * Math.sin(t2), Math.cos(t2)); const e = v.z > 0 ? 1 : 1 / (Math.hypot(v.x, v.y) || 1); uv.setXY(i, 0.5 + v.x * e * 0.497, 0.5 + v.y * e * 0.497);
     faceAt(f, v.x, v.y, v.z, p).multiplyScalar(hr);
     pos.setXYZ(i, p.x, p.y, p.z);
   }
-  geo.computeVertexNormals(); if (paint) paintHead(geo, dirs, paint, f);
+  geo.computeVertexNormals();
   return geo;
 }
 
