@@ -44,7 +44,7 @@ import { downtimeOf } from '../game/downtime.js';
 import type { SceneMap } from '../campaign/maps.js';
 import { parseMap } from '../campaign/maps.js';
 import { hexAt, hexCentre, hexReach, paintHexes, passable } from '../campaign/hexScene.js';
-import { distance, hexKey, neighbors, parseKey } from '../game/hex.js';
+import { distance, hexKey, neighbors, parseKey, hexesInRange, ring, ORIGIN } from '../game/hex.js';
 import { sightRules } from '../campaign/hexVision.js';
 import { recoverAmmo } from '../game/ammunition.js';
 import { equipItem, type EquipSlot } from '../game/equipment.js';
@@ -181,7 +181,7 @@ function readHero(sheet: ReturnType<typeof parseStoredSheet>, token: Token, rule
 const steel = (e: SceneEnemy, n: number): SceneEnemy => (n ? { ...e, ...(e.attacks ? { attacks: e.attacks.map((a) => ({ ...a, bonus: a.bonus + n })) } : {}), attack: { ...e.attack, bonus: e.attack.bonus + n } } : e);
 /** A guardian who knows how strong the heroes are: he lasts longer, and his blows find their way. */
 function answer(e: SceneEnemy, heroes: HeroRead[], tier: number): SceneEnemy {
-  const p = plainHero(tierLevel(tier)), dealt = heroes.reduce((n, h) => n + h.dpr, 0) / p.dpr, k = Math.max(1, Math.min(3.5, dealt)), ac = heroes.reduce((n, h) => n + h.ac, 0) / heroes.length, hp = Math.round(e.maxHp * k);
+  const p = plainHero(tierLevel(tier)), dealt = heroes.reduce((n, h) => n + h.dpr, 0) / p.dpr, k = Math.max(1, Math.min(3.5, dealt)), ac = heroes.reduce((n, h) => n + h.ac, 0) / heroes.length, hp = Math.round(e.maxHp * k * 1.15);
   return steel({ ...e, hp, maxHp: hp }, Math.max(0, Math.min(6, Math.round(ac - 12 - e.attack.bonus))));
 }
 /** Where an archer waits: high up or beside cover, 40 to 80 ft from the arrival, apart from each other. */
@@ -268,13 +268,16 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0), { map, extract } = withExit(live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 16, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
+  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0);
+  const arena = live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 16, (seed ^ 0x5bd1e995) >>> 0, 'battle');
+  const den = guard ? guardianLair(arena, guard.id) : null;
+  const { map, extract } = withExit(den?.map ?? arena, seed);
   const scene = await repo.sceneCatalog.update(user.campaignId, created.id, created.revision, { metadata: map, is_draft: false, published_metadata: map, published_revision: 1 });
   if (!scene) return err(409, 'The trial could not be prepared. Please try again.');
   const sceneId = scene.id;
   const scrap = async () => { const s2 = await repo.sceneCatalog!.get(user.campaignId, sceneId); if (s2) await repo.sceneCatalog!.update(user.campaignId, sceneId, s2.revision, { archived: true }).catch(() => null); };
   const spots = live?.spots.map((x) => apart(map, x)) ?? [], nests = nestsFor(map, proposal.entries.filter((e) => e.hide).length); let nest = 0;
-  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e) => ({ templateId: e.templateId, side: 'enemy', ...(e.as ? { name: e.as.name, rich: true } : {}), ...(e.hide ? { hide: true } : {}), ...(e.hide && nests[nest] ? { at: nests[nest++] } : spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
+  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e, i) => ({ templateId: e.templateId, side: 'enemy', ...(e.as ? { name: e.as.name, rich: true } : {}), ...(e.hide ? { hide: true } : {}), ...(den && i === 0 ? { at: den.at } : e.hide && nests[nest] ? { at: nests[nest++] } : spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
   if (placed.status !== 200) { await scrap(); return err(409, (placed.body as { error?: string }).error ?? 'The enemies could not be placed.'); }
   await sceneTurnRequest(gm, 'POST', { sceneId, action: 'ai', on: true }, repo);
   // a lone foe fights until it falls; a band may lose its nerve and run for the extraction obelisk. Guardians are crowned.
@@ -369,6 +372,36 @@ async function tick(user: AuthUser, repo: Repo, lead: boolean): Promise<SceneRes
 }
 
 /** The extraction obelisk: a far corner the hero can walk to. */
+// Footprint, cover, and ritual markings for the eight guardian arenas.
+const LAIRS: Record<string, [string, string, string, string]> = {
+  gatewolf: ['The hunting hollow', 'dirt', 'tree', 'bones'],
+  bonewarden: ['The ossuary', 'stone', 'pillar', 'gravestone'],
+  spidermother: ['The silk vault', 'cavefloor', 'boulder', 'web'],
+  forgemaster: ['The crucible', 'cobbles', 'brazier', 'rubble'],
+  hagqueen: ['The drowned lodge', 'wood', 'tree', 'mushrooms'],
+  ironking: ['The throne room', 'marble', 'throne', 'stone'],
+  dragon: ['The volcanic aerie', 'cavefloor', 'crystals', 'bones'],
+  lich: ['The last chapel', 'marble', 'altar', 'gravestone'],
+};
+export function guardianLair(map: SceneMap, id: string) {
+  const spawn = map.nodes.find(n => n.kind === 'spawn');
+  if (!spawn || !map.hex) return null;
+  const start = hexAt(map, spawn), reach = hexReach(map, spawn, 5000);
+  const choices = [...reach.keys()].map(parseKey).filter(h => distance(h, start) >= 9 && distance(h, ORIGIN) <= map.hex!.radius - 4);
+  const centre = choices.sort((a,b) => distance(a, ORIGIN) - distance(b, ORIGIN))[0];
+  if (!centre) return null;
+  const [, floor, cover, trim] = LAIRS[id] ?? LAIRS.gatewolf;
+  const paint = (hex: typeof map.hex, cells: typeof choices, tile: string) => paintHexes(hex!, cells.map(hexKey), tile);
+  const base = paint(map.hex, hexesInRange(centre, 3), floor);
+  const outer = ring(centre, 3);
+  const marked = paint(base, outer.filter((_, i) => i % 3 === 1), trim);
+  const dressed = paint(marked, outer.filter((_, i) => i % 3 === 0), cover);
+  const room = { ...map, hex: dressed };
+  const at = hexCentre(map, centre);
+  // Keep the open floor if the decorations seal a narrow cave entrance.
+  return { map: hexReach(room, spawn, 5000).has(hexKey(centre)) ? room : { ...map, hex: base }, at };
+}
+
 function withExit(map: SceneMap, seed: number): { map: SceneMap; extract?: { x: number; y: number } } {
   const spawn = map.nodes.find((n) => n.kind === 'spawn');
   if (!spawn || !map.hex) return { map };
@@ -390,7 +423,29 @@ async function playTricks(gm: AuthUser, repo: Repo, run: ObeliskRun, state: Game
     return `${boss.name} stands alone – his ward breaks.`;
   }
   const trick: Trick | undefined = dueTricks(g, boss.hp / boss.maxHp, run.boss!.done)[0];
-  if (!trick) return '';
+  if (!trick) {
+    const fight = state.sceneEncounters?.[run.sceneId];
+    if (fight?.status !== 'active') return '';
+    const round = fight.round, lair = round === 2 || round === 5;
+    const legendary = round === 3 || round === 6;
+    if (!lair && !legendary) return '';
+    const key = `guardian-pulse-${round}`;
+    if (run.boss!.done.includes(key)) return '';
+    const title = LAIRS[g.id]?.[0] ?? g.title;
+    const message = lair ? `${title} closes in. Half movement for one turn.` : `${boss.name} uses Legendary Action · Battle Focus (+2 to hit for one turn).`;
+    const fired = await update(repo, gm.campaignId, gm.id, (s, ob) => {
+      const current = ob.runs?.[run.userId], encounter = s.sceneEncounters?.[run.sceneId];
+      if (!current?.boss || current.id !== run.id || current.boss.done.includes(key) || encounter?.round !== round || encounter.status !== 'active' ||
+          !enemiesOf(s, run.sceneId).some(e => e.id === boss.id && !e.defeated)) return 'stale';
+      current.boss.done.push(key);
+      const source = { actor, name: boss.name };
+      for (const target of lair ? current.tokenIds.map(t => `pc-${t}`) : [actor]) {
+        addEffect(s, run.sceneId, target, { id: crypto.randomUUID(), name: lair ? title : 'Battle Focus', key, turns: 1, source, mods: lair ? { speedMult: 0.5 } : { toHit: 2 } });
+      }
+      logCombat(s, run.sceneId, message);
+    });
+    return fired.ok ? message : '';
+  }
   const scene = await repo.sceneRuntime!.scene(gm.campaignId, run.sceneId), map = scene && parseMap(scene.published_metadata);
   if (!map?.hex) return '';
   const local = repo.sceneMotion ? await repo.sceneMotion.localSnapshot(gm.campaignId, run.sceneId, run.userId, run.tokenIds) : { tokens: [] as Array<{ x: number; y: number }> };
@@ -458,7 +513,8 @@ async function finish(gm: AuthUser, repo: Repo, run: ObeliskRun, how: How, moveB
       // APEX 4.6 – what somebody of rank wore: one good piece of it is taken along
       if (!n) { const worn = enemiesOf(s, run.sceneId).filter((e) => e.elite && e.defeated && e.gear?.length).flatMap((e) => e.gear!.map((g) => ({ g, e }))).filter(({ g }) => g.item.rarity !== 'normal'), x = worn[seed % Math.max(1, worn.length)]; if (x && !addToInventory(own(m.tokenId), structuredClone(x.g.item))) { items.push(x.g.item); loot.push(`${x.g.item.name} (from ${x.e.name})`); } }
       const last: ObeliskResult = { run: run.id, outcome: 'victory', tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}), party: party.length, ...(party.length === 1 ? rankTime(ob, { tokenId: m.tokenId, name: s.tokens[m.tokenId]?.name ?? 'A hero', tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : party.length === 2 ? rankTime(ob, { party: 2, tokenId: party.map((x) => x.tokenId).sort().join('+'), name: party.map((x) => s.tokens[x.tokenId]?.name ?? 'A hero').join(' & '), tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : {}), keys, loot, items: items.map(redactItem), floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) };
-      ob.records[m.tokenId] = { ...r, last } as RecordWithLast; allLoot.push(...loot);
+      ob.records[m.tokenId] = { ...r, last } as RecordWithLast;
+      if (loot.length) allLoot.push(`${s.tokens[m.tokenId]?.name ?? 'Hero'} → ${loot.join(', ')}`);
     }
     text = `${names} ${boss ? (party.length > 1 ? 'slay' : 'slays') : party.length > 1 ? 'clear' : 'clears'} ${where} in ${clockText(ms)}${allLoot.length ? ` – loot: ${allLoot.join(', ')}` : ''}.`; obeliskLog(ob, at, text);
   });
@@ -513,7 +569,18 @@ async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMem
     if (!back.ok && target) back = await repo.sceneRuntime.transition(gm, null, [{ userId: m.userId, revision: a.revision }], crypto.randomUUID());
     if (back.ok && target && moveBack) await placeArrivals(gm, repo, target).catch(() => undefined);
   }
-  if (end) { const sc = await repo.sceneCatalog?.get(cid, run.sceneId); if (sc && !sc.archived) await repo.sceneCatalog!.update(cid, run.sceneId, sc.revision, { archived: true }).catch(() => null); }
+  if (end && repo.sceneCatalog) {
+    // The existing campaign lock + assigned-scene trigger guard this single
+    // revision-checked write. Never compact an edited or hand-built scene.
+    const sc = await repo.sceneCatalog.get(cid, run.sceneId);
+    if (sc && !sc.archived && sc.category === 'battle' && !sc.is_legacy_arena && sc.name.startsWith('Obelisk · ')) {
+      const compact = sc.revision === 2 && sc.published_revision === 1 && !sc.parent_scene_id && !sc.thumbnail_asset_id;
+      const patch = compact ? { archived: true, is_draft: true, metadata: emptyMap('battle'), published_metadata: null } : { archived: true };
+      try {
+        if (!await repo.sceneCatalog.update(cid, sc.id, sc.revision, patch)) text += ' Scene changed during cleanup.';
+      } catch { text += ' Archive pending. Check scene assignments.'; }
+    }
+  }
   const mine = results[forUser ?? who[0].userId];
   return { status: 200, body: { ok: true, run: null, ...(how === 'left' ? { left: true } : mine ?? { outcome: how, tier: run.tier }), ...(text ? { message: text.trim() } : {}) } };
 }

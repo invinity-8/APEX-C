@@ -1,3 +1,4 @@
+import { artifactDef } from './artifacts.js';
 /**
  * GM Merchant (APEX 0.7) – a simple shop the Game Master runs during a session.
  *
@@ -83,7 +84,10 @@ export const merchantOf = (s: Pick<GameState, 'merchant'>): Merchant => s.mercha
 
 /** Reference value of ONE unit in gold (base SRD price × rarity), or null when the merchant has no price for it. */
 export function itemValue(item: Item): number | null {
-  if (item.uniqueId || item.quest || item.grant) return null;
+  if (item.quest || item.grant) return null;
+  const art = artifactDef(item.uniqueId);
+  if (art) return { uncommon: 375, rare: 3150, 'very rare': 13500, legendary: 50000 }[art.artifact];
+  if (item.uniqueId) return null;
   const base = baseItem(item.baseId);
   if (!base?.price) return null;
   return Math.max(1, Math.round(base.price * (RARITY_VALUE[item.rarity ?? 'normal'] ?? 1)));

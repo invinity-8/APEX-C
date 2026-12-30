@@ -122,11 +122,33 @@ export function addSpells(sheet: Pick<CharacterSheet, 'spells'>, spells: RuleSpe
 }
 
 // ---------------------------------------------------------------- a new character
-export interface NewHero { name: string; race: string | null; subrace: string | null; /** a people that is not in the library */ otherRace?: string; speed: number; cls: string; scores: Record<AbilityId, number>; /** bonuses to choose (half-elves, other peoples) */ extra: Partial<Record<AbilityId, number>>; background: string; skills: string[]; /** APEX 4.4 – the dragon of a dragonborn; skills of the people; custom lineage; an own background; the feat */ ancestry?: string; bornSkills?: string[]; small?: boolean; gift?: 'darkvision' | 'skill'; tools?: string; feature?: string; feat?: FeatPick | null }
+export interface NewHero { flexible?: boolean; name: string; race: string | null; subrace: string | null; /** a people that is not in the library */ otherRace?: string; speed: number; cls: string; scores: Record<AbilityId, number>; /** bonuses to choose (half-elves, other peoples) */ extra: Partial<Record<AbilityId, number>>; background: string; skills: string[]; /** APEX 4.4 – the dragon of a dragonborn; skills of the people; custom lineage; an own background; the feat */ ancestry?: string; bornSkills?: string[]; small?: boolean; gift?: 'darkvision' | 'skill'; tools?: string; feature?: string; feat?: FeatPick | null }
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 export const POINTS = 27;
 export const costOf = (n: number) => (n <= 13 ? n - 8 : n === 14 ? 7 : 9);
-export const raceBonuses = (core: RulesCore, h: Pick<NewHero, 'race' | 'subrace' | 'extra'>): Record<AbilityId, number> => { const out = Object.fromEntries(ABILITY_IDS.map((a) => [a, h.extra[a] ?? 0])) as Record<AbilityId, number>; for (const b of [...(h.race === 'human' && h.subrace === HUMAN_VARIANT ? [] : core.races.find((r) => r.slug === h.race)?.bonuses ?? []), ...(core.subraces.find((r) => r.slug === h.subrace)?.bonuses ?? [])]) if (b.ability in out) out[b.ability as AbilityId] += b.bonus; return out; };
+export function bonusPool(core: RulesCore, race: string | null, sub: string | null) {
+  if (!race) return 3;
+  if (race === LINEAGE || (race === 'human' && sub === HUMAN_VARIANT)) return 2;
+  const r = core.races.find(x => x.slug === race);
+  const variant = core.subraces.find(x => x.raceSlug === race && x.slug === sub);
+  return [...(r?.bonuses ?? []), ...(variant?.bonuses ?? [])].reduce((n, b) => n + b.bonus, r?.choose ?? 0);
+}
+export function raceBonuses(core: RulesCore, h: Pick<NewHero, 'race' | 'subrace' | 'extra'> & { flexible?: boolean }): Record<AbilityId, number> {
+  const out = Object.fromEntries(ABILITY_IDS.map(a => [a, 0])) as Record<AbilityId, number>;
+  let left = bonusPool(core, h.race, h.subrace);
+  // Preserve the published defaults for older callers without an allocation.
+  if (!h.flexible && !Object.keys(h.extra).length && !(h.race === 'human' && h.subrace === HUMAN_VARIANT)) {
+    for (const b of [...(core.races.find(r => r.slug === h.race)?.bonuses ?? []), ...(core.subraces.find(r => r.slug === h.subrace)?.bonuses ?? [])])
+      if (b.ability in out) out[b.ability as AbilityId] += b.bonus;
+    return out;
+  }
+  for (const a of ABILITY_IDS) {
+    const n = h.extra[a] ?? 0;
+    out[a] = Number.isInteger(n) ? Math.min(left, 2, Math.max(0, n)) : 0;
+    left -= out[a];
+  }
+  return out;
+}
 export function newHero(core: RulesCore, h: NewHero, keep: CharacterSheet = emptySheet()): CharacterSheet {
   const cls = core.classes.find((c) => c.slug === h.cls)!, race = core.races.find((r) => r.slug === h.race), sub = core.subraces.find((r) => r.slug === h.subrace), plus = raceBonuses(core, h), dragon = race && /dragonborn/.test(race.slug) ? ANCESTRIES.find((a) => a.id === h.ancestry) ?? ANCESTRIES[3] : null, people = `${dragon ? `${dragon.name} ` : ''}${race?.slug === 'human' && h.subrace === HUMAN_VARIANT ? 'Variant Human' : sub?.name ?? race?.name ?? (h.otherRace?.trim() || 'Custom Lineage')}`, born = peopleSkills(h.race, h.subrace);
   const e = (label: string, value: string) => ({ id: newEntryId('d'), label, value });

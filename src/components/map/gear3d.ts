@@ -150,6 +150,7 @@ export function offModel(id: FigureLook['off'], m: GearMats): THREE.Object3D | n
     case 'none': return null;
     case 'towershield': case 'roundshield': case 'kiteshield': case 'buckler': { const s = shieldModel(id, m); s.position.set(id === 'buckler' ? -0.03 : -0.05, 0.04, id === 'towershield' ? 0.16 : 0.14); s.rotation.set(0.12, 0.17, 0); o.add(s); return o; }
     case 'wand': case 'sword': case 'scimitar': case 'mace': case 'hammer': case 'club': case 'sickle': { const w = weaponModel(id, m)!; w.obj.rotation.x = w.tilt; o.add(w.obj); return o; }
+    case 'trident': { const w = weaponModel('trident', m)!; w.obj.rotation.x = 0.6; o.add(w.obj); return o; }
     case 'dagger': { const w = weaponModel('dagger', m)!; w.obj.rotation.x = 1.2; o.add(w.obj); return o; }
     case 'handaxe': { const w = weaponModel('axe', m)!; w.obj.scale.setScalar(0.65); w.obj.rotation.x = 0.9; o.add(w.obj); return o; }
     case 'book': { const b = new THREE.Group(); part(b, new THREE.BoxGeometry(0.2, 0.26, 0.06), m.leather); part(b, new THREE.BoxGeometry(0.185, 0.245, 0.062), skin('#e8dcc0', { surface: 'cloth' }), [0.01, 0, 0]); blob(b, [0.03, 0.03, 0.012], m.gold, [0, 0, 0.034]); b.rotation.set(0.35, 0.3, 0); b.position.set(0, 0.0, 0.09); o.add(b); return o; }

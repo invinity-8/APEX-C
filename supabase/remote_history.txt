@@ -29,3 +29,7 @@
 20261229130000     apex_custom_rules
 20261230133143     create_private_dnd_owned_reference
 20261230133700     create_private_dnd_owned_lookup_views
+20261230150000     apex_owned_rules_access
+20261230170000     apex_state_parts
+20261230184941     apex_owned_rules_edition_isolation_and_subclass_aliases
+20261230190000     apex_fast_paths

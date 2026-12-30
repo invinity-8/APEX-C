@@ -5,7 +5,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ApexEmblem, Spinner } from '../components/brand';
 import { QuillBurn, QuillIcon } from '../components/Quills';
-import { rollStats, type Quill } from '../game/heroes';
+import { statOf } from '../game/heroes';
 import type { FigureLook } from '../game/figure';
 import { DEFAULT_LOOK } from '../game/figure';
 import { emptySheet } from '../game/sheet';
@@ -24,15 +24,22 @@ export function HeroFace({ look, name, color, grey = false, size = 84 }: { look:
 }
 
 export function HeroSelect({ name, onPlay, signOut }: { name: string; onPlay: (tokenId: string) => void; signOut: () => void }) {
-  const [s, setS] = useState<HeroesStatus | null>(null), [error, setError] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [burn, setBurn] = useState(false), [rolls, setRolls] = useState<number[][] | null>(null), [trial, setTrial] = useState<number[][] | null>(null), [hall, setHall] = useState<string | null>(null), [send, setSend] = useState<Quill | null>(null), [said, setSaid] = useState('');
+  const [s, setS] = useState<HeroesStatus | null>(null), [error, setError] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [burn, setBurn] = useState(false), [rolls, setRolls] = useState<number[][] | null>(null), [trial, setTrial] = useState<number[][] | null>(null), [hall, setHall] = useState<string | null>(null), [said, setSaid] = useState('');
   const load = useCallback(async () => { try { setS(await api.heroes()); setError(''); } catch (e) { setError(msg(e)); } }, []); useEffect(() => { void load(); }, [load]);
   if (!s) return <main className="hero-select"><SwirlField /><div className="hero-loading">{error ? <><p role="alert">{error}</p><button type="button" className="btn btn-gold" onClick={() => void load()}>Try again</button><button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button></> : <ApexEmblem loading className="h-32 w-32" />}</div></main>;
   if (hall !== null) return <Suspense fallback={<main className="hero-select" />}><Hall start={hall || undefined} onClose={() => { setHall(null); void load(); }} /></Suspense>;
-  const dead = s.hall.filter((f) => f.mine), shown: HeroCard | HallEntry | undefined = s.heroes.find((h) => h.tokenId === pick) ?? dead.find((f) => f.id === pick) ?? s.heroes.find((h) => h.active) ?? s.heroes[0] ?? dead[0], gone = !!shown && !('tokenId' in shown), q = s.quills ?? { black: 0, white: 0, spent: 0 }, slots = Math.max(3, q.spent + q.black);
+  const dead = s.hall.filter((f) => f.mine), shown: HeroCard | HallEntry | undefined = s.heroes.find((h) => h.tokenId === pick) ?? dead.find((f) => f.id === pick) ?? s.heroes.find((h) => h.active) ?? s.heroes[0] ?? dead[0], gone = !!shown && !('tokenId' in shown), q = s.quills ?? { black: 0, white: 0, spent: 0 }, slots = Math.max(3, q.black);
   const act = async (input: Record<string, unknown>) => { setBusy(true); setSaid(''); try { const r = await api.heroesAction(input); return r; } catch (e) { setSaid(msg(e)); return null; } finally { setBusy(false); } };
   const start = async () => { if (!shown) return; if (gone) { setHall((shown as HallEntry).id); return; } const id = (shown as HeroCard).tokenId; if (!(await act({ action: 'choose', tokenId: id }))) return; const at = Date.now(); playPassage('gate', () => Date.now() - at > 2600); setTimeout(() => onPlay(id), 1100); };
   const begin = async () => { const r = await act({ action: 'begin' }); if (!r?.rolls) return; setAsk(false); setBurn(true); setRolls(r.rolls); void load(); };
   const canWrite = q.black > 0 || !!s.draft, full = s.heroes.length >= s.max;
+  const pending = rolls ?? trial;
+  const throwOne = async (index: number) => {
+    if (busy || pending?.[index]?.length) return;
+    if (trial) { setTrial(trial.map((d, i) => i === index ? Array.from({ length: 4 }, d6) : d)); return; }
+    const result = await act({ action: 'rollStat', index });
+    if (result?.rolls) setRolls(result.rolls);
+  };
   return <main className="hero-select" data-testid="hero-select"><SwirlField grey={gone ? 1 : 0} />
     <header><ApexEmblem className="h-11 w-11" /><b className="apex-wordmark font-display">APEX</b><span>{name}</span><button type="button" className="btn btn-ghost" onClick={() => setHall('')} data-testid="to-hall">🕯 Hall of Heroes</button><button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button></header>
     <section className="hero-stage">
@@ -43,15 +50,19 @@ export function HeroSelect({ name, onPlay, signOut }: { name: string; onPlay: (t
     <section className="hero-row" aria-label="Your heroes">
       {s.heroes.map((h) => <button key={h.tokenId} type="button" aria-pressed={shown === h} onClick={() => setPick(h.tokenId)} onDoubleClick={() => { setPick(h.tokenId); void start(); }} data-testid={`hero-${h.tokenId}`}><HeroFace look={h.look} name={h.name} color={h.color} /><b>{h.name}</b><small>{h.level ? `Level ${h.level}` : 'no sheet yet'}{h.active ? ' · in play' : ''}</small></button>)}
       {dead.map((h) => <button key={h.id} type="button" className="is-gone" aria-pressed={shown === h} onClick={() => setPick(h.id)}><HeroFace look={h.look} name={h.name} color={h.color} grey /><b>{h.name}</b><small>† day {h.day}</small></button>)}
-      <button type="button" className="hero-plus" disabled={busy} onClick={() => (s.draft ? setRolls(s.draft.rolls) : setAsk(true))} data-testid="hero-new"><i aria-hidden>+</i><b>{s.draft ? 'Finish your hero' : 'New hero'}</b><small>{s.draft ? 'the dice have fallen' : full ? 'three are enough' : canWrite ? 'one black quill' : 'try things out'}</small></button>
+      <button type="button" className="hero-plus" disabled={busy} onClick={() => (s.draft ? setRolls(s.draft.rolls) : setAsk(true))} data-testid="hero-new"><i aria-hidden>+</i><b>{s.draft ? 'Finish your hero' : 'New hero'}</b><small>{s.draft ? 'continue your draft' : full ? 'three are enough' : canWrite ? 'one black quill' : 'try things out'}</small></button>
     </section>
-    <footer className="quill-row" aria-label="Your quills" data-testid="quills"><span title="Each black quill writes one hero. Found ones are very rare.">{Array.from({ length: slots }, (_, i) => <QuillIcon key={i} kind="black" state={i < q.spent ? 'spent' : i < q.spent + q.black ? 'held' : 'empty'} size={58} />)}</span>{q.white > 0 && <span title="A white quill strikes out one death">{Array.from({ length: q.white }, (_, i) => <QuillIcon key={i} kind="white" size={58} />)}</span>}
-      <small>{q.black} black quill{q.black === 1 ? '' : 's'}{q.white ? ` · ${q.white} white` : ''}{q.spent ? ` · ${q.spent} spent` : ''}</small>{(['black', 'white'] as const).filter((k) => q[k] > 0 && s.party.length > 1).map((k) => <button key={k} type="button" className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => setSend(send === k ? null : k)}>Send a {k} one …</button>)}
-      {send && s.party.filter((p) => p.key !== s.me.key).map((p) => <button key={p.key} type="button" className="btn btn-gold px-2 py-0.5 text-xs" disabled={busy} onClick={() => void act({ action: 'give', kind: send, to: p.key }).then((r) => { if (r) { setSaid(r.message ?? ''); setSend(null); void load(); } })}>to {p.name}</button>)}</footer>
+    <footer className="quill-row" aria-label="Your quills" data-testid="quills"><span title="Each black quill writes one hero. Found ones are very rare.">{Array.from({ length: slots }, (_, i) => <QuillIcon key={i} kind="black" state={i < q.black ? 'held' : 'empty'} size={58} />)}</span>{q.white > 0 && <span title="A white quill strikes out one death">{Array.from({ length: q.white }, (_, i) => <QuillIcon key={i} kind="white" size={58} />)}</span>}
+      <small>{q.black} black quill{q.black === 1 ? '' : 's'}{q.white ? ` · ${q.white} white` : ''}</small></footer>
     {ask && <div className="quill-ask" role="dialog" aria-modal="true" aria-label="A new hero"><div><QuillIcon kind="black" state={canWrite ? 'held' : 'empty'} size={110} /><h2>Spend a quill?</h2><p>{full ? 'You lead three heroes already.' : canWrite ? 'It writes a new hero, level 1. Four dice for every score, the lowest does not count, one throw.' : 'You hold no black quill. You can still try things out – nothing of it is kept.'}</p>
-      <span><button type="button" className="btn btn-gold px-4 py-2" disabled={busy || !canWrite || full} onClick={() => void begin()} data-testid="quill-spend">Spend the quill</button><button type="button" className="btn btn-ghost px-3 py-2" onClick={() => { setAsk(false); setTrial(rollStats(d6)); }} data-testid="quill-trial">Just try things out</button><button type="button" className="btn btn-ghost px-3 py-2" onClick={() => setAsk(false)}>Not now</button></span>{said && <p role="alert" className="text-amber-200">{said}</p>}</div></div>}
+      <span><button type="button" className="btn btn-gold px-4 py-2" disabled={busy || !canWrite || full} onClick={() => void begin()} data-testid="quill-spend">Spend the quill</button><button type="button" className="btn btn-ghost px-3 py-2" onClick={() => { setAsk(false); setTrial(Array.from({ length: 6 }, () => [])); }} data-testid="quill-trial">Just try things out</button><button type="button" className="btn btn-ghost px-3 py-2" onClick={() => setAsk(false)}>Not now</button></span>{said && <p role="alert" className="text-amber-200">{said}</p>}</div></div>}
     {burn && <QuillBurn done={() => setBurn(false)} />}
-    {rolls && !burn && <Suspense fallback={null}><HeroMaker data={{ sheet: emptySheet() }} token={{ name: '' }} onClose={() => { setRolls(null); void load(); }} quill={{ rolls, made: async (r) => { try { const x = await api.heroesAction({ action: 'finish', ...r }); setRolls(null); setPick(x.tokenId ?? null); setSaid(x.message ?? ''); await load(); return null; } catch (e) { return msg(e); } } }} /></Suspense>}
-    {trial && <Suspense fallback={null}><HeroMaker data={{ sheet: emptySheet() }} token={{ name: '' }} onClose={() => setTrial(null)} quill={{ rolls: trial, trial: true, again: () => setTrial(rollStats(d6)) }} /></Suspense>}
+    {!burn && pending?.some(d => !d.length) && <div className="quill-ask" role="dialog" aria-label="Roll ability scores"><div>
+      <h2>Roll your six scores</h2><p>Roll 4d6 and drop the lowest. Each result locks immediately. Assign the scores afterwards.</p>
+      <div className="grid grid-cols-2 gap-2 my-3">{pending.map((dice, i) => <button key={i} className="btn btn-gold px-2 py-2" disabled={busy || !!dice.length} onClick={() => void throwOne(i)}>{dice.length ? <b>{statOf(dice)} · {dice.join(' / ')}</b> : `Roll ${i+1}`}</button>)}</div>
+      {said && <p role="alert">{said}</p>}<button disabled={busy} className="btn btn-ghost" onClick={() => { setTrial(null); setRolls(null); void load(); }}>{trial ? 'Close trial' : 'Resume later'}</button>
+    </div></div>}
+    {rolls && rolls.every(d => d.length) && !burn && <Suspense fallback={null}><HeroMaker data={{ sheet: emptySheet() }} token={{ name: '' }} onClose={() => { setRolls(null); void load(); }} quill={{ rolls, made: async (r) => { try { const x = await api.heroesAction({ action: 'finish', ...r }); setRolls(null); setPick(x.tokenId ?? null); setSaid(x.message ?? ''); await load(); return null; } catch (e) { return msg(e); } } }} /></Suspense>}
+    {trial && trial.every(d => d.length) && <Suspense fallback={null}><HeroMaker data={{ sheet: emptySheet() }} token={{ name: '' }} onClose={() => setTrial(null)} quill={{ rolls: trial, trial: true, again: () => setTrial(Array.from({ length: 6 }, () => [])) }} /></Suspense>}
   </main>;
 }

@@ -37,13 +37,29 @@ export function QuillBurn({ kind = 'black', done }: { kind?: Quill; done: () => 
   return createPortal(<div className="quill-burn" role="status" aria-label="The quill is spent" data-testid="quill-burn"><canvas ref={canvas} /></div>, document.body);
 }
 
-/** Somebody picked up a quill: everybody sees it, and one is chosen. */
+// A pending pickup stays with its finder, including after a reconnect.
 export function FoundQuills({ game }: { game: GameApi }) {
-  const found = game.view.found ?? [], f = found[0], [s, setS] = useState<HeroesStatus | null>(null), [busy, setBusy] = useState(false), [said, setSaid] = useState(''), [later, setLater] = useState('');
-  useEffect(() => { if (!f) return; let live = true; setSaid(''); void api.heroes().then((r) => live && setS(r)).catch(() => undefined); return () => { live = false; }; }, [f?.id]);
-  if (!f) return null; const who = game.view.tokens.find((t) => t.id === f.by)?.name ?? 'Somebody';
-  if (later === f.id) return createPortal(<button type="button" className="quill-wait" title="A quill waits for its owner" onClick={() => setLater('')}><QuillIcon kind={f.kind} size={34} /></button>, document.body);
-  const give = async (to: string) => { setBusy(true); try { setSaid((await api.heroesAction({ action: 'assign', id: f.id, to })).message ?? ''); game.online?.refresh(); } catch (e) { setSaid(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } };
-  return createPortal(<div className="quill-found" role="dialog" aria-label="A quill was found" data-testid="quill-found"><div><QuillIcon kind={f.kind} size={120} /><h2>{QUILL_NAME[f.kind]}</h2><p>{f.kind === 'black' ? 'It writes a new hero into the world. Once.' : 'It strikes out one death. Once.'}</p><p>{who} found it. Decide together: whose shall it be?</p>
-    <span>{(s?.party ?? []).map((p) => <button key={p.key} type="button" className="btn btn-gold px-3 py-1.5" disabled={busy} onClick={() => void give(p.key)}>{p.name}</button>)}</span>{said && <p role="status" className="text-gold-200">{said}</p>}<button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setLater(f.id)}>Decide later</button></div></div>, document.body);
+  const found = game.view.found ?? [], [s, setS] = useState<HeroesStatus | null>(null);
+  const [busy, setBusy] = useState(false), [said, setSaid] = useState(''), [later, setLater] = useState('');
+  const key = found.map(x => x.id).join(',');
+  useEffect(() => {
+    let live = true;
+    if (key) void api.heroes().then(r => { if (live) setS(r); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [key]);
+  const f = found.find(x => s?.role === 'player' && s.heroes.some(h => h.active && h.tokenId === x.by));
+  if (!f) return null;
+  if (later === f.id) return createPortal(<button className="quill-wait" aria-label="Collect your quill" onClick={() => setLater('')}><QuillIcon kind={f.kind} size={34} /></button>, document.body);
+  const collect = async () => {
+    setBusy(true);
+    try { await api.heroesAction({ action: 'claim', id: f.id }); setSaid(''); game.online?.refresh(); }
+    catch (e) { setSaid(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  return createPortal(<div className="quill-found" role="dialog" aria-label="Your quill"><div>
+    <QuillIcon kind={f.kind} size={100} /><h2>{QUILL_NAME[f.kind]}</h2>
+    <button className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => void collect()}>Collect</button>
+    <button className="btn btn-ghost px-3 py-1" onClick={() => setLater(f.id)}>Later</button>
+    {said && <p role="alert">{said}</p>}
+  </div></div>, document.body);
 }

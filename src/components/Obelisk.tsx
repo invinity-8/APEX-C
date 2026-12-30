@@ -385,6 +385,7 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
         <div className="mt-2 space-y-3">
           {players.map((t) => {
             const r = climbOf({ ...emptyRecord(), ...(records[t.id] ?? {}) }, slainOn(o?.board, t.id));
+            const last = (records[t.id] as { last?: import('../server/obelisk').ObeliskResult } | undefined)?.last;
             const losses = (r.losses ?? []).filter((l) => l.items.length);
             return (
               <div key={t.id} className="rounded-lg border border-ink-600 bg-ink-900/60 p-3">
@@ -407,6 +408,10 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
                       onBlur={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n !== r.unlocked) void act({ action: 'unlock', tokenId: t.id, unlocked: n }); }} />
                   </label>
                 </div>
+                {last?.loot?.length ? <details className="mt-2 text-sm text-gold-200">
+                  <summary className="cursor-pointer">Last loot · tier {last.tier} · {last.loot.length} entries</summary>
+                  <ul>{last.loot.map((label, i) => <li key={i}>{label}</li>)}</ul>
+                </details> : null}
                 {losses.map((l) => (
                   <div key={l.id} className="mt-2 rounded border border-blood-700/40 bg-blood-900/10 p-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-marble-300">
