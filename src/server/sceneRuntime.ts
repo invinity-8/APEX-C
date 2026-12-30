@@ -199,7 +199,7 @@ export async function sceneContext(repo: Repo, campaignId: string, state?: impor
         const p = profiles.find(x => x.userId === a.user_id && x.active && x.role === 'player');
         return p ? p.tokenIds.filter(id => !!s?.tokens[id]).map(id => ({ tokenId: id, userId: p.userId })) : [];
       });
-      const local = rows.length && repo.sceneMotion ? await repo.sceneMotion.localSnapshot(campaignId, sceneId, rows[0].userId, rows.map(r => r.tokenId)) : { tokens: [] as Array<{ tokenId: string; x: number; y: number }> };
+      const local = rows.length && repo.sceneMotion ? await repo.sceneMotion.localSnapshot(campaignId, sceneId, rows[0].userId, rows.map(r => r.tokenId), true) : { tokens: [] as Array<{ tokenId: string; x: number; y: number }> };
       const spawn = map.nodes.find(n => n.kind === 'spawn') ?? null;
       const stored = (id: string) => { const t = local.tokens.find(x => x.tokenId === id); return t ? { x: t.x, y: t.y } : undefined; };
       return withArrivalSlots(map, spawn, rows.map(r => ({ ...r, stored: stored(r.tokenId) })), s ? enemiesOf(s, sceneId).filter(e => !e.defeated) : []);

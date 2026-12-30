@@ -23,6 +23,7 @@ import { forgetThings } from './sceneThings.js';
 import { runOf } from '../game/obelisk.js';
 import { witness } from '../game/chronicle.js';
 import { itemRulesOf } from '../game/items/rules.js';
+import { uniqueItems } from '../game/itemIds.js';
 import { hpBonusOf, hurtShield, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { withUndoRecorder, type UndoRecorder } from './undoRecorder.js';
 import { createDemoState, MAX_RADIUS, MIN_RADIUS } from '../data/demo.js';
@@ -38,6 +39,7 @@ import { APP_VERSION } from '../build/version.js';
 import { emptySheet, type CharacterSheet } from '../game/sheet.js';
 import { readSheet } from '../game/ownNumbers.js';
 import { castMageArmor } from '../game/spells.js';
+import { packView } from './viewDelta.js';
 import { isWearingArmor } from '../game/equipment.js';
 import { importSpellList } from '../game/spellImport.js';
 import { preparationLimitRaised, preparationViolation } from '../game/spellPreparation.js';
@@ -159,7 +161,7 @@ export function withLegacyReader(repo: Repo): Repo {
       if (prop === 'loadState')
         return async (cid: string) => {
           const s = await target.loadState(cid);
-          if (s) { stripLegacy(s.state); upgradeItems(s.state); }
+          if (s) { stripLegacy(s.state); upgradeItems(s.state); uniqueItems(s.state); }
           return s;
         };
       if (prop === 'loadSnapshot')
@@ -193,11 +195,11 @@ function hexesSignature(hexes: unknown): string {
 }
 
 /** What the client wants back together with a scene action, so it does not have to ask again. */
-interface Follow { as?: string; hexes?: string; focus?: string; view?: string; storey?: string }
+interface Follow { /** the views the device holds (viewDelta.ts) */ base?: string; focusBase?: string; as?: string; hexes?: string; focus?: string; view?: string; storey?: string }
 const followOf = (v: unknown): Follow | null => {
   if (!isObj(v)) return null;
   const s = (x: unknown) => (typeof x === 'string' && x.length <= 120 ? x : undefined);
-  return { as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view), storey: s(v.storey) };
+  return { base: s(v.base), focusBase: s(v.focusBase), as: s(v.as), hexes: s(v.hexes), focus: s(v.focus), view: s(v.view), storey: s(v.storey) };
 };
 
 /** The GM's Arena hexes (the bulk of the state) are only sent when they changed (APEX 2.1). */
@@ -226,7 +228,7 @@ async function sceneAction(user: AuthUser, req: ApiRequest, cached: CachedRepo, 
       campaignPayload(user, repo, follow.as),
       user.role === 'gm' && follow.focus ? runtimeRequest(user, 'GET', { focus: follow.focus, view: follow.view, storey: follow.storey }, null, repo) : null,
     ]);
-    return { ...res, body: { ...res.body, payload: trimHexes(payload, follow.hexes), ...(focus?.status === 200 ? { focus: focus.body } : {}) } };
+    return { ...res, body: { ...res.body, payload: packView(user.id, trimHexes(payload, follow.hexes) as object, follow.base), ...(focus?.status === 200 ? { focus: packView(user.id, focus.body as object, follow.focusBase) } : {}) } };
   } catch {
     return res; // the action itself is saved – the client asks for the new view the usual way
   }
@@ -253,7 +255,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'scenes') { const done = await sceneRequest(user, req.method, req.query, req.body, repo.sceneCatalog, repo.sceneAssets), b = req.body as { action?: unknown; id?: unknown } | null; if (done.status === 200 && b?.action === 'publish' && typeof b.id === 'string') await forgetThings(user, repo, b.id); return done; }
     if (req.op === 'rules') return await rulesRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'journal') return await journalRequest(user, req.method, req.query, req.body, repo.journalStore, repo);
-    if (req.op === 'scene-runtime') return await runtimeRequest(user, req.method, req.query, req.body, repo);
+    if (req.op === 'scene-runtime') { const r = await runtimeRequest(user, req.method, req.query, req.body, repo); return req.method === 'GET' && req.query.focus && req.query.base && r.status === 200 /* `base=new`: the device holds none yet */ ? { ...r, body: packView(user.id, r.body as object, req.query.base) } : r; }
     if (req.op === 'scene-assets') return await assetRequest(user, req.method, req.query, req.body, repo);
     if (req.op === 'scene-motion') return req.method === 'POST' ? await sceneAction(user, req, cached, undo, (b) => motionRequest(user, 'POST', b, repo, req.query)) : await motionRequest(user, req.method, req.body, repo, req.query);
     if (req.op === 'scene-turn') return await sceneAction(user, req, cached, undo, async (b) => { const r = await sceneTurnRequest(user, req.method, b, repo); if (r.status === 200) await settleFallen(user, repo).catch(() => undefined); return r; });
@@ -289,12 +291,12 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
         const stored = await repo.loadState(user.campaignId);
         if (Number.isInteger(since) && since > 0 && stored?.version === since) return ok({ unchanged: true, version: since });
         // APEX 2.1: the GM's Arena hexes (the bulk of the state, ~280 KB) are only sent when they changed
-        return ok(trimHexes(await campaignPayload(user, repo, req.query.as, stored), req.query.hexes));
+        return ok(packView(user.id, trimHexes(await campaignPayload(user, repo, req.query.as, stored), req.query.hexes) as object, req.query.base));
       }
       case 'GET command-status':
         return ok(await commandStatus(user, req.query.requestId, repo));
       case 'POST command':
-        return ok(await runCommand(user, req.body, repo));
+        { const done = await runCommand(user, req.body, repo), base = isObj(req.body) && typeof req.body.base === 'string' ? req.body.base : undefined; return ok(base ? packView(user.id, done as object, base) : done); }
       case 'POST admin':
         return ok(await runAdmin(user, req.body, repo));
       case 'POST password':

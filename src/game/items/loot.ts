@@ -12,6 +12,7 @@
  *  - Modifiers of unidentified items are rolled at creation and stay server-side (player views are redacted);
  *    identification reveals them, it never rolls.
  */
+import { welcome } from '../itemIds.js';
 import type { Actor, GameState, Item, ItemAuditEntry, Token } from '../types.js';
 import { activeSlots, reconcileEquipment, slotOfItem, equipmentOf } from '../equipment.js';
 import { containersOf, INVENTORY_LIMITS } from '../inventory.js';
@@ -186,8 +187,9 @@ function revealedName(base: BaseItem, item: Item): string {
 
 export function addToInventory(t: Token, item: Item): string | null {
   if (t.inventory.length + 1 + (item.held?.length ?? 0) > INVENTORY_LIMITS.items) return `${t.name}'s inventory is full.`;
-  if (t.inventory.some((i) => i.id === item.id)) return 'An item with this id already exists.';
-  t.inventory.push({ ...item, container: containersOf(t)[0].id });
+  // the same thing twice is a repeated grant; another thing with this id only gets an id of its own
+  if (t.inventory.some((i) => i.id === item.id && i.name === item.name && i.baseId === item.baseId)) return 'An item with this id already exists.';
+  t.inventory.push({ ...welcome(t, item), container: containersOf(t)[0].id });
   syncHolding(t); // a Bag of Holding unpacks its contents into its own container
   return null;
 }

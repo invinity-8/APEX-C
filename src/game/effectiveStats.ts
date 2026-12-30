@@ -85,12 +85,14 @@ export function combatAttacks(sheet: CharacterSheet, token: StatsToken, rules: I
   // APEX 3.7: a weapon that lies in the bag is used by equipping it – the line an import wrote for it would count twice
   const owned = token.inventory.filter((i) => i.equip?.kind === 'weapon').map((i) => bare(i.name));
   // APEX 4.0: a weapon that was thrown, dropped or given away is gone – its line on the sheet strikes with nothing
-  const lost = token.weaponsAway ?? [], own = sheet.attacks.filter((a) => !owned.includes(bare(a.name)) && !lost.includes(bare(a.name)));
+  const lost = token.weaponsAway ?? [], own = sheet.attacks.filter((a) => !noWeapon(a) && !owned.includes(bare(a.name)) && !lost.includes(bare(a.name)));
   const all = [...base, ...own.map((a) => ({ ...a, source: 'sheet' as const })), ...other, ...weaponUses(sheet, token, rules)];
   return all.length ? all : [fist(sheet)];
 }
 
 const bare = bareWeapon;
+/** APEX 4.6 – an import wrote jewellery and clothes down as attacks (“Amulet, −1”): a line without any dice that is no weapon strikes nobody. */
+const noWeapon = (a: SheetAttack) => !/\d\s*d\s*\d/i.test(a.damage ?? '') && /amulet|necklace|ring\b|cloak|cape|robe|boots|gloves|belt|hat\b|helm|circlet|clothes|bracers|brooch|pendant|medallion|charm/i.test(a.name);
 /** Bare hands: 1 + Strength, always at hand. */
 function fist(sheet: CharacterSheet): SheetAttack & { source: 'sheet' } {
   const score = Number(/\d+/.exec(sheet.attributes.find((a) => /^str/i.test(a.name.trim()))?.value ?? '')?.[0]) || 10, m = Math.floor((score - 10) / 2), pb = Number(/\d+/.exec(sheet.combat.find((c) => /^proficiency/i.test(c.label))?.value ?? '')?.[0]) || 2;

@@ -20,6 +20,10 @@ $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/scene_motion_check.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/scene_travel_check.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/scene_local_time_check.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/scene_turn_blocks_check.sql
+# APEX 4.6: the same movement rules for the faster function, and the bundled reads
+sed 's/apex_write_scene_motion_v2/apex_write_scene_motion_v3/g' supabase/tests/scene_local_time_check.sql | $PSQL -q -v ON_ERROR_STOP=1 -d apex_test
+sed 's/apex_write_scene_motion_v2/apex_write_scene_motion_v3/g' supabase/tests/scene_turn_blocks_check.sql | $PSQL -q -v ON_ERROR_STOP=1 -d apex_test
+$PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/fast_paths_check.sql
 
 # Post-deploy checks (the same file the GitHub workflow runs against production).
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/post_deploy_checks.sql
