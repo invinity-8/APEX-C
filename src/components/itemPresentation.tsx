@@ -5,7 +5,7 @@
  */
 import { baseItem } from '../game/items/bases';
 import { describeMods } from '../game/items/instance';
-import { tradeGood } from '../game/items/merchant';
+import { itemValue, tradeGood } from '../game/items/merchant';
 import type { Rarity } from '../game/items/rules';
 import type { Item } from '../game/types';
 
@@ -56,6 +56,7 @@ export function ItemBadges({ item }: { item: Item }) {
       )}
       {m.itemLevel !== undefined && <span className="ml-1 text-[10px] text-marble-500">ilvl {m.itemLevel}</span>}
       {(() => { const g = tradeGood(item); return g !== null && <span className="ml-1.5 rounded border border-amber-600/60 px-1 text-[10px] uppercase tracking-wider text-amber-300" title="No use of its own: sell it" data-testid="trade-good">Trade good · about {g} gold{item.quantity > 1 ? ' each' : ''}</span>; })()}
+      {item.rarity === 'artifact' && item.identified !== false && itemValue(item) !== null && <span className="ml-1.5 text-xs text-amber-300">Value · {itemValue(item)} gp</span>}
       {item.quest && <span className="ml-1.5 rounded border border-gold-400/40 px-1 text-[10px] uppercase tracking-wider text-gold-300">Quest</span>}
     </>
   );

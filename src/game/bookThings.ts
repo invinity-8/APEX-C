@@ -21,10 +21,6 @@ export const BOOK_RACES: RuleRace[] = [
   race('VGtM', 'Orc', 'S+2 C+1', 'Medium', 30, 'Common, Orc', 'Darkvision, runs at its foe as a bonus action, strong for its size.'),
   race('VGtM', 'Tabaxi', 'D+2 H+1', 'Medium', 30, 'Common, one of your choice', 'Darkvision, a burst of speed, claws, climbs 20 ft, trained in Perception and Stealth.'),
   race('VGtM', 'Triton', 'S+1 C+1 H+1', 'Medium', 30, 'Common, Primordial', 'Breathes water, swims 30 ft, resistance to cold, a little magic of fog, wind and water.'),
-  race('VGtM', 'Yuan-ti Pureblood', 'H+2 I+1', 'Medium', 30, 'Common, Abyssal, Draconic', 'Darkvision, resists magic, immune to poison, a little serpent magic.'),
-  // these two replace the abilities of other dragonborn, so they stand on their own
-  race('EGtW', 'Draconblood Dragonborn', 'I+2 H+1', 'Medium', 30, 'Common, Draconic', 'Breath weapon, darkvision and a commanding presence once per rest.'),
-  race('EGtW', 'Ravenite Dragonborn', 'S+2 C+1', 'Medium', 30, 'Common, Draconic', 'Breath weapon, darkvision and a strike back at whoever hits you.'),
   race('TCoE', 'Custom Lineage', '', 'Small or Medium', 30, 'Common, one of your choice', '+2 to one ability of your choice, one feat, and darkvision or a skill.'),
 ];
 const sub = (source: Book, raceSlug: string, name: string, ab: string, description: string): RuleSubrace => ({ slug: slugOf(name), raceSlug, name, description, bonuses: bonus(ab), source });

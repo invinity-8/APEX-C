@@ -1,11 +1,11 @@
 /**
  * APEX 4.3 – the heroes of a player (op `heroes`): choosing one, writing a new one with a black quill (4d6, the lowest does not
- * count, no second throw – the dice are the server's), the last way to the Hall of Heroes, and quills that change hands.
+ * count, no second throw – the dice are the server's), the last way to the Hall of Heroes, and personal quills.
  */
 import type { AuthUser, Profile, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
 import type { GameState, Item, Token } from '../game/types.js';
-import { bury, cleanText, DEED, DEEDS, EPITAPH, fromBench, heroesOf, MAX_HEROES, MAX_QUILLS, quillItem, quillsOf, QUILL_NAME, rollStats, sameScores, toBench, unbury, type Quill, type Quills } from '../game/heroes.js';
+import { bury, cleanText, DEED, DEEDS, EPITAPH, fromBench, heroesOf, MAX_HEROES, MAX_QUILLS, quillItem, quillsOf, sameScores, toBench, unbury, type Quills } from '../game/heroes.js';
 import { ABILITY_IDS, type AbilityId } from '../game/ownNumbers.js';
 import { parseSheet, type CharacterSheet } from '../game/sheet.js';
 import { sheetLevel } from '../game/progression.js';
@@ -28,6 +28,11 @@ import { gmActor, update } from './obelisk.js';
 import { foundGroup, restsNow } from './downtime.js';
 import { parseStoredSheet } from './sceneLocal.js';
 import { placeArrivals } from './sceneTurns.js';
+import { bonusPool } from '../game/characterBuild.js';
+import { wantsFeat } from '../game/peoples.js';
+import { FEATS } from '../game/featList.js';
+import type { RulesCore } from '../game/rules5e.js';
+import { rulesRequest } from './rules.js';
 import { fallenOf } from './rest.js';
 
 const err = (status: number, error: string): SceneResult => ({ status, body: { error } }), done = (message: string, more: Record<string, unknown> = {}): SceneResult => ({ status: 200, body: { ok: true, message, ...more } });
@@ -104,20 +109,55 @@ export async function heroesRequest(user: AuthUser, method: string, body: unknow
   if (v.action === 'begin') {
     if (gm) return err(403, 'Quills belong to the players.'); if (heroesOf(c.state).drafts?.[me.key]) return done('Your quill is still wet.', { rolls: heroesOf(c.state).drafts![me.key].rolls });
     const living = me.tokenIds.filter((id) => c.state.tokens[id]).length + Object.values(heroesOf(c.state).bench ?? {}).filter((b) => b.owner === me.key).length; if (living >= MAX_HEROES) return err(409, `${MAX_HEROES} living heroes are as many as one player can lead.`);
-    const rolls = rollStats(() => die(6)); let kept = rolls;
-    const r = await edit((s) => { const q = purseOf({ state: s }, me), h = heroesOf(s); if (h.drafts?.[me.key]) { kept = h.drafts[me.key].rolls; return; } if (q.black < 1) return 'You have no black quill left.'; setQuills(s, me.key, { ...q, black: q.black - 1, spent: q.spent + 1 }); s.heroes = { ...heroesOf(s), drafts: { ...(h.drafts ?? {}), [me.key]: { rolls, at: new Date().toISOString() } } }; });
-    return r.ok ? done('The quill is spent. These are your numbers.', { rolls: kept }) : err(409, r.error);
+    const rolls: number[][] = Array.from({ length: 6 }, () => []); let kept = rolls;
+    const r = await edit((s) => { const q = purseOf({ state: s }, me), h = heroesOf(s); if (h.drafts?.[me.key]) { kept = h.drafts[me.key].rolls; return; } if (q.black < 1) return 'You have no black quill left.'; setQuills(s, me.key, { ...q, black: q.black - 1, spent: q.spent + 1 }); s.heroes = { ...heroesOf(s), drafts: { ...(h.drafts ?? {}), [me.key]: { rolls, individual: true, at: new Date().toISOString() } } }; });
+    return r.ok ? done('Roll each score once.', { rolls: kept }) : err(409, r.error);
+  }
+  if (v.action === 'rollStat') {
+    const index = Number(v.index);
+    if (gm || typeof v.index !== 'number' || !Number.isInteger(index) || index < 0 || index >= 6) return err(400, 'Choose a score.');
+    const draft = heroesOf(c.state).drafts?.[me.key];
+    if (!draft) return err(409, 'Start a hero first.');
+    const dice = Array.from({ length: 4 }, () => die(6));
+    let rolls = draft.rolls;
+    const r = await edit((s) => {
+      const h = heroesOf(s), live = h.drafts?.[me.key];
+      if (!live || live.at !== draft.at) return 'This draft has changed.';
+      rolls = live.rolls;
+      if (rolls[index]?.length) return;
+      rolls = rolls.map((row, i) => i === index ? dice : row);
+      s.heroes = { ...h, drafts: { ...h.drafts, [me.key]: { ...live, rolls } } };
+    });
+    return r.ok ? done('Score locked.', { rolls }) : err(409, r.error);
   }
   if (v.action === 'finish') {
     const draft = heroesOf(c.state).drafts?.[me.key]; if (gm || !draft) return err(409, 'Take a black quill first.');
     const name = cleanText(v.name, 40); if (!name) return err(400, 'Every hero has a name.'); const parsed = parseSheet(v.sheet); if (!parsed.ok) return err(400, parsed.error); const sheet = parsed.sheet, scores = v.scores as Record<AbilityId, unknown> | null;
-    if (!scores || !ABILITY_IDS.every((a) => Number.isInteger(scores[a])) || !sameScores(draft.rolls, ABILITY_IDS.map((a) => scores[a] as number))) return err(422, 'These are not the numbers the dice gave you.');
+    if (draft.rolls.length !== 6 || draft.rolls.some(row => row.length !== 4) || !scores || !ABILITY_IDS.every((a) => Number.isInteger(scores[a])) || !sameScores(draft.rolls, ABILITY_IDS.map((a) => scores[a] as number))) return err(422, 'These are not the numbers the dice gave you.');
     const plus = ABILITY_IDS.map((a) => (Number(/\d+/.exec(sheet.attributes.find((x) => x.name.toLowerCase().startsWith(a))?.value ?? '')?.[0]) || 0) - Math.min(20, scores[a] as number)); if (plus.some((n) => n < 0 || n > 4) || plus.reduce((a, b) => a + b, 0) > 7) return err(422, 'The scores do not fit the dice and the people.');
+    if (draft.individual || v.ancestryPoints) {
+      const allocation = v.ancestryPoints as { race: string | null; subrace: string | null; extra: Partial<Record<AbilityId, number>>; feat?: { slug: string; raise?: AbilityId } } | undefined;
+      if (!allocation?.extra) return err(422, 'Allocate your ability points first.');
+      const { race, subrace, extra, feat } = allocation;
+      const response = await rulesRequest(user, 'GET', { part: 'core' }, null, repo);
+      if (response.status !== 200) return err(503, 'Cannot verify ancestry right now.');
+      const core = response.body as RulesCore;
+      if ((race !== null && !core.races.some(x => x.slug === race)) ||
+          (subrace !== null && !core.subraces.some(x => x.slug === subrace && x.raceSlug === race)))
+        return err(422, 'Unknown ancestry.');
+      const points = ABILITY_IDS.map(a => extra[a] ?? 0);
+      if (points.some(n => !Number.isInteger(n) || n < 0 || n > 2) ||
+          points.reduce((a,b) => a+b, 0) !== bonusPool(core, race, subrace)) return err(422, 'Check the ancestry point pool.');
+      const raises = wantsFeat(race, subrace) && feat ? FEATS.find(x => x.slug === feat.slug)?.raise : undefined;
+      const raised = raises && feat?.raise && raises.includes(feat.raise) ? feat.raise : raises?.[0];
+      if (ABILITY_IDS.some((a,i) => plus[i] !== Math.min(20 - Number(scores[a]), points[i] + Number(raised === a))))
+        return err(422, 'The sheet does not match your rolls and ability points.');
+    }
     if (sheetLevel(sheet) !== 1) return err(422, 'Every hero begins at level 1.'); if ((sheet.hitPoints?.max ?? 0) > 20) return err(422, 'Too many hit points for level 1.');
     const look: FigureLook | null = v.look ? parseLook(v.look) : null, color = typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : '#8bb5dc', id = `hero-${crypto.randomUUID().slice(0, 10)}`, cls = typeof v.cls === 'string' ? v.cls : '';
     if ((await repo.saveSheet(cid, id, sheet, 0, user.id)) === null) return err(409, 'Please try again.');
     const r = await edit((s) => {
-      const h = heroesOf(s); if (!h.drafts?.[me.key]) return 'This quill has been used already.'; const like = Object.values(s.tokens).find((t) => t.kind === 'player') ?? Object.values(h.bench ?? {})[0]?.token ?? h.hall?.at(-1)?.token, party = like?.teamId ?? 'party';
+      const h = heroesOf(s); if (h.drafts?.[me.key]?.at !== draft.at) return 'This quill has been used already.'; const like = Object.values(s.tokens).find((t) => t.kind === 'player') ?? Object.values(h.bench ?? {})[0]?.token ?? h.hall?.at(-1)?.token, party = like?.teamId ?? 'party';
       const t: Token = { id, name, kind: 'player', teamId: party, title: cleanText(v.title, 60) || line(sheet), color, initials: name.slice(0, 2).toUpperCase(), pos: like ? { ...like.pos } : { q: 0, r: 0 }, movePoints: s.config.defaultMovePoints, maxMovePoints: s.config.defaultMovePoints, visionRadius: s.config.defaultVisionRadius, visionBonus: 0, controllers: [], sharesWithParty: true, inventory: [], ...(look ? { figure: look } : {}) };
       setOut(t, cls, s.day); const { [me.key]: _x, ...drafts } = h.drafts; void _x; s.heroes = { ...h, drafts, bench: { ...(h.bench ?? {}), [id]: { owner: me.key, token: t } } };
     });
@@ -129,17 +169,21 @@ export async function heroesRequest(user: AuthUser, method: string, body: unknow
   }
 
   // ---------------------------------------------------------------- quills
-  if (v.action === 'give') {
-    const to = c.profiles.find((p) => p.key === v.to && p.role === 'player' && p.active); if (!kind || !to || to.key === me.key) return err(400, 'Choose a quill and somebody.'); if (gm) return err(400, 'The Game Master hands out quills with “grant”.');
-    const r = await edit((s) => { const a = purseOf({ state: s }, me), b = purseOf({ state: s }, to); if (a[kind] < 1) return `You have no ${kind} quill.`; if (b[kind] >= MAX_QUILLS) return `${to.displayName} cannot hold more.`; setQuills(s, me.key, { ...a, [kind]: a[kind] - 1 }); setQuills(s, to.key, { ...b, [kind]: b[kind] + 1 }); }); return r.ok ? done(`${QUILL_NAME[kind]} sent to ${to.displayName}.`) : err(409, r.error);
-  }
-  if (v.action === 'assign') { // a found quill: the finder or the GM says whose it is
-    const to = c.profiles.find((p) => p.key === v.to && p.role === 'player' && p.active); if (!to) return err(400, 'Choose somebody.'); let what: Quill = 'black';
-    const r = await edit((s) => { const h = heroesOf(s), f = h.found?.find((x) => x.id === v.id); if (!f) return 'Somebody has decided already.'; const q = purseOf({ state: s }, to); if (q[f.kind] >= MAX_QUILLS) return `${to.displayName} cannot hold more.`; what = f.kind; s.heroes = { ...h, found: h.found!.filter((x) => x !== f) }; setQuills(s, to.key, { ...q, [f.kind]: q[f.kind] + 1 }); }); return r.ok ? done(`The ${what} quill belongs to ${to.displayName}.`) : err(409, r.error);
+  if (v.action === 'claim') {
+    if (gm) return err(403, 'Only the finder may claim a quill.');
+    const r = await edit((s) => {
+      const h = heroesOf(s), f = h.found?.find(x => x.id === v.id);
+      if (!f || !me.tokenIds.includes(f.by)) return 'Only the finder may claim this quill.';
+      const q = purseOf({ state: s }, me);
+      if (q[f.kind] >= (f.kind === 'black' ? 3 : MAX_QUILLS)) return 'No room. Spend a quill first.';
+      s.heroes = { ...h, found: h.found!.filter(x => x !== f) };
+      setQuills(s, me.key, { ...q, [f.kind]: q[f.kind] + 1 });
+    });
+    return r.ok ? done('Quill collected.') : err(409, r.error);
   }
   if (v.action === 'grant') {
     const to = c.profiles.find((p) => p.key === v.to && p.role === 'player'), n = Number(v.n ?? 1); if (!gm) return err(403, 'Only the Game Master.'); if (!kind || !to || !Number.isInteger(n) || Math.abs(n) > MAX_QUILLS) return err(400, 'Choose a quill and somebody.');
-    const r = await edit((s) => { const q = purseOf({ state: s }, to); setQuills(s, to.key, { ...q, [kind]: Math.max(0, Math.min(MAX_QUILLS, q[kind] + n)) }); }); return r.ok ? done(`${to.displayName}: ${n > 0 ? 'one more' : 'one less'} ${kind} quill.`) : err(409, r.error);
+    const r = await edit((s) => { const q = purseOf({ state: s }, to); setQuills(s, to.key, { ...q, [kind]: Math.max(0, Math.min(kind === 'black' ? Math.max(3, q.black) : MAX_QUILLS, q[kind] + n)) }); }); return r.ok ? done(`${to.displayName}: ${n > 0 ? 'one more' : 'one less'} ${kind} quill.`) : err(409, r.error);
   }
   if (v.action === 'drop') { // GM: lay one down on a map by hand
     if (!gm) return err(403, 'Only the Game Master.'); const sc = typeof v.sceneId === 'string' && repo.sceneRuntime ? await repo.sceneRuntime.scene(cid, v.sceneId) : null, map = parseMap(sc?.published_metadata); if (!sc || !map?.hex || !kind) return err(400, 'Choose a battle map and a quill.'); const spawn = map.nodes.find((n) => n.kind === 'spawn'), at = Number.isFinite(v.x) && Number.isFinite(v.y) ? { x: Number(v.x), y: Number(v.y) } : spawn; if (!at) return err(400, 'Choose a place.');

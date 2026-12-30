@@ -24,6 +24,7 @@ const legacyAttack = (a: NpcAttack | undefined) => (a ? { name: a.name, bonus: a
 export const ENEMY_TEMPLATES: EnemyTemplate[] = BUILTIN_BESTIARY.map(templateOf);
 
 export interface SceneEnemy {
+  legendarySaves?: number;
   /** APEX 4.0 – throwing weapons it no longer holds, by name */
   thrown?: Record<string, number>;
   /** APEX 4.2 – called by a spell: goes when the caster's concentration ends */

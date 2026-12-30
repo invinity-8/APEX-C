@@ -1526,6 +1526,22 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const conc = !running && (plan.spell.concentration || CONCENTRATION_SPELLS.has(plan.spell.name.trim().toLowerCase()));
   const lines: string[] = [`${casterName} casts ${plan.spell.name}${slotText}${held ? ' – readied, with the reaction' : ''}${conc ? ' – concentration' : ''}${running ? ' – it still runs, no slot' : gift ? ` – no slot (${powers.names.join(', ')})` : mana ? ' – from worn mana' : inside ? ` from the ${wonder!.item.name}` : ''}.`];
   const steps: Array<(st: GameState) => GameState> = [];
+  // One charge per failed control save, committed alongside the spell.
+  const reserved = new Map<string, number>();
+  const resistControl = (target: Side) => {
+    if (target.kind !== 'npc') return false;
+    const foe = enemiesOf(ctx.state!, scene.id).find(x => x.id === target.id);
+    const used = reserved.get(target.id) ?? 0;
+    if (!foe || (foe.legendarySaves ?? 0) <= used) return false;
+    reserved.set(target.id, used + 1);
+    lines.push(`${foe.name} uses Legendary Resistance (${foe.legendarySaves! - used - 1} left).`);
+    steps.push(st => {
+      const current = enemiesOf(st, scene.id).find(x => x.id === target.id);
+      if (current?.legendarySaves) current.legendarySaves--;
+      return st;
+    });
+    return true;
+  };
   const raw = plan.damage ? parseDamage(plan.damage) : null, dmg = raw && powers.spellDamage ? { ...raw, mod: raw.mod + powers.spellDamage } : raw, element = /[a-z]+$/.exec(plan.damage ?? '')?.[0];
   const area = parseArea(`${plan.spell.range} ${plan.spell.description}`);
   const heal = spellHealing(plan.spell, plan.slotLevel || plan.spell.level);
@@ -1540,9 +1556,9 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const affect = async (who: Side, name: string) => {
     if (!def?.effect) return;
     if (def.save && dc !== null) {
-      const r = await rollSave(ctx, who, def.save), ok = r.total >= dc;
+      const r = await rollSave(ctx, who, def.save), ok = r.total >= dc || resistControl(who);
       lines.push(`${name}: ${r.text} vs DC ${dc} → ${ok ? 'resists' : `${def.effect.name}`}.`);
-      if (ok && who.kind === 'npc') made.push({ npcId: who.id, d20: r.d20, total: r.total, dc, extra: 0, effects: [makeEffect(def.effect)] });
+      if (ok && r.total >= dc && who.kind === 'npc') made.push({ npcId: who.id, d20: r.d20, total: r.total, dc, extra: 0, effects: [makeEffect(def.effect)] });
       if (ok) { steps.push((st) => { pushFx(st, scene.id, [{ kind: 'resist', from: casterActor, to: actorOf(who), label: plan.spell.name, element: elementOf(plan.spell.name, true), ranged: true }]); return st; }); return; }
     } else lines.push(`${name}: ${def.effect.name}.`);
     steps.push((st) => { pushFx(st, scene.id, [{ kind: def.targeting === 'enemy' || def.targeting === 'point' ? 'debuff' : 'buff', from: casterActor, to: actorOf(who), label: def.effect!.name, element: def.targeting === 'enemy' || def.targeting === 'point' ? elementOf(plan.spell.name, true) : 'radiant', ranged: true }]); return st; });
@@ -1746,10 +1762,10 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     const named = plan.mode === 'save' && dc !== null ? (CONDITIONS as string[]).find((c) => new RegExp(`(?:be|is|becomes?|are|knocked|fall(?:s)?) ${c}\\b`, 'i').test(plan.spell.description)) as ConditionId | undefined : undefined;
     const inside = area && point && me ? (() => { const zone = areaOn(map, me, point, area); return figures.filter((f) => !f.down && zone.has(f)).map((f): Side => (f.kind === 'pc' ? { kind: 'pc', tokenId: f.id } : { kind: 'npc', id: f.id })); })() : targets;
     if (named) for (const t of inside) {
-      const r = await rollSave(ctx, t, (plan.save?.slice(0, 3) ?? 'wis') as AbilityKey), ok = r.total >= dc!;
+      const r = await rollSave(ctx, t, (plan.save?.slice(0, 3) ?? 'wis') as AbilityKey), ok = r.total >= dc! || resistControl(t);
       lines.push(`${nameOf(ctx.state, scene.id, t)}: ${r.text} vs DC ${dc} → ${ok ? 'resists' : named}.`);
       const fx = { ...conditionEffect(named, source, () => `fx-${crypto.randomUUID().slice(0, 8)}`), name: `${named[0].toUpperCase()}${named.slice(1)} (${plan.spell.name})` };
-      if (ok && t.kind === 'npc') made.push({ npcId: t.id, d20: r.d20, total: r.total, dc: dc!, extra: 0, effects: [fx] });
+      if (ok && r.total >= dc! && t.kind === 'npc') made.push({ npcId: t.id, d20: r.d20, total: r.total, dc: dc!, extra: 0, effects: [fx] });
       if (!ok) { steps.push((st) => { addEffect(st, scene.id, actorOf(t), fx); return st; }); }
     } else {
       // no number to roll: the spell runs, visibly, on its target or the caster
@@ -2398,10 +2414,10 @@ async function pickupRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record
       }
       enc.version++;
     }
-    // APEX 4.3 – a quill goes into nobody's pack: the finder says whose it shall be
+    // APEX 4.3 – a quill goes into nobody's pack: only the finder may collect it
     const quill = quillOf(g.item); if (quill) {
       st.sceneItems = { ...st.sceneItems, [scene.id]: groundItems(st, scene.id).filter((x) => x !== g) }; const h = heroesOf(st); st.heroes = { ...h, found: [...(h.found ?? []), { id: g.id, kind: quill, by: t.id }] };
-      const text = `🪶 ${me.name} holds a ${QUILL_NAME[quill].toLowerCase()}. Decide together whose it shall be.`; logCombat(st, scene.id, text); return { ok: true, state: st, message: text };
+      const text = `🪶 ${me.name} holds a ${QUILL_NAME[quill].toLowerCase()}.`; logCombat(st, scene.id, text); return { ok: true, state: st, message: text };
     }
     const got = takeGroundItem(st, scene.id, g.id, t)!;
     const text = `${me.name} picks up the ${got.name}${got.inHand ? ' and has it in hand again' : ''}${cost}.`;

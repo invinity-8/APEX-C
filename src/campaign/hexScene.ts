@@ -1315,7 +1315,14 @@ export function terrainLookup(map: Pick<SceneMap, 'hex'>): (k: HexKey) => TileId
   return (k) => t(k)?.id;
 }
 export function passable(map: Pick<SceneMap, 'hex'>, h: Axial): boolean {
-  const t = tileLookup(map)(hexKey(h));
+  // hexesInRange writes columns from -radius to +radius. Sum their
+  // lengths analytically so a single probe never decodes the whole scene.
+  const data = map.hex;
+  if (!data || !Number.isInteger(h.q) || !Number.isInteger(h.r) || distance(h, ORIGIN) > data.radius) return false;
+  const radius = data.radius, col = h.q + radius;
+  const before = col * (radius + 1) + col * (col - 1) / 2 - Math.max(0, h.q) * Math.max(0, h.q - 1);
+  const index = before + h.r - Math.max(-radius, -h.q - radius);
+  const t = BY_CODE[tileSetOf(data)].get(data.terrain[index]);
   return !!t && t.cost !== null;
 }
 

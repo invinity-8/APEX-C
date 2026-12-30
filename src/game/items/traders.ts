@@ -29,7 +29,7 @@ const pick = <T,>(rng: Rng, l: T[]): T => l[Math.floor(rng() * l.length) % l.len
 const some = <T,>(rng: Rng, l: T[], n: number): T[] => { const rest = [...l], out: T[] = []; while (out.length < n && rest.length) out.push(...rest.splice(Math.floor(rng() * rest.length) % rest.length, 1)); return out; };
 /** What a party of this level typically has in its purse is about what a merchant can pay out. */
 export const purseFor = (level: number) => Math.round((90 + 55 * level ** 1.75) / 10) * 10;
-const ART_PRICE: Record<string, [number, number]> = { uncommon: [250, 500], rare: [1800, 4500], 'very rare': [9000, 18000] };
+const ART_PRICE: Record<string, [number, number]> = { uncommon: [250, 500], rare: [1800, 4500], 'very rare': [9000, 18000], legendary: [40000, 60000] };
 /** Artifacts appear from these levels on. */
 const ART_LEVEL: Record<string, number> = { uncommon: 3, rare: 6, 'very rare': 11 };
 

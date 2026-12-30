@@ -61,7 +61,7 @@ export const crowdFor = (level: number, members: number) => Math.min(18, (level 
 /** What a trial should cost: harder from tier to tier within a level. Heroes far above their tier have it easier, never easy. */
 export function wantedPressure(tier: number, heroLevel: number): number {
   const d = tierPlan(tier).difficulty, base = d === 'easy' ? 0.4 : d === 'medium' ? 0.46 : d === 'hard' ? 0.54 : 0.66; const high = 1 - Math.min(0.3, Math.max(0, tierLevel(tier) - 5) * 0.045); // from the middle levels on spells and tricks count more than the sum says
-  return base * high * Math.max(0.8, Math.min(1, 1 - 0.05 * (heroLevel - tierLevel(tier))));
+  return base * (tier <= 2 ? 1 : tier < 12 ? 1.10 : 1.16) * high * Math.max(0.8, Math.min(1, 1 - 0.05 * (heroLevel - tierLevel(tier))));
 }
 
 export function muster(tier: number, party: HeroRead[], seed: number, all: StatBlock[]): Muster {
