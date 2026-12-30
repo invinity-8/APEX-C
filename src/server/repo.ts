@@ -8,6 +8,19 @@ import type { GameState } from '../game/types.js';
 export type Role = 'gm' | 'player';
 
 /** The signed-in identity. Built ONLY from a valid server-side session + the profile row. */
+/** What `warm` brings along (requestCache.ts hands it out as if it had been read one by one). */
+export interface WarmBundle {
+  assignments: import('./sceneRuntime.js').SceneAssignment[];
+  profiles: Profile[];
+  scene: import('./sceneRuntime.js').RuntimeScene | null;
+  sheets: Record<string, StoredSheet>;
+  /** the characters whose sheets were looked up (missing in `sheets`: there is none) */
+  tokens: string[];
+  motion: import('./sceneMotion.js').LocalMotionSnapshot | null;
+  /** everybody `motion` speaks of */
+  here: string[];
+  userId: string;
+}
 export interface AuthUser {
   /** Stable id of the profile (apex_profiles.user_id). */
   id: string;
@@ -261,6 +274,8 @@ export interface Repo {
   loadState(campaignId: string): Promise<StoredState | null>;
   /** Only the version number of the stored state (cheap; no state transfer). null = no state yet. */
   stateVersion(campaignId: string): Promise<number | null>;
+  /** APEX 4.6 – everything a view needs besides the state, in one round trip; null: the database does not have the function yet. */
+  warm?(campaignId: string, userId: string, sceneId?: string): Promise<WarmBundle | null>;
   /** APEX 4.5 – this process still knows the state: loading it again costs only what has changed. */
   stateWarm?(campaignId: string): boolean;
   /** Creates or replaces the state unconditionally (GM initialisation / restore). Returns the new version. */

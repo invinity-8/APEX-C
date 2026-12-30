@@ -66,6 +66,7 @@ import type { ReadiedAction } from '../game/ready.js';
 import { STOREY_FT, ceilingOver, cutAt, floorKey, floorUnder, stairsAt, stairsBetween, storeyAt, storeysOf } from '../campaign/storeys.js';
 import { findBuildings } from '../campaign/rooms.js';
 import { sceneVision, sightRules } from '../campaign/hexVision.js';
+import { feetBetween, groundFt, inReach } from '../campaign/aim.js';
 import { sensesFromText } from '../game/senses.js';
 import { distance, hexKey, type Axial, parseKey } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
@@ -86,7 +87,7 @@ import { withMageArmor } from '../game/spells.js';
 import { hitDecision, hitOffers, mayDo, saveDecision, saveOffers, settleOpen, waitFor, waitSaves, type MadeSave } from './hitReactions.js';
 import { creaturePersonality, isLeader, leaderBonus, rally, rollMorale, surrenders, type MoraleSituation, type Personality } from '../game/morale.js';
 import { WEATHERS, WEATHER_FX, type WeatherFx, changeWorldTime, clockText, dayOf, parseWorldTimeChange } from '../game/worldTime.js';
-import { flightCost, altitudeOf, distance3d, fallDice, npcSpeeds, pendingFalls, setAltitude, MAX_ALTITUDE_FT } from '../game/altitude.js';
+import { flightCost, altitudeOf, fallDice, npcSpeeds, pendingFalls, setAltitude, MAX_ALTITUDE_FT } from '../game/altitude.js';
 import { npcPassivePerception, npcPerception, npcStealth, pcAbilityMod, pcAcrobatics, pcAthletics, pcPerception, pcStealth } from '../game/perception.js';
 import { spellCount, spellEffectOf, spellHealing } from '../game/spellEffects.js';
 import type { SceneMap } from '../campaign/maps.js';
@@ -99,9 +100,9 @@ const d20 = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 20) + 1;
 /** Trials in the Obelisk have their own rewards. */
 const obeliskScene = (s: GameState, sceneId: string) => Object.values(s.obelisk?.runs ?? {}).some((r) => r.sceneId === sceneId);
 /** APEX 3.6 – a creature that has just come onto the map puts on what it owns. Mutates the state. */
-function dress(st: GameState, sceneId: string, id: string, seed: number) {
+function dress(st: GameState, sceneId: string, id: string, seed: number, rich = false) {
   const e = enemiesOf(st, sceneId).find((x) => x.id === id), b = e && statBlock(st, e.templateId); if (!e || !b || e.side === 'ally' || obeliskScene(st, sceneId)) return;
-  dressEnemy(e, rollEnemyGear(b, id, seed, st.day, gearRules(st)));
+  dressEnemy(e, rollEnemyGear(b, id, seed, st.day, rich ? Math.max(1, gearRules(st)) : gearRules(st), rich));
 }
 const seed32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -284,9 +285,9 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   }
   if (v.op !== 'apply' || !Array.isArray(v.entries)) return { status: 400, body: { error: 'Invalid encounter.' } };
   // APEX 2.9: entries may be quest characters – on the party's side (placed next to the party) and with a name
-  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string; /** APEX 3.8 – where it stands (the places of “What happens”) */ at?: { x: number; y: number }; up?: number };
-  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown; at?: { x?: unknown; y?: unknown }; up?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
-    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}), ...(typeof e.at?.x === 'number' && typeof e.at.y === 'number' && Number.isFinite(e.at.x) && Number.isFinite(e.at.y) ? { at: { x: e.at.x, y: e.at.y } } : {}), ...(Number.isInteger(e.up) && (e.up as number) > 0 ? { up: Math.min(8, e.up as number) } : {}) })).slice(0, 24);
+  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string; /** APEX 3.8 – where it stands (the places of “What happens”) */ at?: { x: number; y: number }; up?: number; /** APEX 4.6 – somebody of rank: better things, more of them */ rich?: boolean; /** waits unseen */ hide?: boolean };
+  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown; at?: { x?: unknown; y?: unknown }; up?: unknown; rich?: unknown; hide?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
+    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}), ...(e.rich === true ? { rich: true } : {}), ...(e.hide === true ? { hide: true } : {}), ...(typeof e.at?.x === 'number' && typeof e.at.y === 'number' && Number.isFinite(e.at.x) && Number.isFinite(e.at.y) ? { at: { x: e.at.x, y: e.at.y } } : {}), ...(Number.isInteger(e.up) && (e.up as number) > 0 ? { up: Math.min(8, e.up as number) } : {}) })).slice(0, 24);
   const foes = items.filter((x) => x.side === 'enemy'), friends = items.filter((x) => x.side === 'ally');
   if (!items.length) return { status: 422, body: { error: 'Nothing to place.' } };
   const pcs = await ctx.pcs!(scene.id, map);
@@ -311,10 +312,10 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const r = addEnemy(st, scene.id, newId, item.templateId, item.at, item.name, d20(), item.side, sceneTone(map.palette));
       if (!r.ok) return r;
       st = r.state;
-      dress(st, scene.id, newId, seed32()); if (item.at.alt) setAltitude(st, scene.id, npcActor(newId), item.at.alt, undefined, item.at.alt);
+      dress(st, scene.id, newId, seed32(), item.rich); if (item.at.alt) setAltitude(st, scene.id, npcActor(newId), item.at.alt, undefined, item.at.alt);
       const e = enemiesOf(st, scene.id).find((x) => x.id === newId)!;
       names.push(item.side === 'ally' ? `${e.name} (with the party)` : e.name);
-      if (item.at.hidden) addEffect(st, scene.id, npcActor(newId), hiddenEffect(die(20) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));
+      if (item.at.hidden || item.hide) addEffect(st, scene.id, npcActor(newId), hiddenEffect((item.hide ? Math.max(10, die(20)) : die(20)) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));
     }
     const text = `Encounter (${SITUATIONS.find((x) => x.id === situation)!.label.toLowerCase()}): ${names.join(', ')}.`;
     logCombat(st, scene.id, text);
@@ -840,14 +841,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
 }
 
 export const die = (sides: number) => (crypto.getRandomValues(new Uint32Array(1))[0] % Math.max(1, sides)) + 1;
-export const inReach = (map: SceneMap, from: { x: number; y: number; z?: number }, to: { x: number; y: number; z?: number }, reachFt: number, rangeFt?: number) => {
-  const d = feetBetween(map)(from, to);
-  const sight = sightRules(map);
-  const ground = groundFt(map);
-  // flying creatures look from (and are seen at) their altitude
-  const eye = { a: ((from.z ?? ground(from)) - ground(from)) / 5, b: ((to.z ?? ground(to)) - ground(to)) / 5 };
-  return { ok: d <= (rangeFt ?? reachFt) && sight.line(hexAt(map, from), hexAt(map, to), eye), distanceFt: d };
-};
+export { feetBetween, groundFt, inReach };
 
 // ---------------------------------------------------------------- combat actions (APEX 1.1)
 
@@ -917,10 +911,6 @@ export const pointOn = (map: SceneMap, me: { x: number; y: number; z?: number } 
 
 /** Cover of `to` against `from` with everybody else standing around (APEX 3.1). */
 export const coverFor = (map: SceneMap, figures: Figure[], from: Figure | null, to: Figure): Cover => (from ? coverBetween(map, from, to, figures.filter((f) => f !== from && f !== to && !f.down)) : NO_COVER);
-/** Ground height in feet under a point (5-ft levels). */
-export const groundFt = (map: SceneMap) => { const h = heightLookup(map); return (p: { x: number; y: number }) => h(hexKeyAt(map, p)) * 5; };
-/** Feet between two points – 3D when they carry a height `z` (the larger of horizontal and vertical, APEX 1.9). */
-export const feetBetween = (map: SceneMap) => { const ground = groundFt(map); return (a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }) => distance3d(distance(hexAt(map, a), hexAt(map, b)) * 5, a.z ?? ground(a), b.z ?? ground(b)); };
 
 /** Visual feedback of one attack roll (APEX 1.6). */
 /** APEX 3.9 – a Sneak Attack or a Smite is called by its name when it lands. */
@@ -2588,7 +2578,12 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
   const enc = activeEncounter(state, sceneId);
   if (!enc) return idle('no initiative');
   const actor = activeActors(enc).find((a) => a.startsWith('npc-') && aiControls(state, sceneId, enemiesOf(state, sceneId).find((e) => npcActor(e.id) === a)));
-  if (!actor) return idle('no AI creature is on turn');
+  // APEX 4.6 – the turn stands at somebody who has fled or fallen: nobody would ever end it
+  if (!actor) {
+    const gone = activeActors(enc).find((a) => { const e = a.startsWith('npc-') ? enemiesOf(state, sceneId).find((x) => npcActor(x.id) === a) : null; return e !== null && (!e || !!e.defeated); });
+    if (gone && !activeActors(enc).some((a) => a.startsWith('pc-'))) { const r = await call({ action: 'endTurn', encounterId: enc.id, turnSerial: enc.turnSerial ?? 0 }); return { ...r, body: { ...(r.body as object), ai: { actor: gone, step: 'end', why: 'gone', done: true } } }; }
+    return idle('no AI creature is on turn');
+  }
   const npc = enemiesOf(state, sceneId).find((e) => npcActor(e.id) === actor)!;
   if (pausedMoveOf(state, sceneId, { kind: 'npc', id: npc.id })) return idle('waiting for an opportunity attack', true);
   // the last enemy gave up or fled: the fight is over, there is no turn left to end

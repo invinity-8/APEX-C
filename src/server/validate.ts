@@ -208,6 +208,7 @@ function parseOne(raw: unknown): ParseResult {
       if (!isId(c.tokenId) || !isId(c.itemId) || !isInt(c.rev, 1e9)) return bad(c.type);
       return { ok: true, command: { type: c.type, tokenId: c.tokenId, itemId: c.itemId, rev: c.rev } };
     case 'itemOrb': return isId(c.tokenId) && isId(c.itemId) && isInt(c.rev, 1e9) && oneOf(c.orb, NEW_ORBS) ? { ok: true, command: { type: 'itemOrb', tokenId: c.tokenId, itemId: c.itemId, rev: c.rev, orb: c.orb } } : bad('itemOrb');
+    case 'craftShare': return isId(c.tokenId) && isId(c.to) && isId(c.recipe) ? { ok: true, command: { type: 'craftShare', tokenId: c.tokenId, recipe: c.recipe, to: c.to } } : bad('craftShare');
     case 'craftTry': return isId(c.tokenId) && Array.isArray(c.runes) && c.runes.length === 3 && c.runes.every((r) => oneOf(r, RUNE_IDS)) ? { ok: true, command: { type: 'craftTry', tokenId: c.tokenId, runes: c.runes as [RuneId, RuneId, RuneId] } } : bad('craftTry');
     case 'craftMake': return isId(c.tokenId) && isId(c.recipe) && isId(c.key) && isInt(c.times, 20) && c.times > 0 ? { ok: true, command: { type: 'craftMake', tokenId: c.tokenId, recipe: c.recipe, times: c.times, key: c.key } } : bad('craftMake');
     case 'orbsStore': return isId(c.tokenId) ? { ok: true, command: { type: 'orbsStore', tokenId: c.tokenId } } : bad('orbsStore');

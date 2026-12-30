@@ -8,6 +8,7 @@ import { LegendContent } from './components/map/Legend';
 import { ArenaTab, SitesList, TeamsTab } from './components/GmPanel';
 import { LevelBanner } from './components/PartyLevel';
 import { FallenAlert, RestVote } from './components/Rest';
+import { SleepCard } from './components/Sleep';
 import { CharacterSummary, PartyHealth } from './components/PartyWidgets';
 import { VitalsPanel } from './components/ResourceOrbs';
 import { WidgetTabs } from './workspace/WidgetTabs';
@@ -60,7 +61,7 @@ type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
 /** One sees that it happened – no message for it (APEX 4.1). */
-const QUIET = new Set(['gmGrantCurrency', 'setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'craftTry', 'craftMake', 'setFigureGear']);
+const QUIET = new Set(['gmGrantCurrency', 'setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'craftTry', 'craftMake', 'craftShare', 'setFigureGear']);
 const FOLEY: Partial<Record<string, Sfx>> = { equipItem: 'equip', unequipSlot: 'equip', setWeaponSet: 'equip', setWeaponGrip: 'equip', setFigureGear: 'equip', invMoveItem: 'drop', invRemoveItem: 'drop', invSplitStack: 'drop', invMergeStack: 'drop', merchantBuy: 'coins', merchantSell: 'coins', lootRollChoose: 'coins', lootRollClaimExpired: 'coins' };
 
 export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.3 – back to the choice of heroes (players) */ onChangeHero?: () => void }) {
@@ -445,6 +446,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
     <div className="flex min-h-full flex-col lg:h-full">
       {game.mode === 'online' && <LevelBanner game={game} />}
       {game.mode === 'online' && <RestVote game={game} />}
+      {game.mode === 'online' && <SleepCard game={game} />}
       <ActionFeed />
       {game.demo && (
         <div role="note" className="bg-arcane-500/25 px-4 py-1 text-center text-[12px] font-medium text-arcane-300">

@@ -25,7 +25,8 @@ export interface LedgerPosition { tokenId: string; x: number; y: number; version
 export interface LocalMotionSnapshot { tokens: LedgerPosition[]; known: MapNode[]; seen: string[] }
 export interface SceneMotion {
   snapshot(campaignId: string, sceneId: string, userId: string, tokenIds: string[]): Promise<MotionSnapshot>;
-  localSnapshot(campaignId: string, sceneId: string, userId: string, tokenIds: string[]): Promise<LocalMotionSnapshot>;
+  /** `placesOnly`: only the figures are asked for, not what this user has seen (then the answer may leave that out). */
+  localSnapshot(campaignId: string, sceneId: string, userId: string, tokenIds: string[], placesOnly?: boolean): Promise<LocalMotionSnapshot>;
   /** Merge hexes into a player's remembered view of a scene (no movement). */
   rememberVision(campaignId: string, sceneId: string, userId: string, seen: string[]): Promise<void>;
   localWrite(user: AuthUser, input: Record<string, unknown>, cost: number, allowance: number, epoch: string, discovered: MapNode[], seen: string[]): Promise<{ ok: boolean; error?: string }>;

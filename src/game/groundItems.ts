@@ -7,6 +7,7 @@ import type { GameState, Item, Token } from './types.js';
 import { bagItemCount, isBagOfHolding } from './items/holding.js';
 import { equipItem, reconcileEquipment, type EquipSlot } from './equipment.js';
 import { weaponGone, weaponHere } from './weaponsAway.js';
+import { welcome } from './itemIds.js';
 import { canMerge, INVENTORY_LIMITS, materializeInventory } from './inventory.js';
 
 export interface GroundItem {
@@ -100,13 +101,14 @@ export function giveItem(state: GameState, from: string, to: string, itemId: str
   return { name: quantity > 1 ? `${quantity} × ${item.name}` : item.name };
 }
 /** Into the pack, onto an equal stack when there is one. */
-function receive(t: Token, item: Item) {
+function receive(t: Token, arriving: Item): Item {
+  const item = welcome(t, arriving);
   weaponHere(t, item);
   materializeInventory(t);
   const home = { ...item, container: t.containers?.[0]?.id } as Item;
   const pile = t.inventory.find((i) => canMerge({ ...home, container: i.container }, i, t.containers));
   if (pile) { pile.quantity += item.quantity; pile.rev = (pile.rev ?? 0) + 1; } else t.inventory = [...t.inventory, item];
-  materializeInventory(t);
+  materializeInventory(t); return pile ?? item;
 }
 
 /** Puts an item from the ground into a character's inventory – back into the hand it was thrown from when that is free. */
@@ -116,8 +118,8 @@ export function takeGroundItem(state: GameState, sceneId: string, groundId: stri
   put(state, sceneId, groundItems(state, sceneId).filter((x) => x.id !== groundId));
   const pile = t.inventory.find((i) => i.name === g.item.name && i.baseId === g.item.baseId && i.quantity > 1 && !i.uniqueId && !g.item.uniqueId && !(i.mods?.length) && !(g.item.mods?.length));
   if (pile) { pile.quantity += g.item.quantity; weaponHere(t, g.item); return { name: g.item.name, inHand: false }; }
-  receive(t, structuredClone(g.item));
+  const got = receive(t, structuredClone(g.item));
   const slot = g.owner === t.id ? g.slot : undefined;
-  const inHand = !!slot && !t.equipment?.slots[slot] && !equipItem(t, g.item.id, slot);
+  const inHand = !!slot && !t.equipment?.slots[slot] && !equipItem(t, got.id, slot);
   return { name: g.item.name, inHand };
 }

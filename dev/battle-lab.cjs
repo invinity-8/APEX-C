@@ -22,7 +22,7 @@ async function lab({ preset = 'forest', radius = 14, view3d = true, quality = 'l
   const errors = [];
   const device = async () => {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: scale });
-    await ctx.addInitScript(([v, q, c]) => { localStorage.setItem('apex.map.view3d', v ? '1' : '0'); localStorage.setItem('apex.3d.quality', q); window.__long = []; try { if (!c) sessionStorage.setItem('apex.playing', 'sinna'); } catch { /* none */ } try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ entryTypes: ['longtask'] }); } catch { /* unsupported */ } }, [view3d, quality, choose]);
+    await ctx.addInitScript(([v, q, c]) => { localStorage.setItem('apex.map.3d', v ? '1' : '0'); localStorage.setItem('apex.3d.quality', q); window.__long = []; try { if (!c) sessionStorage.setItem('apex.playing', 'sinna'); } catch { /* none */ } try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ entryTypes: ['longtask'] }); } catch { /* unsupported */ } }, [view3d, quality, choose]);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(`${e.message} ${(e.stack ?? '').split('\n').slice(1, 4).join(' ').replace(/http:..localhost:\d+/g, '')}`));
     await page.goto(BASE);

@@ -3,6 +3,7 @@
  * sends automatically (same origin); JavaScript never sees it. Every request carries the
  * X-APEX-CSRF header that the server requires for state-changing requests.
  */
+import { applyPatch, type Packed } from '../state/delta';
 import { beginAction, endAction, sceneActionLabel } from '../state/actionFeed';
 import type { CharacterSheet } from '../game/sheet';
 import type { AdminOverview, CampaignPayload, SessionInfo, SheetPayload, UnchangedPayload, PartyVital } from '../server/protocol';
@@ -31,6 +32,29 @@ interface RequestOptions {
 export const newRequestId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
 
+/** APEX 4.6 – a question that has no answer after a while is asked a second time on the side; the first answer counts. Reading only. */
+export const SECOND_TRY_MS = 5_000;
+export function twice<T>(ask: () => Promise<T>, signal?: AbortSignal, wait = SECOND_TRY_MS): Promise<T> {
+  return new Promise<T>((ok, fail) => {
+    let open = 1, second: ReturnType<typeof setTimeout> | null = null; const stop = () => { if (second) clearTimeout(second); second = null; };
+    const go = () => void ask().then((v) => { stop(); ok(v); }, (e: unknown) => { open--; if (signal?.aborted || (!open && !second)) { stop(); fail(e); } else if (!open && second) { stop(); fail(e); } });
+    second = setTimeout(() => { second = null; if (signal?.aborted) return; open++; go(); }, wait); go();
+  });
+}
+
+// ---- APEX 4.6: the server sends only what differs from the view this device holds (state/delta.ts)
+type Kind = 'view' | 'focus'; const held: Record<Kind, Map<string, unknown>> = { view: new Map(), focus: new Map() }; let latest: Record<Kind, string | undefined> = { view: undefined, focus: undefined };
+export const forgetHeld = () => { held.view.clear(); held.focus.clear(); latest = { view: undefined, focus: undefined }; };
+export const holds = (kind: Kind) => latest[kind] ?? 'new';
+/** The whole view out of an answer; null: it builds on something this device no longer has. */
+export function unpack<T>(kind: Kind, r: unknown): T | null {
+  const x = r as { delta?: Packed; base?: string } | null; if (!x || typeof x !== 'object') return r as T;
+  let whole: unknown = r, base = x.base;
+  if (x.delta) { const old = held[kind].get(x.delta.from); if (!old) { latest[kind] = undefined; return null; } whole = applyPatch(old, x.delta.patch); base = x.delta.base; } else if (base) { const { base: _b, ...rest } = x as Record<string, unknown>; void _b; whole = rest; }
+  if (base) { held[kind].set(base, whole); latest[kind] = base; while (held[kind].size > 5) held[kind].delete(held[kind].keys().next().value!); }
+  return whole as T;
+}
+
 async function request<T>(
   method: 'GET' | 'POST',
   op: string,
@@ -44,15 +68,18 @@ async function request<T>(
   const timeout = setTimeout(() => ctrl.abort('timeout'), opts.timeoutMs ?? (method === 'POST' ? 25_000 : 15_000));
   const onAbort = () => ctrl.abort('cancelled');
   opts.signal?.addEventListener('abort', onAbort);
-  let res: Response;
-  try {
-    res = await fetch(`/api/apex?${params}`, {
+  let res: Response, text = '';
+  // `no-store`: Firefox otherwise lets equal GETs wait for each other (its cache lock), one slow answer then holds up all of them
+  const send = () => fetch(`/api/apex?${params}`, {
+      cache: 'no-store',
       method,
       credentials: 'same-origin',
       headers: { 'x-apex-csrf': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: ctrl.signal,
-    });
+    }).then(async (r) => ({ r, text: await r.text() })); // the body belongs to the time limit, too
+  try {
+    const got = method === 'GET' ? await twice(send, ctrl.signal) : await send(); res = got.r; text = got.text;
   } catch {
     if (ctrl.signal.reason === 'cancelled') throw new ApiError(0, 'Request cancelled.', 'cancelled');
     if (ctrl.signal.reason === 'timeout') throw new ApiError(0, 'The APEX server did not answer in time.', 'timeout');
@@ -63,7 +90,7 @@ async function request<T>(
   }
   let json: unknown = null;
   try {
-    json = await res.json();
+    json = JSON.parse(text);
   } catch {
     /* non-JSON error page */
   }
@@ -103,8 +130,9 @@ async function sceneCall(op: 'scene-turn' | 'scene-motion', input: Record<string
   sync?.begin();
   let payload: CampaignPayload | null = null;
   try {
-    const r = await request<SceneReply & { payload?: CampaignPayload; focus?: import('../server/sceneRuntime').SceneSnapshot }>('POST', op, {}, sync ? { ...input, follow: { ...sync.follow(), ...(focus ? { focus: focus.focus, view: focus.view, storey: focus.storey } : {}) } } : input);
-    payload = r.payload ?? null;
+    const r = await request<SceneReply & { payload?: CampaignPayload; focus?: import('../server/sceneRuntime').SceneSnapshot }>('POST', op, {}, sync ? { ...input, follow: { base: holds('view'), ...sync.follow(), ...(focus ? { focusBase: holds('focus'), focus: focus.focus, view: focus.view, storey: focus.storey } : {}) } } : input);
+    payload = r.payload ? unpack<CampaignPayload>('view', r.payload) : null;
+    if (r.focus) r.focus = unpack<import('../server/sceneRuntime').SceneSnapshot>('focus', r.focus) ?? undefined;
     if (r.focus && payload && focus) focus.onFocus(r.focus, payload.version);
     if (note) endAction(note, true, r.message);
     const { payload: _p, focus: _f, ...rest } = r;
@@ -116,6 +144,9 @@ async function sceneCall(op: 'scene-turn' | 'scene-motion', input: Record<string
     sync?.end(payload);
   }
 }
+
+/** Asks naming the view held; when that no longer fits, once more for all of it. */
+async function whole<T>(kind: Kind, ask: (base: string) => Promise<unknown>): Promise<T> { return unpack<T>(kind, await ask(holds(kind))) ?? (unpack<T>(kind, await ask('new')) as T); }
 
 export const api = {
   journalImage: (id: string) => request<{ url:string; mime:string; expiresIn:number }>('GET','journal-images',{ id }),
@@ -148,7 +179,7 @@ export const api = {
   sceneTurn: (input: Record<string, unknown>) => sceneCall('scene-turn', input),
   sceneMove: (input: Record<string, unknown>) => sceneCall('scene-motion', input),
   playerScenePreview: (player: string) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { player }),
-  sceneFocus: (sceneId: string, view?: string, storey = 0) => request<import('../server/sceneRuntime').SceneSnapshot>('GET', 'scene-runtime', { focus: sceneId, ...(view && view !== 'all' ? { view } : {}), ...(storey ? { storey: String(storey) } : {}) }),
+  sceneFocus: (sceneId: string, view?: string, storey = 0) => whole<import('../server/sceneRuntime').SceneSnapshot>('focus', (base) => request('GET', 'scene-runtime', { focus: sceneId, base, ...(view && view !== 'all' ? { view } : {}), ...(storey ? { storey: String(storey) } : {}) })),
   mapImage: (id: string, thumbnail = false) => request<{ url: string; expiresIn: number }>('GET', 'scene-assets', { id, thumbnail: thumbnail ? '1' : undefined }),
   mapUpload: (sceneId: string, audience: 'gm' | 'players', image: string, thumbnail: string) => request<{ id: string; width: number; height: number }>('POST', 'scene-assets', {}, { sceneId, audience, image, thumbnail }, { timeoutMs: 30_000 }),
   scenePlayers: () => request<{ players: { userId: string; name: string; tokenIds: string[]; sceneId: string | null; revision: number; inheritedArena: boolean; joined?: boolean }[] }>('GET', 'scene-runtime'),
@@ -173,9 +204,9 @@ export const api = {
   session: () => request<SessionInfo>('GET', 'session'),
   /** since = version the client already has → the server answers {unchanged:true} instead of the full state. */
   state: (campaign: string, as?: string, since?: number, signal?: AbortSignal, hexes?: string) =>
-    request<CampaignPayload | UnchangedPayload>('GET', 'state', { campaign, as, since: since ? String(since) : undefined, hexes }, undefined, { signal }),
+    whole<CampaignPayload | UnchangedPayload>('view', (base) => request('GET', 'state', { campaign, as, since: since && base !== 'new' ? String(since) : undefined, hexes: base === 'new' ? undefined : hexes, base }, undefined, { signal })),
   command: (campaignId: string, command: unknown, requestId: string, as?: string, worldId?: string | null, sceneRevision = 0) =>
-    request<CampaignPayload>('POST', 'command', {}, { campaignId, command, as, requestId, sceneRevision, ...(worldId !== undefined ? { worldId } : {}) }),
+    request<unknown>('POST', 'command', {}, { campaignId, command, as, requestId, sceneRevision, base: holds('view'), ...(worldId !== undefined ? { worldId } : {}) }).then((r) => unpack<CampaignPayload>('view', r) ?? api.state(campaignId, as) as Promise<CampaignPayload>),
   commandStatus: (requestId: string) =>
     request<{ state: 'ok' | 'failed' | 'pending' | 'unknown'; version: number | null; error: string | null }>('GET', 'command-status', { requestId }, undefined, { timeoutMs: 10_000 }),
   admin: <T = AdminOverview>(campaignId: string, action: Record<string, unknown>, opts?: RequestOptions) =>

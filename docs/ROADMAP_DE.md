@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.5
+# Roadmap ab APEX 4.6
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.5 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.6 (vor allem anderen)
+
+- 4.6 am Tisch prüfen: Dauer von Zügen und Aktionen mit allen Geräten (auch Firefox), Stärke des Obelisken für jeden Helden (`wantedPressure` in `src/game/muster.ts` ist die eine Zahl zum Drehen), Handel nach Gruppen-Runs, eine Nacht mit allen (Tempo ×6/×12/×60), Klänge für Treffer und Fehlschlag, die mitlaufende Kamera.
+- Noch offen aus 4.6: den Spielstand in Zeilen aufteilen (heute ein Dokument, das bei jeder Aktion als Ganzes in der Datenbank liegt), falls die Datenbank mit mehr Leuten wieder stockt; wer nur den Tab schließt, geht nicht zu Bett (nur „Sign out“ und das Bett tun das).
 
 - 4.5 am Tisch prüfen: Dauer einer Aktion mit allen Spielern (vorher rund 500 ms), Feuer mit mehreren Leuten, Fragen nach Shield und Silvery Barbs auf den echten Geräten, Handel zwischen zwei Geräten, neues Group Hideout.
 - Noch offen aus 4.5: Verbrauch bei Supabase ansehen (Usage, Egress) und über den Pro-Plan entscheiden; Shield gegen Magic Missile und Absorb Elements als Reaktion; Silvery Barbs einmal frei durch Fey Touched (kostet immer einen Platz); Reaktionen, wenn ein Spieler nicht auf der Game-Seite ist (der GM kann antworten).

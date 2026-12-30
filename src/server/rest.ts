@@ -15,6 +15,7 @@ import { parseStoredSheet } from './sceneLocal.js';
 import { settleFallen, wakeAll } from './dying.js';
 import { endInitiative } from '../game/sceneTurns.js';
 import { update } from './obelisk.js';
+import { SLEEP_ACTIONS, sleepRequest } from './sleep.js';
 
 const err = (status: number, error: string): SceneResult => ({ status, body: { error } });
 const done = (message: string): SceneResult => ({ status: 200, body: { ok: true, message } });
@@ -40,7 +41,31 @@ async function fightsOf(s: GameState, repo: Repo, cid: string, ids: string[]): P
 /** Closes initiatives. Mutates the state. */
 const closeFights = (s: GameState, ids: string[]) => { for (const id of ids) { const r = endInitiative(s, id); if (r.ok) Object.assign(s, r.state); } };
 
+/** The rest takes effect on these heroes (granted by the GM, or after a night everybody slept through). */
+export async function grantRest(user: AuthUser, repo: Repo, kind: RestKind, ids: string[]): Promise<SceneResult> {
+  const cid = user.campaignId, state = (await repo.loadState(cid))?.state; if (!state) return err(409, 'Not possible right now.'); const rest = restOf(state);
+  const load = async (id: string) => { const row = await repo.loadSheet(cid, id); return { version: row?.version ?? 0, sheet: parseStoredSheet(row?.data), has: !!row }; };
+  const raiseAll = (id: string) => update(repo, cid, user.id, (s) => { for (const k of ['sceneDying', 'sceneEffects'] as const) if (s[k]) (s as unknown as Record<string, unknown>)[k] = structuredClone(s[k]); wakeAll(s, id); });
+  // APEX 4.0 – the GM's word always counts, whatever initiative is still open somewhere
+  const fights = await fightsOf(state, repo, cid, ids);
+  const spent: Record<string, number> = {}, lines: Record<string, string> = {}, votes = rest.vote?.kind === kind ? rest.vote.votes : {};
+  for (const id of ids) for (let i = 0; i < 5; i++) {
+    const { sheet, version, has } = await load(id); if (!has) break; const extra = hpBonusOf(sheet, state.tokens[id], itemRulesOf(state)), was = rest.spent?.[id] ?? 0;
+    const r = kind === 'short' ? shortRest(sheet, was, votes[id] ?? null, die, extra, powersOf(state.tokens[id]).closure ? 2 : 1) : longRest(sheet, was, extra);
+    if ((await repo.saveSheet(cid, id, r.sheet, version, user.id)) === null) continue; spent[id] = r.spent; lines[id] = r.text; if (kind === 'long' && fallenOf(state, id)) await raiseAll(id); else await settleFallen(user, repo, id).catch(() => undefined); break;
+  }
+  const r = await update(repo, cid, user.id, (s, _ob, own) => {
+    closeFights(s, [...fights.on, ...fights.stale]);
+    const q = restOf(s); s.rest = { spent: { ...(q.spent ?? {}), ...spent }, done: { at: Date.now(), kind, lines } };
+    if (kind === 'long') for (const id of Object.keys(lines)) addOrbs(own(id), 'herb', 2, `herb-${id}`.slice(0, 60)); // around every camp something grows
+    if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].manaUsed?.length || s.tokens[id].inventory.some((i) => i.used)) { const t = own(id); delete t.manaUsed; for (const i of t.inventory) delete i.used; }
+    if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].inventory.some((i) => i.charge?.spent)) for (const i of own(id).inventory) if (i.charge?.spent) i.charge = { ...i.charge, spent: false };
+  });
+  return r.ok ? done(`${REST_LABEL[kind]} for ${Object.keys(lines).map((id) => state.tokens[id].name).join(', ') || 'nobody – no sheets yet'}.`) : err(409, r.error);
+}
+
 export async function restRequest(user: AuthUser, method: string, body: unknown, repo: Repo): Promise<SceneResult> {
+  const ask = body as Record<string, unknown> | null; if (method === 'POST' && ask && SLEEP_ACTIONS.has(String(ask.action))) return sleepRequest(user, repo, ask, async (ids) => { const s = (await repo.loadState(user.campaignId))?.state; const list = s ? (await restingHeroes(s, repo, user.campaignId)).filter((id) => ids.includes(id)) : []; if (list.length) await grantRest(user, repo, 'long', list); });
   const cid = user.campaignId, stored = await repo.loadState(cid); if (!stored) return err(409, 'The campaign has not been initialised yet.');
   const state = stored.state, heroes = await restingHeroes(state, repo, cid), rest = restOf(state), gm = user.role === 'gm';
   const raiseAll = (id: string) => update(repo, cid, user.id, (s) => { for (const k of ['sceneDying', 'sceneEffects'] as const) if (s[k]) (s as unknown as Record<string, unknown>)[k] = structuredClone(s[k]); wakeAll(s, id); });
@@ -88,22 +113,7 @@ export async function restRequest(user: AuthUser, method: string, body: unknown,
   }
   if (v.action === 'grant' && kind) {
     const ids = Array.isArray(v.tokenIds) ? v.tokenIds.filter((x): x is string => typeof x === 'string' && heroes.includes(x)) : heroes; if (!ids.length) return err(409, 'Nobody is there to rest.');
-    // APEX 4.0 – the GM's word always counts, whatever initiative is still open somewhere
-    const fights = await fightsOf(state, repo, cid, ids);
-    const spent: Record<string, number> = {}, lines: Record<string, string> = {}, votes = rest.vote?.kind === kind ? rest.vote.votes : {};
-    for (const id of ids) for (let i = 0; i < 5; i++) {
-      const { sheet, version, has } = await load(id); if (!has) break; const extra = hpBonusOf(sheet, state.tokens[id], itemRulesOf(state)), was = rest.spent?.[id] ?? 0;
-      const r = kind === 'short' ? shortRest(sheet, was, votes[id] ?? null, die, extra, powersOf(state.tokens[id]).closure ? 2 : 1) : longRest(sheet, was, extra);
-      if ((await repo.saveSheet(cid, id, r.sheet, version, user.id)) === null) continue; spent[id] = r.spent; lines[id] = r.text; if (kind === 'long' && fallenOf(state, id)) await raiseAll(id); else await settleFallen(user, repo, id).catch(() => undefined); break;
-    }
-    const r = await update(repo, cid, user.id, (s, _ob, own) => {
-      closeFights(s, [...fights.on, ...fights.stale]);
-      const q = restOf(s); s.rest = { spent: { ...(q.spent ?? {}), ...spent }, done: { at: Date.now(), kind, lines } };
-      if (kind === 'long') for (const id of Object.keys(lines)) addOrbs(own(id), 'herb', 2, `herb-${id}`.slice(0, 60)); // around every camp something grows
-      if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].manaUsed?.length || s.tokens[id].inventory.some((i) => i.used)) { const t = own(id); delete t.manaUsed; for (const i of t.inventory) delete i.used; }
-      if (kind === 'long') for (const id of Object.keys(lines)) if (s.tokens[id].inventory.some((i) => i.charge?.spent)) for (const i of own(id).inventory) if (i.charge?.spent) i.charge = { ...i.charge, spent: false };
-    });
-    return r.ok ? done(`${REST_LABEL[kind]} for ${Object.keys(lines).map((id) => state.tokens[id].name).join(', ') || 'nobody – no sheets yet'}.`) : err(409, r.error);
+    return grantRest(user, repo, kind, ids);
   }
   return err(400, 'Unknown action.');
 }

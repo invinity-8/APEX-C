@@ -114,7 +114,9 @@ export type Sfx = 'swing' | 'hit' | 'crit' | 'miss' | 'bow' | 'bite' | 'growl' |
   /** APEX 3.9 – blades meet: a fight begins */
   | 'clash'
   /** APEX 4.2 – magic gathers in a hand; the void opens */
-  | 'charge' | 'void';
+  | 'charge' | 'void'
+  /** APEX 4.6 – how it ends: a body is hit; the blade cuts air; steel turns it aside; an arrow flies past and into wood; jaws snap shut on nothing; a spell goes out; a ward holds */
+  | 'thud' | 'whiff' | 'parry' | 'whizz' | 'snap' | 'fizzle' | 'ward';
 export function play(s: Sfx, delay = 0) {
   if (!settings.sfx) return;
   const c = audio(); if (!c || c.state !== 'running' || !sfxBus) return;
@@ -141,9 +143,16 @@ export function play(s: Sfx, delay = 0) {
       }
       tone(o, t + 0.1, 70, { a: 0.01, d: 0.9, peak: 0.6 }, 'sine', 42); break;
     }
+    case 'thud': tone(o, t, 135, { d: 0.24, peak: 1 }, 'sine', 42); noise(o, t, { d: 0.1, peak: 0.7 }, 'lowpass', 1300); break;
+    case 'whiff': if (!sample('whoosh', t, 0.7, 1.35)) noise(o, t, { a: 0.05, d: 0.24, peak: 0.7 }, 'bandpass', 1100, 4200, 1.3); noise(o, t + 0.07, { a: 0.05, d: 0.18, peak: 0.22 }, 'highpass', 3800, 6500); break;
+    case 'parry': sample('whoosh', t, 0.5, 1.1); noise(o, t + 0.1, { d: 0.04, peak: 0.7 }, 'highpass', 3600); [1, 1.52, 2.31].forEach((m, i) => tone(o, t + 0.1, 1560 * m, { a: 0.002, d: 0.42 / (1 + i * 0.6), peak: 0.13 / (1 + i * 0.6) }, i % 2 ? 'triangle' : 'sine', 1545 * m)); break;
+    case 'whizz': noise(o, t, { a: 0.09, d: 0.2, peak: 0.45 }, 'bandpass', 4200, 1500, 3); noise(o, t + 0.27, { d: 0.05, peak: 0.45 }, 'bandpass', 900, 700, 4); tone(o, t + 0.27, 520, { d: 0.09, peak: 0.2 }, 'triangle', 380); break;
+    case 'snap': noise(o, t, { d: 0.035, peak: 0.8 }, 'highpass', 2300); tone(o, t, 900, { d: 0.04, peak: 0.25 }, 'square', 500); noise(o, t + 0.05, { a: 0.03, d: 0.2, peak: 0.25 }, 'bandpass', 900, 2200, 1); break;
+    case 'fizzle': noise(o, t, { a: 0.02, d: 0.42, peak: 0.34 }, 'highpass', 5200, 1500); tone(o, t, 620, { a: 0.02, d: 0.34, peak: 0.13 }, 'triangle', 170); break;
+    case 'ward': [988, 1482].forEach((f, i) => tone(o, t + i * 0.04, f, { a: 0.004, d: 0.55, peak: 0.16 }, 'sine', f * 1.01)); noise(o, t, { d: 0.05, peak: 0.25 }, 'highpass', 4200); break;
     case 'charge': [220, 330, 495].forEach((f, i) => tone(o, t + i * 0.09, f, { a: 0.3, d: 0.55, peak: 0.1 }, 'sine', f * 1.5)); noise(o, t, { a: 0.45, d: 0.3, peak: 0.16 }, 'bandpass', 500, 3400, 1.4); break;
     case 'void': tone(o, t, 62, { a: 0.5, d: 1.6, peak: 0.75 }, 'sine', 28); tone(o, t + 0.1, 93, { a: 0.6, d: 1.3, peak: 0.25 }, 'triangle', 41); noise(o, t, { a: 0.8, d: 0.9, peak: 0.3 }, 'bandpass', 1600, 180, 2); break;
-    case 'crit': play('hit', delay); critBell(o, t); break;
+    case 'crit': critBell(o, t); tone(o, t + 0.12, 90, { d: 0.35, peak: 0.8 }, 'sine', 34); break;
     case 'bow': tone(o, t, 220, { d: 0.18, peak: 0.4 }, 'sawtooth', 90); noise(o, t + 0.03, { a: 0.03, d: 0.35, peak: 0.25 }, 'highpass', 2500, 900); break;
     case 'bite': for (const k of [0, 0.09]) { noise(o, t + k, { d: 0.07, peak: 0.8 }, 'bandpass', 1400, 600, 2); tone(o, t + k, 120, { d: 0.08, peak: 0.5 }, 'square', 60); } break;
     case 'growl': {
@@ -171,27 +180,31 @@ export function play(s: Sfx, delay = 0) {
 /** The bright ring of a critical hit. */
 function critBell(o: AudioNode, t: number) { tone(o, t + 0.13, 1320, { d: 0.6, peak: 0.25 }, 'triangle'); tone(o, t + 0.13, 1980, { d: 0.5, peak: 0.12 }, 'sine'); }
 
+export interface Cue { s: Sfx; at: number }
+/**
+ * APEX 4.6 – the sounds of a combat event, so that one hears how it ended without looking: whatever hits ends in a low blow,
+ * whatever misses in something high and airy (air, steel, an arrow in the wood, a spell going out), a passed save in a ward.
+ */
+export function cuesOf(f: { id?: string; kind: string; element: string; ranged?: boolean; label?: string }): Cue[] {
+  const label = f.label ?? '', magic = f.element !== 'physical' && f.element !== 'heal', el = f.element as Sfx, c = (s: Sfx, at = 0): Cue => ({ s, at });
+  if (f.kind === 'hold') return label ? [c('charge')] : [];
+  if (f.kind === 'spell') return [c(/gravit|void|dark star|pulse wave/i.test(label) ? 'void' : 'charge')];
+  if (f.kind === 'heal' || f.kind === 'buff') return [c(f.kind)];
+  if (f.kind === 'debuff') return [c(magic ? el : 'necrotic')];
+  if (f.kind === 'area') return [c(f.element === 'physical' ? 'thunder' : f.element === 'heal' ? 'heal' : el)];
+  if (f.kind === 'resist') return [c('ward')];
+  const beastly = /bite|claw|gore|tusk|maul|talon|sting|tail|horn/i.test(label), bow = !!f.ranged && !magic;
+  if (f.kind === 'miss') return magic ? [c('fizzle')] : bow ? [c('bow'), c('whizz', 0.2)] : beastly ? [c('snap')] : [c([...(f.id ?? label)].reduce((n, x) => n + x.charCodeAt(0), 0) % 2 ? 'parry' : 'whiff')];
+  const crit = f.kind === 'crit' ? [c('crit', bow ? 0.25 : 0)] : [];
+  if (magic) return [c(el), c('thud', 0.12), ...crit];
+  if (bow) return [c('bow'), c('thud', 0.25), ...crit];
+  if (beastly) return [c('bite'), c('thud', 0.1), ...crit];
+  return [c(/axe|hammer|maul|club|mace|flail|morningstar|staff|fist|slam|unarmed|greatclub|pick/i.test(label) ? 'chop' : /sword|dagger|scimitar|rapier|blade|knife|sickle|scythe|glaive|halberd|spear|trident/i.test(label) ? 'slice' : 'hit'), ...crit];
+}
 /** The sound of a combat event (from the scene's visual effects). */
-export function playFx(f: { kind: string; element: string; ranged?: boolean; label?: string; from?: string }) {
-  const beastly = /bite|claw|gore|tusk|maul|talon|sting|tail|horn/i.test(f.label ?? '');
-  if (f.kind === 'hold') return f.label ? play('charge') : undefined;
-  if (f.kind === 'spell') return play(/gravit|void|dark star|pulse wave/i.test(f.label ?? '') ? 'void' : 'charge');
-  if (f.kind === 'heal') return play('heal');
-  if (f.kind === 'buff') return play('buff');
-  if (f.kind === 'debuff') return play(f.element === 'physical' ? 'necrotic' : (f.element as Sfx));
-  if (f.kind === 'area') return play(f.element === 'physical' ? 'thunder' : f.element === 'heal' ? 'heal' : (f.element as Sfx));
-  if (f.element !== 'physical' && f.element !== 'heal') return play(f.element as Sfx);
-  if (beastly && f.kind !== 'miss') { play('bite'); if (Math.random() < 0.5) play('growl', 0.15); return; }
-  if (f.ranged) { play('bow'); if (f.kind !== 'miss') play('hit', 0.25); return; }
-  if (f.kind === 'hit' || f.kind === 'crit') {
-    const label = f.label ?? '';
-    const blunt = /axe|hammer|maul|club|mace|flail|morningstar|staff|fist|slam|unarmed|greatclub|pick/i.test(label);
-    const blade = /sword|dagger|scimitar|rapier|blade|knife|sickle|scythe|glaive|halberd|spear|trident|claw/i.test(label);
-    play(blunt ? 'chop' : blade ? 'slice' : 'hit');
-    if (f.kind === 'crit' && settings.sfx && ctx?.state === 'running' && sfxBus) critBell(sfxBus, ctx.currentTime);
-    return;
-  }
-  play(f.kind === 'miss' ? 'miss' : f.kind === 'resist' ? 'swing' : 'hit');
+export function playFx(f: Parameters<typeof cuesOf>[0] & { from?: string }) {
+  for (const x of cuesOf(f)) play(x.s, x.at);
+  if (f.kind !== 'miss' && f.kind !== 'resist' && /bite|claw|gore|maul/i.test(f.label ?? '') && Math.random() < 0.4) play('growl', 0.15);
 }
 
 // ---------------------------------------------------------------- music (APEX 3.2: tunes.ts + instruments.ts)

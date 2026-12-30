@@ -488,6 +488,8 @@ export interface GameState {
   party?: import('../server/partyLevel.js').PartyLevels;
   /** APEX 3.9 – the vote on a rest, the last one granted, Hit Dice spent */
   rest?: import('./rest.js').RestState;
+  /** APEX 4.6 – who lies in which bed, and the night that passes */
+  sleep?: import('./sleep.js').SleepState;
   /** APEX 4.3 – quills, resting heroes, the Hall of Heroes and what the fallen left (game/heroes.ts). */
   heroes?: import('./heroes.js').HeroesState;
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */

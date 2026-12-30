@@ -9,6 +9,7 @@ import { distance, hexKey, parseKey, type HexKey } from '../game/hex';
 import { noteInfo } from '../state/actionFeed';
 import { GraveChest } from './Graves';
 import { blink } from '../state/blink';
+import { isBed } from '../game/sleep';
 import { traderSpots } from '../campaign/trader';
 import { GATE } from '../campaign/homeStyle';
 import { plotOf } from '../campaign/groupHome';
@@ -24,7 +25,7 @@ import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import type { SceneInteraction } from './SceneSurface';
-import { altFor, dashOptions, pcInteraction } from './pcInteraction';
+import { altFor, dashOptions, pcInteraction, shotProblem } from './pcInteraction';
 import { activeActors, blockOf, pcActor, withShillelagh, withSrdSpells, budgetOf, interactionsLeft } from '../game/sceneActions';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import { useEffect, useRef, useState } from 'react';
@@ -176,6 +177,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     if (me && input.action === 'strike' && myDetails) { const pile = ammoPile(me.id, myDetails.inventory); if (pile) input = { ...input, ammo: pile }; }
     if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('power-')) input = { action: 'feature', tokenId: input.tokenId, feature: `power:${input.spellId.slice(6)}`, ...((input.targets as unknown[] | undefined)?.[0] ? { target: (input.targets as unknown[])[0] } : {}), ...(input.point ? { point: input.point } : {}) };
     if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('item-')) input = { ...input, itemId: input.spellId.slice(5) };
+    const no = me && category === 'battle' ? shotProblem(scene, me.id, attacksNow, mySheet, input) : null; if (no) { setMessage(no); return false; }
     const key = JSON.stringify(input);
     if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
     running.current = key;
@@ -231,12 +233,13 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const shops = game.view.merchants ?? [], graveHexes = game.view.graves?.flatMap((g) => (g.hex ? [g.hex] : [])) ?? [], stalls = homeMap?.hex && shops.length && /^Group hideout/i.test(scene.scene.name) ? traderSpots(homeMap.hex, shops.length, graveHexes) : [], shopAt = (key: string) => shops[stalls.findIndex((s) => distance(parseKey(key as HexKey), s) <= 1)];
   const graveAt = (key: string) => (homeMap?.hex && /^Group hideout/i.test(scene.scene?.name ?? '') ? game.view.graves?.find((g) => g.hex === key) : undefined);
   const gate = async (key: string) => { const group = /^Group hideout/i.test(scene.scene?.name ?? ''); try { const r = await api.downtimeAction(group ? { action: 'gate', plot: plotOf(parseKey(key as HexKey)) } : { action: 'joinGroup' }); setMessage(r.message ?? ''); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
-  const standsAt = (key: string): 'chest' | 'obelisk' | 'shop' | 'grave' | 'gate' | null => { if (graveAt(key)) return 'grave'; if (shopAt(key)) return 'shop'; const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : id === GATE && /^(Group hideout|Hideout ·)/i.test(scene.scene?.name ?? '') ? 'gate' : null; };
+  const standsAt = (key: string): 'chest' | 'obelisk' | 'shop' | 'grave' | 'gate' | 'bed' | null => { if (graveAt(key)) return 'grave'; if (shopAt(key)) return 'shop'; const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : id === GATE && /^(Group hideout|Hideout ·)/i.test(scene.scene?.name ?? '') ? 'gate' : isBed(id) && /^(Group hideout|Hideout ·|Camp ·)/i.test(scene.scene?.name ?? '') ? 'bed' : null; };
+  const lieDown = async (hex: string) => { if (!me) return; try { const r = await api.restAction({ action: 'sleep', tokenId: me.id, hex }); setMessage(r.message ?? ''); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
   const interaction: SceneInteraction = !homeMap ? base : { ...base,
-    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'gate' ? '🌀' : w === 'chest' || w === 'grave' ? '🧰' : w === 'shop' ? '✋' : '◭', label: w === 'gate' ? (/^Group/i.test(scene.scene?.name ?? '') ? 'Through the gate: home, or knock at a friend’s' : 'Through the gate: to the group hideout') : w === 'grave' ? `What ${graveAt(k)!.name} left behind` : w === 'chest' ? 'Open your chest' : w === 'shop' ? `Trade with ${shopAt(k)?.name ?? 'the merchant'}` : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
+    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'bed' ? '💤' : w === 'gate' ? '🌀' : w === 'chest' || w === 'grave' ? '🧰' : w === 'shop' ? '✋' : '◭', label: w === 'bed' ? 'Lie down to sleep' : w === 'gate' ? (/^Group/i.test(scene.scene?.name ?? '') ? 'Through the gate: home, or knock at a friend’s' : 'Through the gate: to the group hideout') : w === 'grave' ? `What ${graveAt(k)!.name} left behind` : w === 'chest' ? 'Open your chest' : w === 'shop' ? `Trade with ${shopAt(k)?.name ?? 'the merchant'}` : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
     menuAt: (k, p) => (standsAt(k) ? null : base.menuAt?.(k, p) ?? null),
-    onHexContext: (k, p) => { const w = standsAt(k); if (w === 'grave') setGrave(graveAt(k)!.id); else if (w === 'gate') void gate(k); else if (w) openWindow!(w, w === 'shop' ? shopAt(k)?.id : undefined); else base.onHexContext?.(k, p); } };
-  const clickThing = homeMap?.hex ? (x: number, y: number) => { const k = hexKey(hexAt(homeMap, { x, y })), w = standsAt(k); if (w === 'grave') setGrave(graveAt(k)!.id); else if (w === 'gate') void gate(k); else if (w) openWindow!(w, w === 'shop' ? shopAt(k)?.id : undefined); } : undefined;
+    onHexContext: (k, p) => { const w = standsAt(k); if (w === 'grave') setGrave(graveAt(k)!.id); else if (w === 'gate') void gate(k); else if (w === 'bed') void lieDown(k); else if (w) openWindow!(w, w === 'shop' ? shopAt(k)?.id : undefined); else base.onHexContext?.(k, p); } };
+  const clickThing = homeMap?.hex ? (x: number, y: number) => { const k = hexKey(hexAt(homeMap, { x, y })), w = standsAt(k); if (w === 'grave') setGrave(graveAt(k)!.id); else if (w === 'gate') void gate(k); else if (w === 'bed') void lieDown(k); else if (w) openWindow!(w, w === 'shop' ? shopAt(k)?.id : undefined); } : undefined;
 
   // APEX 3.6 – the map answers: look, open, light, topple … (only with empty hands and on one's own turn)
   const handled = category === 'battle' && me && scene.scene.map && (scene.scene.map as SceneMap).hex && acting && !ready && !pick ? scene.scene.map as SceneMap : null;

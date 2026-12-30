@@ -28,6 +28,7 @@ import type {
   SnapshotInfo,
   StoredSheet,
   StoredState,
+  WarmBundle,
 } from './repo.js';
 import { WorldConflictError } from './repo.js';
 import { changes, forgetStates, join, known, saved, type PartsReply } from './stateCache.js';
@@ -35,6 +36,9 @@ import { changes, forgetStates, join, known, saved, type PartsReply } from './st
 /** APEX 4.5 – until when the whole state travels, because the functions of migration 20261230170000 are not there (yet). */
 let wholeUntil = 0;
 const missing = (e: { code?: string; message: string }) => e.code === 'PGRST202' || /could not find the function|does not exist/i.test(e.message);
+
+/** The functions of 4.6 are missing: the older ways are used until then. */
+let slowUntil = 0;
 
 /** Every database call is aborted after this many milliseconds – a slow database must never hang a function. */
 export const DB_TIMEOUT_MS = 8000;
@@ -189,7 +193,8 @@ export class SupabaseRepo implements Repo {
       if (error) throw new Error(`scene vision: ${error.message}`);
     },
     localWrite: async (user, input, cost, allowance, epoch, discovered, seen) => {
-      const { data, error } = await this.db.rpc('apex_write_scene_motion_v2', { p_campaign: user.campaignId, p_actor: user.id, p_input: input, p_cost: cost, p_allowance: allowance, p_epoch: epoch, p_discovered: discovered, p_seen: seen });
+      const { data, error } = await this.db.rpc(slowUntil > Date.now() ? 'apex_write_scene_motion_v2' : 'apex_write_scene_motion_v3', { p_campaign: user.campaignId, p_actor: user.id, p_input: input, p_cost: cost, p_allowance: allowance, p_epoch: epoch, p_discovered: discovered, p_seen: seen });
+      if (error && missing(error) && slowUntil <= Date.now()) { slowUntil = Date.now() + 60_000; return this.sceneMotion.localWrite(user, input, cost, allowance, epoch, discovered, seen); }
       if (error) throw new Error(`scene move: ${error.message}`);
       return data as { ok: boolean; error?: string };
     },
@@ -685,6 +690,14 @@ export class SupabaseRepo implements Repo {
     return row ? { state: row.state, version: Number(row.version) } : null;
   }
 
+  async warm(campaignId: string, userId: string, sceneId?: string): Promise<WarmBundle | null> {
+    if (slowUntil > Date.now()) return null;
+    const { data, error } = await this.db.rpc('apex_warm', { p_campaign: campaignId, p_user: userId, p_scene: sceneId ?? null });
+    if (error) { if (!missing(error)) throw new Error(`warm: ${error.message}`); slowUntil = Date.now() + 60_000; return null; }
+    const d = data as { assignments: WarmBundle['assignments']; profiles: Array<Record<string, unknown>>; scene: (Record<string, unknown> & { published_revision: number }) | null; sheets: Record<string, { data: unknown; version: number; updated_at: string; updated_by: string | null }>; tokens: string[]; motion: WarmBundle['motion']; here: string[] };
+    return { userId, assignments: d.assignments, profiles: d.profiles.map(toProfile), scene: d.scene ? ({ ...d.scene, revision: d.scene.published_revision } as unknown as WarmBundle['scene']) : null, tokens: d.tokens, motion: d.motion, here: d.here,
+      sheets: Object.fromEntries(Object.entries(d.sheets).map(([id, r]) => [id, { data: r.data, version: Number(r.version), updatedAt: r.updated_at, updatedBy: r.updated_by }])) };
+  }
   stateWarm(campaignId: string): boolean { return Date.now() >= wholeUntil && known(campaignId).version !== null; }
 
   async stateVersion(campaignId: string): Promise<number | null> {

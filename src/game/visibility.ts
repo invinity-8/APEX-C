@@ -233,6 +233,8 @@ export interface ViewModel {
   found?: Array<{ id: string; kind: 'black' | 'white'; by: string }>;
   graves?: Array<{ id: string; name: string; hex?: string }>;
   rest?: import('./rest.js').RestState;
+  sleep?: import('./sleep.js').SleepState;
+  worldTime?: import('./worldTime.js').WorldTime;
   party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
   /** APEX 2.13 – the campaign's colours and fonts, chosen by the GM for everybody. */
   uiTheme?: import('../ui/theme.js').UiTheme;
@@ -270,6 +272,8 @@ export interface ViewModel {
   /** APEX 4.5 – the trade this hero stands in; the other heroes one can trade with or send things to */
   trade?: import('./trade.js').TradeView;
   friends?: Array<{ tokenId: string; name: string }>;
+  /** APEX 4.6 – hit dice thrown for the next level: what has been thrown counts */
+  hpRolls?: Record<string, { level: number; roll: number }>;
   /** APEX 4.5 – GM: heroes that rest (written, but not in play), with their player's profile key */
   resting?: Array<TokenView & { owner: string }>;
   /** Scene-local announcements only. */
@@ -367,6 +371,7 @@ export function buildGmView(state: GameState): ViewModel {
     hexes,
     hexByKey: Object.fromEntries(hexes.map((h) => [h.key, h])),
     tokens: Object.values(state.tokens).map((t) => tokenView(t, true)),
+    ...(state.heroes?.hp ? { hpRolls: state.heroes.hp } : {}),
     resting: Object.values(state.heroes?.bench ?? {}).map((b) => ({ ...tokenView(b.token, true), owner: b.owner })),
     ...(state.uiTheme ? { uiTheme: state.uiTheme } : {}),
     teams: Object.values(state.teams).map((team) => ({
@@ -391,7 +396,7 @@ export function buildGmView(state: GameState): ViewModel {
     merchant: state.merchant ? structuredClone(state.merchant) : null,
     merchants: structuredClone(merchantsOf(state)),
     party: partyView(state),
-    ...(state.rest ? { rest: state.rest } : {}),
+    ...(state.rest ? { rest: state.rest } : {}), ...(state.sleep ? { sleep: state.sleep } : {}), ...(state.worldTime ? { worldTime: state.worldTime } : {}),
     ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
     sceneAnnouncements: structuredClone(state.sceneAnnouncements ?? []),
     sceneEncounter: null,
@@ -513,6 +518,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
   return {
     ...(state.uiTheme ? { uiTheme: state.uiTheme } : {}),
     role: 'player',
+    ...(state.heroes?.hp?.[viewerId] ? { hpRolls: { [viewerId]: state.heroes.hp[viewerId] } } : {}),
     ...(trade ? { trade } : {}), friends: Object.values(state.tokens).filter((t) => t.kind === 'player' && t.id !== viewerId).map((t) => ({ tokenId: t.id, name: t.name })),
     worldId: state.world?.id ?? null,
     worldName: state.world?.name ?? null,
@@ -536,7 +542,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     merchant: merchantView(state, redactItem),
     merchants: merchantViews(state, redactItem),
     party: partyView(state),
-    ...(state.rest ? { rest: state.rest } : {}),
+    ...(state.rest ? { rest: state.rest } : {}), ...(state.sleep ? { sleep: state.sleep } : {}), ...(state.worldTime ? { worldTime: state.worldTime } : {}),
     ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
     sceneAnnouncements: sceneId ? (state.sceneAnnouncements ?? []).filter(a => a.sceneId === sceneId).slice(-20).map(a => ({ ...a })) : [],
     sceneEncounter: visibleEncounter,

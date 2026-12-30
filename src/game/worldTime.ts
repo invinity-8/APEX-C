@@ -43,6 +43,8 @@ export interface WorldTime {
   runningSince?: number;
   /** Game minutes per real minute while running (1 = real time). */
   rate?: number;
+  /** APEX 4.6 – everybody sleeps: `rate` holds until this minute, from then on the time runs as it really does */
+  fastUntil?: number;
   season?: Season;
   /** 0 … 1: how much snow lies on the map (also outside winter). */
   snow?: number;
@@ -51,7 +53,9 @@ export interface WorldTime {
 export const DAY_MIN = 24 * 60;
 export function nowMinute(w: WorldTime, now = Date.now()): number {
   if (!w.runningSince) return w.minute;
-  return w.minute + Math.max(0, (now - w.runningSince) / 60000) * (w.rate ?? 1);
+  const real = Math.max(0, (now - w.runningSince) / 60000), rate = w.rate ?? 1, then = w.minute + real * rate;
+  if (w.fastUntil === undefined || then <= w.fastUntil) return then;
+  return w.fastUntil + Math.max(0, real - (w.fastUntil - w.minute) / rate);
 }
 export const hourOf = (minute: number) => (((minute % DAY_MIN) + DAY_MIN) % DAY_MIN) / 60;
 export const dayOf = (minute: number) => Math.floor(minute / DAY_MIN) + 1;
@@ -99,7 +103,7 @@ export function changeWorldTime(prev: WorldTime | undefined, c: Exclude<ReturnTy
   if (c.minute !== undefined) minute = c.minute;
   if (c.skipTo !== undefined) minute = nextAt(minute, c.skipTo);
   if (c.advance !== undefined) minute += c.advance;
-  w.minute = Math.round(minute * 100) / 100;
+  w.minute = Math.round(minute * 100) / 100; delete w.fastUntil;
   if (running) w.runningSince = now; else delete w.runningSince;
   if (c.rate !== undefined) w.rate = c.rate;
   if (c.season) w.season = c.season;

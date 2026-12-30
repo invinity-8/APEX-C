@@ -28,6 +28,7 @@ import { roofsSeen } from '../campaign/rooms.js';
 import { hpBonusOf, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { alertOf, heardView, temperFor } from './alertness.js';
 import type { HeardView, Temper } from '../game/alertness.js';
+import { sleepersOn } from './sleep.js';
 import type { SceneClockState } from '../game/types.js';
 import { initiativeForArrivals, placeArrivals, rememberCurrentVision } from './sceneTurns.js';
 
@@ -81,6 +82,8 @@ export interface SceneSnapshot {
   mercy?: string[];
   /** APEX 3.8 – who may rise a level. */
   rise?: string[];
+  /** APEX 4.6 – who sleeps here (heroes in a bed or a tent) */
+  asleep?: string[];
   /** APEX 3.5 – somebody asked to let the land go on. */
   extend?: { name: string };
   /** APEX 1.6: hit points of the party's characters on this scene (life bars on the map). */
@@ -119,7 +122,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
   const full = parseMap(s.published_metadata)!;
   const local = ctx && motionStore && (s.category === 'battle' || s.category === 'region') ? await motionStore.localSnapshot(user.campaignId, s.id, user.id, user.tokenIds) : null;
   const motion = local ? motionShape(local, ctx!.state, s.id) : await motionStore?.snapshot(user.campaignId, s.id, user.id, user.tokenIds);
-  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard' | 'goodies' | 'dying' | 'rise'> = {};
+  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard' | 'goodies' | 'dying' | 'rise' | 'asleep'> = {};
   if (local && ctx?.state) {
     const clock = clockFor(ctx.state, s.id);
     const pcs = ctx.pcs ? await ctx.pcs(s.id, full) : [];
@@ -151,6 +154,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive }, floorNow);
     extra.reactions = reactionsOf(ctx.state, s.id).filter((r) => r.reactor.kind === 'pc' && user.tokenIds.includes(r.reactor.id));
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
+    Object.assign(extra, sleepersOn(ctx.state, s.id, full, pcs));
     if (Object.keys(ctx.state.party?.allowed ?? {}).length) extra.rise = Object.keys(ctx.state.party!.allowed!);
     if (Object.keys(ctx.state.sceneDying?.[s.id] ?? {}).length) extra.dying = ctx.state.sceneDying![s.id];
     // combat feedback only between creatures this viewer can see (or its own characters)
@@ -199,7 +203,7 @@ export async function sceneContext(repo: Repo, campaignId: string, state?: impor
         const p = profiles.find(x => x.userId === a.user_id && x.active && x.role === 'player');
         return p ? p.tokenIds.filter(id => !!s?.tokens[id]).map(id => ({ tokenId: id, userId: p.userId })) : [];
       });
-      const local = rows.length && repo.sceneMotion ? await repo.sceneMotion.localSnapshot(campaignId, sceneId, rows[0].userId, rows.map(r => r.tokenId)) : { tokens: [] as Array<{ tokenId: string; x: number; y: number }> };
+      const local = rows.length && repo.sceneMotion ? await repo.sceneMotion.localSnapshot(campaignId, sceneId, rows[0].userId, rows.map(r => r.tokenId), true) : { tokens: [] as Array<{ tokenId: string; x: number; y: number }> };
       const spawn = map.nodes.find(n => n.kind === 'spawn') ?? null;
       const stored = (id: string) => { const t = local.tokens.find(x => x.tokenId === id); return t ? { x: t.x, y: t.y } : undefined; };
       return withArrivalSlots(map, spawn, rows.map(r => ({ ...r, stored: stored(r.tokenId) })), s ? enemiesOf(s, sceneId).filter(e => !e.defeated) : []);
@@ -286,7 +290,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
           const who = (id: string) => profiles.find((p) => p.userId === id)?.displayName;
           const al = alertOf(stored.state, focus.id), alert = { off: !!al.off, level: al.level ?? {}, temper: Object.fromEntries(enemiesOf(stored.state, focus.id).filter((e) => !e.defeated && e.side !== 'ally').map((e) => [e.id, e.calm ? 'peaceful' as const : temperFor(stored.state, e)])), heard: (al.heard ?? []).map((h) => ({ by: h.by, from: h.from })) };
           const secrets = goodiesFor(stored.state, focus.id, map, true, null);
-          return { figures, ...(secrets.length ? { goodies: secrets } : {}), ...(Object.keys(stored.state.party?.allowed ?? {}).length ? { rise: Object.keys(stored.state.party!.allowed!) } : {}), ...(Object.keys(stored.state.sceneDying?.[focus.id] ?? {}).length ? { dying: stored.state.sceneDying![focus.id] } : {}), ...(Object.keys(stored.state.sceneMercy?.[focus.id]?.heroes ?? {}).length ? { mercy: Object.keys(stored.state.sceneMercy![focus.id].heroes!) } : {}), ...(storeysOf(map) ? { floor: { now: floorView, of: storeysOf(map), stairs: Object.fromEntries([...pcs.map((p) => [`pc-${p.tokenId}`, p] as const), ...enemiesOf(stored.state, focus.id).map((e) => [`npc-${e.id}`, e] as const)].flatMap(([a, p]) => { const k = hexKeyAt(map, p), s0 = storeyAt(map, k, altitudeOf(stored.state, focus.id, a)); return stairsBetween(map, k, s0, s0 + 1) || stairsBetween(map, k, s0, s0 - 1) ? [[a, { now: s0, up: stairsBetween(map, k, s0, s0 + 1), down: stairsBetween(map, k, s0, s0 - 1) }]] : []; })) } } : {}), alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
+          return { figures, ...sleepersOn(stored.state, focus.id, map, pcs), ...(secrets.length ? { goodies: secrets } : {}), ...(Object.keys(stored.state.party?.allowed ?? {}).length ? { rise: Object.keys(stored.state.party!.allowed!) } : {}), ...(Object.keys(stored.state.sceneDying?.[focus.id] ?? {}).length ? { dying: stored.state.sceneDying![focus.id] } : {}), ...(Object.keys(stored.state.sceneMercy?.[focus.id]?.heroes ?? {}).length ? { mercy: Object.keys(stored.state.sceneMercy![focus.id].heroes!) } : {}), ...(storeysOf(map) ? { floor: { now: floorView, of: storeysOf(map), stairs: Object.fromEntries([...pcs.map((p) => [`pc-${p.tokenId}`, p] as const), ...enemiesOf(stored.state, focus.id).map((e) => [`npc-${e.id}`, e] as const)].flatMap(([a, p]) => { const k = hexKeyAt(map, p), s0 = storeyAt(map, k, altitudeOf(stored.state, focus.id, a)); return stairsBetween(map, k, s0, s0 + 1) || stairsBetween(map, k, s0, s0 - 1) ? [[a, { now: s0, up: stairsBetween(map, k, s0, s0 + 1), down: stairsBetween(map, k, s0, s0 - 1) }]] : []; })) } } : {}), alert, items: groundItems(stored.state, focus.id).map((g) => groundView(g, [])), undo: undoRecords(stored.state, focus.id).map((r) => undoView(r, who)), ...(stored.state.sceneExtend?.[focus.id] ? { extend: { name: stored.state.sceneExtend[focus.id].name } } : {}), ...(fog ? { fog, view } : {}), combatLog: (stored.state.sceneCombatLog?.[focus.id] ?? []).slice(-12), reactions: reactionsOf(stored.state, focus.id), pcMovement, fx: recentFx(stored.state, focus.id), vitals: await vitalsOf(ctx, pcs.map((p) => p.tokenId), focus.id) };
         })() : {}),
       } };
     }

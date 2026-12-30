@@ -1388,6 +1388,8 @@ function Scene3D(given: Props & { onLost: () => void }) {
     cam.current.dist = Math.max(14, r * 2.4);
     redraw();
   }, [p.map.hex?.radius]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [follow, setFollow] = useState(() => { try { const v = localStorage.getItem('apex.map.follow'); return v ? v === '1' : !p.gm; } catch { return !p.gm; } });
+  const followRef = useRef<{ on: boolean; id?: string }>({ on: false }), trail = useRef<{ id?: string; x: number; z: number; run: boolean }>({ x: 0, z: 0, run: false }); followRef.current = { on: follow && !!p.selectedTokenId, id: p.selectedTokenId ?? undefined };
   const flyRaf = useRef(0);
   const flyTo = (w: { x: number; z: number }) => {
     cancelAnimationFrame(flyRaf.current);
@@ -1486,6 +1488,16 @@ function Scene3D(given: Props & { onLost: () => void }) {
       }
       lastKeyFrame.current = now;
       const c = cam.current;
+      // APEX 4.6 – the camera walks along with one's own figure; whoever moves the map while it stands keeps that view
+      if (followRef.current.on) {
+        const me = t.tokens.children.find((x) => x.userData.tokenId === followRef.current.id), f = trail.current;
+        if (me) {
+          if (f.id !== followRef.current.id || Math.hypot(me.position.x - f.x, me.position.z - f.z) > 0.004) f.run = true; // also on arrival: the figure comes into view
+          f.id = followRef.current.id; f.x = me.position.x; f.z = me.position.z;
+          if (drag.current || keys.current.size) f.run = false;
+          if (f.run) { const dx = f.x - c.tx, dz = f.z - c.tz; c.tx += dx * 0.09; c.tz += dz * 0.09; dirty.current = true; if (Math.hypot(dx, dz) < 0.05) f.run = false; }
+        }
+      }
       // APEX 2.6 – the camera looks at the ground under its target and never dips below the terrain (no see-through ground)
       const groundAt = (x: number, z: number) => { const terr = terrainRef.current; if (!terr) return BASE; const h = fromPixel(x * HEX_SIZE, z * HEX_SIZE, HEX_SIZE); const k = hexKey(h); const cw = center(h); return terr.surfaceY(k, x - cw.x / HEX_SIZE, z - cw.y / HEX_SIZE) || BASE; };
       const ty = groundAt(c.tx, c.tz);
@@ -1785,11 +1797,12 @@ function Scene3D(given: Props & { onLost: () => void }) {
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(e) => { touches.current.delete(e.pointerId); pinch.current = null; drag.current = null; }} onPointerEnter={() => { over.current = true; }} onPointerLeave={() => { hoverAt.current = null; setHover(null); over.current = false; }} onDoubleClick={onDouble} onContextMenu={onContext} onAuxClick={(e) => e.preventDefault()} onKeyDown={onKey} />
       {painting && <div className="map-painting" role="status"><span>The land takes shape …</span></div>}
       {hover && hoverInfo && (
-        <div className="pointer-events-none absolute bottom-3 right-3 rounded-md border border-ink-600 bg-ink-950/90 px-2 py-1 text-xs text-marble-100" style={{ bottom: "auto", top: "5rem" }} data-testid="hover-3d">
+        <div className="pointer-events-none absolute bottom-3 right-3 rounded-md border border-ink-600 bg-ink-950/90 px-2 py-1 text-xs text-marble-100" style={{ bottom: "auto", top: "7.6rem" }} data-testid="hover-3d">
           <b>{hoverInfo.label}</b> · height {Math.round(height(hover) * (p.map.unitsPerCell || 5))} ft{hoverInfo.cost === null ? ' · impassable' : hoverInfo.cost > 1 ? ' · difficult' : ''}{p.reach?.has(hover) ? ` · reachable` : ''}
           <FigureHoverCard tokens={(p.tokens ?? []).filter((t) => hexKey(hexAt(p.map, t)) === hover)} />
         </div>
       )}
+      {p.selectedTokenId && <button type="button" className="absolute right-2 top-[5.9rem] z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300 hover:text-gold-200" aria-pressed={follow} data-testid="follow-3d" title="The camera walks along with the figure" onClick={() => { const on = !follow; setFollow(on); if (on) { const tk = (p.tokens ?? []).find((x) => x.tokenId === p.selectedTokenId); if (tk) flyTo(toWorld(center(parseKey(hexKey(hexAt(p.map, tk)))))); } try { localStorage.setItem('apex.map.follow', on ? '1' : '0'); } catch { /* private mode */ } }}>🎥 follow {follow ? 'on' : 'off'}</button>}
       {roofList.current.length > 0 && <button type="button" className="absolute right-2 top-[4.4rem] z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300 hover:text-gold-200" title="Roofs: open where the party is · always shown · always lifted" onClick={() => { const v = roofs === 'auto' ? 'off' : roofs === 'off' ? 'on' : 'auto'; setRoofs(v); try { localStorage.setItem('apex.3d.roofs', v); } catch { /* private mode */ } }} data-testid="roofs">⌂ {roofs === 'auto' ? 'roofs' : roofs === 'on' ? 'roofs on' : 'roofs off'}</button>}
       <details className="absolute right-2 top-11 z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" aria-label="3D quality">
         <summary className="cursor-pointer list-none text-right" title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ {quality}</summary>
