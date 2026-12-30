@@ -17,6 +17,7 @@ import { CONSUMABLE_BASES, DRAFT_LIMITS, ENCOUNTER_TABLE, ENCOUNTERS, LOOT_CATEG
 import { BeastEditor } from './BeastEditor';
 import { WidgetTabs } from '../workspace/WidgetTabs';
 import { ModTables } from './items/ModTables';
+import { RecipeOverview } from './items/RecipeOverview';
 import { ARTIFACTS } from '../game/items/artifacts';
 import { GmLootRolls } from './LootRolls';
 import { MerchantAdmin } from './Merchant';
@@ -111,7 +112,8 @@ export function ArsenalPanel({ state, run }: { state: GameState; run: Run }) {
                 </div>
               ),
             },
-            { id: 'tables', label: '📖 Mods, artifacts & recipes', render: () => <ModTables /> },
+            { id: 'recipes', label: '🜂 Recipes', render: () => <RecipeOverview players={players} /> },
+            { id: 'tables', label: '📖 Mods & artifacts', render: () => <ModTables /> },
             {
               id: 'rules',
               label: '⚖ Rules & log',

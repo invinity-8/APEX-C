@@ -13,6 +13,9 @@ import { withSrdSpells } from '../src/game/sceneActions';
 import { sensed } from '../src/game/alertness';
 import { planAiStep } from '../src/game/enemyAi';
 import { helpOptions, inReach } from '../src/components/helpFallen';
+import { baseItem } from '../src/game/items/bases';
+import { createItem } from '../src/game/items/instance';
+import { seededRng } from '../src/game/items/generate';
 import { battleSetup, fighter, type Battle } from './battleSetup';
 
 const board = (r: number, f: (q: number, r: number) => string): SceneMap => hexSceneMap(emptyMap('battle'), encodeTiles(r, 'battle', (h) => f(h.q, h.r)));
@@ -52,10 +55,12 @@ describe('where enemies look', () => {
   });
 });
 describe('secrets', () => {
-  it('ten kinds; the app finds fitting, reachable places on every kind of map', () => {
-    expect(GOODIES).toHaveLength(10); let found = 0;
+  it('twenty kinds; the app finds fitting, reachable places on every kind of map', () => {
+    expect(GOODIES).toHaveLength(20); expect(new Set(GOODIES.map((g) => g.id)).size).toBe(20); let found = 0;
     for (const s of SITUATIONS.slice(0, 14)) { const p = buildSituation(s.id, 'meadow', 14, 5); if (!p) continue; const m = hexSceneMap(emptyMap('battle'), p.hex), list = hideGoodies(m, 4, 9); found += list.length; expect(parseMap({ ...m, nodes: list })).toBeTruthy(); for (const n of list) { expect(n.visible).toBe(false); expect(fits(m, GOODIES.find((g) => g.id === n.group)!, hexKey(hexAt(m, n)))).toBe(true); } }
     expect(found).toBeGreaterThan(30);
+    // APEX 4.4 – something for nimble hands, for casters and for friendly people on most maps
+    const p = buildSituation(SITUATIONS[0].id, 'meadow', 16, 5)!, m = hexSceneMap(emptyMap('battle'), p.hex), kinds = hideGoodies(m, 4, 3).map((n) => GOODIES.find((g) => g.id === n.group)!.family); expect(new Set(kinds.filter(Boolean))).toEqual(new Set(['being', 'seal', 'lock']));
   });
   const beside = (m: SceneMap) => { const h = hexAt(m, m.nodes.find((x) => x.kind === 'spawn')!); return hexCentre(m, { q: h.q + 1, r: h.r }); };
   let b: Battle, n = 0; beforeEach(async () => { b = await battleSetup(`39390002-0000-4000-8000-${String(++n).padStart(12, '0')}`, (m) => ({ ...m, nodes: [...m.nodes, { id: 'sec', ...beside(m), label: 'x', description: '', kind: 'goodie', group: 'traveller', visible: false, width: 50, height: 50, targetScene: null }] })); await b.saveSheet(fighter()); });
@@ -64,6 +69,15 @@ describe('secrets', () => {
     expect((await b.turn({ action: 'goodie', id: 'sec', tokenId: b.hero })).status).toBe(404); expect((await b.turn({ action: 'goodie', id: 'sec', show: true })).status).toBe(403); expect((await b.turn({ action: 'goodie', id: 'sec', show: true }, 'gm')).status).toBe(200);
     expect((await b.view()).goodies).toEqual([{ id: 'sec', type: 'traveller', x: at.x, y: at.y }]);
     const r = await b.turn({ action: 'goodie', id: 'sec', tokenId: b.hero }); expect(r.status, JSON.stringify(r.body)).toBe(200); expect((await b.turn({ action: 'goodie', id: 'sec', tokenId: b.hero })).status).toBe(409); expect((await b.view()).goodies![0].open).toBe(true);
+  });
+  it('APEX 4.4 – locks need tools and dexterity, seals Arcana or a slot; a failure is remembered', async () => {
+    const node = (id: string, m: SceneMap) => ({ id, ...beside(m), label: 'x', description: '', kind: 'goodie' as const, group: id, visible: false, width: 50, height: 50, targetScene: null }); b = await battleSetup('39390002-0000-4000-8000-000000000999', (m) => ({ ...m, nodes: [...m.nodes, ...['lockbox', 'arcanestash', 'hermit'].map((x) => node(x, m))] })); await b.saveSheet(fighter());
+    let at = ''; const kind = async (group: string) => { at = group; const st = b.repo.states.get(b.cid)!.state; delete st.sceneGoodies; await b.turn({ action: 'goodie', id: at, show: true }, 'gm'); return b.repo.states.get(b.cid)!.state; }, go = async (more: Record<string, unknown>) => { b.heroTurn(); return b.turn({ action: 'goodie', id: at, tokenId: b.hero, ...more }); };
+    await b.place(); let st = await kind('lockbox'); st.tokens[b.hero].inventory = []; expect((await go({})).status).toBe(400); expect((await go({ way: 'pick' })).body).toMatchObject({ error: expect.stringMatching(/thieves/) });
+    const pick = createItem(baseItem('apex-lockpick')!, { id: 'lp', rarity: 'normal', itemLevel: 1, rng: seededRng(1), quantity: 40, source: { kind: 'gm', label: 'x', day: 1 } }); st.tokens[b.hero].inventory = [pick];
+    let broke = 0, open = false; for (let i = 0; i < 40 && !open; i++) { const r = await go({ way: 'pick' }); expect(r.status, JSON.stringify(r.body)).toBe(200); if (/breaks/.test(JSON.stringify(r.body))) broke++; else open = true; } expect(open).toBe(true); st = b.repo.states.get(b.cid)!.state; expect(st.tokens[b.hero].inventory.find((i) => i.id === 'lp')!.quantity).toBe(40 - broke); expect((st.sceneFx?.[b.scene.id] ?? []).some((f) => f.kind === 'loot' && f.got!.some((g) => g.orb === 'gold' && g.n > 0))).toBe(true); expect(st.tokens[b.hero].currency!.gold).toBeGreaterThan(0);
+    await kind('arcanestash'); expect((await go({ way: 'force' })).status).toBe(409); await b.saveSheet({ ...fighter(), resources: [{ id: 's2', name: 'Spell slots (level 2)', current: 1, max: 1, reset: 'Long rest' }] } as never); const f = await go({ way: 'force' }); expect(f.status, JSON.stringify(f.body)).toBe(200); expect(JSON.stringify(await b.repo.loadSheet(b.cid, b.hero))).toMatch(/"current":0,"max":1/);
+    await kind('hermit'); let said = false; for (let i = 0; i < 30 && !said; i++) { await kind('hermit'); const r = await go({ way: 'talk' }); if (/looks past/.test(JSON.stringify(r.body))) { said = true; expect((await go({ way: 'talk' })).status).toBe(409); expect((await b.view()).goodies![0]).toMatchObject({ failed: ['talk'] }); expect((await go({ way: 'song' })).status).toBe(200); } } expect(said).toBe(true);
   });
   it('whoever walks past rolls Perception without asking and finds it after a few tries at the latest', async () => {
     await b.turn({ action: 'endInitiative' }, 'gm'); const m = b.scene.published_metadata as unknown as SceneMap, h = hexAt(m, await b.place()), there = hexCentre(m, { q: h.q, r: h.r + 1 }), back = hexCentre(m, h); let said = '';

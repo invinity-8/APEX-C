@@ -13,7 +13,7 @@ import { newEntryId } from '../../game/sheet';
 import { ItemIcon } from './ItemIcon';
 import './craft.css';
 
-const picture = (r: Recipe): Pick<Item, 'baseId' | 'name' | 'kind'> => (r.makes.orb ? orbItem(r.makes.orb, 1, r.id) : { baseId: r.makes.base, name: baseItem(r.makes.base)?.name ?? '', kind: 'consumable' });
+export const picture = (r: Recipe): Pick<Item, 'baseId' | 'name' | 'kind'> => (r.makes.orb ? orbItem(r.makes.orb, 1, r.id) : { baseId: r.makes.base, name: baseItem(r.makes.base)?.name ?? '', kind: 'consumable' });
 export const Rune = ({ id, size = 24 }: { id: RuneId; size?: number }) => { const r = RUNES.find((x) => x.id === id)!; return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path d={r.path} fill="none" stroke={r.color} strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" /></svg>; };
 
 function Wheel({ n, turn, onTurn }: { n: number; turn: number; onTurn: (to: number) => void }) {

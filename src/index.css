@@ -637,6 +637,9 @@
 
 /* APEX 1.6 – combat feedback on the battle map (components/map/CombatFx.tsx) */
 .fx-float { animation: fx-float 1.6s cubic-bezier(.2,.8,.3,1) both; transform-box: fill-box; transform-origin: center; }
+/* APEX 4.4 – found things rise over the hero */
+.fx-found { animation: fx-found 3.6s cubic-bezier(.2,.8,.3,1) both; transform-box: fill-box; transform-origin: 50% 100%; pointer-events: none; }
+@keyframes fx-found { 0% { opacity: 0; transform: translateY(46px) scale(.2); } 14% { opacity: 1; transform: translateY(-10px) scale(1.12); } 22%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-30px); } }
 .fx-float-crit { animation-name: fx-float-crit; }
 @keyframes fx-float { 0% { opacity: 0; transform: translateY(6px) scale(.6); } 15% { opacity: 1; transform: translateY(0) scale(1.15); } 30% { transform: translateY(-4px) scale(1); } 100% { opacity: 0; transform: translateY(-34px) scale(1); } }
 @keyframes fx-float-crit { 0% { opacity: 0; transform: scale(.4) rotate(-8deg); } 18% { opacity: 1; transform: scale(1.45) rotate(3deg); } 35% { transform: translateY(-4px) scale(1.1) rotate(0); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }

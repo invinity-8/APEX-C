@@ -53,6 +53,7 @@ export const RECIPES: Recipe[] = [
   R('torch', 'ash root root', { base: 'srd-torch', n: 5 }, 'Supplies', { fragment: 1, resin: 2 }),
   R('rations', 'root root root', { base: 'srd-rations-1-day', n: 3 }, 'Supplies', { fragment: 1, herb: 2 }),
   R('healers-kit', 'blood root veil', { base: 'srd-healer-s-kit', n: 1 }, 'Supplies', { fragment: 2, herb: 4, resin: 1 }),
+  R('lockpick', 'iron thorn veil', { base: 'apex-lockpick', n: 3 }, 'Supplies', { fragment: 1, scrap: 2 }),
   R('seal', 'star veil veil', { orb: 'seal', n: 1 }, 'Orbs & seals', { fragment: 6, resin: 2 }),
   R('renewal', 'star star veil', { orb: 'orb', n: 1 }, 'Orbs & seals', { fragment: 14, ember: 1 }),
   R('cleansing', 'frost star veil', { orb: 'cleansing', n: 1 }, 'Orbs & seals', { fragment: 20, herb: 4 }),

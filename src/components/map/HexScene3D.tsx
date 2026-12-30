@@ -39,6 +39,7 @@ import { LEVEL, buildFigure, surfaceOf, surfaceTexture, tileProp } from './world
 import { lineOfSight, sightRules } from '../../campaign/hexVision';
 import type { FxElement, SceneFx } from '../../game/sceneFx';
 import { actIcon, FX_COLOR } from './CombatFx';
+import { lootCard, lootFlight } from './lootPop';
 import { masonry } from './propMats';
 import { loadRig, rigData, type Mover } from './figureRig';
 import { beastsReady, loadBeasts } from './beastRig';
@@ -1104,10 +1105,10 @@ function Scene3D(given: Props & { onLost: () => void }) {
   const secretLayer = useRef<THREE.Group | null>(null), secrets = p.goodies ?? (p.gm ? p.map.nodes.filter((n) => n.kind === 'goodie').map((n): GoodieView => ({ id: n.id, type: n.group ?? 'buried', x: n.x, y: n.y, hidden: true })) : []), secretKey = JSON.stringify(secrets);
   useEffect(() => {
     const t = three.current; if (!t) return; const grp = (secretLayer.current ??= new THREE.Group()); if (grp.parent !== t.scene) t.scene.add(grp);
-    grp.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); }); grp.clear();
+    grp.traverse((o) => { if (!o.userData.shared) (o as THREE.Mesh).geometry?.dispose(); }); grp.clear();
     for (const g of secrets) { const k = hexKey(hexAt(p.map, g)); if (!tiles.has(k)) continue; const m = goodieModel(g.type, parseKey(k).q * 7 + parseKey(k).r * 13, !!g.open, !!g.hidden), w = toWorld(center(parseKey(k))); m.position.set(w.x, top(k), w.z); m.rotation.y = 0.4; grp.add(m); }
     redraw();
-  }, [secretKey, tiles, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [secretKey, tiles, height, beasts]); // eslint-disable-line react-hooks/exhaustive-deps
   // --- APEX 2.4 sneaking: awareness rings on the ground (following the relief) and “!” / “?” above the watchers
   const stealthGroup = useRef<THREE.Group | null>(null);
   const stealthKey = JSON.stringify(p.stealth ? { ...p.stealth, field: p.stealth.field ? [p.stealth.field.eyes, p.stealth.field.seen.size, p.stealth.field.care.size] : null } : null);
@@ -1541,6 +1542,10 @@ function Scene3D(given: Props & { onLost: () => void }) {
       // APEX 4.2 – a spell held ready, a spell let go; whatever belongs to a cast waits for its moment
       if (f.kind === 'hold') { if (f.from && f.from !== mineHeld) director.current.hold(f.from, f.spell ? f : null, now); return; }
       if (f.kind === 'spell') { const c = director.current.cast(f, now), who = f.from ? t.tokens.children.find((x) => x.userData.tokenId === f.from!.replace(/^(pc|npc)-/, '')) : undefined; if (c && who) who.userData.pose = { kind: 'cast', born: performance.now() + Math.max(c.born, c.release - 260) - director.current.time } satisfies Pose; return; }
+      // APEX 4.4 – found: the pictures of the things rise over the hero
+      if (f.kind === 'loot') { const at = posOf(f.to), got = (f.got ?? []).slice(0, 5); if (!at || !got.length) return;
+        const cards = got.map((x) => { const map = new THREE.CanvasTexture(lootCard(x, () => { map.needsUpdate = true; redraw(); })); map.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, opacity: 0 })); s.renderOrder = 12; t.effects.add(s); return s; }), side = new THREE.Vector3().setFromMatrixColumn(t.camera.matrixWorld, 0);
+        anim.current.fx.push({ born: now + i * 120, life: 4200, update: (k) => cards.forEach((s, n) => { const w = lootFlight(n, cards.length, k); s.position.copy(at).addScaledVector(side, w.x * 1.75).add(new THREE.Vector3(0, 0.4 + w.y * 1.9, 0)); s.scale.set(1.7 * w.size, 2.05 * w.size, 1); s.material.opacity = w.alpha; }), dispose: () => cards.forEach((s) => { t.effects.remove(s); s.material.map?.dispose(); s.material.dispose(); }) }); play('coins'); return; }
       const due = director.current.due(f); if (due !== null && f.kind === 'area') return;
       const born = due !== null ? due - 440 : now + i * 220;
       const color = new THREE.Color(FX_COLOR[f.element] ?? '#ffffff');

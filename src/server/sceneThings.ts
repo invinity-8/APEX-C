@@ -17,6 +17,9 @@ import { noLoot } from '../game/downtime.js';
 import { draftItem, addToInventory, audit } from '../game/items/loot.js';
 import { rollDraft } from '../game/items/lootDraft.js';
 import { addOrbs } from '../game/items/orbs.js';
+import { pushFx, type SceneFx } from '../game/sceneFx.js';
+import { baseItem } from '../game/items/bases.js';
+import { createItem } from '../game/items/instance.js';
 import { sheetLevel } from '../game/progression.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { activeActors, budgetOf, useEconomy, interactionsLeft, useInteraction } from '../game/sceneActions.js';
@@ -108,11 +111,16 @@ export async function blastThings(user: AuthUser, repo: Repo, scene: Scene, map:
 }
 
 /** A find: coins, an orb, now and then a thing. */
-export function find(worth: 0 | 1 | 2, level: number, key: string, day: number): { text: string; give: (s: GameState, tokenId: string) => void } {
-  const gold = worth === 2 ? dice(4, 6) * (3 + level) : worth === 1 ? dice(3, 6) + level * 2 : die(6), more = rnd(), given: Array<{ c: CurrencyId; n: number }> = [{ c: 'gold', n: gold }]; let item: Item | null = null;
-  if (more < [0.12, 0.35, 0.7][worth]) given.push({ c: weightedPick<CurrencyId>(rnd, [{ value: 'fragment', weight: 45 }, { value: 'seal', weight: 25 }, { value: 'orb', weight: 12 }, { value: 'augment', weight: 8 }, { value: 'cleansing', weight: 5 }, { value: 'perfection', weight: 5 }])!, n: 1 });
-  if (rnd() < [0.02, 0.16, 0.5][worth]) { const e = rollDraft('minion', Math.max(1, level), ['weapon', 'armor', 'accessory', 'potion'], seededRng(rand()), key)[0]; if (e) item = draftItem(e, `${key}-i`, rand(), day); }
-  return { text: [...given.map((g) => currencyLabel(g.c, g.n)), ...(item ? [item.name] : [])].join(', '), give: (s, id) => { const t = structuredClone(s.tokens[id]); given.forEach((g, i) => addOrbs(t, g.c, g.n, `${key}-${i}`)); if (item) { addToInventory(t, item); audit(s, { by: 'Found on the map', action: 'give', tokenId: id, itemId: item.id, itemName: item.name, detail: 'Found on the map' }); } s.tokens = { ...s.tokens, [id]: t }; } };
+/** One thing somebody found, as the picture that pops up over the hero shows it. */
+export type Got = NonNullable<SceneFx['got']>[number];
+export function find(worth: 0 | 1 | 2 | 3, level: number, key: string, day: number, /** what it is likely to be */ holds?: 'light' | 'arcane'): { text: string; got: Got[]; give: (s: GameState, tokenId: string) => void } {
+  const gold = worth === 3 ? dice(6, 6) * (4 + level) : worth === 2 ? dice(4, 6) * (3 + level) : worth === 1 ? dice(3, 6) + level * 2 : die(6), more = rnd(), given: Array<{ c: CurrencyId; n: number }> = [{ c: 'gold', n: gold }], items: Item[] = [];
+  if (more < [0.12, 0.35, 0.7, 1][worth]) given.push({ c: weightedPick<CurrencyId>(rnd, [{ value: 'fragment', weight: 45 }, { value: 'seal', weight: 25 }, { value: 'orb', weight: 12 }, { value: 'augment', weight: 8 }, { value: 'cleansing', weight: 5 }, { value: 'perfection', weight: 5 }])!, n: worth === 3 ? 2 : 1 });
+  if (rnd() < [0.02, 0.16, 0.5, 0.9][worth]) { const e = rollDraft(worth === 3 ? 'standard' : 'minion', Math.max(1, level), holds === 'arcane' ? ['accessory', 'potion'] : holds === 'light' ? ['weapon', 'accessory'] : ['weapon', 'armor', 'accessory', 'potion'], seededRng(rand()), key)[0]; const x = e && draftItem(e, `${key}-i`, rand(), day); if (x) items.push(x); }
+  // small things for the pocket: a lockpick here, a flask there
+  if (worth && rnd() < 0.3) { const b = baseItem(weightedPick<string>(rnd, [{ value: 'apex-lockpick', weight: holds === 'light' ? 50 : 25 }, { value: 'srd-potion-of-healing', weight: 30 }, { value: 'srd-alchemist-s-fire-flask', weight: 12 }, { value: 'srd-holy-water-flask', weight: 12 }, { value: 'srd-torch', weight: 10 }])!); if (b) items.push(createItem(b, { id: `${key}-s`, rarity: 'normal', itemLevel: 1, rng: seededRng(1), quantity: b.id === 'apex-lockpick' ? die(3) : 1, source: { kind: 'loot', label: 'Found on the map', day } })); }
+  return { text: [...given.map((g) => currencyLabel(g.c, g.n)), ...items.map((x) => `${x.name}${x.quantity > 1 ? ` × ${x.quantity}` : ''}`)].join(', '), got: [...given.map((g): Got => ({ orb: g.c, n: g.n, name: CURRENCIES[g.c].name })), ...items.map((x): Got => ({ base: x.baseId, n: x.quantity, name: x.name, kind: x.kind, rarity: x.rarity }))],
+    give: (s, id) => { const t = structuredClone(s.tokens[id]); given.forEach((g, i) => addOrbs(t, g.c, g.n, `${key}-${i}`)); for (const item of items) { addToInventory(t, item); audit(s, { by: 'Found on the map', action: 'give', tokenId: id, itemId: item.id, itemName: item.name, detail: 'Found on the map' }); } s.tokens = { ...s.tokens, [id]: t }; } };
 }
 
 export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
@@ -182,6 +190,7 @@ export async function thingRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
     if (e && actor && !gm) { const live = st.sceneEncounters![scene.id]; if (info.free && useInteraction(live, actor)) { /* one of the two quick things of the turn */ } else { const no = useEconomy(live, actor, 'action', { gm }); if (no) return { ok: false, error: no }; } live.version++; }
     if (seen && thingsOf(s, scene).seen.includes(key)) return { ok: false, error: 'Somebody was faster.' };
     if (found && tokenId) found.give(st, tokenId);
+    if (tokenId && (found || mats.length)) pushFx(st, scene.id, [{ kind: 'loot', to: `pc-${tokenId}`, got: [...(found?.got ?? []), ...mats.map((x): Got => ({ orb: x.m, n: x.n, name: CURRENCIES[x.m].name }))], element: 'radiant' }]);
     if (mats.length && tokenId) { const own = structuredClone(st.tokens[tokenId]); mats.forEach((x, i) => addOrbs(own, x.m, x.n, `mat-${rand().toString(16)}-${i}`)); st.tokens = { ...st.tokens, [tokenId]: own }; }
     logCombat(st, scene.id, text); const burning = { ...t.fire, ...fire }; for (const k of quench) delete burning[k];
     let out = put(st, scene.id, { ...t, fire: burning, seen: seen ? [...t.seen, key].slice(-400) : t.seen, finds: t.finds + (found ? 1 : 0), at: Object.keys(t.fire).length ? t.at : Date.now() });
