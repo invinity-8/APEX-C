@@ -16,13 +16,13 @@ async function call(page, op, body, query = '') {
 const must = (r, what) => { if (r.status >= 300) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`); return r.body; };
 
 /** Fresh campaign with a published battle map, Hannah's character and three goblins on it. */
-async function lab({ preset = 'forest', radius = 14, view3d = true, quality = 'low', viewport = { width: 1440, height: 900 }, initiative = true, scale = 1, sheet = {}, edit = null } = {}) {
+async function lab({ preset = 'forest', radius = 14, view3d = true, quality = 'low', viewport = { width: 1440, height: 900 }, initiative = true, scale = 1, sheet = {}, edit = null, choose = false } = {}) {
   await fetch(`${BASE}/__mock/reset`, { method: 'POST' });
   const browser = await chromium.launch({ args: ['--no-proxy-server', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [];
   const device = async () => {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: scale });
-    await ctx.addInitScript(([v, q]) => { localStorage.setItem('apex.map.view3d', v ? '1' : '0'); localStorage.setItem('apex.3d.quality', q); window.__long = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ entryTypes: ['longtask'] }); } catch { /* unsupported */ } }, [view3d, quality]);
+    await ctx.addInitScript(([v, q, c]) => { localStorage.setItem('apex.map.view3d', v ? '1' : '0'); localStorage.setItem('apex.3d.quality', q); window.__long = []; try { if (!c) sessionStorage.setItem('apex.playing', 'sinna'); } catch { /* none */ } try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ entryTypes: ['longtask'] }); } catch { /* unsupported */ } }, [view3d, quality, choose]);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(`${e.message} ${(e.stack ?? '').split('\n').slice(1, 4).join(' ').replace(/http:..localhost:\d+/g, '')}`));
     await page.goto(BASE);
@@ -67,7 +67,7 @@ async function lab({ preset = 'forest', radius = 14, view3d = true, quality = 'l
     await turn(gm, { action: 'endTurn', encounterId: enc.id, turnSerial: enc.turnSerial ?? 0 });
   }
   await hannah.reload();
-  await hannah.waitForSelector(view3d ? '[data-testid=hex-scene-3d] canvas' : '.hex-scene-frame svg, .hex-scene-frame canvas', { timeout: 15000 }).catch(async (e) => { await hannah.screenshot({ path: '/tmp/lab-fail.png' }); await browser.close(); throw new Error(errors.join(' | ') || e.message); });
+  if (!choose) await hannah.waitForSelector(view3d ? '[data-testid=hex-scene-3d] canvas' : '.hex-scene-frame svg, .hex-scene-frame canvas', { timeout: 15000 }).catch(async (e) => { await hannah.screenshot({ path: '/tmp/lab-fail.png' }); await browser.close(); throw new Error(errors.join(' | ') || e.message); });
   await hannah.waitForTimeout(1500);
   return { browser, gm, hannah, scene, hero, me, turn, call, must, free, errors, latency: (ms) => fetch(`${BASE}/__mock/latency?ms=${ms}`), requests: async () => (await (await fetch(`${BASE}/__mock/stats`)).json()).requests };
 }

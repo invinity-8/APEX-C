@@ -3,7 +3,7 @@
  * Nothing campaign-related is rendered before the server has confirmed the session
  * (HttpOnly cookie). Names, roles and characters always come from the server; the page a stranger loads contains none.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import App from '../App';
 import { DEFAULT_RADIUS, DEFAULT_SEED, MAX_RADIUS, MIN_RADIUS } from '../data/demo';
 import { hexCount } from '../game/hex';
@@ -14,6 +14,8 @@ import { useOnlineGame } from './useOnlineGame';
 import { PlayerJournal } from '../components/PlayerJournal';
 import { WelcomeScreen } from '../entry/EntryScreens';
 import { Vortex } from '../components/Vortex';
+
+const HeroSelect = lazy(() => import('../entry/HeroSelect').then((m) => ({ default: m.HeroSelect })));
 
 type Auth = { kind: 'checking' } | { kind: 'signedOut' } | { kind: 'signedIn'; info: SessionInfo } | { kind: 'error'; error: ApiError };
 
@@ -73,12 +75,22 @@ function CampaignLoader({ info, signOut }: { info: SessionInfo; signOut: () => v
   return <OnlineCampaign campaignId={campaign.id} info={info} signOut={signOut} />;
 }
 
-function OnlineCampaign({ campaignId, info, signOut }: { campaignId: string; info: SessionInfo; signOut: () => void }) {
+const PLAYING = 'apex.playing';
+const session = { get: () => { try { return sessionStorage.getItem(PLAYING); } catch { return null; } }, set: (v: string | null) => { try { if (v) sessionStorage.setItem(PLAYING, v); else sessionStorage.removeItem(PLAYING); } catch { /* private mode */ } } };
+/** APEX 4.3 – players choose their hero first; a reload in the same tab goes straight on. */
+function OnlineCampaign(props: { campaignId: string; info: SessionInfo; signOut: () => void }) {
+  const [hero, setHero] = useState(session.get), pick = useCallback((v: string | null) => { session.set(v); setHero(v); }, []), out = useCallback(() => { session.set(null); props.signOut(); }, [props.signOut]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (props.info.user.role !== 'gm' && !hero) return <Suspense fallback={<Splash text="" />}><HeroSelect name={props.info.user.displayName} onPlay={pick} signOut={out} /></Suspense>;
+  return <Running {...props} signOut={out} change={props.info.user.role === 'gm' ? undefined : () => pick(null)} />;
+}
+function Running({ campaignId, info, signOut, change }: { campaignId: string; info: SessionInfo; signOut: () => void; change?: () => void }) {
   const { game, payload, error, loading, refresh } = useOnlineGame(campaignId, info.user.displayName, info.syncTopic, signOut);
 
+  // the hero is gone (the Hall of Heroes, or somebody else's now): back to the choice
+  const nobody = !!change && payload?.role === 'player' && !payload.characters.length && !!payload.version; useEffect(() => { if (nobody) change!(); }, [nobody]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorScreen error={error} signOut={signOut} retry={refresh} />;
   if (loading || !payload) return <Splash text="Entering the arena…" />;
-  if (game) return <App game={game} />;
+  if (game) return <App game={game} onChangeHero={change} />;
 
   if (payload.role === 'gm') return <InitCampaign campaignId={campaignId} name={payload.campaignName} onDone={refresh} signOut={signOut} />;
   return (
@@ -86,6 +98,7 @@ function OnlineCampaign({ campaignId, info, signOut }: { campaignId: string; inf
       title="Character Sanctuary"
       actions={
         <>
+          {change && <button className="btn btn-gold" onClick={change}>Choose a hero</button>}
           <button className="btn btn-ghost" onClick={refresh}>
             Check again
           </button>

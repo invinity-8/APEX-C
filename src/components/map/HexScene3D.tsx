@@ -1449,7 +1449,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
-      const animate = cfg.fps > 0, guest = traderRef.current; for (const x of [...leavingRef.current]) { if (x.step(now)) dirty.current = true; if (x.gone) { t.effects.remove(x.group); x.dispose(); leavingRef.current = leavingRef.current.filter((y) => y !== x); dirty.current = true; } } if (guest) { if (guest.step(now)) dirty.current = true; if (guest.gone) { t.effects.remove(guest.group); guest.dispose(); traderRef.current = null; dirty.current = true; } }
+      const animate = cfg.fps > 0, guest = traderRef.current; if (groundLayer.current?.step(now)) dirty.current = true; for (const x of [...leavingRef.current]) { if (x.step(now)) dirty.current = true; if (x.gone) { t.effects.remove(x.group); x.dispose(); leavingRef.current = leavingRef.current.filter((y) => y !== x); dirty.current = true; } } if (guest) { if (guest.step(now)) dirty.current = true; if (guest.gone) { t.effects.remove(guest.group); guest.dispose(); traderRef.current = null; dirty.current = true; } }
       if (!dirty.current && !busy && !animate) return;
       if (!dirty.current && !busy && now - last < 1000 / cfg.fps) return;
       last = now;

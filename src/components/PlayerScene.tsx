@@ -7,6 +7,7 @@ import type { SceneMap } from '../campaign/maps';
 import { hexAt, tileLookup } from '../campaign/hexScene';
 import { distance, hexKey, parseKey, type HexKey } from '../game/hex';
 import { noteInfo } from '../state/actionFeed';
+import { GraveChest } from './Graves';
 import { blink } from '../state/blink';
 import { traderSpot } from '../campaign/trader';
 import { elementOf } from '../game/sceneFx';
@@ -51,6 +52,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // APEX 2.10: a door opens when the character arrives in another scene
   const lastScene = useRef<string | null>(null);
   useEffect(() => { const id = scene?.scene?.id ?? null; if (id && lastScene.current && id !== lastScene.current) { setReady(null); setMoveMode(false); } lastScene.current = id; }, [scene?.scene?.id]);
+  const [grave, setGrave] = useState<string | null>(null);
   const [moveMode, setMoveMode] = useState(false), [pending, setPending] = useState(false);
   const setMessage = (text: string) => { if (text) noteInfo('', text); };
   // APEX 3.0: the figure walks at once; the server's answer confirms the spot (or puts it back)
@@ -225,12 +227,13 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   // APEX 3.4 – the chest and the Obelisk of camp and hideout open with a click
   const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;
   const stall = homeMap?.hex && game.view.merchant && /^Group hideout/i.test(scene.scene.name) ? traderSpot(homeMap.hex) : null;
-  const standsAt = (key: string): 'chest' | 'obelisk' | 'shop' | null => { if (stall && distance(parseKey(key as HexKey), stall) <= 1) return 'shop'; const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
+  const graveAt = (key: string) => (homeMap?.hex && /^Group hideout/i.test(scene.scene?.name ?? '') ? game.view.graves?.find((g) => g.hex === key) : undefined);
+  const standsAt = (key: string): 'chest' | 'obelisk' | 'shop' | 'grave' | null => { if (graveAt(key)) return 'grave'; if (stall && distance(parseKey(key as HexKey), stall) <= 1) return 'shop'; const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : null; };
   const interaction: SceneInteraction = !homeMap ? base : { ...base,
-    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'chest' ? '🧰' : w === 'shop' ? '✋' : '◭', label: w === 'chest' ? 'Open your chest' : w === 'shop' ? `Trade with ${game.view.merchant?.name ?? 'the merchant'}` : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
+    intentAt: (k, aim) => { const w = standsAt(k); return w ? { icon: w === 'chest' || w === 'grave' ? '🧰' : w === 'shop' ? '✋' : '◭', label: w === 'grave' ? `What ${graveAt(k)!.name} left behind` : w === 'chest' ? 'Open your chest' : w === 'shop' ? `Trade with ${game.view.merchant?.name ?? 'the merchant'}` : 'The Obelisk', tone: 'move' } : base.intentAt?.(k, aim) ?? null; },
     menuAt: (k, p) => (standsAt(k) ? null : base.menuAt?.(k, p) ?? null),
-    onHexContext: (k, p) => { const w = standsAt(k); if (w) openWindow!(w); else base.onHexContext?.(k, p); } };
-  const clickThing = homeMap?.hex ? (x: number, y: number) => { const w = standsAt(hexKey(hexAt(homeMap, { x, y }))); if (w) openWindow!(w); } : undefined;
+    onHexContext: (k, p) => { const w = standsAt(k); if (w === 'grave') setGrave(graveAt(k)!.id); else if (w) openWindow!(w); else base.onHexContext?.(k, p); } };
+  const clickThing = homeMap?.hex ? (x: number, y: number) => { const k = hexKey(hexAt(homeMap, { x, y })), w = standsAt(k); if (w === 'grave') setGrave(graveAt(k)!.id); else if (w) openWindow!(w); } : undefined;
 
   // APEX 3.6 – the map answers: look, open, light, topple … (only with empty hands and on one's own turn)
   const handled = category === 'battle' && me && scene.scene.map && (scene.scene.map as SceneMap).hex && acting && !ready && !pick ? scene.scene.map as SceneMap : null;
@@ -266,6 +269,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
         map={<><SceneSurface merchantHere={game.view.merchant ? { kind: game.view.merchant.kind, visit: game.view.merchant.visit } : false} compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+          {grave && <GraveChest game={game} id={grave} tokenId={me.id} onClose={() => setGrave(null)} />}
           {/^(Hideout ·|Group hideout)/.test(scene.scene.name) && <div className="group-top"><GroupHome game={game} /></div>}
           {aimed && readySpell && <div className="cast-confirm" role="dialog" aria-label="Cast the spell" data-testid="cast-confirm"><span><b>{readySpell.name}</b> → {aimed.label}</span><button type="button" className="btn btn-gold px-3 py-1" onClick={() => letGo(aimed.input)} data-testid="cast-now">Cast <kbd>⏎</kbd></button><button type="button" className="btn btn-ghost px-2 py-1" onClick={() => setAimed(null)}>Other target</button><label title="A right-click on the target casts immediately"><input type="checkbox" checked={atOnce} onChange={(e) => { setAtOnce(e.target.checked); try { localStorage.setItem('apex.castAtOnce', e.target.checked ? '1' : '0'); } catch { /* for this session only */ } }} /> always at once</label></div>}
           <DeathSaves dying={scene.dying?.[me.id]} name={me.name} tokenId={me.id} encounter={liveEncounter} pending={pending} act={(input) => void sceneAction(input)} endTurn={() => void endTurn()} woke={(scene.vitals?.[me.id]?.hp ?? 0) > 0} />

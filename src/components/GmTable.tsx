@@ -1,5 +1,6 @@
 /** APEX 4.1 – what the GM needs at the table without leaving the Game tab: hand out loot, open the merchant, give coins; and the way to every hideout. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { QuillIcon } from './Quills';
 import type { GameState, Token } from '../game/types';
 import type { Command } from '../game/commands';
 import type { DispatchResult } from '../state/gameApi';
@@ -12,7 +13,7 @@ import { GmLootRolls } from './LootRolls';
 import { LootDraftPanel, QuickItem, Tray } from './ArsenalPanel';
 import { MerchantAdmin } from './Merchant';
 import { CurrencyIcon } from './items/ItemUi';
-import { api } from '../online/api';
+import { api, type HeroesStatus } from '../online/api';
 
 type Run = (c: Command) => Promise<DispatchResult>;
 type Notify = (text: string, kind?: 'error' | 'info') => void;
@@ -32,12 +33,23 @@ function QuickCurrency({ players, run }: { players: Token[]; run: Run }) {
   );
 }
 
-export function GmHandOut({ state, run }: { state: GameState; run: Run }) {
+/** APEX 4.3 – who holds how many quills; give one, take one, or lay one down on the map. */
+function GmQuills({ sceneId, trigger }: { sceneId?: string | null; trigger: unknown }) {
+  const [s, setS] = useState<HeroesStatus | null>(null), [busy, setBusy] = useState(false), [said, setSaid] = useState(''), sig = JSON.stringify((trigger as { quills?: unknown } | undefined)?.quills ?? null);
+  useEffect(() => { let live = true; void api.heroes().then((r) => live && setS(r)).catch(() => undefined); return () => { live = false; }; }, [sig]);
+  const act = async (input: Record<string, unknown>) => { setBusy(true); try { setSaid((await api.heroesAction(input)).message ?? ''); setS(await api.heroes()); } catch (e) { setSaid(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } };
+  return <div className="space-y-2 text-xs" data-testid="gm-quills"><p className="text-marble-400">A black quill writes a new hero, a white one strikes out a death. After a won fight in the wide world a black one lies there about once in ninety, a white one once in four hundred – never in the Obelisk.</p>
+    {(s?.party ?? []).map((p) => <div key={p.key} className="flex flex-wrap items-center gap-1.5 rounded border border-ink-700 bg-ink-900/50 px-2 py-1"><b className="flex-1">{p.name}<small className="block font-normal text-marble-500">{p.heroes.map((h) => `${h.name}${h.fallen === 'dead' ? ' ☠' : h.rests ? ' (rests)' : ''}`).join(', ') || 'no hero'}</small></b>{(['black', 'white'] as const).map((k) => <span key={k} className="flex items-center gap-1" title={`${k} quills`}><QuillIcon kind={k} size={24} /><button type="button" className="btn btn-ghost px-1.5 py-0" disabled={busy || !p.quills[k]} aria-label={`Take a ${k} quill from ${p.name}`} onClick={() => void act({ action: 'grant', to: p.key, kind: k, n: -1 })}>−</button><b className="tabular-nums">{p.quills[k]}</b><button type="button" className="btn btn-ghost px-1.5 py-0" disabled={busy} aria-label={`Give ${p.name} a ${k} quill`} onClick={() => void act({ action: 'grant', to: p.key, kind: k, n: 1 })} data-testid={`grant-${k}-${p.key}`}>+</button></span>)}</div>)}
+    {sceneId && <div className="flex gap-1"><button type="button" className="btn btn-ghost flex-1 px-2 py-1" disabled={busy} onClick={() => void act({ action: 'drop', kind: 'black', sceneId })} data-testid="drop-black">Lay a black one on this map</button><button type="button" className="btn btn-ghost flex-1 px-2 py-1" disabled={busy} onClick={() => void act({ action: 'drop', kind: 'white', sceneId })}>… a white one</button></div>}{said && <p role="status" className="text-gold-200">{said}</p>}</div>;
+}
+
+export function GmHandOut({ state, run, sceneId }: { state: GameState; run: Run; /** the battle map on the table */ sceneId?: string | null }) {
   const players = Object.values(state.tokens).filter((t) => t.kind === 'player'), staged = state.arsenal?.staged ?? [], open = (state.lootRolls ?? []).filter((r) => r.status === 'open').length;
   return <WidgetTabs id="gm-handout" tabs={[
     { id: 'loot', label: '🎁 Loot', badge: staged.length + open, render: () => <div className="space-y-3"><QuickItem players={players} run={run} trayFull={staged.length >= MAX_STAGED} /><Tray staged={staged} players={players} run={run} /><LootDraftPanel draft={state.arsenal?.draft} run={run} trayFree={MAX_STAGED - staged.length} /><GmLootRolls rolls={state.lootRolls ?? []} staged={staged} players={players.map((p) => ({ id: p.id, name: p.name }))} run={run} /></div> },
     { id: 'merchant', label: `🏛 Merchant${state.merchant?.active ? ' ●' : ''}`, render: () => <MerchantAdmin merchant={state.merchant ?? DEFAULT_MERCHANT} staged={staged} run={run} /> },
     { id: 'currency', label: '🪙 Currency', render: () => <QuickCurrency players={players} run={run} /> },
+    { id: 'quills', label: '🪶 Quills', render: () => <GmQuills sceneId={sceneId} trigger={state.heroes} /> },
   ]} />;
 }
 
