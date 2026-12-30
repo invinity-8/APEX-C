@@ -5,6 +5,7 @@
  * often do), so a druid can still cast Produce Flame and a wizard Fire Bolt on the battle map.
  * The sheet's own data always wins; this only fills empty fields.
  */
+import { BOOK_SPELLS, slugOf } from './bookSpells.js';
 import type { SheetSpell } from './sheet.js';
 import { BOOK_MECHANICS } from './bookEffects.js';
 import { MORE_MECHANICS, spellKey, type SpellNumbers } from './spellBook.js';
@@ -75,6 +76,7 @@ export const SRD_SPELL_MECHANICS: Record<string, M> = {
   'flame strike': m({ level: 5, range: '60 feet', save: 'Dexterity', damage: '8d6 fire', up: '1d6', area: '10-foot-radius cylinder' }),
 };
 
+const BOOKED = new Set(BOOK_SPELLS.map((b) => b.slug));
 const ord = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`);
 
 /**
@@ -84,6 +86,7 @@ const ord = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' 
 export function withSrdMechanics(spell: SheetSpell): SheetSpell {
   const x: SpellNumbers | undefined = SRD_SPELL_MECHANICS[spell.name.trim().toLowerCase().replace(/’/g, "'")] ?? MORE_MECHANICS[spellKey(spell.name)] ?? BOOK_MECHANICS[spellKey(spell.name)];
   if (!x) return spell;
+  const later = BOOKED.has(slugOf(spell.name));
   const bits: string[] = [];
   if (x.attack) bits.push(`Make a ${x.attack} spell attack.`);
   if (x.area) bits.push(`Each creature in a ${x.area} makes a saving throw.`);
@@ -97,6 +100,7 @@ export function withSrdMechanics(spell: SheetSpell): SheetSpell {
     range: spell.range || x.range,
     castingTime: spell.castingTime || x.time || '1 action',
     concentration: spell.concentration || !!x.conc,
-    description: spell.description || summary,
+    // APEX 4.4 – a later book's own text may stand on the sheet: our numbers come first, so the dice are read from them
+    description: spell.description && later ? `${summary}\n\n${spell.description.replace(/^\[APEX: SRD 5\.1 mechanics\][^\n]*\n*/, '')}`.trim() : spell.description || summary,
   };
 }

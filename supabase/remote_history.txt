@@ -26,3 +26,6 @@
 20261229091202     dnd_reference_poc
 20261229091552     dnd_srd_reference
 20261229091930     dnd_subclass_index
+20261229130000     apex_custom_rules
+20261230133143     create_private_dnd_owned_reference
+20261230133700     create_private_dnd_owned_lookup_views

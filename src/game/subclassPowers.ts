@@ -9,9 +9,11 @@ import type { AbilityKey } from './bestiary.js';
 import type { FxElement } from './sceneFx.js';
 import type { CharacterSheet } from './sheet.js';
 import { classLevel } from './abilities.js';
+import { RACE_POWERS } from './racePowers.js';
+import { ancestryOf, peopleLine, totalLevel, traitNames } from './traits.js';
 
-export type PowerBook = 'SRD' | 'PHB' | 'XGtE' | 'TCoE' | 'EGtW';
-export interface PowerCtx { /** level in the class */ lvl: number; pb: number; mod: (a: AbilityKey) => number }
+export type PowerBook = 'SRD' | 'PHB' | 'XGtE' | 'TCoE' | 'EGtW' | 'VGtM';
+export interface PowerCtx { /** level in the class */ lvl: number; pb: number; mod: (a: AbilityKey) => number; /** friends within 30 ft (filled in on the map) */ friends?: number }
 type N = number | ((c: PowerCtx) => number);
 type D = string | ((c: PowerCtx) => string);
 export interface Power {
@@ -28,6 +30,8 @@ export interface Power {
   /** needs this effect on the caster */ needs?: string; pull?: number; push?: number;
   summon?: { template: string; name: string; hp?: N; ac?: N };
   /** more attacks with the Attack action; the turn of a Dodge or Dash */ extraAttack?: boolean; dash?: boolean;
+  /** APEX 4.4 – powers of a people or a feat: the name on the sheet (instead of a class), the dragon it comes from, only as a feat, the best of three minds as its ability; a second effect on the user; burns the user, too */
+  trait?: string; ancestry?: string; feat?: boolean; anyMind?: boolean; also?: { key: string; name: string; mods?: EffectMods | ((c: PowerCtx) => EffectMods); turns?: number }; burnsSelf?: boolean;
   element: FxElement; /** the show, if the name says nothing */ like?: string; text: string;
 }
 const cd = (lv2: number, lv6 = 6, lv18 = 18) => ({ resource: 'Channel Divinity', max: (c: PowerCtx) => (c.lvl >= lv18 ? 3 : c.lvl >= lv6 ? 2 : lv2 ? 1 : 1) }), oath = { resource: 'Channel Divinity', max: 1 };
@@ -39,7 +43,7 @@ const plus = (d: (c: PowerCtx) => string, n: (c: PowerCtx) => number) => (c: Pow
 const P = (cls: string, sub: string, book: PowerBook, level: number, id: string, name: string, icon: string, cost: Power['cost'], aim: Power['aim'], ability: AbilityKey, element: FxElement, text: string, more: Partial<Power>): Power => ({ cls, sub, book, level, id, name, icon, cost, aim, ability, element, text, ...more });
 const fx = (key: string, name: string, mods: EffectMods | ((c: PowerCtx) => EffectMods), o: { turns?: number; until?: boolean; condition?: ConditionId } = {}) => ({ effect: { key, name, mods, ...o } });
 
-export const POWERS: Power[] = [
+const CLASS_POWERS: Power[] = [
   // ---------------------------------------------------------------- cleric
   P('cleric', '', 'SRD', 2, 'turn-undead', 'Turn Undead', '☀', 'action', 'around', 'wis', 'radiant', 'Undead within 30 ft: Wisdom save or they flee for a minute.', { uses: cd(1), area: 30, who: 'enemies', only: /undead/i, save: 'wis', ...fx('turned', 'Turned', { attack: 'dis', incapacitated: true }, { turns: 10 }) }),
   P('cleric', 'life', 'SRD', 2, 'preserve-life', 'Preserve Life', '✚', 'action', 'around', 'wis', 'heal', 'Five hit points per cleric level, shared among the wounded within 30 ft (up to half their maximum).', { uses: cd(1), area: 30, who: 'allies', pool: true, heal: (c) => String(5 * c.lvl) }),
@@ -163,6 +167,7 @@ export const POWERS: Power[] = [
   P('artificer', 'battle smith', 'TCoE', 3, 'steel-defender', 'Steel Defender', '🤖', 'action', 'spot', 'int', 'force', 'Your construct companion joins the fight.', { uses: once('Steel Defender'), range: 30, like: 'Summon Construct', summon: { template: 'animated-armor', name: 'Steel Defender', hp: (c) => 2 + Math.max(0, c.mod('int')) + 5 * c.lvl, ac: 15 } }),
 ];
 
+export const POWERS: Power[] = [...CLASS_POWERS, ...RACE_POWERS];
 const KEYS: AbilityKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 export function powerCtx(sheet: CharacterSheet, lvl: number): PowerCtx {
   const score = (a: AbilityKey) => { const x = sheet.attributes.find((q) => q.name.trim().slice(0, 3).toLowerCase() === a), m = Number(/[+-]?\d+/.exec((x?.modifier ?? '').replace('−', '-'))?.[0]), v = Number(/\d+/.exec(x?.value ?? '')?.[0]); return Number.isFinite(m) && x?.modifier ? m : Number.isFinite(v) && v > 0 ? Math.floor((v - 10) / 2) : 0; };
@@ -173,10 +178,13 @@ export const txt = (d: D | undefined, c: PowerCtx): string | undefined => (typeo
 /** The powers a sheet has by its class line (and only from the level on at which the book gives them). */
 export function powersFor(sheet: CharacterSheet): Array<{ power: Power; ctx: PowerCtx }> {
   const line = sheet.details.filter((d) => /class|archetype|path|circle|domain|tradition|oath|college|patron|origin|subclass|level/i.test(d.label)).map((d) => d.value).join(' | ').toLowerCase().replace(/['`´]/g, '’');
-  return POWERS.flatMap((power) => { if (power.sub && !new RegExp(`\\b${power.sub}`).test(line)) return []; const lvl = classLevel(sheet, power.cls) ?? (new RegExp(`\\b${power.cls}\\b`).test(line) ? 1 : null); return lvl && lvl >= power.level ? [{ power, ctx: powerCtx(sheet, lvl) }] : []; });
+  const names = traitNames(sheet), dragon = ancestryOf(sheet)?.id, all = totalLevel(sheet), small = /halfling/.test(peopleLine(sheet));
+  return POWERS.flatMap((power) => {
+    if (power.trait) { if (all < power.level || !names.has(power.trait.toLowerCase()) || (power.ancestry && power.ancestry !== dragon) || (power.feat && small && !sheet.abilities.some((a) => /\(feat\)/i.test(a.name) && a.name.toLowerCase().startsWith(power.trait!.toLowerCase())))) return []; const ctx = powerCtx(sheet, all), best = power.anyMind ? (['int', 'wis', 'cha'] as const).reduce((a, b) => (ctx.mod(b) > ctx.mod(a) ? b : a)) : power.ability; return [{ power: best === power.ability ? power : { ...power, ability: best }, ctx }]; }
+    if (power.sub && !new RegExp(`\\b${power.sub}`).test(line)) return []; const lvl = classLevel(sheet, power.cls) ?? (new RegExp(`\\b${power.cls}\\b`).test(line) ? 1 : null); return lvl && lvl >= power.level ? [{ power, ctx: powerCtx(sheet, lvl) }] : []; });
 }
 
 /** The same powers as things one can take in hand on the map: aimed like a spell, played by powerRequest. */
-export function withPowers(sheet: CharacterSheet): CharacterSheet { const list = powersFor(sheet); return list.length ? { ...sheet, spells: [...sheet.spells, ...list.map(({ power: p }) => ({ id: `power-${p.id}`, name: p.name, level: 0, prepared: true, source: p.sub || p.cls, notes: '', school: '', castingTime: p.cost === 'bonus' ? '1 bonus action' : p.cost === 'reaction' ? '1 reaction' : '1 action', range: p.aim === 'self' || p.aim === 'around' ? 'Self' : `${p.range ?? 5} feet`, components: '', duration: '', concentration: false, ritual: false, description: `${p.text}${p.aim === 'spot' && p.area ? ` (${p.area}-foot${p.shape && p.shape !== 'sphere' ? ` ${p.shape}` : '-radius sphere'})` : ''}` }))] } : sheet; }
+export function withPowers(sheet: CharacterSheet): CharacterSheet { const list = powersFor(sheet); return list.length ? { ...sheet, spells: [...sheet.spells, ...list.map(({ power: p }) => ({ id: `power-${p.id}`, name: p.name, level: 0, prepared: true, source: p.trait ?? (p.sub || p.cls), notes: '', school: '', castingTime: p.cost === 'bonus' ? '1 bonus action' : p.cost === 'reaction' ? '1 reaction' : '1 action', range: p.aim === 'self' || p.aim === 'around' ? 'Self' : `${p.range ?? 5} feet`, components: '', duration: '', concentration: false, ritual: false, description: `${p.text}${p.aim === 'spot' && p.area ? ` (${p.area}-foot${p.shape && p.shape !== 'sphere' ? ` ${p.shape}` : '-radius sphere'})` : ''}` }))] } : sheet; }
 export const powerOf = (spellId: string | undefined): Power | undefined => (spellId?.startsWith('power-') ? POWERS.find((p) => p.id === spellId.slice(6)) : undefined);
 export const POWER_AIMS: Record<string, { targeting: 'ally' | 'enemy' | 'self' | 'point'; targets?: number; range?: number }> = Object.fromEntries(POWERS.map((p) => [p.name.toLowerCase(), { targeting: p.aim === 'spot' ? 'point' as const : p.aim === 'around' ? 'self' as const : p.aim, ...(p.aim === 'ally' || p.aim === 'enemy' ? { targets: 1 } : {}) }]));

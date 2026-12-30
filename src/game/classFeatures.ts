@@ -55,7 +55,7 @@ export function spendUse(sheet: CharacterSheet, info: FeatureInfo, amount = 1): 
   if (!info.resource) return sheet;
   const next = structuredClone(sheet);
   let r = res(next, info.resource);
-  if (!r) { r = { id: `r-${info.id}-${Math.random().toString(36).slice(2, 7)}`, name: info.resource, current: info.max ?? 1, max: info.max }; next.resources.push(r); }
+  if (!r) { r = { id: `r-${info.id.replace(/[^a-z0-9-]/gi, '-').slice(0, 30)}-${Math.random().toString(36).slice(2, 7)}`, name: info.resource, current: info.max ?? 1, max: info.max }; next.resources.push(r); }
   if (r.current < amount) return `No ${info.name} use left${info.resource === 'Lay on Hands' ? ` (pool ${r.current})` : ''} – it returns after a rest.`;
   r.current -= amount;
   return next;

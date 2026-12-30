@@ -3,6 +3,7 @@
  * the standard actions (Dash, Disengage, Dodge …), a target menu when an enemy is clicked (weapon attacks with
  * range, spells with slot choice / upcasting) and the opportunity-attack prompt. The server checks every rule.
  */
+import { innateLeft } from '../game/featList';
 import { NEAR_LABEL } from '../game/alertness';
 import { canHideFrom, offHandNow } from './pcInteraction';
 import { classLevel } from '../game/abilities';
@@ -135,7 +136,7 @@ export function PlayerCombat(given: Props) {
   // no spellcasting in Wild Shape (until druid level 18)
   const spells = (beast ? [] : sheet?.spells ?? []).filter((s) => s.level === 0 || s.prepared).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const lvl = sheet ? characterLevel(sheet) : 1;
-  const slotFor = (id: string, level: number) => slot[id] ?? (level === 0 ? 0 : slots.find((s) => s.level >= level && s.current > 0)?.level ?? level);
+  const slotFor = (id: string, level: number) => sheet && level > 0 && slot[id] === undefined && innateLeft(sheet, sheet.spells.find((x) => x.id === id)?.name ?? '') ? level : slot[id] ?? (level === 0 ? 0 : slots.find((s) => s.level >= level && s.current > 0)?.level ?? level);
   const moveTotal = p.movement ? Math.max(p.movement.allowance, 1) : 0;
   const moveLeft = p.movement ? Math.max(0, p.movement.allowance - p.movement.spent) : 0;
 
@@ -202,7 +203,7 @@ export function PlayerCombat(given: Props) {
   const quickView = (q: QuickItem): QuickView | null => {
     if (q.k === 'spell') {
       const sp = spells.find((x) => x.id === q.id); if (!sp) return null;
-      const noSlot = !sp.id.startsWith('item-') && sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0) && !manaSlots(p.token).some((x) => x.level === sp.level && !x.used);
+      const noSlot = !sp.id.startsWith('item-') && sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0) && !manaSlots(p.token).some((x) => x.level === sp.level && !x.used) && !(sheet && innateLeft(sheet, sp.name));
       return { icon: supportive(sp) ? '✚' : '✦', label: sp.name, title: `${sp.name} · ${sp.level ? `${ordinal(sp.level)} level` : 'cantrip'} · ${sp.range}${spellHurt(sp.id, sp.level)}`, cost: /bonus/i.test(sp.castingTime) ? 'bonus' : /reaction/i.test(sp.castingTime) ? undefined : 'action', level: sp.level, on: p.ready?.kind === 'spell' && p.ready.spellId === sp.id, disabled: noSlot || !canAct, tone: supportive(sp) ? 'support' : 'spell' };
     }
     if (q.k === 'act' && q.id === 'ready') return { icon: '⏳', label: 'Ready …', cost: 'action', on: readyOpen, disabled: !encounter || !p.myTurn || !!b.action, title: 'Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later' };
@@ -652,7 +653,7 @@ function Spellbook({ pins, onPin, sheet, slots, lvl, tokenId, friends, canAct, p
             x.concentration ? 'Concentration' : '',
             /bonus/i.test(x.castingTime) ? 'Bonus action' : /reaction/i.test(x.castingTime) ? 'Reaction' : '',
           ].filter(Boolean);
-          const noSlot = !x.id.startsWith('item-') && x.level > 0 && !slots.some((s) => s.level >= x.level && s.current > 0);
+          const noSlot = !x.id.startsWith('item-') && x.level > 0 && !slots.some((s) => s.level >= x.level && s.current > 0) && !(sheet && innateLeft(sheet, x.name));
           return (
             <li key={x.id} className={`rounded-md border px-2 py-1.5 ${usable ? (help ? 'border-forest-400/50 bg-forest-700/15' : 'border-ink-600 bg-ink-900/70') : 'border-ink-800 opacity-55'}`}>
               <div className="flex items-start gap-1.5">
