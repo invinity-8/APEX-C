@@ -20,7 +20,7 @@ export interface FallenHero {
 export interface Grave { id: string; name: string; hex?: string; items: Item[]; currency: Partial<Record<CurrencyId, number>> }
 export interface HeroesState {
   quills?: Record<string, Quills>;
-  /** paid for, not finished yet: the dice stay as they fell */ drafts?: Record<string, { rolls: StatRolls; at: string }>;
+  /** paid for, not finished yet: the dice stay as they fell */ drafts?: Record<string, { rolls: StatRolls; at: string; individual?: boolean }>;
   /** heroes that rest: out of the world until their player takes them up again */ bench?: Record<string, { owner: string; token: Token }>;
   hall?: FallenHero[]; graves?: Grave[];
   /** quills somebody picked up and nobody owns yet */ found?: Array<{ id: string; kind: Quill; by: string }>;

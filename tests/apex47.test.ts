@@ -25,7 +25,7 @@ describe('Personal heroes and trials', () => {
   });
   it('recognises both trident hands and values the gauntlets', () => {
     const item = { name: 'Trident', baseId: 'srd-trident' };
-    expect(gearLook(undefined, [{ slot: 'off1', item }]).off).toBe('trident');
+    expect(gearLook(undefined, [{ slot: 'off2', item }]).off).toBe('trident');
     expect(gearLook(undefined, [{ slot: 'main1', item }]).main).toBe('trident');
     expect(itemValue(uniqueItem('test', 'art-gauntlets-of-ogre-power', 1)!)).toBe(375);
   });
