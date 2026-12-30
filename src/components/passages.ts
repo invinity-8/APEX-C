@@ -9,7 +9,7 @@ let puff: HTMLCanvasElement | null = null;
 function cloud() {
   if (puff) return puff; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
   for (let i = 0; i < 26; i++) { const a = rnd(i) * TAU, q = rnd(i + 40) * 34, r = 14 + rnd(i + 80) * 20, x = 64 + Math.cos(a) * q, y = 64 + Math.sin(a) * q, o = g.createRadialGradient(x, y, 0, x, y, r); o.addColorStop(0, 'rgba(255,255,255,.34)'); o.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = o; g.fillRect(0, 0, 128, 128); }
-  g.globalCompositeOperation = 'source-atop'; const sh = g.createLinearGradient(0, 20, 0, 110); sh.addColorStop(0, '#cfdcec'); sh.addColorStop(1, '#56657c'); g.fillStyle = sh; g.fillRect(0, 0, 128, 128); return (puff = c);
+  g.globalCompositeOperation = 'source-atop'; const sh = g.createLinearGradient(0, 20, 0, 110); sh.addColorStop(0, '#c4d0e0'); sh.addColorStop(1, '#8593a9'); g.fillStyle = sh; g.fillRect(0, 0, 128, 128); return (puff = c);
 }
 function mist(g: G, W: number, H: number, k: number, t: number) {
   const c = cloud(); g.globalAlpha = 1; for (let i = 0; i < 46; i++) { const side = i % 2 ? 1 : -1, s = H * (0.75 + rnd(i) * 0.75), y = rnd(i + 9) * H * 1.2 - H * 0.1, come = sm(k * 1.5 - rnd(i + 3) * 0.5), x = W / 2 + side * mix(W * 0.75 + s * 0.6, rnd(i + 21) * W * 0.55, come) + Math.sin(t * 0.7 + i) * H * 0.03; g.globalAlpha = 0.9 * sm(k * 2); g.save(); g.translate(x, y); g.rotate(rnd(i + 5) * 6 + t * 0.05 * side); g.drawImage(c, -s / 2, -s / 2, s, s); g.restore(); }
@@ -24,8 +24,8 @@ const FEATHER = typeof Path2D === 'undefined' ? null : new Path2D(blade([0, 0], 
 function blades(g: G, W: number, H: number, k: number) {
   const n = 9, L = Math.hypot(W, H) * 0.62; if (!FEATHER) return;
   for (let lay = 0; lay < 2; lay++) for (let i = 0; i < n; i++) for (const side of [-1, 1]) {
-    const f = i / (n - 1), q = sm(k * 1.45 - f * 0.4 - lay * 0.05), x = side < 0 ? 0 : W, y = mix(-H * 0.12, H * 1.12, f), a = mix(side < 0 ? -1.35 : Math.PI + 1.35, side < 0 ? mix(-0.3, 0.3, f) : Math.PI - mix(-0.3, 0.3, f), q);
-    g.save(); g.translate(x - (-side) * L * 0.12 + side * L * (1 - q) * 0.85, y + lay * H * 0.06); g.rotate(a); g.scale(L / 100, (H * 0.0078)); const c = g.createLinearGradient(0, -14, 0, 14); c.addColorStop(0, lay ? '#4b4232' : '#2c2822'); c.addColorStop(0.5, lay ? '#241f18' : '#17140f'); c.addColorStop(1, '#0a0907'); g.fillStyle = c; g.fill(FEATHER); g.strokeStyle = lay ? '#c9a45a' : '#7d6233'; g.lineWidth = 0.7; g.stroke(FEATHER); g.beginPath(); g.moveTo(2, 0); g.lineTo(94, -1.4); g.strokeStyle = 'rgba(255,226,160,.28)'; g.stroke(); g.restore();
+    const f = i / (n - 1), q = sm(k * 1.6 - f * 0.35 - lay * 0.05), x = side < 0 ? 0 : W, y = mix(-H * 0.12, H * 1.12, f), a = mix(side < 0 ? -1.35 : Math.PI + 1.35, side < 0 ? mix(-0.3, 0.3, f) : Math.PI - mix(-0.3, 0.3, f), q);
+    g.save(); g.translate(x - (-side) * L * 0.12 + side * L * (1 - q) * 0.4, y + lay * H * 0.06); g.rotate(a); g.scale(L / 100, (H * 0.0078)); const c = g.createLinearGradient(0, -14, 0, 14); c.addColorStop(0, lay ? '#4b4232' : '#2c2822'); c.addColorStop(0.5, lay ? '#241f18' : '#17140f'); c.addColorStop(1, '#0a0907'); g.fillStyle = c; g.fill(FEATHER); g.strokeStyle = lay ? '#c9a45a' : '#7d6233'; g.lineWidth = 0.7; g.stroke(FEATHER); g.beginPath(); g.moveTo(2, 0); g.lineTo(94, -1.4); g.strokeStyle = 'rgba(255,226,160,.28)'; g.stroke(); g.restore();
   }
   g.globalAlpha = sm((k - 0.86) / 0.14) * 0.9; g.fillStyle = '#0b0a08'; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
 }

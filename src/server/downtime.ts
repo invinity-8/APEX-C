@@ -141,7 +141,7 @@ async function groupView(repo: Repo, cid: string, dt: DowntimeState, user: AuthU
 }
 
 /** APEX 4.1 – the group hideout is there before the first one moves in: the GM waits there, merchants come by. */
-async function foundGroup(gm: AuthUser, repo: Repo, state: GameState): Promise<string | null> {
+export async function foundGroup(gm: AuthUser, repo: Repo, state: GameState): Promise<string | null> {
   const cid = gm.campaignId, g = downtimeOf(state).group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null; if (g && sc && !sc.archived) return g.sceneId;
   const id = await createScene(repo, cid, 'Group hideout', newGroupHome('meadow', rand32() % 100000)); if (!id) return null; let now = id;
   const r = await update(repo, cid, gm.id, (s) => { const d = downtimeOf(s); if (d.group && d.group.sceneId !== g?.sceneId) { now = d.group.sceneId; return; } s.downtime = { ...d, group: { sceneId: id, plots: Array(PLOTS).fill(null), biome: 'meadow' } }; }); return r.ok ? now : null;

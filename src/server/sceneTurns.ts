@@ -19,6 +19,7 @@ import { heavyForSmall, reachOf, weaponProblem, weaponUse } from '../game/weapon
 import { combatAttacks, effectiveStats, targetAc, type AttackExtra } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { dropRecord, keepRecord, revertOps, undoRecords } from '../game/undo.js';
+import { heroesOf, QUILL_CHANCE, QUILL_NAME, quillItem, quillOf } from '../game/heroes.js';
 import { dropItem, giveItem, groundItems, takeGroundItem, throwItem } from '../game/groundItems.js';
 import { endInitiative, endTurn, initiativeBonus, joinInitiative, setClock, type InitiativeEntry } from '../game/sceneTurns.js';
 import { orderParticipants } from '../game/sceneOperations.js';
@@ -102,6 +103,15 @@ const seed32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
 type Mutation = (state: GameState) => { ok: true; state: GameState; message?: string } | { ok: false; error: string };
 
+/** Two numbers from 0 to 1 (tests put their own in). */
+let quillDice = (): [number, number] => { const [a, b] = crypto.getRandomValues(new Uint32Array(2)); return [a / 4294967296, b / 4294967296]; };
+export const setQuillDice = (f: () => [number, number]) => { const was = quillDice; quillDice = f; return () => { quillDice = was; }; };
+/** APEX 4.3 – after a won fight in the wide world, very rarely, a quill lies where the last one fell. Mutates the state. */
+function dropQuill(st: GameState, sceneId: string, foes: SceneEnemy[], [a, b]: [number, number]): string {
+  const kind = b < QUILL_CHANCE.white ? 'white' as const : a < QUILL_CHANCE.black ? 'black' as const : null, at = foes.at(-1); if (!kind || !at) return ''; const id = `quill-${crypto.randomUUID().slice(0, 8)}`;
+  st.sceneItems = { ...(st.sceneItems ?? {}), [sceneId]: [...groundItems(st, sceneId), { id, item: quillItem(kind, id), x: at.x, y: at.y }] }; const t = kind === 'black' ? 'Something black rises from the ground: a quill, and a dark light above it.' : 'A white quill hovers over the ground, and the noise of the fight is far away.'; logCombat(st, sceneId, `🪶 ${t}`); return t;
+}
+
 /** APEX 3.4 – the last enemy is down (or gave up, or got away): initiative ends by itself. Mutates the new state. */
 function endWhenWon(st: GameState, was: GameState): string {
   let said = '';
@@ -120,7 +130,7 @@ function endWhenWon(st: GameState, was: GameState): string {
     // APEX 4.1 – arrows and bolts are gathered at once; about half of them are still whole
     for (const id of [...order].filter((x) => x.startsWith('pc-')).map((x) => x.slice(3))) { if (!st.tokens[id] || !recoverable(st, sceneId, id)) continue; const got = recoverAmmo(st, sceneId, id, () => `it-${crypto.randomUUID().slice(0, 8)}`); logCombat(st, sceneId, `🏹 ${st.tokens[id].name} gathers ${got.length ? `${got.join(', ')} – the rest is broken or lost` : 'only broken shafts'}.`); }
     // APEX 3.6 – what the beaten wore: broken pieces become fragments, the rest is rolled for
-    if (!obeliskScene(st, sceneId)) { const spoils = shareSpoils(st, sceneId, [...order].filter((id) => id.startsWith('pc-')).map((id) => id.slice(3)), Date.now()); if (spoils) { logCombat(st, sceneId, `⚒ ${spoils}`); said += ` ${spoils}`; } }
+    if (!obeliskScene(st, sceneId)) { const spoils = shareSpoils(st, sceneId, [...order].filter((id) => id.startsWith('pc-')).map((id) => id.slice(3)), Date.now()); if (spoils) { logCombat(st, sceneId, `⚒ ${spoils}`); said += ` ${spoils}`; } const q = dropQuill(st, sceneId, foes(was), quillDice()); if (q) said += ` ${q}`; }
   }
   return said;
 }
@@ -2408,6 +2418,11 @@ async function pickupRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record
         cost = ' (action – both quick interactions were used)';
       }
       enc.version++;
+    }
+    // APEX 4.3 – a quill goes into nobody's pack: the finder says whose it shall be
+    const quill = quillOf(g.item); if (quill) {
+      st.sceneItems = { ...st.sceneItems, [scene.id]: groundItems(st, scene.id).filter((x) => x !== g) }; const h = heroesOf(st); st.heroes = { ...h, found: [...(h.found ?? []), { id: g.id, kind: quill, by: t.id }] };
+      const text = `🪶 ${me.name} holds a ${QUILL_NAME[quill].toLowerCase()}. Decide together whose it shall be.`; logCombat(st, scene.id, text); return { ok: true, state: st, message: text };
     }
     const got = takeGroundItem(st, scene.id, g.id, t)!;
     const text = `${me.name} picks up the ${got.name}${got.inHand ? ' and has it in hand again' : ''}${cost}.`;

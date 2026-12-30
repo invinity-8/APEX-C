@@ -92,6 +92,7 @@ import { travelRequest } from './sceneTravel.js';
 import { sanctuaryRequest } from './sanctuary.js';
 import { obeliskRequest, update, trialView } from './obelisk.js';
 import { normaliseTheme } from '../ui/theme.js';
+import { heroesRequest } from './heroes.js';
 import { downtimeRequest } from './downtime.js';
 import { journalImageRequest } from './journalImages.js';
 import { kenneyPreviewRequest } from './kenneyPreview.js';
@@ -260,6 +261,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
     if (req.op === 'party-level') return await partyLevelRequest(user, req.method, req.body, repo);
     if (req.op === 'rest') return await restRequest(user, req.method, req.body, repo);
+    if (req.op === 'heroes') return await heroesRequest(user, req.method, req.body, repo);
     if (req.op === 'downtime') return await downtimeRequest(user, req.method, req.body, repo);
     if (req.op === 'theme' && req.method === 'POST') {
       // APEX 2.13 – the GM sets the campaign's colours and fonts for everybody
