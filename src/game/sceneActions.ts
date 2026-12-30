@@ -185,7 +185,12 @@ export interface ReactionOffer {
   id: string;
   /** opportunity attack, Shield against a hit (pending hit id in `hitId`), or a readied action whose trigger happened. */
   /** APEX 3.8 – `counter`: an enemy casts, Counterspell could break it (pending cast in `hitId`). */
-  kind: 'opportunity' | 'shield' | 'ready' | 'counter';
+  kind: 'opportunity' | 'shield' | 'ready' | 'counter' | /** APEX 4.5 – against a pending hit (`hitId`) or a save that was made */ 'barbs' | 'barbsSave' | 'uncanny';
+  /** APEX 4.5 – the roll in question, whether the reaction would (likely) change it, the chance in percent, who is hit */
+  roll?: { total: number; against: number };
+  worth?: boolean;
+  chance?: number;
+  victim?: string;
   /** Readied action: what would be done. */
   what?: string;
   trigger?: string;
@@ -259,7 +264,14 @@ export interface PendingHit {
   damageType?: string;
   text: string;
   turnSerial: number;
+  /** APEX 4.5 – the die itself and the damage without the critical dice (Silvery Barbs rolls again); a helpless target is always hit critically */
+  d20?: number;
+  plain?: number;
+  always?: boolean;
 }
+
+/** APEX 4.5 – an enemy made its save against a character's spell: what a failure would have done. */
+export interface PendingSave { id: string; npcId: string; caster: string; spell: string; d20: number; total: number; dc: number; extra: number; element?: string; effects: import('./combatEffects.js').SceneEffect[]; turnSerial: number }
 
 export type { ReadiedAction } from './ready.js';
 

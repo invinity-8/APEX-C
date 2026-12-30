@@ -40,7 +40,8 @@ import { Orb, ORB_COLOURS } from './ResourceOrbs';
 import { effectiveOrbs, orbChoices, orbValue } from '../game/resources';
 import { ItemIcon } from './items/ItemIcon';
 import { attackIcon, combatStatus } from './combatStatus';
-import { MODE_LABEL, REACTION_KINDS, REACTION_LABEL, modesFor, offerFor, reactionMode, type ReactionKind, type ReactionMode, type ReactionPrefs } from '../game/reactionPrefs';
+import { offerFor, type ReactionKind, type ReactionPrefs, type ReactionRule } from '../game/reactionPrefs';
+import { ReactionAsk, ReactionSettings } from './ReactionPanels';
 
 /** The attack or spell "in hand": its range is shown on the map, area spells are aimed with a right-click. */
 export type ReadyAction = { kind: 'attack'; index: number } | { kind: 'spell'; spellId: string; slotLevel: number }
@@ -87,7 +88,7 @@ interface Props {
   onTargetFigure?: (id: string) => void;
   /** APEX 2.9 – the character's reaction settings and how to change them. */
   reactionPrefs?: ReactionPrefs;
-  onReactionPref?: (kind: ReactionKind, mode: ReactionMode) => void;
+  onReactionPref?: (kind: ReactionKind, mode: ReactionRule) => void;
   /** APEX 3.0 – take back the last action (the GM approves). */
   undo?: { label: string; asked: boolean; run: () => void } | null;
   /** APEX 3.1 – pick a hex on the map (readied move). */
@@ -130,7 +131,6 @@ export function PlayerCombat(given: Props) {
   const reactions = snapshot.reactions ?? [];
   const readied = me2?.readied;
   const melee = p.attacks.map((a, i) => ({ a, i })).filter(({ a }) => !parseRangeFt(`${a.range} ${a.notes}`).rangeFt);
-  const [reactWith, setReactWith] = useState(0);
   const slots = sheet ? spellSlots(sheet) : [];
   const beast = sheet?.wildShape;
   // no spellcasting in Wild Shape (until druid level 18)
@@ -262,35 +262,23 @@ export function PlayerCombat(given: Props) {
 
 
   // APEX 2.9: offers set to "always" are answered at once (opportunity attacks with the first melee attack)
-  const answered = useRef(new Set<string>());
+  const answered = useRef(new Map<string, number>());
   useEffect(() => {
     for (const r of reactions) {
       if (answered.current.has(r.id) || p.pending) continue;
       const slots = sheet ? spellSlots(sheet).reduce((n, x) => n + Math.max(0, x.current), 0) : 0;
-      if (offerFor(p.reactionPrefs, r.kind, slots) !== 'auto') continue;
+      if (offerFor(p.reactionPrefs, r.kind, slots, r.worth !== false) !== 'auto') continue;
       if (r.kind === 'opportunity' && !melee.length) continue;
       if (r.kind === 'ready' && readied?.kind === 'move') continue; // where to is the player's choice
-      answered.current.add(r.id);
+      answered.current.set(r.id, Date.now());
       p.act({ action: 'reaction', offerId: r.id, accept: true, ...(r.kind === 'opportunity' ? { attackIndex: melee[0].i } : {}) });
     }
   }, [reactions, p.reactionPrefs, p.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const [prefsOpen, setPrefsOpen] = useState(false);
-  const prefsNode = p.onReactionPref && (
-    <span className="relative">
-      <button type="button" className="rounded border border-arcane-500/50 px-1.5 py-0.5 text-[11px] text-arcane-300 hover:bg-arcane-500/15" aria-expanded={prefsOpen} title="When do you want to be asked for reactions?" onClick={() => setPrefsOpen(!prefsOpen)} data-testid="reaction-settings">⚙ Reactions</button>
-      {prefsOpen && <div className="absolute bottom-full left-0 z-30 mb-1 w-72 space-y-1.5 rounded-lg border border-arcane-500/60 bg-ink-950/95 p-2 text-[11px] shadow-xl" role="dialog" aria-label="Reaction settings">
-        <b className="text-arcane-300">Reactions – when to ask</b>
-        {REACTION_KINDS.map((k) => (
-          <label key={k} className="flex flex-col gap-0.5">{REACTION_LABEL[k]}
-            <select className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={reactionMode(p.reactionPrefs, k)} onChange={(e) => p.onReactionPref!(k, e.target.value as ReactionMode)} data-testid={`reaction-pref-${k}`}>
-              {modesFor(k).map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-            </select>
-          </label>
-        ))}
-        <p className="text-marble-500">“Always” answers at once (opportunity attacks with your first melee attack). “Never” is not offered at all.</p>
-      </div>}
-    </span>
-  );
+  const knowsSpell = (re: RegExp) => !!sheet?.spells.some((x) => re.test(x.name.trim())), hasReaction = (k: ReactionKind) => (k === 'shield' ? knowsSpell(/^shield(\s*\(|$)/i) : k === 'barbs' || k === 'barbsSave' ? knowsSpell(/^silvery barbs/i) : k === 'counter' ? knowsSpell(/^counterspell/i) : k === 'uncanny' ? !!sheet?.abilities.some((a) => /^uncanny dodge/i.test(a.name.trim())) : true);
+  const prefsNode = p.onReactionPref && <button type="button" className="cb-react" aria-expanded={prefsOpen} title="When do you want to be asked for Shield, Silvery Barbs, opportunity attacks …?" onClick={() => setPrefsOpen(!prefsOpen)} data-testid="reaction-settings">⚙ Reactions</button>;
+  // what is used by itself is not asked for – unless the answer did not come through
+  const asking = reactions.filter((r) => Date.now() - (answered.current.get(r.id) ?? 0) > 5000);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (e.key.toLowerCase() !== 'r' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !canAct || !p.again || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return; e.preventDefault(); p.again.run(); };
@@ -302,31 +290,6 @@ export function PlayerCombat(given: Props) {
   const barNode = (
     <div className="battle-hotbar text-xs" data-testid="combat-bar">
       <div className="battle-floats">
-      {reactions.filter((r) => r.kind === 'shield').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Shield" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-sky-400/70 px-2 py-1.5 text-sky-100" data-testid="shield-prompt">
-          <span className="flex-1">🛡 <b>{r.target.name}</b> hits <b>{r.reactor.name}</b>. Cast <b>Shield</b> (reaction, +5 AC until your next turn – it may turn this hit into a miss)?</span>
-          <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>Cast Shield</button>
-          <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Take the hit</button>
-        </div>
-      ))}
-      {reactions.filter((r) => r.kind === 'counter').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Counterspell" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-arcane-400/80 px-2 py-1.5 text-arcane-200" data-testid="counter-prompt">
-          <span className="flex-1">🚫 <b>{r.target.name}</b> is casting <b>{r.what}</b>. Break it with <b>Counterspell</b> (reaction and a slot of level 3 or higher)?</span>
-          <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })}>Counter it</button>
-          <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Let it happen</button>
-        </div>
-      ))}
-      {reactions.filter((r) => r.kind === 'ready').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Readied action" className="reaction-ask flex flex-wrap items-center gap-2 rounded-lg border border-gold-400/80 px-2 py-1.5 text-gold-100" data-testid="ready-prompt">
-          {r.to ? <span className="flex-1">⏳ Waiting for the GM to confirm your readied move …</span> : <>
-            <span className="flex-1">⏳ <b>{r.target.name}</b> sets off your readied action{r.trigger ? ` (${r.trigger})` : ''}. Use your reaction: <b>{r.what}</b>?</span>
-            {readied?.kind === 'move'
-              ? <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !p.pickSpot} onClick={() => p.pickSpot?.((to) => p.act({ action: 'reaction', offerId: r.id, accept: true, to }))}>{p.picking ? 'Click a hex on the map …' : 'Choose where to go'}</button>
-              : <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true })} data-testid="ready-yes">Do it: {r.what}</button>}
-            <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Keep waiting</button>
-          </>}
-        </div>
-      ))}
       {readied && !reactions.some((r) => r.kind === 'ready') && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-700/70 bg-ink-900/80 px-2 py-1 text-gold-200" data-testid="readied">
           <span className="flex-1">⏳ Readied: <b>{readied.label}</b> – when {readied.trigger}</span>
@@ -335,15 +298,8 @@ export function PlayerCombat(given: Props) {
               : <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'release', actor: { kind: 'pc', tokenId } })}>Do it now</button>}
         </div>
       )}
-      {reactions.filter((r) => r.kind === 'opportunity').map((r) => (
-        <div key={r.id} role="alertdialog" aria-label="Opportunity attack" className="flex flex-wrap items-center gap-2 reaction-ask rounded-lg border border-amber-400/70 px-2 py-1.5 text-amber-100" data-testid="reaction-prompt">
-          <span className="flex-1">⚡ <b>{r.target.name}</b> leaves the reach of <b>{r.reactor.name}</b>. Use your reaction for an opportunity attack?</span>
-          {melee.length > 1 && <select aria-label="Opportunity attack with" className="rounded border border-ink-600 bg-ink-900 px-1 py-0.5" value={reactWith} onChange={(e) => setReactWith(Number(e.target.value))}>{melee.map(({ a, i }) => <option key={i} value={i}>{a.name}</option>)}</select>}
-          <button type="button" className="btn btn-gold px-2 py-0.5" disabled={p.pending || !melee.length} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: true, attackIndex: melee.length > 1 ? reactWith : melee[0]?.i ?? 0 })}>Attack</button>
-          <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'reaction', offerId: r.id, accept: false })}>Let them go</button>
-        </div>
-      ))}
-
+      <ReactionAsk offers={asking} busy={p.pending} act={p.act} melee={melee} readyMove={readied?.kind === 'move' ? { picking: p.picking, pick: p.pickSpot } : undefined} openSettings={p.onReactionPref ? () => setPrefsOpen(true) : undefined} />
+      {prefsOpen && p.onReactionPref && <ReactionSettings prefs={p.reactionPrefs} has={hasReaction} change={p.onReactionPref} close={() => setPrefsOpen(false)} />}
       {readySpellNow && p.ready?.kind === 'spell' && (() => {
         const sp = readySpellNow;
         const lv = (p.ready as { slotLevel: number }).slotLevel;

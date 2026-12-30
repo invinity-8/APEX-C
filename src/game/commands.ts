@@ -67,7 +67,7 @@ export type Command =
   /** APEX 2.9 – the 3D figure in the equipped gear or in the Appearance look. */
   | { type: 'setFigureGear'; tokenId: string; on: boolean }
   /** APEX 2.9 – when to be asked for a reaction. */
-  | { type: 'setReactionPref'; tokenId: string; kind: import('./reactionPrefs.js').ReactionKind; mode: import('./reactionPrefs.js').ReactionMode }
+  | { type: 'setReactionPref'; tokenId: string; kind: import('./reactionPrefs.js').ReactionKind; mode: import('./reactionPrefs.js').ReactionMode | import('./reactionPrefs.js').ReactionRule }
   | { type: 'setCosmetics'; tokenId: string; selected: Partial<Record<CosmeticKind, string | null>> }
   | { type: 'gmCosmetic'; tokenId: string; cosmeticId: string; grant: boolean }
   | { type: 'gmSetBeast'; beast: BeastForm }
@@ -533,7 +533,7 @@ export function executeCommand(prev: GameState, actor: Actor, cmd: Command): Com
       const t = state.tokens[cmd.tokenId];
       if (!t) return fail(prev, 'Character unavailable.');
       t.reactionPrefs = { ...(t.reactionPrefs ?? {}), [cmd.kind]: cmd.mode };
-      if (cmd.mode === 'ask') delete t.reactionPrefs[cmd.kind];
+      if (cmd.mode === 'ask' || (typeof cmd.mode === 'object' && cmd.mode.mode === 'ask' && !cmd.mode.turns && !cmd.mode.keep)) delete t.reactionPrefs[cmd.kind];
       if (!Object.keys(t.reactionPrefs).length) delete t.reactionPrefs;
       return { ok: true, state };
     }

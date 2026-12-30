@@ -510,6 +510,7 @@ export interface GameState {
   sceneMercy?: Record<string, import('../server/dying.js').Mercy>;
   /** APEX 3.8 – enemy spells that wait for a Counterspell. */
   scenePendingCasts?: Record<string, import('../server/npcCast.js').PendingCast[]>;
+  scenePendingSaves?: Record<string, import('./sceneActions.js').PendingSave[]>;
   scenePendingHits?: Record<string, import('./sceneActions.js').PendingHit[]>;
   /** APEX 1.3: readied actions per scene and participant id. */
   sceneReadied?: Record<string, Record<string, import('./sceneActions.js').ReadiedAction>>;
