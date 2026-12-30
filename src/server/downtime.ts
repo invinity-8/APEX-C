@@ -10,14 +10,15 @@ import { emptyMap, parseMap, type SceneMap } from '../campaign/maps.js';
 import { biomeDef } from '../campaign/biomes.js';
 import { decodeTiles, hexAt, hexCentre, newHexScene, paintHexes, type HexPreset } from '../campaign/hexScene.js';
 import { sceneTemplate } from '../campaign/templates.js';
-import { distance, hexKey, hexesInRange } from '../game/hex.js';
+import { isBed } from '../game/sleep.js';
+import { distance, hexKey, hexesInRange, parseKey } from '../game/hex.js';
 import {
   GROUP_V,
   CAMP_KEEP, DEFAULT_KEEP, KEEPSAKES, HIDEOUT_PRESETS, campPresetFor, downtimeOf, downtimePlace, emptyDowntime, isHideoutPreset, parseKeep, stashPut, stashTake, stashUnworn,
   type DowntimeState, type Hideout, type Keepsake,
 } from '../game/downtime.js';
 import { gmActor, recallAllTrials, update } from './obelisk.js';
-import { mergeHome, moveIn, moveOut, newGroupHome, PLOTS, regrow } from '../campaign/groupHome.js';
+import { mergeHome, moveIn, moveOut, newGroupHome, PLOTS, PLOT_R, regrow } from '../campaign/groupHome.js';
 import { giveItem } from '../game/groundItems.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { placeArrivals } from './sceneTurns.js';
@@ -70,6 +71,13 @@ export function withChest(map: SceneMap, at?: { q: number; r: number }): SceneMa
   const free = [2, 1, 3].flatMap((d) => hexesInRange(c, d).filter((h) => distance(h, c) === d && inside(h))), spot = free.find((h) => { const t = tiles.get(hexKey(h)); return !!t && t.cost !== null && t.cost <= 2 && !(KEEPSAKES as readonly string[]).includes(t.id); }) ?? free[0];
   return spot ? { ...map, hex: paintHexes(map.hex, [hexKey(spot)], 'chest') } : map;
 }
+/** APEX 4.6 – and a place to sleep: where no bed and no tent stands, a bedroll is laid out. */
+export function withBed(map: SceneMap, at?: { q: number; r: number }): SceneMap {
+  const spawn = map.nodes.find((n) => n.kind === 'spawn'); if (!map.hex || (!spawn && !at)) return map; const c = at ?? hexAt(map, spawn!), tiles = decodeTiles(map.hex);
+  if ([...tiles].some(([k, t]) => isBed(t.id) && (!at || distance(parseKey(k as never), c) <= PLOT_R))) return map;
+  const spot = [2, 1, 3].flatMap((d) => hexesInRange(c, d).filter((h) => distance(h, c) === d)).find((h) => { const t = tiles.get(hexKey(h)); return !!t && t.cost === 1; });
+  return spot ? { ...map, hex: paintHexes(map.hex, [hexKey(spot)], 'bedroll') } : map;
+}
 /** APEX 4.4 – the class of whoever plays this profile's hero (the first one, if there are several). */
 async function classOf(repo: Repo, cid: string, tokenIds: string[]): Promise<string | undefined> { for (const id of tokenIds) { const c = classesOf(parseStoredSheet((await repo.loadSheet(cid, id))?.data)).find((x) => x in CLASS_THINGS); if (c) return c; } return undefined; }
 /** The things of the class are set up once in the own hideout; what is moved or cleared away afterwards stays that way. */
@@ -115,9 +123,9 @@ async function renewGroup(repo: Repo, by: AuthUser, dt: DowntimeState): Promise<
   await update(repo, by.campaignId, by.id, (s) => { const d = downtimeOf(s); mine = !!d.group && d.group.v !== GROUP_V; if (mine) s.downtime = { ...d, group: { ...d.group!, v: GROUP_V, last: undefined } }; });
   if (mine && !(await regrowGroup(repo, by, g.biome).catch(() => false))) await update(repo, by.campaignId, by.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, v: g.v } }; });
 }
-const furnished = (map: SceneMap) => withChest(withObelisk(map));
+const furnished = (map: SceneMap) => withBed(withChest(withObelisk(map)));
 /** The common ground: the Obelisk, and a chest on every plot somebody lives on. */
-const furnishedGroup = (map: SceneMap, plots: Array<string | null>) => plots.reduce((m, p, i) => (p ? withChest(m, plotCentre(i)) : m), withObelisk(map));
+const furnishedGroup = (map: SceneMap, plots: Array<string | null>) => plots.reduce((m, p, i) => (p ? withBed(withChest(m, plotCentre(i)), plotCentre(i)) : m), withObelisk(map));
 /** Whoever comes home is alive again: the dead rise, the dying wake, with at least half of their hit points. */
 export async function reviveAtHome(user: AuthUser, repo: Repo, tokenIds: string[]): Promise<void> {
   const state = (await repo.loadState(user.campaignId))?.state; if (!state) return;

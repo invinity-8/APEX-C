@@ -8,6 +8,7 @@ import { LegendContent } from './components/map/Legend';
 import { ArenaTab, SitesList, TeamsTab } from './components/GmPanel';
 import { LevelBanner } from './components/PartyLevel';
 import { FallenAlert, RestVote } from './components/Rest';
+import { SleepCard } from './components/Sleep';
 import { CharacterSummary, PartyHealth } from './components/PartyWidgets';
 import { VitalsPanel } from './components/ResourceOrbs';
 import { WidgetTabs } from './workspace/WidgetTabs';
@@ -445,6 +446,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
     <div className="flex min-h-full flex-col lg:h-full">
       {game.mode === 'online' && <LevelBanner game={game} />}
       {game.mode === 'online' && <RestVote game={game} />}
+      {game.mode === 'online' && <SleepCard game={game} />}
       <ActionFeed />
       {game.demo && (
         <div role="note" className="bg-arcane-500/25 px-4 py-1 text-center text-[12px] font-medium text-arcane-300">

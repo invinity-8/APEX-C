@@ -8,7 +8,7 @@ import { battleSetup, fighter, measuredRepo, STEP, type Battle } from './battleS
 
 let b: Battle;
 beforeEach(async () => { b = await battleSetup('campaign-s30'); await b.saveSheet(fighter()); });
-const plain = (v: unknown) => { const p = JSON.parse(JSON.stringify(v)); if (p.view) delete p.view.serverTime; return p; };
+const plain = (v: unknown) => { const p = JSON.parse(JSON.stringify(v)); if (p.view) delete p.view.serverTime; delete p.base; /* APEX 4.6 – the name of this answer, a new one every time */ return p; };
 
 describe('one answer per action', () => {
   it('a player strike answers with the new view and few round trips', async () => {

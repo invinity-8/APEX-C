@@ -33,6 +33,7 @@ import { SEEDED_COMMANDS } from '../game/items/loot.js';
 import { PARTY_LOOT_SEEDED, PARTY_LOOT_TIMED } from '../game/items/partyLoot.js';
 import { medianLevel } from '../game/items/lootDraft.js';
 import { upgradeItems } from '../game/items/upgrade.js';
+import { layDown } from './sleep.js';
 import { migrateState, stripLegacy } from '../game/migrate.js';
 import { readBuildInfo } from '../build/buildInfo.js';
 import { APP_VERSION } from '../build/version.js';
@@ -522,7 +523,11 @@ async function gmSetup(req: ApiRequest, repo: Repo): Promise<ApiResponse> {
 
 async function logout(req: ApiRequest, repo: Repo): Promise<ApiResponse> {
   const token = req.headers.cookie ? cookieToken(req) : undefined;
-  if (looksLikeToken(token)) await repo.revokeSession(await sha256Hex(token));
+  if (looksLikeToken(token)) {
+    // APEX 4.6 – whoever signs out at home or in the camp goes to bed (never in the way of signing out)
+    await (async () => { const user = await authenticate(req, repo); if (user.role === 'player') await layDown(user, repo, { out: true }); })().catch(() => undefined);
+    await repo.revokeSession(await sha256Hex(token));
+  }
   return ok({ ok: true }, [clearSessionCookie()]);
 }
 

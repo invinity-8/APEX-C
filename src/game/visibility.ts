@@ -233,6 +233,8 @@ export interface ViewModel {
   found?: Array<{ id: string; kind: 'black' | 'white'; by: string }>;
   graves?: Array<{ id: string; name: string; hex?: string }>;
   rest?: import('./rest.js').RestState;
+  sleep?: import('./sleep.js').SleepState;
+  worldTime?: import('./worldTime.js').WorldTime;
   party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
   /** APEX 2.13 – the campaign's colours and fonts, chosen by the GM for everybody. */
   uiTheme?: import('../ui/theme.js').UiTheme;
@@ -394,7 +396,7 @@ export function buildGmView(state: GameState): ViewModel {
     merchant: state.merchant ? structuredClone(state.merchant) : null,
     merchants: structuredClone(merchantsOf(state)),
     party: partyView(state),
-    ...(state.rest ? { rest: state.rest } : {}),
+    ...(state.rest ? { rest: state.rest } : {}), ...(state.sleep ? { sleep: state.sleep } : {}), ...(state.worldTime ? { worldTime: state.worldTime } : {}),
     ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
     sceneAnnouncements: structuredClone(state.sceneAnnouncements ?? []),
     sceneEncounter: null,
@@ -540,7 +542,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     merchant: merchantView(state, redactItem),
     merchants: merchantViews(state, redactItem),
     party: partyView(state),
-    ...(state.rest ? { rest: state.rest } : {}),
+    ...(state.rest ? { rest: state.rest } : {}), ...(state.sleep ? { sleep: state.sleep } : {}), ...(state.worldTime ? { worldTime: state.worldTime } : {}),
     ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
     sceneAnnouncements: sceneId ? (state.sceneAnnouncements ?? []).filter(a => a.sceneId === sceneId).slice(-20).map(a => ({ ...a })) : [],
     sceneEncounter: visibleEncounter,

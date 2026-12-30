@@ -1,0 +1,98 @@
+/** APEX 4.6 – sleeping in the hideout: lying down, getting up, the night that passes when everybody sleeps, and its long rest. */
+import type { GameState } from '../game/types.js';
+import { distance, hexKey, type HexKey } from '../game/hex.js';
+import { hexAt } from '../campaign/hexScene.js';
+import { parseMap, type SceneMap } from '../campaign/maps.js';
+import { PLOT_R, plotCentre } from '../campaign/groupHome.js';
+import { downtimeOf } from '../game/downtime.js';
+import { activeEncounter } from '../game/sceneTurns.js';
+import { NIGHT_RATE, NIGHT_RATES, allAsleep, bedFor, calm, dawnAfter, isEvening, passNight, spotOf, type SleepState } from '../game/sleep.js';
+import { clockText, nowMinute } from '../game/worldTime.js';
+import { placePc } from './sceneMotion.js';
+import { sceneContext } from './sceneRuntime.js';
+import { update } from './obelisk.js';
+import type { AuthUser, Repo } from './repo.js';
+import type { SceneResult } from './scenes.js';
+
+const err = (status: number, error: string): SceneResult => ({ status, body: { error } });
+const done = (message: string): SceneResult => ({ status: 200, body: { ok: true, message } });
+const ONLINE_MS = 90_000;
+export const sleepOf = (s: Pick<GameState, 'sleep'>): SleepState => s.sleep ?? { beds: {} };
+/** A map to rest on: the camp, a hideout of somebody, the group hideout. */
+export function restingPlace(s: GameState, sceneId: string | null | undefined): boolean { const d = downtimeOf(s); return !!sceneId && (sceneId === d.campSceneId || sceneId === d.group?.sceneId || Object.values(d.hideouts).some((h) => h.sceneId === sceneId)); }
+type Grant = (ids: string[]) => Promise<unknown>;
+
+/** The heroes that have to agree: one for every player who is online (the one that lies already, else the first of the profile). */
+async function needed(repo: Repo, cid: string, s: GameState, self?: AuthUser): Promise<Array<{ id: string; name: string }>> {
+  const [profiles, seen] = await Promise.all([repo.profiles(cid), repo.sessionPresence(cid)]), away = new Set(Object.values(s.obelisk?.runs ?? {}).flatMap((r) => r.tokenIds)), beds = sleepOf(s).beds;
+  return profiles.filter((p) => p.role === 'player' && p.active && (p.userId === self?.id || (!!seen[p.key]?.lastSeenAt && Date.now() - Date.parse(seen[p.key].lastSeenAt!) < ONLINE_MS))).flatMap((p) => {
+    const mine = p.tokenIds.filter((id) => s.tokens[id]?.kind === 'player' && !away.has(id)), id = mine.find((x) => beds[x]) ?? mine[0]; return id ? [{ id, name: s.tokens[id].name }] : [];
+  });
+}
+const put = (s: GameState, change: (x: SleepState) => SleepState | undefined) => { const next = change({ ...sleepOf(s), beds: { ...sleepOf(s).beds } }); if (next && (Object.keys(next.beds).length || next.night)) s.sleep = next; else delete s.sleep; };
+/** All who count sleep: the night begins. Mutates the state. */
+function settle(s: GameState, need: Array<{ id: string; name: string }>, now = Date.now()): string | null {
+  const x = sleepOf(s), minute = nowMinute(s.worldTime ?? { minute: 20 * 60 }, now); if (x.night) return null; if (s.sleep) s.sleep = { ...s.sleep, need };
+  if (!allAsleep(x, need.map((n) => n.id), minute)) return null;
+  s.worldTime = passNight(s.worldTime, NIGHT_RATE, undefined, now); s.sleep = { ...x, need, night: { since: now, who: Object.keys(x.beds), until: dawnAfter(minute) } }; return `Everybody sleeps. The night passes ×${NIGHT_RATE}; at ${clockText(s.sleep.night!.until)} you wake rested.`;
+}
+
+/** Lays heroes of this player down where they stand. `out`: the player signs out (nothing happens away from home). */
+export async function layDown(user: AuthUser, repo: Repo, opts: { tokenId?: string; hex?: HexKey; out?: boolean; yes?: boolean }): Promise<SceneResult> {
+  const cid = user.campaignId, state = (await repo.loadState(cid))?.state; if (!state || !repo.sceneRuntime) return err(409, 'Not possible right now.');
+  const a = (await repo.sceneRuntime.assignments(cid)).find((x) => x.user_id === user.id); if (!restingPlace(state, a?.scene_id)) return err(409, 'You can lie down in a camp or in a hideout.');
+  const sceneId = a!.scene_id!, map = parseMap((await repo.sceneRuntime.scene(cid, sceneId))?.published_metadata), ids = (opts.tokenId ? [opts.tokenId] : user.tokenIds).filter((id) => user.tokenIds.includes(id) && state.tokens[id]?.kind === 'player');
+  if (!map?.hex || !ids.length) return err(409, 'There is no place to sleep here.'); if (activeEncounter(state, sceneId)) return err(409, 'Nobody sleeps in the middle of a fight.');
+  const pcs = await (await sceneContext(repo, cid)).pcs!(sceneId, map), beds = sleepOf(state).beds, d = downtimeOf(state), plot = d.group?.sceneId === sceneId ? d.group.plots.indexOf(user.id) : -1;
+  const taken = new Set<string>([...Object.entries(beds).filter(([id, b]) => b.scene === sceneId && !ids.includes(id)).map(([, b]) => b.hex), ...pcs.filter((p) => !ids.includes(p.tokenId)).map((p) => hexKey(hexAt(map, p)))]), at: Record<string, HexKey> = {};
+  for (const id of ids) {
+    const p = pcs.find((x) => x.tokenId === id); if (!p) continue; const from = hexAt(map, p), k = bedFor(map, from, taken, opts.hex, plot >= 0 ? { c: plotCentre(plot), r: PLOT_R } : undefined); taken.add(k); at[id] = k;
+    if (distance(from, hexAt(map, spotOf(map, k))) > 0) { const r = await placePc(user, repo, sceneId, id, spotOf(map, k)); if (r.status !== 200) at[id] = hexKey(from); }
+  }
+  if (!Object.keys(at).length) return err(409, 'Your character is not on this map.');
+  const need = await needed(repo, cid, state, opts.out ? undefined : user); let text = opts.out ? 'Sleep well.' : 'You lie down.';
+  const r = await update(repo, cid, user.id, (s) => {
+    const now = Date.now(); put(s, (x) => ({ ...x, beds: { ...x.beds, ...Object.fromEntries(Object.entries(at).map(([id, hex]) => [id, { scene: sceneId, hex, at: now, ...(opts.out ? { out: true } : {}), ...(opts.yes || x.beds[id]?.yes ? { yes: true } : {}) }])) } }));
+    if (!s.worldTime) { const h = new Date(now); s.worldTime = { minute: h.getUTCHours() * 60 + h.getUTCMinutes(), season: 'summer', snow: 0, runningSince: now, rate: 1 }; }
+    text = settle(s, opts.out ? need.filter((n) => !user.tokenIds.includes(n.id)) : need, now) ?? text;
+  });
+  return r.ok ? done(text) : err(409, r.error);
+}
+
+/** Dawn has come: everybody who slept gets the long rest (once), and the time is the real one again. */
+async function dawn(user: AuthUser, repo: Repo, grant: Grant): Promise<SceneResult> {
+  let who: string[] = [];
+  const r = await update(repo, user.campaignId, user.id, (s) => {
+    const n = sleepOf(s).night, now = Date.now(); if (!n || !s.worldTime) return 'No night is passing.'; if (nowMinute(s.worldTime, now) < n.until) return 'It is still night.';
+    who = n.who.filter((id) => s.tokens[id]); s.worldTime = calm(s.worldTime, now); put(s, (x) => ({ beds: Object.fromEntries(Object.entries(x.beds).filter(([, b]) => b.out)) }));
+  });
+  if (!r.ok) return err(409, r.error); await grant(who); return done('Good morning. The long rest has done its work.');
+}
+
+export const SLEEP_ACTIONS = new Set(['sleep', 'wake', 'agree', 'nightCheck', 'nightRate']);
+export async function sleepRequest(user: AuthUser, repo: Repo, v: Record<string, unknown>, grant: Grant): Promise<SceneResult> {
+  const cid = user.campaignId, gm = user.role === 'gm';
+  if (v.action === 'sleep') return gm ? err(403, 'The Game Master does not sleep.') : layDown(user, repo, { ...(typeof v.tokenId === 'string' ? { tokenId: v.tokenId } : {}), ...(typeof v.hex === 'string' && /^-?\d{1,3},-?\d{1,3}$/.test(v.hex) ? { hex: v.hex as HexKey } : {}), yes: v.yes === true });
+  if (v.action === 'wake') { // up again; somebody who gets up in the middle of the night ends it
+    const ids = gm && typeof v.tokenId === 'string' ? [v.tokenId] : user.tokenIds; let text = '';
+    const r = await update(repo, cid, user.id, (s) => { const x = sleepOf(s), mine = ids.filter((id) => x.beds[id]); if (!mine.length) return; text = `${mine.map((id) => s.tokens[id]?.name ?? 'A hero').join(', ')} ${mine.length > 1 ? 'are' : 'is'} up.`; const broken = !!x.night && mine.some((id) => x.night!.who.includes(id)); if (broken && s.worldTime) s.worldTime = calm(s.worldTime); put(s, (y) => { for (const id of mine) delete y.beds[id]; if (broken) delete y.night; return y; }); });
+    return r.ok ? done(text) : err(409, r.error);
+  }
+  if (v.action === 'nightRate') {
+    if (!gm) return err(403, 'Only the GM sets the pace of the night.'); const rate = v.rate; if (rate !== 0 && rate !== 'dawn' && !(NIGHT_RATES as readonly unknown[]).includes(rate)) return err(400, 'Unknown pace.');
+    const r = await update(repo, cid, user.id, (s) => { const n = sleepOf(s).night; if (!n || !s.worldTime) return 'No night is passing.'; if (rate === 0) { s.worldTime = calm(s.worldTime); put(s, ({ night: _n, ...x }) => x); } else if (rate === 'dawn') s.worldTime = { ...calm(s.worldTime), minute: n.until }; else s.worldTime = passNight(s.worldTime, rate as number, n.until); });
+    return !r.ok ? err(409, r.error) : rate === 'dawn' ? dawn(user, repo, grant) : done(rate === 0 ? 'The night goes on in real time. Nobody has rested.' : `The night passes ×${rate}.`);
+  }
+  if (v.action === 'agree' || v.action === 'nightCheck') {
+    const s0 = (await repo.loadState(cid))?.state; if (!s0) return err(409, 'Not possible right now.'); const x0 = sleepOf(s0);
+    if (x0.night) return s0.worldTime && nowMinute(s0.worldTime) >= x0.night.until ? dawn(user, repo, grant) : done('');
+    const need = await needed(repo, cid, s0, gm ? undefined : user), same = JSON.stringify(need) === JSON.stringify(x0.need ?? null);
+    if (v.action === 'nightCheck' && same && !allAsleep(x0, need.map((n) => n.id), nowMinute(s0.worldTime ?? { minute: 0 }))) return done('');
+    let text = '';
+    const r = await update(repo, cid, user.id, (s) => { const x = sleepOf(s), mine = user.tokenIds.filter((id) => x.beds[id]); if (v.action === 'agree') { if (!mine.length) return 'Lie down first.'; if (v.yes !== false && !isEvening(nowMinute(s.worldTime ?? { minute: 0 }))) return 'The night’s sleep begins in the evening, from 18:00 on.'; put(s, (y) => { for (const id of mine) { const { yes: _y, ...b } = y.beds[id]; y.beds[id] = { ...b, ...(v.yes !== false ? { yes: true } : {}) }; } return y; }); } if (!s.sleep) return; text = settle(s, need) ?? (v.action === 'agree' ? (v.yes !== false ? 'You close your eyes and wait for the others.' : 'Not yet.') : ''); });
+    return r.ok ? done(text) : err(409, r.error);
+  }
+  return err(400, 'Unknown action.');
+}
+/** Whoever sleeps on this map and still lies where they lay down. */
+export const sleepersOn = (s: Pick<GameState, 'sleep'>, sceneId: string, map: SceneMap, pcs: Array<{ tokenId: string; x: number; y: number }>): { asleep?: string[] } => { if (!s.sleep || !map.hex) return {}; const l = pcs.filter((p) => { const b = s.sleep!.beds[p.tokenId]; return b?.scene === sceneId && b.hex === hexKey(hexAt(map, p)); }).map((p) => p.tokenId); return l.length ? { asleep: l } : {}; };

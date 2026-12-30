@@ -109,10 +109,11 @@ export function stashPut(t: Token, itemId: string): string | null {
 export function stashTake(t: Token, itemId: string): string | null {
   const item = t.stash?.find((i) => i.id === itemId);
   if (!item) return 'Item not in the chest.';
+  // out of the chest first: the thing itself must not count as “somebody else with this id”
+  const was = t.stash; t.stash = was!.filter((i) => i !== item);
   const err = addToInventory(t, item);
-  if (err) return err;
-  t.stash = (t.stash ?? []).filter((i) => i.id !== itemId);
-  return null;
+  if (err) t.stash = was;
+  return err;
 }
 /** Everything carried that is not worn goes into the chest (before the Obelisk). Returns how many. */
 export function stashUnworn(t: Token, worn: Set<string>): number {
