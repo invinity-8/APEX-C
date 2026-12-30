@@ -24,7 +24,7 @@ const vec = (p: V3) => new THREE.Vector3(p[0], p[1], p[2]);
 // ---------------------------------------------------------------- materials
 export interface SkinOpts { rough?: number; metal?: number; glow?: number; glowColor?: string; opacity?: number; side?: boolean; flat?: boolean;
   /** APEX 2.11 – a procedural material on top (cloth, leather, metal, scales, fur …), see surface3d.ts. */
-  surface?: Surface; surfaceScale?: number }
+  surface?: Surface; surfaceScale?: number; /** APEX 4.3 – takes the colours of the corners as a factor (painted faces) */ paint?: boolean }
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 /** A cached material: soft by default, `flat` for rock and crystal, `glow` for eyes, fire and magic. */
 export function skin(color: THREE.ColorRepresentation, o: SkinOpts = {}): THREE.MeshStandardMaterial {
@@ -33,7 +33,7 @@ export function skin(color: THREE.ColorRepresentation, o: SkinOpts = {}): THREE.
   let m = mats.get(key);
   if (!m) {
     m = new THREE.MeshStandardMaterial({
-      color: c, roughness: o.rough ?? 0.72, metalness: o.metal ?? 0, flatShading: !!o.flat,
+      color: c, ...(o.paint ? { vertexColors: true } : {}), roughness: o.rough ?? 0.72, metalness: o.metal ?? 0, flatShading: !!o.flat,
       ...(o.glow ? { emissive: new THREE.Color(o.glowColor ?? color), emissiveIntensity: o.glow } : {}),
       ...(o.side ? { side: THREE.DoubleSide } : {}),
       ...(o.opacity !== undefined ? { transparent: true, opacity: o.opacity, depthWrite: o.opacity > 0.6 } : {}),

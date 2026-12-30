@@ -14,10 +14,10 @@ export const FIGURE_PARTS = {
   sex: ['male', 'female'],
   build: ['average', 'slender', 'muscular', 'heavy', 'slim', 'stocky', 'broad'],
   head: ['round', 'square', 'oval', 'long', 'wide', 'pointed'],
-  eyes: ['dots', 'wide', 'narrow', 'angry', 'sleepy', 'happy', 'glowing', 'patch', 'scarred', 'closed', 'hollow', 'almond', 'round', 'catlike', 'hooded', 'bright'],
-  brows: ['none', 'thin', 'thick', 'angry', 'worried', 'bushy', 'arched', 'raised', 'unibrow', 'split'],
-  mouth: ['none', 'smile', 'flat', 'frown', 'open', 'grin', 'tusks', 'fangs', 'smirk', 'pout', 'lips', 'teeth', 'snarl'],
-  nose: ['button', 'pointy', 'broad', 'hooked', 'none', 'small', 'snub', 'long', 'crooked', 'aquiline'],
+  eyes: ['dots', 'wide', 'narrow', 'angry', 'sleepy', 'happy', 'glowing', 'patch', 'scarred', 'closed', 'hollow', 'almond', 'round', 'catlike', 'hooded', 'bright', 'deepset', 'upturned', 'downturned'],
+  brows: ['none', 'thin', 'thick', 'angry', 'worried', 'bushy', 'arched', 'raised', 'unibrow', 'split', 'straight', 'rounded', 'sharp'],
+  mouth: ['none', 'smile', 'flat', 'frown', 'open', 'grin', 'tusks', 'fangs', 'smirk', 'pout', 'lips', 'teeth', 'snarl', 'stern', 'laugh', 'full', 'thin', 'crooked'],
+  nose: ['button', 'pointy', 'broad', 'hooked', 'none', 'small', 'snub', 'long', 'crooked', 'aquiline', 'roman', 'upturned', 'bulbous', 'flat'],
   ears: ['normal', 'pointed', 'long', 'big', 'none'],
   hair: ['none', 'buzz', 'short', 'messy', 'spiky', 'mohawk', 'bob', 'long', 'ponytail', 'bun', 'topknot', 'braids', 'curly', 'wild', 'sidecut', 'pigtails', 'slicked', 'undercut', 'afro', 'dreads', 'mullet', 'shaggy', 'flowing', 'tonsure', 'braid', 'crest', 'pageboy', 'swept', 'wavy', 'pixie', 'sidepart', 'cornrows', 'highpony', 'spacebuns', 'halfup', 'mane'],
   beard: ['none', 'stubble', 'moustache', 'handlebar', 'goatee', 'chin', 'full', 'long', 'forked', 'braided', 'mutton'],
@@ -35,7 +35,7 @@ export const FIGURE_PARTS = {
   mount: ['none', 'horse', 'warhorse', 'pony', 'camel', 'wardog', 'lizard', 'pegasus', 'unicorn', 'nightmare', 'griffon', 'hippogriff', 'roc', 'wyvern', 'drake'],
   extra: ['none', 'necklace', 'scarf', 'amulet', 'earring', 'monocle', 'pipe', 'warpaint', 'tattoos', 'scar', 'freckles', 'blush'],
   /** APEX 2.4 – face sculpt and make-up (on top of eyes, brows, nose, mouth). */
-  face: ['plain', 'cheekbones', 'strongjaw', 'softjaw', 'dimples', 'wrinkles', 'eyeliner', 'lipstick', 'nosering', 'beautymark', 'facetattoo', 'cheekscar', 'gaunt', 'chubby'],
+  face: ['plain', 'cheekbones', 'strongjaw', 'softjaw', 'dimples', 'wrinkles', 'eyeliner', 'lipstick', 'nosering', 'beautymark', 'facetattoo', 'cheekscar', 'gaunt', 'chubby', 'heroic', 'delicate', 'round', 'weathered', 'stubbled', 'freckled', 'scowl'],
 } as const;
 
 export type FigurePartKey = keyof typeof FIGURE_PARTS;
@@ -50,12 +50,12 @@ export type ShapeKey = (typeof SHAPE_KEYS)[number];
 export type FigureShape = Partial<Record<ShapeKey, number>>;
 export const SHAPE_LABELS: Record<ShapeKey, string> = { height: 'Height', legs: 'Leg length', shoulders: 'Shoulders', head: 'Head size', mass: 'Bulk' };
 
-export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape; /** APEX 3.8 – what the worn items look like (gearLook only) */ outfit?: import('./outfit.js').Outfit; /** APEX 3.3 – which face (1–60): the fine differences between two people. */ faceNo?: number; /** APEX 3.3 – an animal's head on the shoulders (werewolves, gnolls …). */ beast?: BeastHead };
+export type FigureLook = { [K in FigurePartKey]: PartValue<K> } & { [K in FigureColourKey]: string } & { tail?: boolean; shape?: FigureShape; /** APEX 3.8 – what the worn items look like (gearLook only) */ outfit?: import('./outfit.js').Outfit; /** APEX 3.3 – which face (1–120): the fine differences between two people. */ faceNo?: number; /** APEX 3.3 – an animal's head on the shoulders (werewolves, gnolls …). */ beast?: BeastHead };
 export const BEAST_HEADS = ['wolf', 'hyena', 'rat', 'boar', 'tiger', 'bear', 'bull', 'goat', 'lizard', 'stag'] as const;
 export type BeastHead = (typeof BEAST_HEADS)[number];
-export const FACES = 60;
+export const FACES = 120;
 /** The face of a figure: the chosen one, else one that follows from its colours and head. */
-export const faceOf = (l: FigureLook) => l.faceNo ?? (hashText(`${l.skin}${l.hairColor}${l.eyeColor}${l.body}${l.sex}${l.head}`) % FACES) + 1;
+export const faceOf = (l: FigureLook) => l.faceNo ?? (hashText(`${l.skin}${l.hairColor}${l.eyeColor}${l.body}${l.sex}${l.head}`) % 60) + 1;
 
 /** Colour palettes offered in the editor (any #rrggbb is valid). */
 export const SKIN_TONES = ['#f6d7b8', '#eebf94', '#d9a06e', '#b97b4c', '#8d5a36', '#5e3b23', '#3e2716', '#9fb37a', '#6f8f4e', '#4f6b3a', '#b9585a', '#8e3b44', '#7d8fa3', '#c9c1b0', '#a0b8a8', '#d8c48a'];

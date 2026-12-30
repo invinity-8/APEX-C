@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { faceOf, type FigureLook } from '../../game/figure';
+import { lipsOf, mouthParts } from './mouth3d';
 import { buildBeard, buildHair, type HeadShape } from './hair3d';
 import type { OutfitPart } from '../../game/outfit';
 import { faceAt, headGeometry, onFace, type FaceShape } from './head3d';
@@ -125,15 +126,16 @@ function hoodGeometry(R: number): THREE.BufferGeometry {
 
 /** APEX 3.2 – what the moving figure (rigHero.ts) takes from here: head, things in the hands, materials and proportions. */
 /** APEX 3.3 – what makes a face this person's: values from −1 to 1 (bags 0 … 1), drawn from a number. */
-export interface Genes { wide: number; tall: number; jaw: number; brow: number; cheek: number; nose: number; noseW: number; noseLen: number; hook: number; crook: number; lips: number; chin: number; full: number; eyeSet: number; eyeUp: number; eyeSize: number; eyeTilt: number; eyeOpen: number; bags: number; browUp: number; browT: number; browArch: number; mouth: number; smile: number; ear: number; iris: string }
+export interface Genes { wide: number; tall: number; jaw: number; brow: number; cheek: number; nose: number; noseW: number; noseLen: number; hook: number; crook: number; lips: number; chin: number; full: number; eyeSet: number; eyeUp: number; eyeSize: number; eyeTilt: number; eyeOpen: number; bags: number; browUp: number; browT: number; browArch: number; mouth: number; smile: number; ear: number; iris: string; /** APEX 4.3 – 0 … 1 */ age: number; rosy: number; freckles: number; stubble: number; cleft: number; tint: number }
 export function genes(seed: number): Genes {
   let x = ((Math.abs(Math.floor(seed)) + 1) * 2654435761) >>> 0; const u = () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 4294967296; }, v = () => Math.max(-1.6, Math.min(1.6, (u() + u() - 1) * 2)); u();
-  return { wide: v(), tall: v(), jaw: v(), brow: v(), cheek: v(), nose: v(), noseW: v(), noseLen: v(), hook: v(), crook: v(), lips: v(), chin: v(), full: v(), eyeSet: v(), eyeUp: v(), eyeSize: v(), eyeTilt: v(), eyeOpen: v(), bags: u(), browUp: v(), browT: v(), browArch: v(), mouth: v(), smile: v(), ear: v(), iris: ['#5a3a22', '#6b4a2a', '#3f6a8a', '#4f7a4a', '#7a6a3a', '#3a2a1c', '#6a7a82', '#80602a'][Math.floor(u() * 8)] };
+  return { wide: v(), tall: v(), jaw: v(), brow: v(), cheek: v(), nose: v(), noseW: v(), noseLen: v(), hook: v(), crook: v(), lips: v(), chin: v(), full: v(), eyeSet: v(), eyeUp: v(), eyeSize: v(), eyeTilt: v(), eyeOpen: v(), bags: u(), browUp: v(), browT: v(), browArch: v(), mouth: v(), smile: v(), ear: v(), iris: ['#5a3a22', '#6b4a2a', '#3f6a8a', '#4f7a4a', '#7a6a3a', '#3a2a1c', '#6a7a82', '#80602a'][Math.floor(u() * 8)], age: u(), rosy: u(), freckles: u(), stubble: u(), cleft: u(), tint: u() };
 }
 /** How an eye sits and opens. */
 function eyeOf(kind: FigureLook['eyes'], G: Genes, fem: boolean): { size: number; open: number; tilt: number; lid: number } {
   const o = { size: 1 + G.eyeSize * 0.14 + (fem ? 0.1 : 0), open: 0.66 + G.eyeOpen * 0.12 + (fem ? 0.06 : 0), tilt: G.eyeTilt * 0.13 + (fem ? 0.05 : 0), lid: 0.5 + G.brow * 0.4 };
   if (kind === 'angry') { o.open *= 0.8; o.tilt += 0.2; } else if (kind === 'narrow') o.open *= 0.62; else if (kind === 'wide') { o.open *= 1.28; o.size *= 1.06; o.lid = 0.1; } else if (kind === 'sleepy') { o.open *= 0.5; o.lid = 1; o.tilt -= 0.08; } else if (kind === 'closed') o.open = 0;
+  else if (kind === 'almond' || kind === 'upturned') { o.tilt += 0.15; o.open *= 0.92; } else if (kind === 'downturned') o.tilt -= 0.17; else if (kind === 'round') { o.open *= 1.18; o.size *= 1.04; } else if (kind === 'hooded' || kind === 'deepset') { o.lid = 0.95; o.open *= 0.86; } else if (kind === 'catlike') { o.tilt += 0.24; o.size *= 1.1; } else if (kind === 'happy') { o.open *= 0.72; o.tilt += 0.04; } else if (kind === 'bright') { o.size *= 1.14; o.open *= 1.1; }
   return o;
 }
 /**
@@ -166,7 +168,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const shp = look.shape ?? {};
   const W = a.w * b.w * (1 + (shp.mass ?? 0) * 0.22), hunch = a.hunch ?? 0;
   // ---- materials
-  const S = (c: string, surface: Surface, o: { rough?: number; metal?: number; glow?: number; side?: boolean } = {}) => skin(c, { surface, rough: o.rough ?? 0.8, ...(o.metal ? { metal: o.metal } : {}), ...(o.glow ? { glow: o.glow } : {}), ...(o.side ? { side: true } : {}) });
+  const S = (c: string, surface: Surface, o: { rough?: number; metal?: number; glow?: number; side?: boolean; paint?: boolean } = {}) => skin(c, { surface, ...(o.paint ? { paint: true } : {}), rough: o.rough ?? 0.8, ...(o.metal ? { metal: o.metal } : {}), ...(o.glow ? { glow: o.glow } : {}), ...(o.side ? { side: true } : {}) });
   const skinC = zombie ? mixHex(look.skin, '#7a8a6a', 0.5) : look.skin;
   const skinM = bone ? S('#d8d0b8', 'bone', { rough: 0.7 }) : S(skinC, look.beast && look.beast !== 'lizard' ? 'fur' : a.snout || look.beast ? 'scales' : 'skin', { rough: a.snout ? 0.75 : 0.62 });
   const skinD = S(tone(skinC, 0.72), 'skin', { rough: 0.7 });
@@ -377,22 +379,25 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const G = genes(faceOf(look) * 7919);
   // APEX 2.11 – a sculpted head (head3d.ts) for every face; skulls and snouts keep their own build
   const kind = look.body, brute = kind === 'orc' || kind === 'ogre';
+  const NOSE = ({ roman: { hook: 0.045, out: 1.15 }, upturned: { up: 1, out: 0.85 }, bulbous: { bulb: 1, wide: 1.2 }, flat: { out: 0.55, wide: 1.4 } } as Record<string, { hook?: number; out?: number; up?: number; bulb?: number; wide?: number }>)[look.nose] ?? {};
   const F: FaceShape | null = a.snout || bone ? null : {
-    w: 0.712 * (1 + G.wide * 0.055) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: 1.035 * hs[1] * (brute ? 0.9 : 1) * (1 + G.tall * 0.055), d: 0.97 * hs[2],
-    jaw: (look.face === 'strongjaw' ? 0.88 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.3 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.13),
+    w: 0.712 * (1 + G.wide * 0.075) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: 1.035 * hs[1] * (brute ? 0.9 : 1) * (1 + G.tall * 0.07), d: 0.97 * hs[2],
+    jaw: (look.face === 'strongjaw' || look.face === 'heroic' ? 0.88 : look.face === 'delicate' ? 0.6 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.3 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.14),
     brow: G.brow * 0.018 + (fem ? 0.025 : 0.055) + (brute ? 0.06 : kind === 'dwarf' || kind === 'goblin' ? 0.03 : 0) + (look.brows === 'bushy' ? 0.01 : 0),
-    cheek: (kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03) + G.cheek * 0.022,
-    nose: look.nose === 'none' ? 0.02 : (fem ? 0.12 : 0.16) * (look.nose === 'broad' ? 1.1 : look.nose === 'long' ? 1.3 : ['small', 'button', 'snub'].includes(look.nose) ? 0.7 : 1) * (kind === 'goblin' ? 1.6 : kind === 'dwarf' ? 1.25 : brute ? 0.7 : 1) * (1 + G.nose * 0.3),
-    noseW: (1 + G.noseW * 0.28) * (look.nose === 'broad' ? 1.45 : 1) * (brute ? 1.6 : kind === 'dwarf' ? 1.25 : kind === 'elf' ? 0.85 : 1) * (fem ? 0.88 : 1),
-    noseLen: (1 + G.noseLen * 0.22) * (look.nose === 'long' ? 1.2 : 1) * (kind === 'goblin' ? 1.3 : 1),
-    hook: look.nose === 'hooked' || look.nose === 'aquiline' ? 0.06 : Math.max(-0.02, G.hook * 0.035),
+    cheek: (kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03) + G.cheek * 0.03,
+    nose: look.nose === 'none' ? 0.02 : (fem ? 0.12 : 0.16) * (look.nose === 'broad' ? 1.1 : look.nose === 'long' ? 1.3 : ['small', 'button', 'snub'].includes(look.nose) ? 0.7 : 1) * (kind === 'goblin' ? 1.6 : kind === 'dwarf' ? 1.25 : brute ? 0.7 : 1) * (1 + G.nose * 0.38) * (NOSE.out ?? 1),
+    noseW: (1 + G.noseW * 0.34) * (NOSE.wide ?? 1) * (look.nose === 'broad' ? 1.45 : 1) * (brute ? 1.6 : kind === 'dwarf' ? 1.25 : kind === 'elf' ? 0.85 : 1) * (fem ? 0.88 : 1),
+    noseLen: (1 + G.noseLen * 0.28) * (look.nose === 'long' ? 1.2 : 1) * (kind === 'goblin' ? 1.3 : 1),
+    hook: look.nose === 'hooked' || look.nose === 'aquiline' ? 0.06 : Math.max(-0.02, G.hook * 0.045) + (NOSE.hook ?? 0),
     crook: look.nose === 'crooked' ? 0.05 : G.crook > 0.75 ? 0.025 : 0,
     lips: fem || look.mouth === 'lips' || look.mouth === 'pout' ? 0.035 + G.lips * 0.012 : 0.018 + G.lips * 0.012,
-    chin: (look.face === 'strongjaw' ? 0.075 : fem ? 0.03 : 0.05) + G.chin * 0.025,
-    gaunt: look.face === 'gaunt' || zombie ? 0.06 : Math.max(0, -G.full) * 0.04,
-    chubby: look.face === 'chubby' ? 0.06 : Math.max(0, G.full) * 0.045,
+    chin: (look.face === 'strongjaw' ? 0.075 : fem ? 0.03 : 0.05) + G.chin * 0.034, cleft: look.face === 'heroic' ? 1 : G.cleft > 0.78 && !fem ? 1 : 0, deep: (look.eyes === 'deepset' ? 1 : 0) + Math.max(-0.5, G.brow * 0.5), upturn: NOSE.up ?? 0, bulb: NOSE.bulb ?? 0,
+    gaunt: look.face === 'gaunt' || zombie ? 0.06 : look.face === 'weathered' ? 0.035 : Math.max(0, -G.full) * 0.04,
+    chubby: look.face === 'chubby' || look.face === 'round' ? 0.06 : Math.max(0, G.full) * 0.045,
   };
-  if (F) part(head, headGeometry(F, hr), skinM);
+  const old = look.face === 'weathered' || look.face === 'wrinkles' ? 1 : G.age > 0.62 ? (G.age - 0.62) * 2 : 0, shaven = !fem && !['elf', 'goblin', 'halfling'].includes(kind) && !zombie && (look.beard === 'none' || look.beard === 'stubble');
+  const paintM = S(skinC, look.beast && look.beast !== 'lizard' ? 'fur' : look.beast ? 'scales' : 'skin', { rough: 0.62, paint: true });
+  if (F) part(head, headGeometry(F, hr, { rosy: look.extra === 'blush' ? 1.5 : zombie ? 0 : G.rosy, shade: zombie ? 1.6 : 0.4 + G.bags * 0.6 + old * 0.4, stubble: look.beard === 'stubble' || look.face === 'stubbled' ? 1.7 : shaven ? 0.35 + G.stubble * 0.75 : 0, hair: new THREE.Color(look.hairColor), skin: new THREE.Color(skinC), nose: zombie ? 0 : G.rosy, age: old }), paintM);
   else {
     blob(head, [hr * 0.9 * hs[0], hr * 1.02 * hs[1], hr * 1.0 * hs[2]], skinM, [0, hr * 0.06, -hr * 0.04], undefined, 1.4);
     if (!a.snout) {
@@ -442,25 +447,27 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   }
   // brows: hair on the brow ridge
   if (!bone && !a.snout && look.brows !== 'none') for (const sx of [-1, 1]) {
-    const tilt = look.brows === 'angry' ? -0.06 : look.brows === 'worried' ? 0.06 : look.brows === 'raised' || look.brows === 'arched' ? 0.03 : look.eyes === 'angry' || look.eyes === 'narrow' ? -0.035 : -0.01;
+    const tilt = look.brows === 'angry' || look.brows === 'sharp' || look.face === 'scowl' ? -0.06 : look.brows === 'straight' ? 0.005 : look.brows === 'worried' ? 0.06 : look.brows === 'raised' || look.brows === 'arched' ? 0.03 : look.eyes === 'angry' || look.eyes === 'narrow' ? -0.035 : -0.01;
     const lift = (look.brows === 'raised' ? 0.04 : 0) + G.browUp * 0.025;
     const thick = (look.brows === 'bushy' ? 0.03 : look.brows === 'thick' || look.brows === 'unibrow' ? 0.024 : 0.017) * (1 + G.browT * 0.35);
-    tube(head, [on(sx * (0.14 + G.eyeSet * 0.02), 0.19 + lift + tilt * 0.6, 0.006), on(sx * 0.3, 0.215 + lift + G.browArch * 0.02, 0.009), on(sx * 0.46, 0.18 + lift - tilt * 0.4, 0.004)], (t) => [hr * thick * 1.25 * (1 - Math.abs(t - 0.35) * 0.35), hr * thick * 0.42], hairM, { sides: 8 });
+    tube(head, [on(sx * (0.14 + G.eyeSet * 0.02), 0.19 + lift + tilt * 0.6, 0.006), on(sx * 0.3, 0.215 + lift + G.browArch * 0.02 + (look.brows === 'rounded' ? 0.035 : look.brows === 'straight' ? -0.02 : 0), 0.009), on(sx * 0.46, 0.18 + lift - tilt * 0.4, 0.004)], (t) => [hr * thick * 1.25 * (1 - Math.abs(t - 0.35) * 0.35), hr * thick * 0.42], hairM, { sides: 8 });
     if (look.brows === 'unibrow' && sx > 0) tube(head, [on(-0.15, 0.19, 0.012), on(0, 0.18, 0.015), on(0.15, 0.19, 0.012)], () => hr * thick * 0.8, hairM, { sides: 6 });
   }
   // nose (only the old build needs a separate one)
   if (!F && !bone && !a.snout && look.nose !== 'none') tube(head, [[0, ey + hr * 0.02, fz - hr * 0.08], [0, -hr * 0.12, fz + hr * 0.1], [0, -hr * 0.27, fz + hr * 0.14]], (t) => [hr * (0.06 + t * 0.07), hr * (0.07 + t * 0.03)], skinM, { sides: 8 });
-  // mouth: the line between the lips, a touch of colour; fangs and tusks
+  // APEX 4.3 – the mouth: real lips on the curve of the face (mouth3d.ts), teeth behind them; fangs and tusks
   if (!bone && !a.snout) {
-    const curve = look.mouth === 'smile' ? 0.012 : look.mouth === 'smirk' ? 0.01 : look.mouth === 'frown' ? -0.018 : -0.004;
-    const lineM = S(mixHex(skinC, '#2a1210', 0.55), 'skin', { rough: 0.6 });
-    const mw = 0.15 * (1 + G.mouth * 0.24), xs = [-1, -0.5, 0, 0.5, 1].map((x) => x * mw);
-    tube(head, xs.map((x) => on(x, -0.44 + (curve + G.smile * 0.008) * (Math.abs(x) / mw) ** 1.5 * (look.mouth === 'smirk' ? (x > 0 ? 2 : 0) : 1), 0.004)), () => hr * 0.01, lineM, { sides: 5 });
-    const lipM = look.face === 'lipstick' ? skin('#7a1a2a', { rough: 0.4 }) : S(mixHex(skinC, '#8a3a3a', fem ? 0.38 : 0.2), 'skin');
-    if (fem || look.mouth === 'lips' || look.mouth === 'pout' || look.face === 'lipstick') blob(head, [hr * 0.12, hr * 0.03, hr * 0.03], lipM, on(0, -0.475, -0.012));
-    if (look.mouth === 'open' || look.mouth === 'snarl' || look.mouth === 'teeth' || look.mouth === 'grin') blob(head, [hr * 0.11, hr * 0.05, hr * 0.03], dark, on(0, -0.45, -0.01));
-    if (look.mouth === 'tusks' || brute) for (const sx of [-1, 1]) claw(head, on(sx * 0.17, -0.5, -0.02), [sx * 0.15, 1, 0.25], hr * 0.2, hr * 0.045, boneM, -0.15);
-    if (look.mouth === 'fangs' || look.mouth === 'snarl') for (const sx of [-1, 1]) claw(head, on(sx * 0.07, -0.445, 0.002), [0, -1, 0.35], hr * 0.075, hr * 0.018, boneM, 0);
+    const L = lipsOf(look, G, fem, brute), M = mouthParts(L, on), stick = ['#7a1a2a', '#a3283a', '#5a1a3a', '#b04a3a'][Math.floor(G.tint * 4)], warm = ['orc', 'goblin', 'ogre'].includes(kind) || zombie ? '#4a2a2a' : '#9c3a38';
+    const lipM = look.face === 'lipstick' ? skin(stick, { rough: 0.35 }) : S(tone(mixHex(skinC, warm, (fem ? 0.5 : 0.36) + G.tint * 0.14), fem ? 0.98 : 0.9), 'skin', { rough: 0.5 }), lineM = skin(tone(mixHex(skinC, '#2a0f0c', 0.72), 0.8), { rough: 0.7 });
+    part(head, M.lips, lipM); if (M.dark) part(head, M.dark, skin('#2a0c0c', { rough: 0.9 })); else tube(head, M.line, (t) => hr * 0.0115 * (0.45 + Math.sin(t * 3.14) * 0.75), lineM, { sides: 5 });
+    if (M.tongue) part(head, M.tongue, skin('#a8484a', { rough: 0.5 })); if (M.teeth) part(head, M.teeth, skin(brute || zombie ? '#cdbf94' : '#efe8d8', { rough: 0.35 }));
+    // the corners of the mouth: a small shade each, so that it reads from afar
+    for (const sx of [-1, 1]) blob(head, [hr * 0.016, hr * 0.014, hr * 0.012], lineM, on(sx * L.w * 1.03, -0.44 + L.curve * 0.68 + (L.lean ? L.lean * 0.04 * sx : 0), 0.004));
+    if (look.mouth === 'tusks' || brute) for (const sx of [-1, 1]) claw(head, on(sx * 0.17, -0.5, -0.005), [sx * 0.15, 1, 0.3], hr * 0.2, hr * 0.045, boneM, -0.15);
+    if (look.mouth === 'fangs' || look.mouth === 'snarl') for (const sx of [-1, 1]) claw(head, on(sx * 0.13, -0.435, 0.03), [0, -1, 0.3], hr * 0.075, hr * 0.018, boneM, 0);
+    // what a life leaves behind: folds beside the nose, lines at the eyes and on the brow
+    if (old > 0.15 && F) { const fold = S(tone(skinC, 0.72), 'skin'), k = Math.min(1, old); for (const sx of [-1, 1]) { tube(head, [on(sx * 0.14, -0.25, 0.002), on(sx * 0.215, -0.34, 0.004), on(sx * 0.245, -0.45, 0)], (t) => hr * 0.012 * k * Math.sin(0.3 + t * 2.5), fold, { sides: 5 }); for (const d of [-0.035, 0.03]) tube(head, [on(sx * 0.5, 0.035 + d * 0.5, 0.001), on(sx * 0.57, 0.03 + d * 1.6, 0)], () => hr * 0.007 * k, fold, { sides: 4 }); } for (const y of look.face === 'weathered' || k > 0.6 ? [0.42, 0.52] : [0.46]) tube(head, [-0.26, -0.1, 0.1, 0.26].map((x) => on(x, y + (Math.abs(x) > 0.2 ? -0.012 : 0.006), 0.001)), (t) => hr * 0.008 * k * Math.sin(0.2 + t * 2.7), fold, { sides: 4 }); }
+    if (F && (look.extra === 'freckles' || look.face === 'freckled' || (G.freckles > 0.86 && !brute))) { const spot = S(mixHex(skinC, '#7a3a1c', 0.5), 'skin'); for (let i = 0; i < 26; i++) { const q = Math.sin(i * 91.3 + G.freckles * 40) * 4375.5, w = q - Math.floor(q), e = Math.sin(i * 47.7) * 917.3, v = e - Math.floor(e), x = (w - 0.5) * 1.05; blob(head, [hr * (0.009 + v * 0.007), hr * 0.009, hr * 0.004], spot, on(x, -0.06 - v * 0.24 - Math.abs(x) * 0.1, 0.001), undefined, 0.4); } }
   }
   if (bone) { blob(head, [hr * 0.62, hr * 0.3, hr * 0.6], boneM, [0, -hr * 0.62, hr * 0.15]); for (let i = 0; i < 6; i++) part(head, new THREE.BoxGeometry(hr * 0.07, hr * 0.1, hr * 0.05), boneM, [(i - 2.5) * hr * 0.09, -hr * 0.5, hr * 0.68]); blob(head, [hr * 0.06, hr * 0.08, hr * 0.04], dark, [0, -hr * 0.22, fz]); }
   // ears
@@ -484,7 +491,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   // beard, hair, horns
   const hatCover = ['hood', 'cowl', 'greathelm', 'turban', 'bascinet'].includes(look.hat) ? 'full' : ['helmet', 'horned', 'cap', 'tricorn', 'feathercap', 'strawhat', 'wizard', 'skullcap', 'bandana', 'winged', 'kabuto', 'skullhelm', 'plaguemask'].includes(look.hat) ? 'brim' : 'none';
   const surf = F ? (x: number, y: number, z: number) => faceAt(F, x, y, z) : undefined;
-  if (!bone && !a.snout) buildBeard(head, look.beard, hr * (F ? 1.005 : 0.96), shape, fz * 0.98, { hair: hairM, skinMix: S(mixHex(skinC, look.hairColor, F ? 0.28 : 0.45), 'skin'), gold }, surf);
+  if (!bone && !a.snout && !(F && look.beard === 'stubble')) buildBeard(head, look.beard, hr * (F ? 1.005 : 0.96), shape, fz * 0.98, { hair: hairM, skinMix: S(mixHex(skinC, look.hairColor, F ? 0.28 : 0.45), 'skin'), gold }, surf);
   if (!bone && !a.snout) buildHair(head, look.hair, hr * (F ? 0.985 : 0.97), shape, { hair: hairM, dark: S(tone(look.hairColor, 0.7), 'hair'), shaved: S(mixHex(skinC, look.hairColor, 0.5), 'skin'), tie: sec }, hatCover, surf);
   const hornM = S('#2e2420', 'bone', { rough: 0.55 }), ivory = S('#d8ccb0', 'bone');
   const horns = look.horns === 'none' && look.body === 'tiefling' ? 'curled' : look.horns;
