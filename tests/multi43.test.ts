@@ -17,5 +17,10 @@ describe('several classes', () => {
     expect(s.details.find((d) => /race, class/i.test(d.label))!.value).toBe('Elf Wizard 3 / Fighter 1'); expect(sheetLevel(s)).toBe(4); expect([classLevel(s, 'wizard'), classLevel(s, 'fighter')]).toEqual([3, 1]); expect(levelsOf(s)).toEqual([{ cls: 'wizard', level: 3 }, { cls: 'fighter', level: 1 }]);
     const c = up(s, 'cleric'); expect(c.p.slots.slice(0, 3)).toEqual([4, 3]); expect(c.p.maxSpell).toBe(1); s = c.s; expect(sheetLevel(s)).toBe(5); const w = up(s, 'wizard'); expect(w.p).toMatchObject({ to: 4, total: 6, improvement: true }); expect(w.s.details.find((d) => /race, class/i.test(d.label))!.value).toBe('Elf Wizard 4 / Fighter 1 / Cleric 1'); expect(mayAdd(w.s, 'rogue')).toMatch(/Three classes/);
   });
+  it('a raised Constitution counts for every level, and a score that was never on the sheet is not lost', () => {
+    const base = newHero(core, { name: 'E', race: 'elf', subrace: null, speed: 30, cls: 'wizard', scores: { str: 8, dex: 14, con: 12, int: 16, wis: 13, cha: 10 }, extra: {}, background: '', skills: [] }); let s = takeLevel(base, planLevel(core, books.wizard, base, 1)!, { hp: 7, features: [], options: [], spells: [] }); s = up(s, 'wizard').s; s = up(s, 'wizard').s;
+    const p = planLevel(core, books.wizard, s)!, pick = { hp: 5, features: [], options: [], spells: [], raise: { con: 2 } }, r = takeLevel(s, p, pick); expect(r.hitPoints!.max).toBe(s.hitPoints!.max + 5 + 4); expect(takeLevel(s, p, { ...pick, raise: { int: 2 } }).hitPoints!.max).toBe(s.hitPoints!.max + 5);
+    const bare = { ...s, attributes: s.attributes.filter((x) => !/^con/i.test(x.name)) }; expect(takeLevel(bare, p, pick).attributes.find((x) => x.name === 'Constitution')?.value).toBe('12');
+  });
   it('tables', () => { expect(sharedSlots([{ cls: 'wizard', level: 3 }, { cls: 'paladin', level: 4 }])).toEqual([4, 3, 2]); expect(sharedSlots([{ cls: 'fighter', level: 9 }])).toEqual([]); expect(severalLine('Level 5 Half-Elf Bard', [{ cls: 'bard', level: 5 }, { cls: 'rogue', level: 1 }])).toBe('Half-Elf Bard 5 / Rogue 1'); });
 });

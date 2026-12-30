@@ -75,6 +75,11 @@ describe('on the map', () => {
       const b = await battleSetup('43430003-0000-4000-8000-000000000001'); await b.saveSheet(fighter()); const p = await b.place(); await b.turn({ action: 'enemyAdd', templateId: 'goblin', x: p.x + STEP, y: p.y }, 'gm'); const e = enemiesOf(b.st(), b.scene.id)[0]; await b.turn({ action: 'startInitiative' }, 'gm'); await b.turn({ action: 'enemyHp', enemyId: e.id, id: e.id, delta: -99 }, 'gm');
       const lies = b.st().sceneItems?.[b.scene.id]?.find((i) => i.item.baseId === 'quill-black'); expect(lies, JSON.stringify(b.st().sceneCombatLog?.[b.scene.id]?.map((l) => l.text))).toBeTruthy(); const n = b.st().tokens[b.hero].inventory.length, r = await b.turn({ action: 'pickup', tokenId: b.hero, itemId: lies!.id }); expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(b.st().heroes!.found).toMatchObject([{ kind: 'black', by: b.hero }]); expect(b.st().tokens[b.hero].inventory).toHaveLength(n); expect(b.st().sceneItems![b.scene.id].some((i) => i.item.baseId === 'quill-black')).toBe(false);
+      const undo = () => b.st().sceneUndo?.[b.scene.id]?.at(-1), on = () => b.st().sceneItems![b.scene.id].filter((i) => i.item.baseId === 'quill-black').length; expect(undo()).toBeTruthy();
+      // taken back before anybody has it: it lies there again, and in no hand
+      expect((await b.turn({ action: 'undo', id: undo()!.id }, 'gm')).status).toBe(200); expect(on()).toBe(1); expect(b.st().heroes!.found).toEqual([]);
+      // taken back after it was given away: it does not come back a second time
+      await b.turn({ action: 'pickup', tokenId: b.hero, itemId: lies!.id }); b.st().heroes = { ...b.st().heroes, found: [] }; expect((await b.turn({ action: 'undo', id: undo()!.id }, 'gm')).status).toBe(200); expect(on()).toBe(0);
     } finally { back(); }
   });
 });

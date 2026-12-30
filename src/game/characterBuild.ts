@@ -100,7 +100,10 @@ export function takeLevel(sheet: CharacterSheet, plan: LevelPlan, p: LevelPicks)
   const own = s.details.find((d) => /^level$/i.test(d.label.trim())); if (own) own.value = String(plan.total);
   if (p.subclass) { const row = s.details.find((d) => /^subclass$/i.test(d.label.trim())); if (row && !plan.others.length) row.value = p.subclass.name; else s.details.push({ id: newEntryId('d'), label: 'Subclass', value: p.subclass.name }); }
   const hp = Math.max(1, Math.round(p.hp)); s.hitPoints = s.hitPoints && plan.total > 1 ? { ...s.hitPoints, max: s.hitPoints.max + hp, current: s.hitPoints.current + hp } : { current: hp, max: hp, temp: 0 };
-  for (const [a, n] of Object.entries(p.raise ?? {}) as Array<[AbilityId, number]>) { const row = s.attributes.find((x) => x.name.trim().toLowerCase().startsWith(a)); if (row && n) row.value = String(Math.min(20, (Number(/\d+/.exec(row.value)?.[0]) || 10) + n)); }
+  const tough = modOf(scoreOf(s, 'con'));
+  for (const [a, n] of Object.entries(p.raise ?? {}) as Array<[AbilityId, number]>) { if (!n) continue; const row = s.attributes.find((x) => x.name.trim().toLowerCase().startsWith(a)), value = String(Math.min(20, scoreOf(s, a) + n)); if (row) row.value = value; else s.attributes.push({ id: newEntryId('a'), name: ABILITY_LABEL[a], value, modifier: '' }); }
+  // a tougher body counts for every level there ever was
+  const more = (modOf(scoreOf(s, 'con')) - tough) * plan.total; if (more > 0) s.hitPoints = { ...s.hitPoints, max: s.hitPoints.max + more, current: s.hitPoints.current + more };
   for (const f of [...p.features, ...p.options]) if (!has.has(f.name.toLowerCase())) { has.add(f.name.toLowerCase()); s.abilities.push(asAbility(f, name)); }
   if (p.feat?.name.trim()) s.abilities.push({ id: newEntryId('f'), name: p.feat.name.trim().slice(0, 160), text: p.feat.text.slice(0, 5900) });
   s.resources = withSlots(s.resources, plan.slots, plan.cls.slug === 'warlock');

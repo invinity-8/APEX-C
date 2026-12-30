@@ -2304,6 +2304,9 @@ async function undoRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<s
     const x = undoRecords(st, scene.id).find((y) => y.id === id);
     if (!x) return { ok: false, error: 'This action was already taken back.' };
     kept = revertOps(st, x.ops);
+    // APEX 4.3 – a quill that lies there again is no longer in anybody's hand; one that has found its owner does not come back
+    const lay = new Set(groundItems(s, scene.id).map((g) => g.id)), back = groundItems(st, scene.id).filter((g) => !lay.has(g.id) && quillOf(g.item)), found = heroesOf(st).found ?? [];
+    if (back.length) { const gone = new Set(back.filter((g) => !found.some((f) => f.id === g.id)).map((g) => g.id)); st.sceneItems = { ...st.sceneItems, [scene.id]: groundItems(st, scene.id).filter((g) => !gone.has(g.id)) }; st.heroes = { ...heroesOf(st), found: found.filter((f) => !back.some((g) => g.id === f.id)) }; kept += gone.size; }
     const e = activeEncounter(st, scene.id);
     if (x.move && e) spend(st.sceneEncounters![scene.id], pcActor(x.move.tokenId), { refund: (budgetOf(e, pcActor(x.move.tokenId)).refund ?? 0) + x.move.ft });
     dropRecord(st, scene.id, id);
