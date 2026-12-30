@@ -14,6 +14,8 @@ import { blend2d, drawJoined2d, joined2d } from './smart2d';
 
 const S = HEX_SIZE;
 const TAU = Math.PI * 2;
+/** Drawings with a front: they follow the turn of the thing (APEX 4.3). */
+const TURNS = new Set(['table', 'bed', 'fence', 'altar', 'statue', 'crates', 'door']);
 
 const BASE: Record<string, [string, string]> = {
   grass: ['#86a351', '#6d8c43'],
@@ -246,7 +248,7 @@ export function paintBattleChunk(ctx: CanvasRenderingContext2D, hexes: HexView[]
   // APEX 3.0 – edges, shadows and joined tiles follow their neighbours (smart2d.ts)
   for (const h of hexes) blend2d(ctx, h, env, tones.get(h)!);
   for (const h of hexes) { if (joined2d(h)) continue; const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'details'); else details(ctx, h, tones.get(h)!, env); }
-  for (const h of hexes) { if (joined2d(h)) { drawJoined2d(ctx, h, env, tones.get(h)!); continue; } const d = generic(h); if (d) paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'sprites'); else sprites(ctx, h, tones.get(h)!); }
+  for (const h of hexes) { if (joined2d(h)) { drawJoined2d(ctx, h, env, tones.get(h)!); continue; } const d = generic(h); if (d) { const turn = h.turn && TURNS.has(d.style!) ? h.turn : 0; if (turn) { const c = center(h); ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(-turn); ctx.translate(-c.x, -c.y); } paintGenericHex(ctx, h, d, tones.get(h)!, 'battle', 'sprites'); if (turn) ctx.restore(); } else sprites(ctx, h, tones.get(h)!); }
   ctx.strokeStyle = 'rgba(30,24,14,0.17)';
   ctx.lineWidth = 0.8;
   for (const h of hexes) {

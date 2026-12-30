@@ -11,7 +11,7 @@ import type { HexView, TokenView, ViewModel } from '../../game/visibility';
 import { fmt } from '../../game/text';
 import type { MapNode, SceneMap } from '../../campaign/maps';
 import { CHECK_ICON, modeFor, riskOf } from '../../campaign/climbing';
-import { decodeTiles, hexAt, hexMovementCost, pathChecks, sceneElevation, tileLookup, tileSetOf } from '../../campaign/hexScene';
+import { turnsOf, decodeTiles, hexAt, hexMovementCost, pathChecks, sceneElevation, tileLookup, tileSetOf } from '../../campaign/hexScene';
 import type { TerrainType } from '../../game/terrain';
 import { paintBattleChunk, paintRegionChunk } from './battlePainter';
 import { gradientMap, paletteKey } from '../../campaign/palette';
@@ -158,14 +158,14 @@ export function HexSceneMap({ onPing, turnIds, ghosts = [], items = [], goodies,
   const fogOf = (f: string): HexView['fog'] => (f === 'v' ? 'visible' : f === '.' && gm ? 'unexplored' : 'explored');
   const { hexes, byKey, defs } = useMemo(() => {
     const out: HexView[] = [];
-    const tiles = map.hex ? decodeTiles(map.hex) : new Map();
+    const tiles = map.hex ? decodeTiles(map.hex) : new Map(), turns = turnsOf(map.hex);
     if (map.hex) {
       hexesInRange(ORIGIN, map.hex.radius).forEach((h, i) => {
         const t = tiles.get(hexKey(h));
         const f = fog ? fog[i] : 'v';
         if (!t || f === '.' || f === undefined) return;
         const view: HexView = battle
-          ? { key: hexKey(h), q: h.q, r: h.r, terrain: null, tile: t.id, fog: fogOf(f), zone: 'safe' }
+          ? { key: hexKey(h), q: h.q, r: h.r, terrain: null, tile: t.id, fog: fogOf(f), zone: 'safe', ...(turns.has(hexKey(h)) ? { turn: turns.get(hexKey(h)) } : {}) }
           : t.id in TERRAIN
             ? { key: hexKey(h), q: h.q, r: h.r, terrain: t.id as TerrainType, fog: fogOf(f), zone: 'safe', elevation: sceneElevation(h, t.id as TerrainType) }
             : { key: hexKey(h), q: h.q, r: h.r, terrain: null, tile: t.id, fog: fogOf(f), zone: 'safe' };

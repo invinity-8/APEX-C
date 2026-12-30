@@ -2,6 +2,23 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.2 (Stand in 4.3)
+
+| Beobachtung | Stand |
+|---|---|
+| Level-Up-Editor fehlt | gebaut, Schritt für Schritt, auch zweite Klasse |
+| Gesichter, Münder verschwinden | Lippen modelliert, Gesichter bemalt, mehr Züge |
+| Gefallene archivieren | „Revive“ oder „Send to the Hall of Heroes“; Halle mit Nischen, Taten und Grabspruch |
+| Ausrüstung der Gefallenen | Kiste im Group Hideout |
+| Login zeigt fremden Besuchern Namen | nur Benutzername (Vorname) und Kennwort |
+| Helden wählen, neue anlegen | Heldenwahl, neue Helden auf Stufe 1, 4d6 ohne Neuwurf |
+| Schwarze Feder | kostet einen neuen Helden; extrem seltener Fund in der Überwelt, zuteilbar, weitergebbar |
+| Weiße Feder | streicht einen Tod; der GM kann sie vergeben |
+| „Rome meets magic“ | entfernt, nur „APEX“ |
+| Hühnchenadler beim Laden | neuer zweiköpfiger Adler |
+| Mehr Übergänge, blaues Portal | fünf Übergänge, Portal mit Wirbel am Eingang |
+| Mehr Objekte, Biome, Szenarien | 16 Objekte, zehn Biome, zehn Szenarien |
+
 ## Rückmeldung zu 4.1 (Stand in 4.2)
 
 | Beobachtung | Stand |

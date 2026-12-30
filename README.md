@@ -2,7 +2,7 @@
 
 An online Game Master platform for a Dungeons & Dragons campaign.
 
-**Current version: 4.2.** What changed: [docs/APEX_GAME_UPDATE_DE.md](docs/APEX_GAME_UPDATE_DE.md) (last section, German). Before planning new work,
+**Current version: 4.3.** What changed: [docs/APEX_GAME_UPDATE_DE.md](docs/APEX_GAME_UPDATE_DE.md) (last section, German). Before planning new work,
 read the [playtest feedback](docs/PLAYTEST_FEEDBACK_DE.md) and the [roadmap](docs/ROADMAP_DE.md).
 
 **Version 0.3** replaces the email-code login with **profile + password** (no email at all), adds a persistent

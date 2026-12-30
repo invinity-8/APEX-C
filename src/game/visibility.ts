@@ -127,6 +127,8 @@ export interface HexView {
   edges?: number;
   /** Battle scenes: 5-ft tile id (src/campaign/hexScene.ts); painted by the battle painter. */
   tile?: string;
+  /** APEX 4.3 – how far the thing on it is turned (radians, as in 3D) */
+  turn?: number;
 }
 
 export interface TokenDetails {
