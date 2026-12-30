@@ -68,11 +68,11 @@ export async function leaveTiles(user: AuthUser, repo: Repo, scene: Scene, map: 
 }
 
 /** Hurts whoever stands on some hexes. Returns the text. */
-async function hurt(user: AuthUser, repo: Repo, sceneId: string, map: SceneMap, keys: Set<HexKey>, roll: () => number, type: string, why: string, save?: { dc: number }): Promise<string> {
+async function hurt(user: AuthUser, repo: Repo, sceneId: string, map: SceneMap, keys: Set<HexKey>, roll: (at: HexKey) => number, type: string, why: string, save?: { dc: number }): Promise<string> {
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId }; if (!ctx.state) return '';
   const lines: string[] = [], npcs: Array<{ id: string; n: number }> = [];
   for (const f of (await battleFigures(ctx, sceneId, map)).filter((x) => !x.down && keys.has(hexKey(hexAt(map, x))) && (x.z ?? 0) - heightLookup(map)(hexKey(hexAt(map, x))) * 5 < 10)) {
-    let n = roll(), how = '';
+    let n = roll(hexKey(hexAt(map, f))), how = '';
     if (save) { const mod = f.kind === 'pc' ? Number(/([+-]?\d+)/.exec((await gearOf(ctx, f.id)).saves.find((s) => /^dex/i.test(s.name))?.value ?? '0')?.[1] ?? 0) : (() => { const e = enemiesOf(ctx.state!, sceneId).find((x) => x.id === f.id); return e?.saves?.dex ?? Math.floor(((e?.abilities?.dex ?? 10) - 10) / 2); })(), d = die(20), ok = d + mod >= save.dc; how = ` (Dex save ${d + mod} vs DC ${save.dc}: ${ok ? 'jumps aside' : 'hit'})`; if (ok) n = 0; }
     if (f.kind === 'pc') lines.push(`${f.name}${how}${n ? `: ${n} ${type}${await damagePc(user, repo, ctx, f.id, n, { type })}` : ''}`); else { if (n) npcs.push({ id: f.id, n }); lines.push(`${f.name}${how}${n ? `: ${n} ${type}` : ''}`); }
   }
@@ -80,27 +80,33 @@ async function hurt(user: AuthUser, repo: Repo, sceneId: string, map: SceneMap, 
   return lines.length ? ` ${why}: ${lines.join('; ')}.` : '';
 }
 
-/** `rounds` rounds of fire: it spreads, dies down and burns whoever stands in it. */
-export async function burnOn(user: AuthUser, repo: Repo, scene: Scene, rounds = 1): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    const fresh = await repo.sceneRuntime!.scene(user.campaignId, scene.id), map = fresh && parseMap(fresh.published_metadata); if (!map?.hex) return;
-    let step: ReturnType<typeof burnStep> | null = null;
-    const r = await mutate(user, repo, (s) => {
-      const t = thingsOf(s, scene); step = null; if (!Object.keys(t.fire).length) return { ok: true, state: s };
-      step = burnStep(decodeTiles(map.hex!), t.fire, t.was, rnd); const st = put(structuredClone(s), scene.id, { ...remember(t, map, step.change), fire: step.burning, at: Date.now() });
-      if (step.caught.length || (step.out.length && !Object.keys(step.burning).length)) logCombat(st, scene.id, step.caught.length ? `🔥 The fire spreads (${Object.keys(step.burning).length} hexes burn).` : '🔥 The fire has burned down.');
-      return { ok: true, state: st };
-    });
-    const done = step as ReturnType<typeof burnStep> | null; if (r.status !== 200 || !done) return;
-    await writeTiles(repo, user.campaignId, scene.id, done.change);
-    const said = await hurt(user, repo, scene.id, map, new Set(Object.keys(done.burning)), () => die(10), 'fire', 'In the flames');
-    if (said) await mutate(user, repo, (s) => { const st = structuredClone(s); logCombat(st, scene.id, `🔥${said}`); return { ok: true, state: st }; });
-  }
+/**
+ * `rounds` rounds of fire: it spreads, dies down and burns whoever stands in it. APEX 4.5: however many rounds have passed, they are worked out
+ * together and written once; `since` = catching up outside a fight, where only the first who asks does the work.
+ */
+export async function burnOn(user: AuthUser, repo: Repo, scene: Scene, rounds = 1, since?: number): Promise<void> {
+  const fresh = await repo.sceneRuntime!.scene(user.campaignId, scene.id), map = fresh && parseMap(fresh.published_metadata); if (!map?.hex) return;
+  let change = new Map<HexKey, string>(), hot = new Map<HexKey, number>();
+  const r = await mutate(user, repo, (s) => {
+    change = new Map(); hot = new Map(); const t = thingsOf(s, scene); if (!Object.keys(t.fire).length || (since !== undefined && t.at !== since)) return { ok: true, state: s };
+    const tiles = decodeTiles(map.hex!); let burning: Burning = t.fire, was = t.was, caught = 0, out = 0;
+    for (let i = 0; i < rounds && Object.keys(burning).length; i++) {
+      const step = burnStep(tiles, burning, was, rnd); was = { ...was }; for (const [k, id] of step.change) { was[k] ??= tiles.get(k)?.id ?? 'grass'; const d = tileDef('battle', id); if (d) tiles.set(k, d); change.set(k, id); }
+      burning = step.burning; caught += step.caught.length; out += step.out.length; for (const k of Object.keys(burning)) hot.set(k as HexKey, (hot.get(k as HexKey) ?? 0) + 1);
+    }
+    const st = put(structuredClone(s), scene.id, { ...remember(t, map, change), fire: burning, at: Date.now() }), left = Object.keys(burning).length;
+    if (caught || (out && !left)) logCombat(st, scene.id, caught ? `🔥 The fire spreads (${left} hexes burn).` : '🔥 The fire has burned down.'); return { ok: true, state: st };
+  });
+  if (r.status !== 200 || (!change.size && !hot.size)) return;
+  if (change.size) await writeTiles(repo, user.campaignId, scene.id, change);
+  // whoever stands in it burns for every round it burned there
+  const said = hot.size ? await hurt(user, repo, scene.id, map, new Set(hot.keys()), (k) => Array.from({ length: hot.get(k) ?? 1 }, () => die(10)).reduce((a, b) => a + b, 0), 'fire', 'In the flames') : '';
+  if (said) await mutate(user, repo, (s) => { const st = structuredClone(s); logCombat(st, scene.id, `🔥${said}`); return { ok: true, state: st }; });
 }
 /** Outside initiative a round is six seconds: catches up with the time that has passed. */
 export async function burnMeanwhile(user: AuthUser, repo: Repo, scene: Scene, state: GameState): Promise<void> {
   const t = thingsOf(state, scene); if (!Object.keys(t.fire).length || activeEncounter(state, scene.id)) return;
-  const n = Math.min(4, Math.floor((Date.now() - t.at) / 6000)); if (n > 0) await burnOn(user, repo, scene, n);
+  const n = Math.min(4, Math.floor((Date.now() - t.at) / 6000)); if (n > 0) await burnOn(user, repo, scene, n, t.at);
 }
 /** After an area spell: things in it burn or break. Returns the text ('' = nothing happened). */
 export async function blastThings(user: AuthUser, repo: Repo, scene: Scene, map: SceneMap, area: Iterable<HexKey>, damage: number, type: string): Promise<string> {

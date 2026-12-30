@@ -103,7 +103,7 @@ async function editSheet(repo: Repo, user: AuthUser, tokenId: string, fn: (s: Re
   return false;
 }
 
-const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneUpper', 'sceneReactions', 'scenePendingCasts', 'sceneEffects', 'sceneShield', 'sceneExtend', 'sceneThings', 'sceneUsed', 'sceneAlert', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneAmmo', 'sceneUndo', 'sceneDying', 'sceneMercy', 'sceneGoodies'] as const;
+const SCENE_KEYS = ['sceneEncounters', 'sceneClocks', 'sceneAi', 'sceneEnemies', 'sceneLights', 'sceneCombatLog', 'sceneFx', 'sceneAltitude', 'sceneUpper', 'sceneReactions', 'scenePendingCasts', 'scenePendingSaves', 'sceneEffects', 'sceneShield', 'sceneExtend', 'sceneThings', 'sceneUsed', 'sceneAlert', 'sceneConcentration', 'scenePendingHits', 'sceneReadied', 'scenePendingMoves', 'sceneItems', 'sceneAmmo', 'sceneUndo', 'sceneDying', 'sceneMercy', 'sceneGoodies'] as const;
 /** Drops everything the trial's scene left in the shared state (enemies, effects, log …). */
 function forgetScene(s: GameState, sceneId: string) {
   for (const k of SCENE_KEYS) {

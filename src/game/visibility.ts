@@ -34,6 +34,7 @@ import type {
 } from './types.js';
 import { containersOf } from './inventory.js';
 import { redactItem } from './items/instance.js';
+import { tradeView } from './trade.js';
 import type { BeastForm } from './beasts.js';
 import type { CharacterCosmetics } from './cosmetics.js';
 import type { CurrencyId } from './items/currency.js';
@@ -266,6 +267,11 @@ export interface ViewModel {
   merchant: Merchant | null;
   /** APEX 4.4 – all who are here, the first included */
   merchants?: Merchant[];
+  /** APEX 4.5 – the trade this hero stands in; the other heroes one can trade with or send things to */
+  trade?: import('./trade.js').TradeView;
+  friends?: Array<{ tokenId: string; name: string }>;
+  /** APEX 4.5 – GM: heroes that rest (written, but not in play), with their player's profile key */
+  resting?: Array<TokenView & { owner: string }>;
   /** Scene-local announcements only. */
   sceneAnnouncements: SceneAnnouncement[];
   /** Scene-local encounter; hidden participants are removed from player views. */
@@ -361,6 +367,7 @@ export function buildGmView(state: GameState): ViewModel {
     hexes,
     hexByKey: Object.fromEntries(hexes.map((h) => [h.key, h])),
     tokens: Object.values(state.tokens).map((t) => tokenView(t, true)),
+    resting: Object.values(state.heroes?.bench ?? {}).map((b) => ({ ...tokenView(b.token, true), owner: b.owner })),
     ...(state.uiTheme ? { uiTheme: state.uiTheme } : {}),
     teams: Object.values(state.teams).map((team) => ({
       id: team.id,
@@ -493,6 +500,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     }));
 
   const encounter = sceneId ? state.sceneEncounters?.[sceneId] : undefined;
+  const trade = tradeView(state, viewerId);
   const visibleEncounter = encounter ? {
     ...encounter,
     participants: encounter.participants.filter(p => p.visible || (!!p.tokenId && groupIds.has(p.tokenId))),
@@ -505,6 +513,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
   return {
     ...(state.uiTheme ? { uiTheme: state.uiTheme } : {}),
     role: 'player',
+    ...(trade ? { trade } : {}), friends: Object.values(state.tokens).filter((t) => t.kind === 'player' && t.id !== viewerId).map((t) => ({ tokenId: t.id, name: t.name })),
     worldId: state.world?.id ?? null,
     worldName: state.world?.name ?? null,
     viewerId,

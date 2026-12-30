@@ -2,6 +2,23 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.4 (Stand in 4.5)
+
+| Beobachtung | Stand |
+|---|---|
+| Prüfung der Migrationen schlägt fehl | repariert |
+| Lag bei mehreren Aktionen, Feuer hängt, 500 ms je Aktion | nur Änderungen wandern, Feuer in einem Schritt; am Tisch messen |
+| Reaktionsmenü zu weit weg, keine Frage nach Shield und Silvery Barbs | Karte in der Mitte, Einstellungen mit Haken |
+| Group Hideout neu erzeugen | ein Klick je Biom, das alte erneuert sich einmal selbst |
+| 10 Fragmente → Orb, 5 → Revelation | umgestellt |
+| Artefakt als Waffe belegt keinen Platz | belegt sichtbar einen |
+| Neue Charaktere fehlen beim GM | stehen unter „Not in play now“ |
+| Mage Armor | Knopf in der Übersicht, bis zur langen Rast, auch mit Rüstung |
+| Handel und Senden verloren | beides im Rucksack |
+| Temporäre Trefferpunkte und Energy Shield | addieren sich nicht; der Schild zuerst; Aufladung auf Ausrüstung |
+| Zauberstab sieht aus wie ein Dolch | behoben, auch für Kugel und Buch |
+| Händler als Grafikfehler auf anderen Karten | behoben |
+
 ## Rückmeldung zu 4.3 (Stand in 4.4)
 
 | Beobachtung | Stand |

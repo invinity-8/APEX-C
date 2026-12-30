@@ -18,6 +18,8 @@ import { addToInventory } from './items/loot.js';
 
 export type DowntimeMode = 'road' | 'home';
 export interface Hideout { sceneId: string; preset: HexPreset; keep: Keepsake[]; name: string; /** APEX 4.4 – things of this class have been set up once */ deco?: string }
+/** APEX 4.5 – a group hideout made before this generation is set up anew once. */
+export const GROUP_V = 45;
 export interface DowntimeState {
   active: boolean;
   mode: DowntimeMode;
@@ -29,7 +31,7 @@ export interface DowntimeState {
   /** At home: every player's own hideout, kept between downtimes. */
   hideouts: Record<string, Hideout>;
   /** APEX 3.8 – the hideout they share: who lives on which plot (campaign/groupHome.ts). */
-  group?: { sceneId: string; plots: Array<string | null>; biome: string; /** APEX 4.4: with road, borders and gates */ v?: number };
+  group?: { sceneId: string; plots: Array<string | null>; biome: string; /** which generation of the generator made it (GROUP_V) */ v?: number; /** APEX 4.5 – the map before the last new land, to go back once */ last?: { sceneId: string; biome: string } };
   /** APEX 4.4 – somebody stands at the gate of a hideout and would like to come in. */
   knocks?: Array<{ id: string; from: string; name: string; to: string; at: number }>;
 }

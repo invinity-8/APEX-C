@@ -1,4 +1,5 @@
 /** APEX 4.1 – what the GM needs at the table without leaving the Game tab: hand out loot, open the merchant, give coins; and the way to every hideout. */
+import { BIOMES, biomeDef } from '../campaign/biomes';
 import { useEffect, useState } from 'react';
 import { QuillIcon } from './Quills';
 import type { GameState, Token } from '../game/types';
@@ -67,6 +68,12 @@ export function GmHideouts({ state, watch, notify, shown }: { state: GameState; 
         {homes.map((h) => jump(h.sceneId, h.name.replace(/^Hideout · /, ''), '🏠'))}
         {dt?.campSceneId && jump(dt.campSceneId, 'Camp', '🏕')}
       </div>
+      <details className="group-lands" data-testid="group-lands"><summary>🌍 Group Hideout in another land{dt?.group ? ` · now ${biomeDef(dt.group.biome)?.label ?? dt.group.biome}` : ''}</summary>
+        <p className="text-marble-400">One click makes it anew there: green, road, borders. Everybody keeps the plot and the own corner; what was built on the green is replaced.</p>
+        {(['World', 'Below', 'Planes'] as const).map((f) => <div key={f} className="biome-family"><b>{f}</b>{BIOMES.filter((b) => b.family === f).map((b) => <button key={b.id} type="button" className={`biome-chip ${dt?.group?.biome === b.id ? 'is-now' : ''}`} disabled={busy} title={dt?.group?.biome === b.id ? `${b.label}, arranged anew` : b.label} style={{ '--b0': b.look[0], '--b1': b.look[1] } as React.CSSProperties} onClick={() => void act({ action: 'groupLand', biome: b.id })} data-testid={`group-land-${b.id}`}><i aria-hidden>{b.icon}</i>{b.label}</button>)}</div>)}
+        {dt?.group?.last && <button type="button" className="btn btn-ghost w-full px-2 py-1" disabled={busy} onClick={() => void act({ action: 'groupBack' })} data-testid="group-back-land">↩ As it was before ({biomeDef(dt.group.last.biome)?.label ?? dt.group.last.biome})</button>}
+        {busy && <p role="status" className="text-gold-200">The land is taking shape …</p>}
+      </details>
       {!dt?.active ? <button type="button" className="btn btn-gold w-full px-2 py-1.5" disabled={busy} onClick={() => void act({ action: 'start', mode: 'home' })} data-testid="gm-send-home">Send everyone home – and go along</button>
         : <button type="button" className="btn btn-ghost w-full px-2 py-1" disabled={busy} onClick={() => void act({ action: 'end' })}>End downtime – back where they were</button>}
       {!sure ? <button type="button" className="btn btn-ghost w-full px-2 py-1" disabled={busy} title="Every battle map on which nobody stands. Hideouts stay. Archived maps can be brought back in Scenes." onClick={() => setSure(true)} data-testid="archive-others">🗄 Archive all other maps …</button>

@@ -3,6 +3,8 @@
  * their buttons), abilities with saving throws on the left, the other numbers as small seals on the right, resistances
  * and load below. Everything is worked out by the app (ownNumbers.ts, equipment.ts); a tooltip shows how.
  */
+import { TempHp } from './TempHp';
+import { activeMageArmor, isMageArmor } from '../game/spells';
 import { lazy, Suspense, type ReactNode } from 'react';
 import type { FigureLook } from '../game/figure';
 import type { TokenView } from '../game/visibility';
@@ -41,6 +43,7 @@ export function HeroBoard({ game, token, look, canEdit, onNumbers, children }: {
   const caster = gear && gear.spellcasting.length ? spellNumbers(gear) : null, passive = gear?.combat.find((c) => /^passive/i.test(c.label))?.value, pb = gear?.combat.find((c) => /^proficiency/i.test(c.label))?.value;
   const resource = (i: 'primary' | 'secondary') => { const src = o?.orbs[i]; return src?.type === 'resource' ? sheet!.resources.find((r) => r.id === src.resourceId) : undefined; };
   const slots = sheet ? spellSlotLevels(sheet) : [], may = canEdit && !!sheet, main = resource('primary');
+  const ward = sheet?.spells.find((x) => isMageArmor(x.name)) ?? (sheet && activeMageArmor(sheet) ? { id: '', prepared: false } : undefined), warded = !!sheet && !!activeMageArmor(sheet);
   const step = (n: number) => (e: React.MouseEvent) => (e.shiftKey ? n * 5 : n);
   return (
     <section className="hero-board" aria-label={token.name} data-testid="hero-board">
@@ -73,7 +76,7 @@ export function HeroBoard({ game, token, look, canEdit, onNumbers, children }: {
         {may && hp && !o?.inTrial && <div className="hero-buttons" title="Shift: five at once">
           <button type="button" aria-label="Lose 1 hit point" onClick={(e) => void v.hpChange('damage', step(1)(e))}>−1</button>
           {game.view.role === 'gm' && <button type="button" aria-label="Heal 1 hit point" onClick={(e) => void v.hpChange('heal', step(1)(e))}>+1</button>}
-          <button type="button" aria-label="One temporary hit point more" title="Temporary hit points: +1 (Shift: +5, right-click: take them away)" onClick={(e) => void v.temp((hp.temp ?? 0) + step(1)(e))} onContextMenu={(e) => { e.preventDefault(); void v.temp(0); }}>🛡+1</button></div>}
+          <TempHp now={hp.temp ?? 0} grant={v.grantTemp} clear={() => v.temp(0)} /></div>}
       </div>
       <div className="hero-orb hero-orb-res">
         <Orb label="Main resource" testId="orb-resource" size={118} halves={o?.secondary ? [{ value: o.primary, palette: ORB_COLOURS.arcane }, { value: o.secondary, palette: ORB_COLOURS.verdant }] : [{ value: o?.primary ?? null, palette: ORB_COLOURS.arcane }]} />
@@ -82,6 +85,7 @@ export function HeroBoard({ game, token, look, canEdit, onNumbers, children }: {
           <small>{level}</small>{Array.from({ length: Math.min(6, r.max ?? r.current) }, (_, i) => <i key={i} data-full={i < r.current} />)}</button>)}</div>
           : may && main ? <div className="hero-buttons"><button type="button" aria-label={`Use 1 ${main.name}`} onClick={() => void v.adjust('resource', -1, main.id)}>−1</button><button type="button" aria-label={`Regain 1 ${main.name}`} onClick={() => void v.adjust('resource', 1, main.id)}>+1</button></div> : null}
       </div>
+      {sheet && ward && <div className="hero-ward">{warded ? <span className="is-on" title="13 + Dexterity + half Intelligence. Counts whenever it is higher than what you wear." data-testid="mage-armor-on">✦ Mage Armor · until your long rest</span> : null}{may && <button type="button" className="btn btn-ghost" disabled={!ward.prepared || !slots.some((x) => x.resource.current > 0)} title={!ward.prepared ? 'Prepare Mage Armor first' : slots.some((x) => x.resource.current > 0) ? 'Costs your smallest free spell slot, lasts until your long rest – also under armour, the higher Armor Class counts' : 'No spell slot left'} onClick={() => void v.mageArmor(ward.id)} data-testid="mage-armor">{warded ? 'Renew' : '✦ Mage Armor'}</button>}</div>}
       <div className="hero-foot">
         <ResVials resistances={eff?.resistances ?? []} endurance={powersOf({ inventory: d?.inventory ?? [], equipment: d?.equipment }).endurance ?? 0} />
         <div className="hero-actions">{children}</div>

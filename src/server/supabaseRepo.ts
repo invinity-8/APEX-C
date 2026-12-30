@@ -30,6 +30,11 @@ import type {
   StoredState,
 } from './repo.js';
 import { WorldConflictError } from './repo.js';
+import { changes, forgetStates, join, known, saved, type PartsReply } from './stateCache.js';
+
+/** APEX 4.5 – until when the whole state travels, because the functions of migration 20261230170000 are not there (yet). */
+let wholeUntil = 0;
+const missing = (e: { code?: string; message: string }) => e.code === 'PGRST202' || /could not find the function|does not exist/i.test(e.message);
 
 /** Every database call is aborted after this many milliseconds – a slow database must never hang a function. */
 export const DB_TIMEOUT_MS = 8000;
@@ -667,12 +672,20 @@ export class SupabaseRepo implements Repo {
   }
 
   async loadState(campaignId: string): Promise<StoredState | null> {
+    // only what has changed since this process last looked (stateCache.ts)
+    if (Date.now() >= wholeUntil) for (let i = 0; i < 2; i++) {
+      const k = known(campaignId), { data, error } = await this.db.rpc('apex_load_state', { p_campaign: campaignId, p_version: k.version, p_hashes: k.hashes });
+      if (error) { if (!missing(error)) throw new Error(`load state: ${error.message}`); wholeUntil = Date.now() + 60_000; break; }
+      if (!data) return null; const s = join(campaignId, data as PartsReply); if (s) return s; forgetStates();
+    }
     const row = check(
       await this.db.from('apex_game_states').select('state, version').eq('campaign_id', campaignId).maybeSingle(),
       'load state',
     ) as { state: GameState; version: number } | null;
     return row ? { state: row.state, version: Number(row.version) } : null;
   }
+
+  stateWarm(campaignId: string): boolean { return Date.now() >= wholeUntil && known(campaignId).version !== null; }
 
   async stateVersion(campaignId: string): Promise<number | null> {
     const row = check(await this.db.from('apex_game_states').select('version').eq('campaign_id', campaignId).maybeSingle(), 'state version') as {
@@ -694,6 +707,12 @@ export class SupabaseRepo implements Repo {
   }
 
   async saveState(campaignId: string, state: GameState, expectedVersion: number, userId: string): Promise<number | null> {
+    const part = Date.now() >= wholeUntil ? changes(campaignId, state, expectedVersion) : null;
+    if (part) {
+      const { data, error } = await this.db.rpc('apex_save_state', { p_campaign: campaignId, p_expected: expectedVersion, p_user: userId, p_set: part.set, p_unset: part.unset });
+      if (!error) { const r = data as { version: number; hashes: Record<string, string> } | null; if (r) saved(campaignId, expectedVersion, r, part); return r ? Number(r.version) : null; }
+      if (!missing(error)) throw new Error(`save state: ${error.message}`); wholeUntil = Date.now() + 60_000;
+    }
     const version = expectedVersion + 1;
     const rows = check(
       await this.db

@@ -28,7 +28,7 @@ import { innateLeft } from '../game/featList.js';
 import type { AuthUser, Repo } from './repo.js';
 import { sceneContext } from './sceneRuntime.js';
 import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, partyEyes, sheetOf, gearOf, visionFor, type SceneViewContext } from './sceneLocal.js';
-import { itemSpell, spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type ReactionOffer, type StandardAction, interactionsLeft, useInteraction } from '../game/sceneActions.js';
+import { itemSpell, spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type PendingHit, type StandardAction, interactionsLeft, useInteraction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
 import { type SceneEffect, rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
 export { incapacitated, passable };
@@ -82,6 +82,8 @@ import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/gro
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiSpell, type AiStep } from '../game/enemyAi.js';
 import { sceneTone } from '../game/individual.js';
 import { offerFor } from '../game/reactionPrefs.js';
+import { withMageArmor } from '../game/spells.js';
+import { hitDecision, hitOffers, mayDo, saveDecision, saveOffers, settleOpen, waitFor, waitSaves, type MadeSave } from './hitReactions.js';
 import { creaturePersonality, isLeader, leaderBonus, rally, rollMorale, surrenders, type MoraleSituation, type Personality } from '../game/morale.js';
 import { WEATHERS, WEATHER_FX, type WeatherFx, changeWorldTime, clockText, dayOf, parseWorldTimeChange } from '../game/worldTime.js';
 import { flightCost, altitudeOf, distance3d, fallDice, npcSpeeds, pendingFalls, setAltitude, MAX_ALTITUDE_FT } from '../game/altitude.js';
@@ -570,6 +572,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     // the GM's "Next turn" ends the whole turn (block); ending one figure's turn ends only its part
     const only = typeof v.actor === 'string' ? v.actor : undefined;
     let newRound = false; const e0 = activeEncounter((await repo.loadState(user.campaignId))?.state ?? ({} as GameState), sceneId), ended = e0 ? activeActors(e0) : [];
+    if (e0 && (e0.turnSerial ?? 0) === v.turnSerial && (user.role === 'gm' || ended.some((a) => user.tokenIds.some((t) => pcActor(t) === a)))) { const now = { ...(await sceneContext(repo, user.campaignId)), sceneId }; if (now.state?.scenePendingHits?.[sceneId]?.length) await settleOpen(user, repo, now, sceneId); }
     // APEX 3.8 – a dying hero whose turn ends without the death save rolls it now
     { const st0 = (await repo.loadState(user.campaignId))?.state; if (st0?.sceneDying?.[sceneId] && (activeEncounter(st0, sceneId)?.turnSerial ?? 0) === v.turnSerial) for (const id of mustRoll(st0, sceneId)) if (controls(id) && (!only || only === pcActor(id))) await deathSave(user, repo, scene, id); }
     const res = await mutate(user, repo, (s) => {
@@ -836,7 +839,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
   return { status: 400, body: { error: 'Invalid scene action.' } };
 }
 
-const die = (sides: number) => (crypto.getRandomValues(new Uint32Array(1))[0] % Math.max(1, sides)) + 1;
+export const die = (sides: number) => (crypto.getRandomValues(new Uint32Array(1))[0] % Math.max(1, sides)) + 1;
 export const inReach = (map: SceneMap, from: { x: number; y: number; z?: number }, to: { x: number; y: number; z?: number }, reachFt: number, rangeFt?: number) => {
   const d = feetBetween(map)(from, to);
   const sight = sightRules(map);
@@ -848,7 +851,7 @@ export const inReach = (map: SceneMap, from: { x: number; y: number; z?: number 
 
 // ---------------------------------------------------------------- combat actions (APEX 1.1)
 
-type Ctx = SceneViewContext & { sceneId?: string };
+export type Ctx = SceneViewContext & { sceneId?: string };
 export type Side = { kind: 'pc'; tokenId: string } | { kind: 'npc'; id: string };
 export const actorOf = (s: Side) => (s.kind === 'pc' ? pcActor(s.tokenId) : npcActor(s.id));
 export const sideOf = (x: unknown): Side | null => {
@@ -1102,20 +1105,10 @@ export async function healPc(user: AuthUser, repo: Repo, ctx: Ctx, tokenId: stri
   return ` (${h.sheet.wildShape ? `${h.sheet.wildShape.hp}/${h.sheet.wildShape.maxHp}` : `${h.sheet.hitPoints?.current}/${(h.sheet.hitPoints?.max ?? 0) + extra}`} HP)`;
 }
 
-/** Can a character cast Shield right now (prepared, a slot left, reaction free, not incapacitated)? */
-function shieldReady(state: GameState, sceneId: string, sheet: CharacterSheet, tokenId: string): boolean {
-  const known = sheet.spells.some((x) => x.name.trim().toLowerCase() === 'shield' && x.prepared);
-  const slots = spellSlots(sheet).reduce((n, x) => n + Math.max(0, x.current), 0);
-  const e = activeEncounter(state, sceneId);
-  // APEX 2.9: the character's reaction setting (never / only while it has a slot or two)
-  const wanted = offerFor(state.tokens[tokenId]?.reactionPrefs, 'shield', slots) !== 'skip';
-  return known && slots > 0 && wanted && !reactionUsed(e, pcActor(tokenId)) && !incapacitated(state, sceneId, pcActor(tokenId));
-}
-
 /**
  * Rolls an attack and applies the damage: characters lose hit points on their sheet, NPCs on the scene. Effects
  * (advantage, Bless, Shield AC, resistance, extra dice) come in `o`; concentration of a damaged creature is checked.
- * A character that can still cast Shield gets a reaction prompt first – the damage waits for the decision.
+ * Whoever can still change the hit (hitReactions.ts) is asked first – the damage waits for the decision.
  */
 export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attackerName: string, strike: Strike, target: Side, extraText = '', o: AttackOptions & { attacker?: Side; quiet?: boolean; cover?: Cover } = {}): Promise<{ text: string; apply: (s: GameState) => GameState; hit?: boolean; damage?: number } | string> {
   const state = ctx.state!;
@@ -1161,23 +1154,16 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
   // APEX 3.8 – the GM's quiet mercy: fate rolls again until the hero stays up
   const spare = spared(state, sceneId, target.tokenId), life = (sheet.wildShape?.hp ?? 0) + (sheet.hitPoints ? sheet.hitPoints.current + sheet.hitPoints.temp : 999), wouldFell = spare && roll.hit && roll.damage >= life;
   if (wouldFell) { for (let i = 0; i < 300 && roll.hit && roll.damage >= life; i++) roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, die, { ...o, halve }); if (roll.hit && roll.damage >= life) roll = resolveAttack(attackerName, token.name, strike.name, strike.bonus, strike.damage, ac, (n) => (n === 20 ? 1 : die(n)), { ...o, halve }); }
-  // Shield: the hit would miss against AC + 5 – the character decides first
-  if (roll.hit && roll.d20 !== 20 && roll.total < ac + 5 && shieldReady(state, sceneId, sheet, target.tokenId)) {
-    const hitId = `hit-${crypto.randomUUID().slice(0, 8)}`;
-    const text = `${roll.text}${extraText} – ${token.name} may cast Shield (reaction).`;
-    return {
-      text,
-      hit: true,
-      apply: (s) => {
-        const st = structuredClone(s);
-        const e = activeEncounter(st, sceneId);
-        const serial = e?.turnSerial ?? 0;
-        st.scenePendingHits = { ...(st.scenePendingHits ?? {}), [sceneId]: [...(st.scenePendingHits?.[sceneId] ?? []).filter((h) => h.turnSerial === serial), { id: hitId, attacker: { kind: o.attacker?.kind ?? 'npc', id: o.attacker ? (o.attacker.kind === 'pc' ? o.attacker.tokenId : o.attacker.id) : '', name: attackerName }, target: { kind: 'pc', id: target.tokenId, name: token.name }, total: roll.total, ac, crit: roll.crit, natural20: roll.d20 === 20, ...(strike.damageType ? { damageType: strike.damageType } : {}), damage: roll.damage, text: roll.text + extraText, turnSerial: serial }] };
-        addOffers(st, sceneId, [{ id: `ro-${crypto.randomUUID().slice(0, 8)}`, kind: 'shield', hitId, reactor: { kind: 'pc', id: target.tokenId, name: token.name }, target: { kind: o.attacker?.kind ?? 'npc', id: o.attacker ? (o.attacker.kind === 'pc' ? o.attacker.tokenId : o.attacker.id) : '', name: attackerName }, turnSerial: serial, at: new Date().toISOString(), from: { x: 0, y: 0 } }]);
-        if (!o.quiet) logCombat(st, sceneId, text);
-        return st;
-      },
-    };
+  // APEX 4.5 – whoever could change this hit (Shield, Uncanny Dodge, Silvery Barbs) decides first; the damage waits
+  if (roll.hit) {
+    const by: PendingHit['attacker'] = { kind: o.attacker?.kind ?? 'npc', id: o.attacker ? (o.attacker.kind === 'pc' ? o.attacker.tokenId : o.attacker.id) : '', name: attackerName };
+    const plain = roll.crit ? resolveAttack('', '', '', 0, strike.damage, -99, (n) => (n === 20 ? 10 : die(n)), { ...o, mode: 'normal', toHitDice: [], autoCrit: false, critFrom: 20, halve }).damage : roll.damage;
+    const hit: PendingHit = { id: `hit-${crypto.randomUUID().slice(0, 8)}`, attacker: by, target: { kind: 'pc', id: target.tokenId, name: token.name }, total: roll.total, ac, crit: roll.crit, natural20: roll.d20 === 20, ...(strike.damageType ? { damageType: strike.damageType } : {}), damage: roll.damage, plain, d20: roll.d20, ...(o.autoCrit ? { always: true } : {}), text: roll.text + extraText, turnSerial: activeEncounter(state, sceneId)?.turnSerial ?? 0 };
+    const offers = await hitOffers(user, repo, ctx, hit);
+    if (offers.length) {
+      const text = `${roll.text}${extraText} – ${mayDo(offers)} (reaction).`;
+      return { text, hit: true, apply: (s) => { const st = structuredClone(s); if (wouldFell) dropMercy(st, sceneId, target.tokenId); waitFor(st, sceneId, hit, offers); if (!o.quiet) logCombat(st, sceneId, text); return st; } };
+    }
   }
   // APEX 3.6 – “of the Unbroken”: critical hits lose some of their sting
   const guard = roll.hit && roll.crit && !sheet.wildShape ? Math.min(Math.max(0, roll.damage - 1), powersOf(token).critGuard ?? 0) : 0; if (guard) { roll.damage -= guard; roll.text += ` (−${guard} critical guard)`; }
@@ -1445,11 +1431,11 @@ const hasted = (state: GameState, sceneId: string, actor: string) => effectsOf(s
 const CONCENTRATION_SPELLS = new Set(['bless', 'bane', 'shield of faith', "hunter's mark", 'hex', 'hold person', 'hold monster', 'faerie fire', 'web', 'entangle', 'invisibility', 'blur', 'tasha’s hideous laughter', 'barkskin', 'haste', 'stoneskin', 'greater invisibility', 'heroism', 'divine favor', 'fly']);
 
 /** A saving throw with everything on it (Bless, Bane, Mind Sliver …). */
-export async function rollSave(ctx: Ctx, who: Side, ability: AbilityKey, extra = 0, /** APEX 4.4 – against what: peoples and feats know better */ about: { magic?: boolean; poison?: boolean; condition?: string } = {}): Promise<{ total: number; text: string }> {
+export async function rollSave(ctx: Ctx, who: Side, ability: AbilityKey, extra = 0, /** APEX 4.4 – against what: peoples and feats know better */ about: { magic?: boolean; poison?: boolean; condition?: string } = {}): Promise<{ total: number; text: string; d20: number }> {
   const born = who.kind === 'pc' ? await traitsAt(ctx, who.tokenId) : null, why = born?.save(ability, about) ?? null, one = () => { const n = die(20); return born?.lucky && n === 1 ? die(20) : n; }, first = one(), d = why ? Math.max(first, one()) : first;
   const b = (await saveOf(ctx, who, ability)) + extra, fx = effectsOf(ctx.state!, ctx.sceneId!, actorOf(who)).filter((e) => e.mods.saveDie);
   const dice = fx.map((e) => ({ name: e.name.replace(/ \(.*/, ''), n: rollBonusDie(e.mods.saveDie!, die) })), total = d + b + dice.reduce((n, x) => n + x.n, 0);
-  return { total, text: `${ability.toUpperCase()} save d20 ${d}${why ? ` (advantage: ${why})` : ''} ${b >= 0 ? '+' : '−'} ${Math.abs(b)}${dice.map((x) => ` ${x.n >= 0 ? '+' : '−'} ${Math.abs(x.n)} ${x.name}`).join('')} = ${total}` };
+  return { total, d20: d, text: `${ability.toUpperCase()} save d20 ${d}${why ? ` (advantage: ${why})` : ''} ${b >= 0 ? '+' : '−'} ${Math.abs(b)}${dice.map((x) => ` ${x.n >= 0 ? '+' : '−'} ${Math.abs(x.n)} ${x.name}`).join('')} = ${total}` };
 }
 /** APEX 4.4 – what blood and feats do for this character; a beast's body (Wild Shape) keeps only what the mind has. */
 export async function traitsAt(ctx: Ctx, tokenId: string): Promise<Traits> { return traitsOf(await sheetOf(ctx, tokenId)); }
@@ -1566,9 +1552,12 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     if (def.save && dc !== null) {
       const r = await rollSave(ctx, who, def.save), ok = r.total >= dc;
       lines.push(`${name}: ${r.text} vs DC ${dc} → ${ok ? 'resists' : `${def.effect.name}`}.`);
+      if (ok && who.kind === 'npc') made.push({ npcId: who.id, d20: r.d20, total: r.total, dc, extra: 0, effects: [makeEffect(def.effect)] });
       if (ok) { steps.push((st) => { pushFx(st, scene.id, [{ kind: 'resist', from: casterActor, to: actorOf(who), label: plan.spell.name, element: elementOf(plan.spell.name, true), ranged: true }]); return st; }); return; }
     } else lines.push(`${name}: ${def.effect.name}.`);
     steps.push((st) => { pushFx(st, scene.id, [{ kind: def.targeting === 'enemy' || def.targeting === 'point' ? 'debuff' : 'buff', from: casterActor, to: actorOf(who), label: def.effect!.name, element: def.targeting === 'enemy' || def.targeting === 'point' ? elementOf(plan.spell.name, true) : 'radiant', ranged: true }]); return st; });
+    // APEX 4.5 – Mage Armor on a character lives on the sheet: it comes along to every map, until the long rest
+    if (def.effect.key === 'mage-armor' && who.kind === 'pc') { for (let i = 0; i < 4; i++) { const row = await repo.loadSheet(user.campaignId, who.tokenId); if (!row) break; if ((await repo.saveSheet(user.campaignId, who.tokenId, withMageArmor(parseStoredSheet(row.data), plan.spell.id), row.version, user.id)) !== null) return; } }
     const fx = makeEffect(def.effect);
     steps.push((st) => { addEffect(st, scene.id, actorOf(who), fx); return st; });
   };
@@ -1612,6 +1601,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   };
 
   /** Damage on one creature (saves were rolled before). */
+  const made: MadeSave[] = [];
   const hurtOne = async (t: Side, amount: number): Promise<string> => {
     const n = energyHalved(ctx.state!, scene.id, actorOf(t), element, amount);
     if (n <= 0) return ' no damage';
@@ -1735,6 +1725,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
       lines.push(`${tf.name}: ${r.text} vs DC ${dc} → ${ok ? 'saves' : 'fails'},${await hurtOne(t, n)}.`);
       if (!n) steps.push((st) => { pushFx(st, scene.id, [{ kind: 'resist', from: casterActor, to: actorOf(t), label: plan.spell.name, element: elementOf(`${element ?? ''} ${plan.spell.name}`, true), ranged: true }]); return st; });
       if (!ok) rider(t);
+      else if (t.kind === 'npc') made.push({ npcId: t.id, d20: r.d20, total: r.total, dc, extra: Math.max(0, energyHalved(ctx.state!, scene.id, actorOf(t), element, rolled.total) - energyHalved(ctx.state!, scene.id, actorOf(t), element, n)), element, effects: def?.effect ? [makeEffect(def.effect)] : [] });
     }
   } else if (plan.mode !== 'attack' && def && (def.targeting === 'ally' || def.targeting === 'enemy') && (def.effect || def.tempHp || def.removes)) {
     if (!targets.length) return { status: 422, body: { error: `Choose ${count > 1 ? `up to ${count} targets` : 'a target'} for ${plan.spell.name}.` } };
@@ -1747,6 +1738,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     blown = { keys: r.keys, total: r.total, type: element ?? '' };
     steps.push((st) => r.apply(st, true));
     if (def?.effect) for (const t of r.failed) rider(t);
+    made.push(...r.made.map((m) => ({ ...m, effects: def?.effect ? [...m.effects, makeEffect(def.effect)] : m.effects })));
     if (def?.pull) { const how = drag(map, figures, r.failed, area.shape === 'line' || area.shape === 'cone' ? me : point, def.pull); if (how) { lines.push(how.text); steps.push((st) => how.apply(st, scene.id)); } }
   } else if (plan.mode === 'attack' && targets[0] && nums.attack !== null && dmg) {
     const tf = positionOf(figures, targets[0])!;
@@ -1766,7 +1758,9 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     if (named) for (const t of inside) {
       const r = await rollSave(ctx, t, (plan.save?.slice(0, 3) ?? 'wis') as AbilityKey), ok = r.total >= dc!;
       lines.push(`${nameOf(ctx.state, scene.id, t)}: ${r.text} vs DC ${dc} → ${ok ? 'resists' : named}.`);
-      if (!ok) { const fx = { ...conditionEffect(named, source, () => `fx-${crypto.randomUUID().slice(0, 8)}`), name: `${named[0].toUpperCase()}${named.slice(1)} (${plan.spell.name})` }; steps.push((st) => { addEffect(st, scene.id, actorOf(t), fx); return st; }); }
+      const fx = { ...conditionEffect(named, source, () => `fx-${crypto.randomUUID().slice(0, 8)}`), name: `${named[0].toUpperCase()}${named.slice(1)} (${plan.spell.name})` };
+      if (ok && t.kind === 'npc') made.push({ npcId: t.id, d20: r.d20, total: r.total, dc: dc!, extra: 0, effects: [fx] });
+      if (!ok) { steps.push((st) => { addEffect(st, scene.id, actorOf(t), fx); return st; }); }
     } else {
       // no number to roll: the spell runs, visibly, on its target or the caster
       const on = targets.length ? targets : [caster], fx = { name: plan.spell.name, key: `spell-${spellKey(plan.spell.name)}`, mods: {}, source, ...(conc ? {} : { turns: 10 }) };
@@ -1784,6 +1778,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const calm = !held && !activeEncounter(ctx.state, scene.id), wasHidden = !!hiddenOf(ctx.state, scene.id, casterActor);
   const strain = (st: GameState) => new Map(enemiesOf(st, scene.id).filter((x) => x.side !== 'ally').map((x) => [x.id, x.hp + (x.tempHp ?? 0) - 1000 * effectsOf(st, scene.id, npcActor(x.id)).length]));
   let struck = targets.some((t) => t.kind === 'npc' && ctx.state && enemiesOf(ctx.state, scene.id).some((x) => x.id === t.id && x.side !== 'ally')) && plan.mode !== undefined;
+  const second = made.length ? await saveOffers(user, repo, ctx, myId, plan.spell.name, made) : null;
   const done = await mutate(user, repo, (s) => {
     let st = structuredClone(s);
     const e = st.sceneEncounters?.[scene.id];
@@ -1799,6 +1794,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     for (const step of steps) st = step(st);
     wrapCast(st, scene.id, fxBefore, { from: casterActor, spell: { name: plan.spell.name, level: plan.slotLevel || plan.spell.level, cls: casterClass(sheet), targets: targets.map(actorOf), ...(area ? { shape: area.shape } : {}), ...(def?.teleport && me ? { leap: { x: me.x, y: me.y } } : {}) }, element: elementOf(`${element ?? ''} ${plan.spell.name}`, true), ...(point ? { point: { x: point.x, y: point.y } } : {}), ...(area ? { sizeFt: area.sizeFt } : {}) });
     readyOnAttack(st, scene.id, map, figures, casterActor);
+    if (second) waitSaves(st, scene.id, second);
     const enc = st.sceneEncounters?.[scene.id];
     if (enc?.status === 'active') { spend(enc, casterActor, { last: 'spell' }); enc.version++; }
     logCombat(st, scene.id, lines.join(' '));
@@ -1938,7 +1934,8 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   const target: Side = offer.target.kind === 'pc' ? { kind: 'pc', tokenId: offer.target.id } : { kind: 'npc', id: offer.target.id };
   if (!controls(user, reactor)) return { status: 403, body: { error: 'Only the reacting creature’s controller can decide.' } };
   if (offer.kind === 'counter') return counterDecision(user, repo, ctx, scene, offer, v.accept);
-  if (offer.kind === 'shield') return shieldDecision(user, repo, ctx, scene, offer, v.accept);
+  if (offer.kind === 'shield' || offer.kind === 'barbs' || offer.kind === 'uncanny') return hitDecision(user, repo, ctx, scene, offer, v.accept);
+  if (offer.kind === 'barbsSave') return saveDecision(user, repo, ctx, scene, offer, v.accept);
   if (v.accept && incapacitated(ctx.state, scene.id, actorOf(reactor))) return { status: 409, body: { error: `${offer.reactor.name} is incapacitated.` } };
   let result: SceneResult;
   if (offer.kind === 'ready') {
@@ -2009,8 +2006,8 @@ interface AreaEffect { name: string; area: AreaSpec; save: AbilityKey; dc: numbe
  * Resolves an area: one damage roll, every creature in the area saves (d20 + its save bonus vs DC): full damage on
  * a failure, half on a success. NPC hit points change on the scene, characters' on their sheets.
  */
-export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, fx: AreaEffect): Promise<{ lines: string[]; failed: Side[]; dealt: number; /** the hexes and the full damage (for the things in them) */ keys: Set<string>; total: number; apply: (s: GameState, quiet?: boolean) => GameState }> {
-  const failed: Side[] = []; let dealt = 0;
+export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: SceneMap, origin: { x: number; y: number; z?: number }, point: { x: number; y: number; z?: number }, fx: AreaEffect): Promise<{ lines: string[]; failed: Side[]; /** APEX 4.5 – enemies that made the save, and what more a failure would do */ made: MadeSave[]; dealt: number; /** the hexes and the full damage (for the things in them) */ keys: Set<string>; total: number; apply: (s: GameState, quiet?: boolean) => GameState }> {
+  const failed: Side[] = [], made: MadeSave[] = []; let dealt = 0;
   const sceneId = ctx.sceneId!;
   const state = ctx.state!;
   const zone = areaOn(map, origin, point, fx.area), keys = zone.keys;
@@ -2039,9 +2036,11 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
     if (life !== undefined && roll.total < fx.dc && rolled.total >= life) { mercied.push(f.id); for (let i = 0; i < 200 && roll.total < fx.dc; i++) roll = await rollSave(ctx, side, fx.save, shelter, about); }
     const saved = roll.total >= fx.dc;
     if (!saved) failed.push(side);
+    const savedNow = saved && f.kind === 'npc' ? roll : null;
     const evades = fx.save === 'dex' && (f.kind === 'npc' ? !!enemiesOf(state, sceneId).find((x) => x.id === f.id)?.talent?.evasion : (await sheetOf(ctx, f.id)).abilities.some((a) => /^evasion$/i.test(a.name.trim())));
     const dmg = energyHalved(state, sceneId, actorOf(side), fx.damageType, saved ? (fx.none || evades ? 0 : Math.floor(rolled.total / 2)) : evades ? Math.floor(rolled.total / 2) : rolled.total);
     dealt += dmg;
+    if (savedNow) made.push({ npcId: f.id, d20: savedNow.d20, total: savedNow.total, dc: fx.dc, extra: Math.max(0, energyHalved(state, sceneId, actorOf(side), fx.damageType, evades ? Math.floor(rolled.total / 2) : rolled.total) - dmg), element: fx.damageType, effects: fx.condition ? [conditionEffect(fx.condition, fx.sourceActor ? { actor: fx.sourceActor, name: fx.source } : undefined, () => 'fx')] : [] });
     let hp = '';
     if (f.kind === 'npc') npcHits.push({ id: f.id, dmg });
     else if (dmg > 0) {
@@ -2053,7 +2052,7 @@ export async function resolveArea(user: AuthUser, repo: Repo, ctx: Ctx, map: Sce
     lines.push(`${f.name}: ${roll.text}${shelter ? ` (cover +${shelter})` : ''} → ${saved ? (noDamage || fx.none ? 'saved' : 'saved, half') : 'failed'}${noDamage || (saved && fx.none) ? '' : `: ${dmg} damage${hp}`}${!saved && fx.condition ? ` – ${fx.condition}` : ''}.`);
   }
   return {
-    lines, failed, dealt, keys, total: rolled.total,
+    lines, failed, made, dealt, keys, total: rolled.total,
     apply: (s, quiet = false) => {
       let st = structuredClone(s);
       for (const id of mercied) dropMercy(st, sceneId, id);
@@ -2106,52 +2105,6 @@ async function npcAreaRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
   });
   if (hitIt.status === 200) { const more = await blastThings(user, repo, scene, map, r.keys, r.total, area.damageType); if (more) (hitIt.body as { message?: string }).message += more; }
   return hitIt;
-}
-
-/** Shield (reaction): +5 AC until the start of the caster's next turn, also against the triggering attack. */
-async function shieldDecision(user: AuthUser, repo: Repo, ctx: Ctx, scene: Scene, offer: ReactionOffer, accept: boolean): Promise<SceneResult> {
-  const state = ctx.state!;
-  const hit = (state.scenePendingHits?.[scene.id] ?? []).find((h) => h.id === offer.hitId);
-  if (!hit) return { status: 409, body: { error: 'This attack was already resolved.' } };
-  const tokenId = hit.target.id, actor = pcActor(tokenId);
-  let text: string;
-  let shielded = false;
-  if (accept) {
-    const sheet = await sheetOf(ctx, tokenId);
-    if (!shieldReady(state, scene.id, sheet, tokenId)) return { status: 409, body: { error: 'Shield cannot be cast now (prepared spell, a slot and the reaction are needed).' } };
-    const slot = spellSlots(sheet).find((x) => x.current > 0)!;
-    const row = await repo.loadSheet(user.campaignId, tokenId);
-    if ((await repo.saveSheet(user.campaignId, tokenId, spendSlot(sheet, slot.level), row?.version ?? 0, user.id)) === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } };
-    shielded = true;
-    const stillHits = hit.natural20 || hit.total >= hit.ac + 5;
-    text = `${hit.target.name} casts Shield (${ordinal(slot.level)}-level slot): AC ${hit.ac} → ${hit.ac + 5}. ${hit.attacker.name}'s ${hit.total} ${stillHits ? 'still hits' : 'misses'}.`;
-    if (stillHits) text += ` ${hit.damage} damage${await damagePc(user, repo, ctx, tokenId, hit.damage, { type: hit.damageType, blow: true })}${(await concentrationCheck(ctx, actor, hit.damage))?.text ?? ''}`;
-  } else {
-    const conc = await concentrationCheck(ctx, actor, hit.damage);
-    text = `${hit.target.name} takes the hit: ${hit.damage} damage${await damagePc(user, repo, ctx, tokenId, hit.damage, { type: hit.damageType, blow: true })}${conc?.text ?? ''}`;
-    if (conc?.broken) text += ' ';
-  }
-  const lostConc = / → lost\.$/.test(text.trim());
-  return mutate(user, repo, (s) => {
-    const st = structuredClone(s);
-    if (!(st.scenePendingHits?.[scene.id] ?? []).some((h) => h.id === hit.id)) return { ok: false, error: 'This attack was already resolved.' };
-    st.scenePendingHits = { ...(st.scenePendingHits ?? {}), [scene.id]: (st.scenePendingHits?.[scene.id] ?? []).filter((h) => h.id !== hit.id) };
-    dropOffer(st, scene.id, offer.id);
-    if (shielded) {
-      const e = activeEncounter(st, scene.id);
-      if (e) useEconomy(st.sceneEncounters![scene.id], actor, 'reaction', { gm: true });
-      addEffect(st, scene.id, actor, { id: `fx-shield-${crypto.randomUUID().slice(0, 6)}`, name: 'Shield', key: 'shield', mods: { ac: 5 }, untilStartOf: actor, source: { actor, name: hit.target.name, spell: 'Shield' } });
-    }
-    if (lostConc) endConcentration(st, scene.id, actor);
-    const landed = !shielded || hit.natural20 || hit.total >= hit.ac + 5;
-    const by = `${hit.attacker.kind === 'pc' ? 'pc' : 'npc'}-${hit.attacker.id}`;
-    pushFx(st, scene.id, [
-      ...(shielded ? [{ kind: 'buff' as const, to: actor, label: 'Shield', element: 'force' as const }] : []),
-      { kind: landed ? (hit.crit ? 'crit' : 'hit') : 'miss', from: by, to: actor, ...(landed ? { amount: hit.damage } : {}), element: 'physical' },
-    ]);
-    logCombat(st, scene.id, text);
-    return { ok: true, state: st, message: text };
-  });
 }
 
 /** Class features in battle: Action Surge, Second Wind, Rage, Wild Shape / revert, Lay on Hands, Bardic Inspiration. */

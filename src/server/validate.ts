@@ -6,6 +6,7 @@
 import { parseStatBlock } from '../game/bestiary.js';
 import { parseLook } from '../game/figure.js';
 import { parseReactionPref } from '../game/reactionPrefs.js';
+import { MAX_TRADE_ITEMS } from '../game/trade.js';
 import { CHARACTER_COMMANDS, type Command } from '../game/commands.js';
 import { INVENTORY_LIMITS } from '../game/inventory.js';
 import { ITEM_RULE_LIMITS, MAX_ITEM_LEVEL } from '../game/items/rules.js';
@@ -468,6 +469,15 @@ function parseOne(raw: unknown): ParseResult {
         out.acOtherLabel = c.acOtherLabel;
       }
       return { ok: true, command: out as Command };
+    }
+    // APEX 4.5 – trading from hero to hero
+    case 'tradeOpen': return isId(c.tokenId) && isId(c.to) && isId(c.tradeId) ? { ok: true, command: { type: 'tradeOpen', tokenId: c.tokenId, to: c.to, tradeId: c.tradeId } } : bad('trade');
+    case 'tradeEnd': return isId(c.tokenId) && isId(c.tradeId) ? { ok: true, command: { type: 'tradeEnd', tokenId: c.tokenId, tradeId: c.tradeId } } : bad('trade');
+    case 'tradeOk': return isId(c.tokenId) && isId(c.tradeId) && typeof c.ok === 'boolean' && (c.seen === undefined || isText(c.seen, 4000)) ? { ok: true, command: { type: 'tradeOk', tokenId: c.tokenId, tradeId: c.tradeId, ok: c.ok, ...(typeof c.seen === 'string' ? { seen: c.seen } : {}) } } : bad('trade');
+    case 'tradeSet': {
+      if (!isId(c.tokenId) || !isId(c.tradeId) || !isInt(c.gold, 1e9) || (c.gold as number) < 0 || !Array.isArray(c.items) || c.items.length > MAX_TRADE_ITEMS) return bad('trade');
+      const items = (c.items as Array<Record<string, unknown>>).map((x) => (x && isId(x.id) && isInt(x.n, 1e6) && (x.n as number) > 0 ? { id: x.id as string, n: x.n as number } : null)); if (items.some((x) => !x)) return bad('trade');
+      return { ok: true, command: { type: 'tradeSet', tokenId: c.tokenId, tradeId: c.tradeId, gold: c.gold as number, items: items as Array<{ id: string; n: number }> } };
     }
     case 'invRequestItem': {
       if (!isId(c.tokenId) || !isId(c.requestId) || !isText(c.name, INVENTORY_LIMITS.name) || !isInt(c.quantity, INVENTORY_LIMITS.quantity) || (c.quantity as number) < 1 || !isText(c.description, INVENTORY_LIMITS.description)) return bad('item request');

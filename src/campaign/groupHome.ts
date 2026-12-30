@@ -39,20 +39,22 @@ function enliven(map: SceneMap, people: number): SceneMap {
 /** The corner of a hideout: what stands within three steps of where its owner arrives. */
 export function cornerOf(home: SceneMap | null): Map<HexKey, TileId> { const out = new Map<HexKey, TileId>(), s = home?.nodes.find((n) => n.kind === 'spawn'); if (!home?.hex || !s) return out; const c = hexAt(home, s), t = decodeTiles(home.hex); for (const h of hexesInRange(c, PLOT_R - 1)) { const x = t.get(hexKey(h)); if (x && !/obelisk|water|deep|lava|cliff|cavewall|pit/.test(x.id) && x.id !== 'wall') out.set(hexKey({ q: h.q - c.q, r: h.r - c.r }), x.id); } return out; }
 /** Somebody moves in: the plot becomes theirs, the land grows. */
-export function moveIn(map: SceneMap, plot: number, home: SceneMap | null, people: number, own: { preset?: string; cls?: string } = {}): SceneMap {
-  const c = plotCentre(plot), corner = cornerOf(home); let hex = paintHexes(map.hex!, [hexKey(c)], 'grass'); let chest = false;
+export function moveIn(map: SceneMap, plot: number, home: SceneMap | null, people: number, own: { preset?: string; cls?: string; biome?: string } = {}): SceneMap {
+  const c = plotCentre(plot), corner = cornerOf(home), floor = castTile(biomeDef(own.biome ?? 'meadow') ?? biomeDef('meadow')!, 'ground', c, 1); let hex = paintHexes(map.hex!, [hexKey(c)], floor); let chest = false;
   for (const [k, t] of corner) { const [q, r] = k.split(',').map(Number), at = hexKey({ q: q + c.q, r: r + c.r }); const own = !chest && (t === 'crates' || t === 'chest'); hex = paintHexes(hex, [at], own ? 'chest' : t); if (own) chest = true; }
   // the owner's chest is always there, and the middle stays free to stand on
-  if (!chest) hex = paintHexes(hex, [hexKey({ q: c.q + 1, r: c.r + 1 })], 'chest'); if ((decodeTiles(hex).get(hexKey(c))?.cost ?? null) === null) hex = paintHexes(hex, [hexKey(c)], 'grass');
+  if (!chest) hex = paintHexes(hex, [hexKey({ q: c.q + 1, r: c.r + 1 })], 'chest'); if ((decodeTiles(hex).get(hexKey(c))?.cost ?? null) === null) hex = paintHexes(hex, [hexKey(c)], floor);
   let next: SceneMap = { ...map, hex }; const grow = radiusFor(people) - hex.radius; if (grow > 0) next = extendMap(next, grow, plot + 3)?.map ?? next;
   return enliven(dressPlot(layRoad(next), plot, home, own), people);
 }
 /** APEX 4.4 – the land of the owner round the plot, the gate to their own hideout, a few things of their class. */
 export const dressPlot = (map: SceneMap, plot: number, home: SceneMap | null, own: { preset?: string; cls?: string }): SceneMap => { const m = withPlotGate(wildBorder(map, plot, landOf(home, own.preset), 40 + plot), plot); return own.cls ? furnish(m, own.cls, plotCentre(plot), 2, PLOT_R - 1, 4, 60 + plot, `plot${plot}`) : m; };
-/** A group hideout from before 4.4: the road, and every border in its land. `homes`: per plot whoever lives there. */
-export function refreshHome(map: SceneMap, homes: Array<{ home: SceneMap | null; preset?: string; cls?: string } | null>, biome: string): SceneMap { let m = layRoad(map); homes.forEach((o, i) => { m = o ? dressPlot(m, i, o.home, o) : wildBorder(m, i, biomeDef(biome) ?? biomeDef('meadow')!, 40 + i); }); return m; }
+/** APEX 4.5 – the whole place anew in a land of one's choice: the green, the road, and everybody back on their own plot. */
+export function regrow(biome: string, seed: number, homes: Array<{ home: SceneMap | null; preset?: string; cls?: string } | null>): SceneMap {
+  let m = newGroupHome(biome, seed), people = 0; homes.forEach((o, i) => { if (o) m = moveIn(m, i, o.home, ++people, { ...o, biome }); }); return m;
+}
 /** Somebody moves out: the plot waits for the next one. */
-export function moveOut(map: SceneMap, plot: number): SceneMap { const c = plotCentre(plot); let hex = paintHexes(map.hex!, hexesInRange(c, PLOT_R - 1).map(hexKey), 'grass'); hex = paintHexes(hex, [hexKey(c)], 'signpost'); return { ...map, hex, nodes: map.nodes.filter((n) => !n.id.startsWith(`plot${plot}-`)) }; }
+export function moveOut(map: SceneMap, plot: number, biome = 'meadow'): SceneMap { const c = plotCentre(plot); let hex = paintHexes(map.hex!, hexesInRange(c, PLOT_R - 1).map(hexKey), castTile(biomeDef(biome) ?? biomeDef('meadow')!, 'ground', c, 1)); hex = paintHexes(hex, [hexKey(c)], 'signpost'); return { ...map, hex, nodes: map.nodes.filter((n) => !n.id.startsWith(`plot${plot}-`)) }; }
 
 /**
  * Several people shape the place at once: only the hexes somebody really changed are taken over (`base`: what they started

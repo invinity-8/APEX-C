@@ -38,6 +38,7 @@ import { WorldPanel } from './components/WorldPanel';
 import { useGameDirector } from './components/CampaignMapDirector';
 import { MapStage } from './components/map/MapStage';
 import { PlayerJournal } from './components/PlayerJournal';
+import { TradeWindow } from './components/TradeWindow';
 import { PlayerScene } from './components/PlayerScene';
 import { useScenePassage, Vortex } from './components/Vortex';
 import { ObeliskAlerts, ObeliskGm, ObeliskPanel, ObeliskRunner, useObelisk } from './components/Obelisk';
@@ -224,7 +225,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
   // Character & inventory: players see their own character, the GM picks any player character.
   const playerTokens = view.tokens.filter((t) => t.kind === 'player');
   const sheetTokenId = isGm ? (gmCharacter ?? (selectedToken?.kind === 'player' ? selectedToken.id : playerTokens[0]?.id) ?? null) : view.viewerId;
-  const sheetToken = view.tokens.find((t) => t.id === sheetTokenId) ?? null;
+  const sheetToken = view.tokens.find((t) => t.id === sheetTokenId) ?? view.resting?.find((t) => t.id === sheetTokenId) ?? null;
 
   const announceScope = game.online ? `${game.online.campaignId}:${game.online.profileName}` : 'demo';
   const awaitingCount = state ? Object.values(state.events).filter((e) => e.status === 'awaiting').length : 0;
@@ -481,6 +482,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
       {isGm && game.online && <FallenAlert game={game} />}
       {isGm && state && game.online && <ObeliskAlerts state={state} notify={notify} openTab={openObelisk} />}
       {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} trial={view.trial} sceneId={game.scene?.scene?.id} toMap={() => { setPlayerWindow(null); setScreen('map'); }} />}
+      {!isGm && myToken && game.view.trade && <TradeWindow game={game} me={myToken} run={run} />}
       {!isGm && myToken && <PlayerWindows shop={stall} game={game} me={myToken} run={run} open={playerWindow} setOpen={setPlayerWindow} obelisk={obelisk} toMap={() => setScreen('map')} />}
       {!isGm && <DropWatcher tokenId={myToken?.id} inventory={myToken?.details?.inventory} stash={myToken?.details?.stash} hold={resultOpen} />}
       {game.online && <FoundQuills game={game} />}
@@ -519,6 +521,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
                   {t.name}
                 </option>
               ))}
+              {!!view.resting?.length && <optgroup label="Not in play now">{view.resting.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
             </select>
           </label>
         )}
