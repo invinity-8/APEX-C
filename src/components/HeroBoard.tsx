@@ -9,7 +9,7 @@ import type { TokenView } from '../game/visibility';
 import type { GameApi } from '../state/gameApi';
 import { effectiveStats } from '../game/effectiveStats';
 import { fmt } from '../game/equipment';
-import { gearSheet } from '../game/gearSheet';
+import { gearSheet, powersOf } from '../game/gearSheet';
 import { ABILITY_IDS, ABILITY_LABEL, classesOf, modOf } from '../game/ownNumbers';
 import { spellSlotLevels } from '../game/resources';
 import { spellNumbers } from '../game/sceneActions';
@@ -17,7 +17,7 @@ import { CLASS_STYLE, classIn } from '../ui/classArt';
 import { ORB_COLOURS, Orb, orbsOf, useVitals } from './ResourceOrbs';
 import { CharacterPortrait } from './CharacterVisuals';
 import { CosmeticTitle, DecoratedPortrait } from './Cosmetics';
-import { ELEMENT_STYLE, ElementGlyph } from './items/StatsUi';
+import { ResVials } from './items/ResVials';
 
 const FigurePreview = lazy(() => import('./FigurePreview'));
 const SEAL: Record<string, string> = {
@@ -83,7 +83,7 @@ export function HeroBoard({ game, token, look, canEdit, onNumbers, children }: {
           : may && main ? <div className="hero-buttons"><button type="button" aria-label={`Use 1 ${main.name}`} onClick={() => void v.adjust('resource', -1, main.id)}>−1</button><button type="button" aria-label={`Regain 1 ${main.name}`} onClick={() => void v.adjust('resource', 1, main.id)}>+1</button></div> : null}
       </div>
       <div className="hero-foot">
-        <ul aria-label="Resistances" data-testid="resistances">{(eff?.resistances ?? []).map((r) => <li key={r.element} data-on={r.points > 0} title={`${ELEMENT_STYLE[r.element].label}: ${r.points} points, ${Math.round(r.reduction * 100)} % less damage`}><ElementGlyph element={r.element} size={15} dim={!r.points} />{Math.round(r.reduction * 100)}<small>%</small></li>)}</ul>
+        <ResVials resistances={eff?.resistances ?? []} endurance={powersOf({ inventory: d?.inventory ?? [], equipment: d?.equipment }).endurance ?? 0} />
         <div className="hero-actions">{children}</div>
         {style && <p className="hero-motto">{style.motto}</p>}
         {v.err && <p role="alert" className="text-blood-400">{v.err}</p>}

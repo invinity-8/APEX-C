@@ -44,14 +44,15 @@
 .recipes small { color: #a89a80; }
 .recipes-filter { display: flex; flex-wrap: wrap; gap: .3rem; }
 .recipes-filter input { min-width: 13rem; flex: 1; border-radius: .4rem; border: 1px solid #4a3c28; background: #100c08; padding: .25rem .5rem; color: #f3ead6; }
-.recipes-list { display: grid; gap: .35rem; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
-.recipes-list > li { display: flex; align-items: center; gap: .6rem; border: 1px solid #3c3122; border-radius: .5rem; background: #1a140ecc; padding: .4rem .55rem; }
-.recipes-main { flex: 1; min-width: 0; display: grid; gap: .15rem; }
+.recipes-list { display: grid; gap: .35rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
+.recipes-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; border: 1px solid #3c3122; border-radius: .5rem; background: #1a140ecc; padding: .4rem .55rem; }
+.recipes-main { flex: 1 1 11rem; min-width: 0; display: grid; gap: .15rem; }
 .recipes-main > b { color: #fbf3df; }
 .recipes-runes { display: flex; gap: .5rem; }
 .recipes-runes > span { display: inline-flex; align-items: center; gap: .15rem; }
+.recipes-cost { display: flex; flex-wrap: wrap; gap: .1rem .7rem; }
 .recipes-cost > li { display: flex; align-items: center; gap: .25rem; white-space: nowrap; }
-.recipes-cost i { color: #7f9a5e; font-style: normal; font-size: .65rem; margin-left: auto; padding-left: .3rem; }
+.recipes-cost i { color: #7f9a5e; font-style: normal; font-size: .65rem;  }
 .recipes-mats { display: grid; gap: .3rem; margin-top: .4rem; }
 .recipes-mats li { display: flex; gap: .5rem; align-items: center; }
 .recipes-mats small { display: block; }

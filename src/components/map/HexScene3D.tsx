@@ -1545,7 +1545,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       // APEX 4.4 – found: the pictures of the things rise over the hero
       if (f.kind === 'loot') { const at = posOf(f.to), got = (f.got ?? []).slice(0, 5); if (!at || !got.length) return;
         const cards = got.map((x) => { const map = new THREE.CanvasTexture(lootCard(x, () => { map.needsUpdate = true; redraw(); })); map.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, opacity: 0 })); s.renderOrder = 12; t.effects.add(s); return s; }), side = new THREE.Vector3().setFromMatrixColumn(t.camera.matrixWorld, 0);
-        anim.current.fx.push({ born: now + i * 120, life: 4200, update: (k) => cards.forEach((s, n) => { const w = lootFlight(n, cards.length, k); s.position.copy(at).addScaledVector(side, w.x * 1.75).add(new THREE.Vector3(0, 0.4 + w.y * 1.9, 0)); s.scale.set(1.7 * w.size, 2.05 * w.size, 1); s.material.opacity = w.alpha; }), dispose: () => cards.forEach((s) => { t.effects.remove(s); s.material.map?.dispose(); s.material.dispose(); }) }); play('coins'); return; }
+        anim.current.fx.push({ born: now + i * 120, life: 4200, update: (k) => cards.forEach((s, n) => { const w = lootFlight(n, cards.length, k), z = Math.min(2.2, Math.max(0.9, t.camera.position.distanceTo(at) * 0.055)); s.position.copy(at).addScaledVector(side, w.x * 1.75 * z).add(new THREE.Vector3(0, 0.4 + w.y * 1.9 * z, 0)); s.scale.set(1.7 * w.size * z, 2.05 * w.size * z, 1); s.material.opacity = w.alpha; }), dispose: () => cards.forEach((s) => { t.effects.remove(s); s.material.map?.dispose(); s.material.dispose(); }) }); play('coins'); return; }
       const due = director.current.due(f); if (due !== null && f.kind === 'area') return;
       const born = due !== null ? due - 440 : now + i * 220;
       const color = new THREE.Color(FX_COLOR[f.element] ?? '#ffffff');
@@ -1625,8 +1625,9 @@ function Scene3D(given: Props & { onLost: () => void }) {
     const R = p.map.hex!.radius, mid = toWorld(center({ q: 0, r: 0 }));
     for (const [id, [, at, kind, visit, since]] of want) {
       const spot = parseKey(at as HexKey), to = hexCentre(p.map, spot);
-      // the shortest free way in from the edge of the land
-      const rim = hexesInRange({ q: 0, r: 0 }, R - 1).filter((h) => distance(h, { q: 0, r: 0 }) === R - 1).sort((a, b) => distance(a, spot) - distance(b, spot)), way = rim.slice(0, 40).filter((_, i) => i % 2 === 0).flatMap((h) => { const m = hexMovementCost(p.map, hexCentre(p.map, h), to); return m.ok ? [{ cost: m.cost, hexes: [h, ...m.steps.map((s) => hexAt(p.map, s))] }] : []; }).sort((a, b) => a.cost - b.cost)[0];
+      // the shortest free way in from the edge of the land, near the place where the road comes in (APEX 4.4)
+      const door = p.map.nodes.find((n) => n.kind === 'spawn'), gate = door && distance(hexAt(p.map, door), { q: 0, r: 0 }) > 6 ? hexAt(p.map, door) : spot;
+      const rim = hexesInRange({ q: 0, r: 0 }, R - 1).filter((h) => distance(h, { q: 0, r: 0 }) === R - 1).sort((a, b) => distance(a, gate) - distance(b, gate)), way = rim.slice(0, 24).filter((_, i) => i % 2 === 0).flatMap((h) => { const m = hexMovementCost(p.map, hexCentre(p.map, h), to); return m.ok ? [{ cost: m.cost, hexes: [h, ...m.steps.map((s) => hexAt(p.map, s))] }] : []; }).sort((a, b) => a.cost - b.cost)[0];
       const path = (way?.hexes ?? hexLine(rim[0], spot)).map((h) => { const w = toWorld(center(h)); return new THREE.Vector3(w.x, top(hexKey(h)), w.z); });
       // APEX 4.4 – the visit has a beginning: whoever joins later sees them where they are by then, sitting as a rule
       const guest = buildTrader(path.length > 1 ? path : [path[0], path[0].clone()], since ? Math.max(0, Date.now() - since) : Infinity, now, new THREE.Vector3(mid.x, 0, mid.z), kind); traderRef.current.set(id, { guest, visit: `${kind}|${visit}` }); t.effects.add(guest.group);

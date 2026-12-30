@@ -15,6 +15,7 @@ export function GroupHome({ game }: { game: GameApi }) {
   const g = status?.group; if (!g?.open) return null;
   const go = async (input: Record<string, unknown>) => { setBusy(true); setSaid(''); try { const r = await api.downtimeAction(input); setSaid(r.message ?? ''); setAsking(false); game.online?.refresh(); await load(); } catch (e) { setSaid(msg(e)); } finally { setBusy(false); } };
   const people = g.plots.filter((p) => !!p).length;
+  const guest = (status?.knocks ?? [])[0];
   return (
     <div className="group-home" data-testid="group-home">
       {g.here ? <>
@@ -23,6 +24,8 @@ export function GroupHome({ game }: { game: GameApi }) {
         <button type="button" className="btn btn-ghost px-3 py-1" disabled={busy} onClick={() => void go({ action: 'goHome' })} data-testid="group-back">🏠 To my own hideout</button>
         <button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} title="Your plot becomes free; your own hideout stays as it is" onClick={() => { if (window.confirm('Move out? What you built on your plot here is cleared. Your own hideout stays as it is.')) void go({ action: 'leaveGroup' }); }}>Move out</button>
       </> : <button type="button" className="btn btn-gold px-4 py-1.5" disabled={busy} onClick={() => (g.plot !== null ? void go({ action: 'joinGroup' }) : setAsking(true))} data-testid="group-join">🏘 {g.plot !== null ? 'Go to the group hideout' : 'Join Group Hideout'}{people ? ` · ${people}` : ''}</button>}
+      {g.guestOf && <button type="button" className="btn btn-ghost px-3 py-1" disabled={busy} onClick={() => void go({ action: 'goHome' })} data-testid="guest-back">🏠 To my own hideout</button>}
+      {guest && createPortal(<div className="gate-call" role="alertdialog" aria-label="Somebody is at your gate" data-testid="gate-call"><i aria-hidden /><div><b>{guest.name} is at your gate</b><span>Let them into your own hideout?</span></div><button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => void go({ action: 'answer', id: guest.id, ok: true })} data-testid="gate-yes">Let them in</button><button type="button" className="btn btn-ghost px-3 py-1" disabled={busy} onClick={() => void go({ action: 'answer', id: guest.id, ok: false })}>Not now</button></div>, document.body)}
       {said && <span role="status">{said}</span>}
       {asking && createPortal(<div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-3" onClick={(e) => { if (e.target === e.currentTarget) setAsking(false); }}>
         <div role="dialog" aria-modal="true" aria-label="Join the group hideout" className="panel max-w-lg space-y-3 p-5 text-sm text-marble-200">

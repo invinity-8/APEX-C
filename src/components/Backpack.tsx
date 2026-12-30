@@ -27,7 +27,8 @@ import { newEntryId } from '../game/sheet';
 import { api } from '../online/api';
 import { DEFAULT_CONTAINERS, INVENTORY_LIMITS, canMerge } from '../game/inventory';
 import { ItemIcon, paperOf } from './items/ItemIcon';
-import { CurrencyIcon, ItemInspect } from './items/ItemUi';
+import { CurrencyIcon } from './items/ItemUi';
+import { ItemTip, tipOf, type TipAt } from './items/ItemTip';
 import { CraftTable } from './items/CraftTable';
 import { OrbCase } from './items/OrbCase';
 import { orbOf, orbProblem, haveOrbs, type NewOrb, isMaterial } from '../game/items/orbs';
@@ -42,7 +43,7 @@ const CELL = 'var(--bag-cell)';
 const KEY = (id: string) => `apex.bag.${id}`;
 const load = (id: string): Record<string, Cell> => { try { return JSON.parse(localStorage.getItem(KEY(id)) ?? '{}') as Record<string, Cell>; } catch { return {}; } };
 
-interface Hover { item: Item; x: number; y: number }
+type Hover = TipAt;
 
 /** One grid of items (pack or chest). */
 function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropItem, dim, label, testId, price, tone, flash, more = 0 }: {
@@ -60,7 +61,7 @@ function Grid({ items, at, onPlace, onContext, onPick, picked, onHover, onDropIt
           data-tone={tone?.(item) ?? undefined} className={`bag-item ${flash === item.id ? 'bag-item-flash' : ''} ${picked === item.id ? 'bag-item-on' : ''} ${dim?.(item) ? 'opacity-25' : ''}`} style={{ gridColumn: x + 1, gridRow: `${y + 1} / span ${h}`, '--rarity': RARITY_STYLE[item.rarity ?? 'normal'].color } as React.CSSProperties}
           draggable onDragStart={(e) => { e.dataTransfer.setData(DND, item.id); onHover(null); }}
           onContextMenu={(e) => { e.preventDefault(); onHover(null); onContext(item, e.shiftKey); }} onClick={() => onPick(item)}
-          onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); onHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => onHover(null)}>
+          onMouseEnter={(e) => onHover(tipOf(item, e.currentTarget))} onMouseLeave={() => onHover(null)}>
           <ItemIcon item={item} bare size={44} />
           {item.quantity > 1 && <span className="bag-count">{item.quantity}</span>}
           {item.identified === false && <span className="bag-mark">?</span>}
@@ -179,7 +180,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData(DND), i = byId.get(id); if (i && slotAccepts(slot, i.equip)) equip(id, slot); }}
         draggable={!!item} onDragStart={(e) => { if (item) e.dataTransfer.setData(DND, item.id); setHover(null); }}
         onContextMenu={(e) => { e.preventDefault(); setHover(null); if (item) void run({ type: 'unequipSlot', tokenId: token.id, slot }); }} onClick={() => { if (orb && item) { applyTo(item); return; } setPick(item && pick !== item.id ? item.id : null); }}
-        onMouseEnter={(e) => { if (!item) return; const r = e.currentTarget.getBoundingClientRect(); setHover({ item, x: r.right, y: r.top }); }} onMouseLeave={() => setHover(null)}>
+        onMouseEnter={(e) => { if (item) setHover(tipOf(item, e.currentTarget)); }} onMouseLeave={() => setHover(null)}>
         {item ? <ItemIcon item={item} size={44} bare /> : both ? <span className="bag-both"><ItemIcon item={both} size={44} bare /><b>both hands</b></span> : <span className="bag-empty"><SlotIcon slot={slot} /></span>}
       </button>
     );
@@ -255,7 +256,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       {numbers && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="All bonuses" onClick={() => setNumbers(false)}><div className="panel max-w-2xl p-3 text-xs" onClick={(e) => e.stopPropagation()}><div className="mb-2 flex justify-between"><b className="font-display text-lg text-gold-200">Where the numbers come from</b><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setNumbers(false)}>✕</button></div>
         <DerivedPanel derived={derived} eq={eq} items={byId} run={run} tokenId={token.id} onConfig={isGm ? (c) => void run({ type: 'setEquipConfig', tokenId: token.id, ...c }) : undefined} /></div></div>}
       {children}
-      {hover && <div className="bag-tip" style={{ left: Math.min(hover.x + 10, window.innerWidth - 340), top: Math.max(8, Math.min(hover.y, window.innerHeight - 380)) }} aria-hidden="true"><ItemInspect item={hover.item} inventory={items} equipment={d.equipment} rules={rules} gmView={isGm} /></div>}
+      {hover && <ItemTip at={hover} inventory={items} equipment={d.equipment} rules={rules} gmView={isGm} />}
     </div>
   );
 }

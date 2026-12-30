@@ -5,7 +5,7 @@
  * derived-stat panel that explains every step. All changes are server-validated commands.
  */
 import { CLASS_STYLE, dollSvg, type ClassId } from '../ui/classArt';
-import { ResistanceRow } from './items/StatsUi';
+import { ResVials } from './items/ResVials';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Command } from '../game/commands';
 import { ITEM_KINDS,
@@ -107,7 +107,7 @@ export function DerivedPanel({ derived, eq, items, run, tokenId, onConfig }: { d
           <span className="text-marble-400">the higher one counts</span>
         </div>
       )}
-      <div className="mt-2"><ResistanceRow compact resistances={(Object.keys(derived.bonuses.resistances) as Array<keyof typeof derived.bonuses.resistances>).map((element) => ({ element, points: derived.bonuses.resistances[element].value, reduction: derived.bonuses.resistances[element].reduction, capped: derived.bonuses.resistances[element].total > derived.bonuses.resistances[element].value }))} /></div>
+      <div className="mt-2"><ResVials resistances={(Object.keys(derived.bonuses.resistances) as Array<keyof typeof derived.bonuses.resistances>).map((element) => ({ element, points: derived.bonuses.resistances[element].value, reduction: derived.bonuses.resistances[element].reduction, capped: derived.bonuses.resistances[element].total > derived.bonuses.resistances[element].value }))} /></div>
       {derived.attacks.length > 0 && (
         <table className="mt-2 w-full text-[11px]">
           <thead className="text-marble-500">

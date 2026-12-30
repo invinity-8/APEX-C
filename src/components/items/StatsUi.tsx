@@ -24,29 +24,6 @@ export function ElementGlyph({ element, size = 16, dim = false }: { element: Ele
   );
 }
 
-const pct = (r: number) => `${Math.round(r * 100)} %`;
-
-/** One chip per element: glyph, resistance points and the damage reduction they give. */
-export function ResistanceRow({ resistances, compact = false }: { resistances: EffectiveStats['resistances']; compact?: boolean }) {
-  return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Elemental resistances" data-testid="resistances">
-      {resistances.map((r) => (
-        <li
-          key={r.element}
-          className={`flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] tabular-nums ${r.points ? 'border-ink-500 bg-ink-900/70 text-marble-100' : 'border-ink-700 text-marble-500'}`}
-          title={`${ELEMENT_STYLE[r.element].label} resistance: ${r.points} points → ${pct(r.reduction)} less ${r.element} damage (100 points = 50 %, the maximum)${r.capped ? ' – capped' : ''}`}
-          data-element={r.element}
-        >
-          <ElementGlyph element={r.element} dim={!r.points} />
-          {!compact && <span className="text-marble-400">{ELEMENT_STYLE[r.element].label}</span>}
-          <b>{r.points}</b>
-          {r.points > 0 && <span className="text-emerald-300">−{pct(r.reduction)} dmg</span>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 const stepsTitle = (steps: CalcStep[]) => steps.map((s) => `${s.op === '=' ? '' : s.op === 'cap' ? '⊓ ' : s.value >= 0 ? '+ ' : '− '}${s.op === '=' ? s.value : Math.abs(s.value)}  ${s.label}`).join('\n');
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 

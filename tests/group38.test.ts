@@ -1,9 +1,11 @@
 /** APEX 3.8 – the group hideout: plots, growth, shaping it together, and sending things to each other. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { mergeHome, moveIn, newGroupHome, plotCentre, plotOf, PLOTS, radiusFor } from '../src/campaign/groupHome';
-import { decodeTiles, hexAt, paintHexes, passable } from '../src/campaign/hexScene';
-import { parseMap } from '../src/campaign/maps';
-import { hexKey } from '../src/game/hex';
+import { CLASS_THINGS, ROAD_GATE, gateOn, roadOf } from '../src/campaign/homeStyle';
+import { faunaOf } from '../src/game/fauna';
+import { mergeHome, moveIn, moveOut, refreshHome, newGroupHome, plotCentre, plotOf, PLOTS, radiusFor } from '../src/campaign/groupHome';
+import { decodeTiles, hexAt, hexCentre, hexMovementCost, newHexScene, paintHexes, passable, tileDef } from '../src/campaign/hexScene';
+import { emptyMap, parseMap } from '../src/campaign/maps';
+import { distance, hexKey, hexesInRange } from '../src/game/hex';
 import { createDemoState } from '../src/data/demo';
 import { handleApi, resetSchemaCache } from '../src/server/api';
 import { MemoryRepo } from './memoryRepo';
@@ -14,6 +16,18 @@ describe('the place', () => {
     let m = newGroupHome('meadow', 5); expect(parseMap(m)).toBeTruthy(); const t = decodeTiles(m.hex!); expect([...t.values()].filter((x) => x.id === 'obelisk')).toHaveLength(1); expect(passable(m, hexAt(m, m.nodes[0]))).toBe(true);
     const seen = new Map<string, number>(); for (const k of t.keys()) { const [q, r] = k.split(',').map(Number), p = plotOf({ q, r }); if (p !== null) seen.set(k, p); } expect(new Set(seen.values()).size).toBe(PLOTS);
     for (let i = 0; i < PLOTS; i++) { const spawn = m.nodes[0], at = hexAt(m, spawn); m = moveIn(m, i, null, i + 1); expect(m.hex!.radius).toBe(radiusFor(i + 1)); expect(hexAt(m, m.nodes[0])).toEqual(at); expect(passable(m, plotCentre(i))).toBe(true); } expect(parseMap(m)).toBeTruthy(); expect(m.hex!.radius).toBeGreaterThan(14);
+  });
+  it('APEX 4.4 – a road in, the owner’s land as the border, a gate and the things of the class; what is built stays', () => {
+    const cave = newHexScene(emptyMap('battle'), 'winter', 8, 3, 'battle'), base = newGroupHome('meadow', 5), road = (m: typeof base) => { const t = decodeTiles(m.hex!); return roadOf(m.hex!.radius).filter((h) => t.get(hexKey(h))!.id === 'cobbles').length; };
+    expect(road(base)).toBeGreaterThan(9); expect(hexAt(base, base.nodes[0])).toEqual(ROAD_GATE); expect(plotOf(ROAD_GATE)).toBeNull(); expect(hexMovementCost(base, hexCentre(base, ROAD_GATE), hexCentre(base, { q: 0, r: 1 })).ok).toBe(true);
+    const built = { ...base, hex: paintHexes(base.hex!, [hexKey({ q: plotCentre(2).q - 1, r: plotCentre(2).r })], 'forge') }, m = moveIn(built, 2, cave, 1, { cls: 'druid', preset: 'winter' }), t = decodeTiles(m.hex!), near = (n: number) => hexesInRange(plotCentre(2), n).map((h) => t.get(hexKey(h))?.id ?? '');
+    expect(near(4).filter((x) => x === 'fence').length).toBeLessThan(3); expect(near(4)).toEqual(expect.arrayContaining(['snow', 'oldgate', 'runestone'])); expect(m.nodes.some((n) => n.kind === 'fauna' && n.id.startsWith('plot2-'))).toBe(true); expect(parseMap(m)).toBeTruthy(); expect(gateOn(m, 2)).toBeTruthy();
+    // the way in stays open for everybody
+    for (let i = 0; i < PLOTS; i++) expect(hexMovementCost(m, hexCentre(m, { q: 0, r: 1 }), hexCentre(m, { q: plotCentre(i).q + 0, r: plotCentre(i).r })).ok || t.get(hexKey(plotCentre(i)))!.cost === null, `plot ${i}`).toBe(true);
+    // an older hideout: fences go, a tent somebody put up stays
+    const old = { ...base, hex: paintHexes(paintHexes(base.hex!, hexesInRange(plotCentre(0), 4).filter((h) => distance(h, plotCentre(0)) === 4).map(hexKey), 'fence'), [hexKey({ q: plotCentre(0).q, r: plotCentre(0).r + 1 })], 'tent') }, now = refreshHome(old, [{ home: null, cls: 'fighter' }, null, null, null, null, null], 'meadow'), n = decodeTiles(now.hex!);
+    expect(hexesInRange(plotCentre(0), 4).filter((h) => n.get(hexKey(h))!.id === 'fence').length).toBeLessThan(3); expect(n.get(hexKey({ q: plotCentre(0).q, r: plotCentre(0).r + 1 }))!.id).toBe('tent'); expect([...n.values()].some((x) => x.id === 'weaponrack')).toBe(true);
+    expect(moveOut(m, 2).nodes.some((x) => x.kind === 'fauna')).toBe(false); expect(gateOn(moveOut(m, 2), 2)).toBeNull(); for (const c of Object.values(CLASS_THINGS)) for (const id of c.things) expect(tileDef('battle', id), id).toBeTruthy(); for (const c of Object.values(CLASS_THINGS)) for (const a of c.animals ?? []) expect(faunaOf(a.species), a.species).toBeTruthy();
   });
   it('two people shape it at once; nobody touches the other’s plot', () => {
     const base = newGroupHome('meadow', 5), paint = (m: typeof base, h: { q: number; r: number }, id: string) => ({ ...m, hex: paintHexes(m.hex!, [hexKey(h)], id) }), mid = { q: 4, r: 1 }, mid2 = { q: -4, r: 0 };
@@ -35,6 +49,15 @@ describe('on the server', () => {
     const now = decodeTiles(parseMap((await down('jean')).body.group.map)!.hex!); expect(now.get('0,2')!.id).toBe('fountain'); expect(now.get(hexKey(c))!.id).not.toBe('throne');
     expect((await down('hannah', { action: 'goHome' })).status).toBe(200); expect((await down('hannah')).body.group).toMatchObject({ here: false, plot: 0 }); expect((await down('jean', { action: 'leaveGroup' })).status).toBe(200); expect((await down('jean')).body.group.plot).toBeNull();
     expect((await down('gm', { action: 'end' })).status).toBe(200); expect((await down('hannah')).body.group.open).toBe(false); expect(st().downtime!.group!.plots[0]).toBeTruthy();
+  });
+  it('APEX 4.4 – the gates: one’s own leads home, at a friend’s one knocks and is let in; back again', async () => {
+    await down('gm', { action: 'start', mode: 'home' }); for (const k of ['hannah', 'jean']) await down(k, { action: 'joinGroup' }); const scene = async (k: string) => (await repo.sceneRuntime!.assignments(cid)).find((a) => a.user_id === repo.profileList.find((p) => p.key === k)!.userId)!.scene_id, home = (k: string) => st().downtime!.hideouts[repo.profileList.find((p) => p.key === k)!.userId].sceneId;
+    expect(st().downtime!.group!.v).toBe(44); expect((await down('hannah', { action: 'gate', plot: 5 })).status).toBe(404); expect((await down('hannah', { action: 'gate', plot: 1 })).body.message).toMatch(/knock at Jean/); expect((await down('hannah', { action: 'gate', plot: 1 })).body.message).toMatch(/not answered/);
+    const call = ((await down('jean')).body as unknown as { knocks: Array<{ id: string; name: string }> }).knocks; expect(call).toEqual([{ id: expect.any(String), name: 'Hannah' }]); expect((await down('hannah', { action: 'answer', id: call[0].id, ok: true })).status).toBe(404);
+    const yes = await down('jean', { action: 'answer', id: call[0].id, ok: true }); expect(yes.status, JSON.stringify(yes.body)).toBe(200); expect(await scene('hannah')).toBe(home('jean')); const v = (await down('hannah')).body; expect(v.group).toMatchObject({ open: true, here: false, guestOf: 'Jean' }); expect(st().downtime!.knocks).toEqual([]);
+    expect((await down('hannah', { action: 'goHome' })).status).toBe(200); expect(await scene('hannah')).toBe(home('hannah')); await down('hannah', { action: 'joinGroup' }); expect((await down('hannah', { action: 'gate', plot: 0 })).status).toBe(200); expect(await scene('hannah')).toBe(home('hannah'));
+    const own = decodeTiles(parseMap((await repo.sceneCatalog!.get(cid, home('hannah')))!.published_metadata)!.hex!); expect([...own.values()].some((t) => t.id === 'oldgate')).toBe(true);
+    await down('hannah', { action: 'joinGroup' }); await down('hannah', { action: 'gate', plot: 1 }); const again = ((await down('jean')).body as unknown as { knocks: Array<{ id: string }> }).knocks[0]; expect((await down('jean', { action: 'answer', id: again.id, ok: false })).body.message).toMatch(/stays outside/); expect(await scene('hannah')).toBe(st().downtime!.group!.sceneId);
   });
   it('an item goes from pack to pack – not somebody else’s, not a bound one', async () => {
     const h = repo.profileList.find((p) => p.key === 'hannah')!.tokenIds[0], to = (await down('hannah')).body.friends[0].tokenId; st().tokens[h].inventory = [{ id: 'a1', name: 'Rope', quantity: 3 } as never, { id: 'b1', name: 'Ring', quantity: 1, bound: true } as never];
