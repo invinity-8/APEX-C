@@ -1,154 +1,32 @@
 /**
- * Entry experience: Welcome → "Who are you?" → password (handled by the online module).
- * These screens contain no Supabase code, so they also render when the deployment
- * is not configured – joining then shows a clear setup error instead of a local game.
+ * Entry experience: the gate → name and password (the online module). These screens contain no server code, so they also render
+ * when the deployment is not configured – entering then shows a clear setup error instead of a local game.
  */
+import type { ReactNode } from 'react';
 import { ImperialVista } from '../components/ImperialVista';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ApexEmblem, Spinner } from '../components/brand';
-import { PROFILES, type ProfileConfig } from '../data/profiles';
-import { Portrait } from './Portrait';
+import { ApexEmblem } from '../components/brand';
+import { Portal } from './Portal';
+import './entry.css';
 
-export const PROFILE_KEY = 'apex.profile';
-
-export function loadChosenProfile(): string | null {
-  try {
-    return localStorage.getItem(PROFILE_KEY);
-  } catch {
-    return null;
-  }
-}
-export function saveChosenProfile(key: string | null) {
-  try {
-    if (key) localStorage.setItem(PROFILE_KEY, key);
-    else localStorage.removeItem(PROFILE_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-function Shell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+function Shell({ children }: { children: ReactNode }) {
   return (
     <main className="auth-bg flex min-h-full items-center justify-center px-4 py-8">
-      <div className={`w-full ${wide ? 'max-w-5xl' : 'max-w-3xl'}`}>{children}</div>
+      <div className="w-full max-w-3xl">{children}</div>
     </main>
   );
 }
 
+/** APEX 4.3 – the name, the old gate in the ruins, and the way through it. */
 export function WelcomeScreen({ onJoin }: { onJoin: () => void }) {
-  // APEX 2.12 – just APEX: the name, the scene and the way in (no explaining)
   return (
-    <main className="welcome-bg relative min-h-full overflow-x-hidden" data-testid="welcome">
-      <ImperialVista className="absolute inset-0 h-full w-full" />
+    <main className="welcome-bg relative min-h-full overflow-hidden" data-testid="welcome">
+      <ImperialVista className="absolute inset-0 h-full w-full" obelisk={false} />
       <div className="welcome-shade absolute inset-0" aria-hidden="true" />
-      <div className="relative mx-auto flex min-h-[100svh] max-w-5xl flex-col items-center justify-center px-4 pb-[16vh] text-center">
-        <ApexEmblem className="h-16 w-16 drop-shadow-[0_0_24px_rgba(127,214,255,.45)]" />
+      <div className="relative mx-auto flex min-h-[100svh] max-w-5xl flex-col items-center justify-end px-4 pb-[5svh] text-center">
         <h1 className="welcome-title font-display font-black">APEX</h1>
-        <button className="btn btn-gold welcome-cta mt-8 px-12 py-3 text-base" onClick={onJoin} autoFocus>
-          Join Campaign
-        </button>
+        <Portal onEnter={onJoin} />
       </div>
     </main>
-  );
-}
-
-/** key → can be selected (activated with a password, or the GM profile awaiting first-time setup). */
-export type ProfileStatus = Record<string, boolean> | null;
-
-/** Loads which profiles are active (public, no account data). null = unknown. */
-export function useProfileStatus(enabled: boolean): { status: ProfileStatus; needsSetup: string[]; error: string | null; loading: boolean } {
-  const [status, setStatus] = useState<ProfileStatus>(null);
-  const [needsSetup, setNeedsSetup] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(enabled);
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    fetch('/api/apex?op=profiles')
-      .then(async (r) => {
-        const body = await r.json().catch(() => null);
-        if (!r.ok) throw new Error(body?.error ?? `The APEX server answered with an error (${r.status}).`);
-        return body as { profiles: Array<{ key: string; active: boolean; needsSetup?: boolean }> };
-      })
-      .then((b) => {
-        if (cancelled) return;
-        setStatus(Object.fromEntries(b.profiles.map((p) => [p.key, p.active || !!p.needsSetup])));
-        setNeedsSetup(b.profiles.filter((p) => p.needsSetup).map((p) => p.key));
-      })
-      .catch((e: Error) => !cancelled && setError(e.message.includes('fetch') ? 'Cannot reach the APEX server.' : e.message))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
-  return { status, needsSetup, error, loading };
-}
-
-export function ProfileSelect({
-  status,
-  statusError,
-  loading,
-  onSelect,
-  onBack,
-  backLabel = '← Back',
-}: {
-  status: ProfileStatus;
-  statusError: string | null;
-  loading: boolean;
-  onSelect: (p: ProfileConfig) => void;
-  onBack: () => void;
-  backLabel?: string;
-}) {
-  return (
-    <Shell wide>
-      <div className="text-center">
-        <p className="text-[11px] uppercase tracking-[0.35em] text-marble-500">APEX · Rome meets magic</p>
-        <h1 className="mt-2 font-display text-3xl font-black text-gold-300">Who are you?</h1>
-        <p className="mt-2 text-sm text-marble-300">Choose your profile. You will confirm it with your password.</p>
-      </div>
-      {statusError && (
-        <div role="alert" className="mx-auto mt-4 max-w-xl rounded-lg border border-blood-400/50 bg-blood-600/20 px-3 py-2 text-center text-xs text-red-200">
-          {statusError} Signing in may not work right now.
-        </div>
-      )}
-      <ul className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" aria-busy={loading}>
-        {PROFILES.map((p) => {
-          const inactive = status !== null && status[p.key] === false;
-          return (
-            <li key={p.key}>
-              <button
-                onClick={() => onSelect(p)}
-                disabled={inactive}
-                className={`group flex h-full w-full flex-col items-center rounded-2xl border p-4 text-center transition-all ${
-                  inactive
-                    ? 'cursor-not-allowed border-ink-600 bg-ink-850/60 opacity-50'
-                    : 'border-gold-700/50 bg-ink-850/90 hover:-translate-y-1 hover:border-gold-400 hover:shadow-[0_10px_30px_-10px_rgba(192,155,88,.6)] focus-visible:border-gold-400 focus-visible:outline-none'
-                }`}
-                aria-label={`${p.name} – ${p.role === 'gm' ? 'Game Master' : `plays ${p.character}`}${inactive ? ' – not activated yet' : ''}`}
-              >
-                <Portrait profile={p} />
-                <span className="mt-3 font-display text-lg font-bold text-marble-50">{p.name}</span>
-                <span className="text-xs text-gold-200">{p.role === 'gm' ? 'All characters' : p.character}</span>
-                <span className="mt-1 text-[10px] uppercase tracking-[0.18em] text-marble-500">{p.role === 'gm' ? 'Game Master' : p.epithet}</span>
-                <span className={`mt-3 chip ${p.role === 'gm' ? 'border-gold-500/60 text-gold-200' : 'text-marble-300'}`}>
-                  {inactive ? 'Not activated yet' : p.role === 'gm' ? 'Game Master' : 'Player'}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="mt-6 flex items-center justify-center gap-3 text-xs">
-        {loading && (
-          <span className="text-marble-500">
-            <Spinner /> Checking profiles…
-          </span>
-        )}
-        <button className="text-gold-300 underline-offset-2 hover:underline" onClick={onBack}>
-          {backLabel}
-        </button>
-      </div>
-    </Shell>
   );
 }
 

@@ -5,7 +5,7 @@
  */
 import { beginAction, endAction, sceneActionLabel } from '../state/actionFeed';
 import type { CharacterSheet } from '../game/sheet';
-import type { AdminOverview, CampaignPayload, PublicProfile, SessionInfo, SheetPayload, UnchangedPayload, PartyVital } from '../server/protocol';
+import type { AdminOverview, CampaignPayload, SessionInfo, SheetPayload, UnchangedPayload, PartyVital } from '../server/protocol';
 
 export class ApiError extends Error {
   constructor(
@@ -161,8 +161,7 @@ export const api = {
   scenePreview: (id: string) => request<{ scene: import('../server/scenes').SceneDefinition }>('GET', 'scenes', { id }),
   kenneyPreview: (sceneId: string) => request<{ assets: { ground: string; tree: string; bush: string }; expiresIn: number }>('GET', 'kenney-preview', { sceneId }),
   sceneCreate: (name: string, category: import('../server/scenes').SceneCategory, template?: string) => request<{ scene: import('../server/scenes').SceneDefinition }>('POST', 'scenes', {}, { name, category, template }),
-  profiles: () => request<{ profiles: PublicProfile[] }>('GET', 'profiles'),
-  login: (profile: string, password: string) => request<{ ok: true; profile: string }>('POST', 'login', {}, { profile, password }),
+  login: (username: string, password: string) => request<{ ok: true; profile: string }>('POST', 'login', {}, { username, password }),
   setup: (code: string, password: string) => request<{ ok: true; profile: string }>('POST', 'setup', {}, { code, password }),
   logout: () => request<{ ok: true }>('POST', 'logout', {}, {}),
   changePassword: (current: string, next: string) => request<{ ok: true }>('POST', 'password', {}, { current, next }),

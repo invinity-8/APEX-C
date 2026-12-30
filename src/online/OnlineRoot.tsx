@@ -1,8 +1,7 @@
 /**
- * Online mode entry: Welcome → "Who are you?" → password → shared campaign.
+ * Online mode entry: the gate → name and password → choosing a hero (players) → shared campaign.
  * Nothing campaign-related is rendered before the server has confirmed the session
- * (HttpOnly cookie). The profile shown on the card is only a choice of WHICH password to
- * check: role and characters always come from the server.
+ * (HttpOnly cookie). Names, roles and characters always come from the server; the page a stranger loads contains none.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import App from '../App';
@@ -13,19 +12,15 @@ import { api, ApiError, newRequestId } from './api';
 import { LoginPage, MessageScreen, Splash, Spinner } from './AuthScreens';
 import { useOnlineGame } from './useOnlineGame';
 import { PlayerJournal } from '../components/PlayerJournal';
-import { profileByKey, type ProfileConfig } from '../data/profiles';
-import { ProfileSelect, WelcomeScreen, loadChosenProfile, saveChosenProfile, useProfileStatus } from '../entry/EntryScreens';
+import { WelcomeScreen } from '../entry/EntryScreens';
+import { Vortex } from '../components/Vortex';
 
 type Auth = { kind: 'checking' } | { kind: 'signedOut' } | { kind: 'signedIn'; info: SessionInfo } | { kind: 'error'; error: ApiError };
 
-export function OnlineRoot() {
+export function OnlineRoot() { return <><Vortex /><Entrance /></>; }
+function Entrance() {
   const [auth, setAuth] = useState<Auth>({ kind: 'checking' });
-  const [profile, setProfileState] = useState<ProfileConfig | undefined>(() => profileByKey(loadChosenProfile()));
-  const [step, setStep] = useState<'welcome' | 'profiles' | 'login'>('welcome');
-  const setProfile = useCallback((p: ProfileConfig | undefined) => {
-    saveChosenProfile(p?.key ?? null);
-    setProfileState(p);
-  }, []);
+  const [step, setStep] = useState<'welcome' | 'login'>('welcome');
 
   const checkSession = useCallback(() => {
     setAuth({ kind: 'checking' });
@@ -39,14 +34,14 @@ export function OnlineRoot() {
   }, []);
   useEffect(checkSession, [checkSession]);
 
-  /** Ends the session on the server (cookie cleared) and returns to "Who are you?". */
+  /** Ends the session on the server (cookie cleared) and returns to the sign-in. */
   const signOut = useCallback(() => {
     void api
       .logout()
       .catch(() => undefined)
       .finally(() => {
         setAuth({ kind: 'signedOut' });
-        setStep('profiles');
+        setStep('login');
       });
   }, []);
 
@@ -55,40 +50,8 @@ export function OnlineRoot() {
   if (auth.kind === 'signedIn') {
     return <CampaignLoader key={auth.info.user.id} info={auth.info} signOut={signOut} />;
   }
-  if (step === 'welcome') return <WelcomeScreen onJoin={() => setStep(profile ? 'login' : 'profiles')} />;
-  return (
-    <ProfileStep
-      step={step}
-      profile={profile}
-      onSelect={(p) => {
-        setProfile(p);
-        setStep('login');
-      }}
-      onBack={() => (step === 'login' ? setStep('profiles') : setStep('welcome'))}
-      onSignedIn={checkSession}
-    />
-  );
-}
-
-function ProfileStep({
-  step,
-  profile,
-  onSelect,
-  onBack,
-  onSignedIn,
-}: {
-  step: 'profiles' | 'login';
-  profile: ProfileConfig | undefined;
-  onSelect: (p: ProfileConfig) => void;
-  onBack: () => void;
-  onSignedIn: () => void;
-}) {
-  const { status, needsSetup, error, loading } = useProfileStatus(true);
-  if (step === 'login' && profile) {
-    if (loading) return <Splash text="Checking profiles…" />;
-    return <LoginPage profile={profile} needsSetup={needsSetup.includes(profile.key)} onBack={onBack} onSignedIn={onSignedIn} />;
-  }
-  return <ProfileSelect status={status} statusError={error} loading={loading} onSelect={onSelect} onBack={onBack} />;
+  if (step === 'welcome') return <WelcomeScreen onJoin={() => setStep('login')} />;
+  return <div className="from-gate h-full"><LoginPage onBack={() => setStep('welcome')} onSignedIn={checkSession} /></div>;
 }
 
 function CampaignLoader({ info, signOut }: { info: SessionInfo; signOut: () => void }) {
@@ -111,8 +74,7 @@ function CampaignLoader({ info, signOut }: { info: SessionInfo; signOut: () => v
 }
 
 function OnlineCampaign({ campaignId, info, signOut }: { campaignId: string; info: SessionInfo; signOut: () => void }) {
-  const firstCharacter = profileByKey(info.user.profile)?.tokenIds[0];
-  const { game, payload, error, loading, refresh } = useOnlineGame(campaignId, info.user.displayName, info.syncTopic, signOut, firstCharacter);
+  const { game, payload, error, loading, refresh } = useOnlineGame(campaignId, info.user.displayName, info.syncTopic, signOut);
 
   if (error) return <ErrorScreen error={error} signOut={signOut} retry={refresh} />;
   if (loading || !payload) return <Splash text="Entering the arena…" />;

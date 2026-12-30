@@ -1,9 +1,9 @@
 /**
  * Welcome-screen illustration – original, static, inline SVG (no network request, no third-party branding).
- * APEX 2.11: "Rome meets magic" – a broken colonnade and an aqueduct under a dusk sky, and at the centre an obelisk
+ * APEX 2.11: a broken colonnade and an aqueduct under a dusk sky, and at the centre an obelisk
  * whose runes glow above a magic circle; embers drift up (CSS, still when the user prefers reduced motion).
  */
-export function ImperialVista({ className = '' }: { className?: string }) {
+export function ImperialVista({ className = '', obelisk = true }: { className?: string; /** false: the gate stands there instead */ obelisk?: boolean }) {
   const leftCols = [60, 150, 240, 330];
   const rightCols = [1270, 1360, 1450, 1540];
   const arches = Array.from({ length: 11 }, (_, i) => 330 + i * 86);
@@ -33,7 +33,7 @@ export function ImperialVista({ className = '' }: { className?: string }) {
         <path d="M730 420 L760 420 L752 446 L740 432 Z M840 420 L870 420 L862 440 L848 432 Z" fill="#17161d" />
         {/* the glow of the obelisk */}
         <ellipse cx="800" cy="440" rx="560" ry="320" fill="url(#v-glow)" />
-        <polygon points="784,560 816,560 870,0 730,0" fill="url(#v-beam)" opacity=".35" />
+        {obelisk && <><polygon points="784,560 816,560 870,0 730,0" fill="url(#v-beam)" opacity=".35" />
         {/* the obelisk */}
         <polygon points="760,600 840,600 826,210 774,210" fill="url(#v-obelisk)" />
         <polygon points="774,210 826,210 800,160" fill="#2e2a34" />
@@ -44,6 +44,7 @@ export function ImperialVista({ className = '' }: { className?: string }) {
         <ellipse cx="800" cy="608" rx="230" ry="34" fill="none" stroke="#7fd6ff" strokeOpacity=".55" strokeWidth="2" />
         <ellipse cx="800" cy="608" rx="180" ry="26" fill="none" stroke="#7fd6ff" strokeOpacity=".35" strokeWidth="1.5" strokeDasharray="10 8" />
         <ellipse cx="800" cy="608" rx="120" ry="17" fill="#7fd6ff" opacity=".12" filter="url(#v-blur)" />
+        </>}
         {/* colonnades */}
         {[...leftCols, ...rightCols].map((x, i) => {
           const broken = i === 1 || i === 6, h = broken ? 230 : 380 - (i % 4) * 18;

@@ -38,7 +38,7 @@ import { useGameDirector } from './components/CampaignMapDirector';
 import { MapStage } from './components/map/MapStage';
 import { PlayerJournal } from './components/PlayerJournal';
 import { PlayerScene } from './components/PlayerScene';
-import { Vortex } from './components/Vortex';
+import { useScenePassage, Vortex } from './components/Vortex';
 import { ObeliskAlerts, ObeliskGm, ObeliskPanel, ObeliskRunner, useObelisk } from './components/Obelisk';
 import { JournalScreen } from './components/JournalScreen';
 import { PlayerWindows, type PlayerWindow } from './components/PlayerWindows';
@@ -265,6 +265,7 @@ export default function App({ game }: { game: GameApi }) {
   // (Character, Inventory, Arsenal, Feedback, Merchant) are not duplicated as widgets.
   // Game: scene selection, player locations and scene tools are ordinary widgets (GM online).
   const director = useGameDirector({ game, enabled: isGm && !!game.online, run, active: screen === 'map' || screen === 'enemies', openLibrary: () => setScreen('enemies'), openScenes: () => setScreen('scenes') });
+  useScenePassage(isGm ? director.shownId : game.scene ? game.scene.scene?.id ?? game.scene.kind : null, screen === 'map');
   // Arena tools only appear while the Arena is on the table; their placement is kept meanwhile.
   const arenaOff = isGm ? director.enabled && !director.arenaShown : !!game.scene && game.scene.kind !== 'arena';
   const widgets: WidgetDef[] = [];
@@ -474,7 +475,7 @@ export default function App({ game }: { game: GameApi }) {
       <AnnouncementOverlay announcements={view.announcements} scope={announceScope} serverTime={view.serverTime} />
       {!isGm && <LootRollDock rolls={view.lootRolls ?? []} viewerId={view.viewerId} serverTime={view.serverTime} run={run} />}
       {isGm && state && <GmEventModal state={state} run={run} />}
-      {!isGm && <Vortex />}
+      {game.mode !== 'online' && <Vortex />}
       {isGm && game.online && <FallenAlert game={game} />}
       {isGm && state && game.online && <ObeliskAlerts state={state} notify={notify} openTab={openObelisk} />}
       {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} trial={view.trial} sceneId={game.scene?.scene?.id} toMap={() => { setPlayerWindow(null); setScreen('map'); }} />}

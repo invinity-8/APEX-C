@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDemoState } from '../src/data/demo';
 import { handleApi, resetSchemaCache, type ApiRequest } from '../src/server/api';
 import { SESSION_COOKIE } from '../src/server/auth';
-import type { AdminOverview, GmPayload, PlayerPayload, PublicProfile, SessionInfo, SheetPayload } from '../src/server/protocol';
+import type { AdminOverview, GmPayload, PlayerPayload, SessionInfo, SheetPayload } from '../src/server/protocol';
 import { emptySheet } from '../src/game/sheet';
 import { MemoryRepo } from './memoryRepo';
 import { activate, addSetupCode, seedProfiles } from './seed';
@@ -95,7 +95,7 @@ describe('Password login', () => {
   it('rejects wrong passwords without creating a session', async () => {
     const r = await call('POST', 'login', { profile: 'hannah', password: 'wrong-password' });
     expect(r.status).toBe(401);
-    expect((r.body as { code: string }).code).toBe('wrong_password');
+    expect((r.body as { code: string }).code).toBe('wrong_login');
     expect(r.cookies).toBeUndefined();
     expect(repo.sessions.size).toBe(0);
   });
@@ -111,13 +111,11 @@ describe('Password login', () => {
     expect((await h.admin({ action: 'setPassword', profile: 'gm', password: 'takeover-123' })).status).toBe(403);
   });
 
-  it('profiles without a password stay locked; the public list reveals no account data', async () => {
-    const r = await call('POST', 'login', { profile: 'simon', password: 'anything-123' });
-    expect(r.status).toBe(403);
-    expect((r.body as { code: string }).code).toBe('profile_locked');
-    const list = (await call('GET', 'profiles')).body as { profiles: PublicProfile[] };
-    expect(Object.fromEntries(list.profiles.map((p) => [p.key, p.active]))).toEqual({ gm: true, hannah: true, jean: true, simon: false, jerba: false });
-    expect(JSON.stringify(list)).not.toMatch(/argon|hash|@/);
+  it('strangers learn nothing: no list of names, one answer for unknown, locked and wrong; the first name signs in', async () => {
+    const answers = await Promise.all([{ username: 'Simon' }, { username: 'Nobody' }, { username: 'hannah' }, { profile: 'jerba' }].map(async (x) => { const r = await call('POST', 'login', { ...x, password: 'anything-123' }); return `${r.status} ${JSON.stringify(r.body)}`; }));
+    expect(new Set(answers).size).toBe(1); expect(answers[0]).toContain('wrong_login'); expect((await call('GET', 'profiles')).status).toBe(401);
+    const r = await call('POST', 'login', { username: '  JEAN ', password: 'jean-pass-12' }); expect(r.status).toBe(200); expect((await call('POST', 'login', { username: '', password: 'x' })).status).toBe(400);
+    for (let i = 0; i < 5; i++) await call('POST', 'login', { username: 'Ghost', password: `x${i}` }); expect((await call('POST', 'login', { username: 'Ghost', password: 'x' })).status).toBe(429);
   });
 
   it('rejects requests without a valid session cookie (and forged tokens)', async () => {
@@ -221,7 +219,7 @@ describe('GM password management', () => {
     await gm.admin({ action: 'setActive', profile: 'jean', active: false });
     expect((await as(jean).get('state')).status).toBe(401);
     expect((await as(jean).cmd({ type: 'move', tokenId: 'aster', to: { q: 1, r: 0 } })).status).toBe(401);
-    expect((await call('POST', 'login', { profile: 'jean', password: 'jean-pass-12' })).status).toBe(403);
+    expect((await call('POST', 'login', { profile: 'jean', password: 'jean-pass-12' })).status).toBe(401);
     // the live-update topic is rotated so the removed device stops receiving pings
     expect(((await gm.get('session')).body as SessionInfo).syncTopic).not.toBe(topicBefore);
     await gm.admin({ action: 'setActive', profile: 'jean', active: true });
@@ -239,7 +237,7 @@ describe('GM password management', () => {
     const gm = as(await login('gm', 'gm-secret-pass'));
     await gm.admin({ action: 'clearPassword', profile: 'jean' });
     expect((await as(jean).get('state')).status).toBe(401);
-    expect((await call('POST', 'login', { profile: 'jean', password: 'jean-pass-12' })).status).toBe(403);
+    expect((await call('POST', 'login', { profile: 'jean', password: 'jean-pass-12' })).status).toBe(401);
   });
 
   it('assigns or changes the character of a profile; one character belongs to one profile', async () => {
@@ -274,10 +272,8 @@ describe('One-time GM setup code', () => {
     await repo.updateProfile(CID, 'gm', { active: false });
   });
 
-  it('the GM profile needs setup until a password is set', async () => {
-    const list = (await call('GET', 'profiles')).body as { profiles: PublicProfile[] };
-    expect(list.profiles.find((p) => p.key === 'gm')).toEqual({ key: 'gm', active: false, needsSetup: true });
-    expect(((await call('POST', 'login', { profile: 'gm', password: 'whatever-123' })).body as { code: string }).code).toBe('needs_setup');
+  it('without a password the GM cannot sign in, and nobody is told why', async () => {
+    expect(((await call('POST', 'login', { username: 'gm', password: 'whatever-123' })).body as { code: string }).code).toBe('wrong_login');
   });
 
   it('a valid code sets the GM password once and signs the GM in', async () => {

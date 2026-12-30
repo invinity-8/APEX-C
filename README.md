@@ -1,6 +1,6 @@
 # APEX – Arena of the Eternal Will
 
-An online Game Master platform for a Dungeons & Dragons campaign set in a magical arena of the Roman Empire.
+An online Game Master platform for a Dungeons & Dragons campaign.
 
 **Current version: 4.2.** What changed: [docs/APEX_GAME_UPDATE_DE.md](docs/APEX_GAME_UPDATE_DE.md) (last section, German). Before planning new work,
 read the [playtest feedback](docs/PLAYTEST_FEEDBACK_DE.md) and the [roadmap](docs/ROADMAP_DE.md).
