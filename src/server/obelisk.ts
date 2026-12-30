@@ -469,7 +469,7 @@ async function playTricks(gm: AuthUser, repo: Repo, run: ObeliskRun, state: Game
   });
   if (!mine.ok) return '';
   if (trick.kind === 'call' || trick.kind === 'ward') {
-    const taken = new Set([...list.filter((e) => !e.defeated), ...local.tokens].map((x) => hexKey(hexAt(map, x)))), spots = spotsAround(map, boss, trick.templates.length, taken);
+    const taken = new Set([...list.filter((e) => !e.defeated), ...local.tokens].map((x) => hexKey(hexAt(map, x)))), calls = run.tier < 9 ? Math.min(trick.templates.length, Math.max(1, run.tokenIds.length)) : trick.templates.length, spots = spotsAround(map, boss, calls, taken); // APEX 4.7 – the first two guardians call one helper per hero
     for (const [n, at] of spots.entries()) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'enemyAdd', templateId: trick.templates[n], x: at.x, y: at.y }, repo);
     await update(repo, gm.campaignId, gm.id, (s) => { s.sceneEnemies = { ...s.sceneEnemies, [run.sceneId]: enemiesOf(s, run.sceneId).map((e) => (before.has(e.id) ? e : helper(e, run.tier))) }; });
   }

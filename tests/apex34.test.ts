@@ -158,7 +158,7 @@ describe('API: spells, potions, shoves, jumps, guardians', () => {
     expect((await ob({ action: 'start', tokenId: sinna, tier: 4, boss: true })).status).toBe(409); st().obelisk!.records[sinna].keystones = 1;
     const go = await ob({ action: 'start', tokenId: sinna, tier: 4, boss: true }); expect(go.status, JSON.stringify(go.body)).toBe(200);
     await begin(ob, st); const id = (go.body as { run: { sceneId: string } }).run.sceneId, boss = () => enemiesOf(st(), id).find((e) => e.name === 'Skarn')!; expect(boss()).toMatchObject({ elite: true }); expect(st().obelisk!.records[sinna].keystones).toBe(0);
-    boss().hp = Math.floor(boss().maxHp * 0.5); await ob({ action: 'tick' }); expect(enemiesOf(st(), id).length).toBe(3); await ob({ action: 'tick' }); expect(enemiesOf(st(), id).length).toBe(3);
+    boss().hp = Math.floor(boss().maxHp * 0.5); await ob({ action: 'tick' }); expect(enemiesOf(st(), id).length).toBe(2); await ob({ action: 'tick' }); expect(enemiesOf(st(), id).length).toBe(2); // APEX 4.7: one helper per hero at the first two guardians
     for (const e of enemiesOf(st(), id)) { e.hp = 0; e.defeated = true; }
     expect((await ob({ action: 'tick' })).body).toMatchObject({ outcome: 'victory', boss: 'Skarn', floor: 5, unlocked: 5 });
   });

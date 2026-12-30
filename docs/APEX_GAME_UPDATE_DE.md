@@ -1749,7 +1749,7 @@ Keine Datenbankmigration.
 
 ## APEX 4.7 – Obelisk mit Anlauf, Smite, Abschied
 
-**Obelisk.** Die Schwierigkeit steigt in einer Linie (`wantedPressure` in `src/game/muster.ts`). Auf den ersten acht Stufen zählt der Held, der kommt, auch wenn er schwächer ist als die Stufe. Gute Ausrüstung beantworten die Gegner erst ab Stufe 5 und nie ganz (`answered`). Leute mit Namen gibt es ab Stufe 5, versteckte Schützen ab 12. Die ersten beiden Wächter sind sanfter; Lair- und Legendary-Aktionen beginnen mit Stufe 12.
+**Obelisk.** Die Schwierigkeit steigt in einer Linie (`wantedPressure` in `src/game/muster.ts`). Auf den ersten acht Stufen zählt der Held, der kommt, auch wenn er schwächer ist als die Stufe. Gute Ausrüstung beantworten die Gegner erst ab Stufe 5 und nie ganz (`answered`). Leute mit Namen gibt es ab Stufe 5, versteckte Schützen ab 12. Die ersten beiden Wächter sind sanfter und rufen nur einen Helfer je Held; Lair- und Legendary-Aktionen beginnen mit Stufe 12.
 
 **Kampf.** Action Surge vor der ersten Aktion gibt zwei Aktionen. Nach einem Nahkampftreffer fragt die App den Paladin nach einem Divine Smite und nach der Stufe des Zauberplatzes; ein kritischer Treffer verdoppelt die Würfel. Sentinel hält fest, wen der Gelegenheitsangriff trifft, wirkt trotz Disengage und erlaubt eine Antwort, wenn ein Gegner neben einem jemand anderen angreift.
 
