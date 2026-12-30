@@ -23,7 +23,11 @@ const WEAPONS: Array<[RegExp, FigureLook['main']]> = [
 const OFF: Array<[RegExp, FigureLook['off']]> = [
   [/tower shield|pavise|scutum/, 'towershield'], [/kite shield|heater/, 'kiteshield'], [/buckler/, 'buckler'], [/shield/, 'roundshield'],
   [/orb|crystal|sphere/, 'orb'], [/holy symbol|reliquary|amulet of faith|emblem/, 'holy'], [/book|tome|grimoire|spellbook/, 'book'], [/lantern/, 'lantern'], [/torch/, 'torch'], [/handaxe|hand axe/, 'handaxe'], [/dagger|knife/, 'dagger'], [/potion/, 'potion'], [/skull/, 'skull'],
+  // APEX 4.5 – what else lies in the second hand is itself, too: a wand is no dagger
+  [/wand|rod\b/, 'wand'], [/scimitar|sabre|saber/, 'scimitar'], [/sword/, 'sword'], [/\bmace/, 'mace'], [/hammer/, 'hammer'], [/club|cudgel/, 'club'], [/sickle/, 'sickle'],
 ];
+/** A focus in the main hand: an orb, a book, a holy symbol. */
+const HELD: Array<[RegExp, FigureLook['main']]> = [[/holy|reliquary|emblem/, 'holy'], [/book|tome|grimoire/, 'book']];
 
 /** APEX 3.8 – what somebody wears shows on the figure, unless they chose their own clothes (figureGear false). Nothing worn: the look as it is. */
 export const showsGear = (t: Pick<Token, 'figureGear' | 'inventory' | 'equipment'>): boolean => t.figureGear ?? (!!t.inventory?.length && wornItems(t).some((w) => w.active));
@@ -79,9 +83,9 @@ export function gearLook(base: FigureLook | undefined, worn: Worn[]): FigureLook
   const cloak = at('cloak'); note('cloak', cloak);
   if (cloak) { const t = text(cloak); look.cloak = /cape/.test(t) ? 'cape' : /fur/.test(t) ? 'fur' : /mantle/.test(t) ? 'mantle' : /tatter|rag/.test(t) ? 'tattered' : /short/.test(t) ? 'short' : 'long'; }
   const main = at(['main1', 'main2']); note('main', main);
-  if (main) { const t = text(main); look.main = WEAPONS.find(([re]) => re.test(t))?.[1] ?? (main.item.equip?.properties?.includes('ranged') ? 'bow' : 'sword'); }
+  if (main) { const t = text(main); look.main = WEAPONS.find(([re]) => re.test(t))?.[1] ?? (main.item.equip?.kind === 'focus' || main.item.equip?.kind === 'artifact' ? HELD.find(([re]) => re.test(t))?.[1] ?? 'orb' : main.item.equip?.properties?.includes('ranged') ? 'bow' : 'sword'); }
   const off = at(['off1', 'off2']); note('off', off);
-  if (off) { const t = text(off); look.off = OFF.find(([re]) => re.test(t))?.[1] ?? (off.item.equip?.kind === 'shield' ? 'roundshield' : 'dagger'); if (look.off === 'roundshield' && !/round/.test(t) && (outfit.off?.cut ?? 0) % 2 === 0) look.off = 'kiteshield'; }
+  if (off) { const t = text(off); look.off = OFF.find(([re]) => re.test(t))?.[1] ?? (off.item.equip?.kind === 'shield' ? 'roundshield' : off.item.equip?.kind === 'focus' || off.item.equip?.kind === 'artifact' ? 'orb' : 'dagger'); if (look.off === 'roundshield' && !/round/.test(t) && (outfit.off?.cut ?? 0) % 2 === 0) look.off = 'kiteshield'; }
   if (main && main.item.equip?.properties?.includes('two-handed')) look.off = 'none';
   if ((look.main === 'bow' || look.main === 'crossbow') && look.back === 'none') look.back = 'quiver';
   look.outfit = outfit;

@@ -84,7 +84,8 @@ describe('API: buffs on allies and yourself', () => {
     await saveSheet(caster([bare('Mage Armor', 1), bare('Longstrider', 1), bare('False Life', 1), bare('Cure Wounds', 1)]));
     const ma = await cast('mage-armor', 1, [self]);
     expect(ma.status, JSON.stringify(ma.body)).toBe(200);
-    expect(effectsOf(st(), scene.id, `pc-${sinna}`).map((e) => e.key)).toContain('mage-armor');
+    // APEX 4.5: on a character it lies on the sheet and comes along to every map, until the long rest
+    expect((await sheetOf()).sheet!.spellEffects.map((e) => e.kind)).toEqual(['mageArmor']); expect(effectsOf(st(), scene.id, `pc-${sinna}`)).toEqual([]);
     const ls = await cast('longstrider', 1, [self]);
     expect(ls.status, JSON.stringify(ls.body)).toBe(200);
     expect(effectsOf(st(), scene.id, `pc-${sinna}`).find((e) => e.key === 'longstrider')?.mods.speed).toBe(10);

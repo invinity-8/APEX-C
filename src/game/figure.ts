@@ -32,8 +32,8 @@ export const FIGURE_PARTS = {
   boots: ['boots', 'tall', 'sandals', 'bare', 'armored', 'wraps'],
   cloak: ['none', 'short', 'long', 'tattered', 'fur', 'cape', 'mantle'],
   back: ['none', 'backpack', 'quiver', 'bedroll', 'banner', 'scabbard', 'wings', 'batwings', 'fairywings', 'dragonwings', 'rucksack', 'framepack', 'satchel', 'spellpack', 'basket', 'furpack', 'tinkerpack', 'barrel', 'chestpack', 'spears', 'shieldback', 'crossedblades'],
-  main: ['none', 'sword', 'longsword', 'greatsword', 'axe', 'greataxe', 'mace', 'hammer', 'warhammer', 'spear', 'halberd', 'dagger', 'scimitar', 'club', 'staff', 'quarterstaff', 'wand', 'bow', 'crossbow', 'torch', 'pick', 'scythe', 'flail', 'trident', 'lute', 'sickle', 'whip', 'rapier', 'katana', 'glaive', 'morningstar', 'maul', 'javelin'],
-  off: ['none', 'roundshield', 'kiteshield', 'towershield', 'buckler', 'dagger', 'book', 'lantern', 'orb', 'torch', 'holy', 'potion', 'handaxe', 'skull'],
+  main: ['none', 'sword', 'longsword', 'greatsword', 'axe', 'greataxe', 'mace', 'hammer', 'warhammer', 'spear', 'halberd', 'dagger', 'scimitar', 'club', 'staff', 'quarterstaff', 'wand', 'bow', 'crossbow', 'torch', 'pick', 'scythe', 'flail', 'trident', 'lute', 'sickle', 'whip', 'rapier', 'katana', 'glaive', 'morningstar', 'maul', 'javelin', 'orb', 'book', 'holy'],
+  off: ['none', 'roundshield', 'kiteshield', 'towershield', 'buckler', 'dagger', 'book', 'lantern', 'orb', 'torch', 'holy', 'potion', 'handaxe', 'skull', 'wand', 'sword', 'scimitar', 'mace', 'hammer', 'club', 'sickle'],
   mount: ['none', 'horse', 'warhorse', 'pony', 'camel', 'wardog', 'lizard', 'pegasus', 'unicorn', 'nightmare', 'griffon', 'hippogriff', 'roc', 'wyvern', 'drake'],
   extra: ['none', 'necklace', 'scarf', 'amulet', 'earring', 'monocle', 'pipe', 'warpaint', 'tattoos', 'scar', 'freckles', 'blush'],
   /** APEX 2.4 – face sculpt and make-up (on top of eyes, brows, nose, mouth). */

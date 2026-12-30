@@ -17,7 +17,7 @@ export function OrbCase({ currency, inventory, rules = DEFAULT_ITEM_RULES, using
 }) {
   const [open, setOpen] = useState(() => { try { return localStorage.getItem(OPEN) !== '0'; } catch { return true; } }), [sets, setSets] = useState(1);
   const toggle = () => { setOpen(!open); try { localStorage.setItem(OPEN, open ? '0' : '1'); } catch { /* private mode */ } };
-  const purse = { currency, inventory }, loose = ORB_IDS.reduce((n, id) => n + haveOrbs(purse, id) - balanceOf(purse, id), 0), shards = haveOrbs(purse, 'fragment'), per = rules.fragmentsPerOrb, perRandom = rules.fragmentsPerRandomOrb;
+  const purse = { currency, inventory }, loose = ORB_IDS.reduce((n, id) => n + haveOrbs(purse, id) - balanceOf(purse, id), 0), shards = haveOrbs(purse, 'fragment'), per = rules.fragmentsPerSeal, perRandom = rules.fragmentsPerRandomOrb;
   const max = Math.floor(shards / per), maxRandom = Math.floor(shards / perRandom), table = transmuteTable(rules), all = table.reduce((n, x) => n + x.weight, 0) || 1;
   return (
     <aside className="orb-case" data-open={open} aria-label="Materials" data-testid="orb-case">
@@ -34,11 +34,11 @@ export function OrbCase({ currency, inventory, rules = DEFAULT_ITEM_RULES, using
           </div>
           {onCraft && <button type="button" className="btn btn-gold w-full px-2 py-1.5 text-sm" onClick={onCraft} data-testid="open-craft">⬡ Rune table</button>}
           <div className="orb-forge">
-            <span>{perRandom} fragments make a random orb, {per} an Orb of Renewal.</span>
+            <span>{per} fragments make a Seal of Revelation, {perRandom} a random orb.</span>
             <label>How many <input type="number" min={1} max={Math.max(1, maxRandom, max)} value={sets} onChange={(e) => setSets(Math.max(1, Math.min(500, Math.round(Number(e.target.value) || 1))))} /></label>
             <span className="flex gap-1">
               <button type="button" className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={maxRandom < sets} title={table.filter((x) => x.weight).map((x) => `${CURRENCIES[x.value].name} ${Math.round((x.weight / all) * 100)} %`).join('\n')} onClick={() => onForge('transmute', sets)} data-testid="orb-transmute">✦ Random</button>
-              <button type="button" className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={max < sets} onClick={() => onForge('combine', sets)} data-testid="orb-combine">Renewal</button>
+              <button type="button" className="btn btn-ghost px-2 py-0.5 text-[11px]" disabled={max < sets} onClick={() => onForge('combine', sets)} data-testid="orb-combine">Revelation</button>
             </span>
           </div>
         </div>

@@ -41,15 +41,13 @@ export function GroupHome({ game }: { game: GameApi }) {
 }
 
 /** Something for a friend, from pack to pack – wherever they are (not in a fight). */
-export function SendTo({ tokenId, item, refresh, done }: { tokenId: string; item: Item; refresh?: () => void; done?: (said: string) => void }) {
-  const [friends, setFriends] = useState<Array<{ tokenId: string; name: string }> | null>(null), [busy, setBusy] = useState(false), [note, setNote] = useState(''), [qty, setQty] = useState(1);
-  const no = item.locked ? 'Restricted by the Game Master' : item.bound ? 'Bound to this character' : '';
-  const open = async () => { setNote(''); try { const l = (await api.downtime()).friends ?? []; setFriends(l); if (!l.length) setNote('Nobody else is in the party yet.'); } catch (e) { setNote(msg(e)); } };
-  const send = async (to: string) => { setBusy(true); try { const r = await api.downtimeAction({ action: 'sendItem', tokenId, itemId: item.id, to, quantity: Math.min(qty, item.quantity) }); refresh?.(); done?.(r.message ?? 'Sent.'); setFriends(null); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
-  return <span className="send-to" data-testid="send-to">
-    {!friends?.length ? <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={!!no} title={no || 'From your pack into theirs'} onClick={() => void open()} data-testid="send-open">✉ Send to …</button> : <>
-      {item.quantity > 1 && <label>How many <input type="number" min={1} max={item.quantity} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(item.quantity, Math.round(Number(e.target.value)) || 1)))} /></label>}
-      {friends.map((f) => <button key={f.tokenId} type="button" className="btn btn-gold px-2 py-0.5" disabled={busy} onClick={() => void send(f.tokenId)}>Send to {f.name}</button>)}<button type="button" className="text-marble-400" aria-label="Cancel" onClick={() => setFriends(null)}>✕</button></>}
+export function SendTo({ tokenId, item, friends, refresh, done }: { tokenId: string; item: Item; friends: Array<{ tokenId: string; name: string }>; refresh?: () => void; done?: (said: string) => void }) {
+  const [busy, setBusy] = useState(false), [note, setNote] = useState(''), [qty, setQty] = useState(item.quantity);
+  const no = item.locked ? 'Restricted by the Game Master' : item.bound ? 'Bound to this character' : ''; if (no || !friends.length) return no ? <small className="text-marble-400">✉ {no}</small> : null;
+  const send = async (to: string) => { setBusy(true); try { const r = await api.downtimeAction({ action: 'sendItem', tokenId, itemId: item.id, to, quantity: Math.min(qty, item.quantity) }); refresh?.(); done?.(r.message ?? 'Sent.'); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
+  return <span className="send-to" data-testid="send-to">✉ Send
+    {item.quantity > 1 && <input type="number" aria-label="How many" min={1} max={item.quantity} value={qty} onChange={(e) => setQty(Math.max(1, Math.min(item.quantity, Math.round(Number(e.target.value)) || 1)))} />} to
+    {friends.map((f) => <button key={f.tokenId} type="button" className="btn btn-ghost px-2.5 py-1" disabled={busy} title={`From your pack into ${f.name}’s`} onClick={() => void send(f.tokenId)}>{f.name}</button>)}
     {note && <small role="status">{note}</small>}
   </span>;
 }

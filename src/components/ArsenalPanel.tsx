@@ -855,7 +855,7 @@ function Balance({ state, run }: { state: GameState; run: Run }) {
   const rules = itemRulesOf(state);
   const [draft, setDraft] = useState(rules);
   const fields: Array<[keyof typeof rules, string]> = [
-    ['fragmentsPerOrb', 'Arcane Fragments per Orb of Renewal'],
+    ['fragmentsPerSeal', 'Arcane Fragments per Seal of Revelation'],
     ['fragmentsPerRandomOrb', 'Fragments per random Orb (Transmutation)'],
     ['transmuteWeightRenewal', 'Transmutation weight: Renewal'],
     ['transmuteWeightAugment', 'Transmutation weight: Augmentation'],

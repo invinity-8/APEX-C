@@ -683,17 +683,17 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       if (!t0) return fail(prev, 'Unknown character.');
       if ((t0.currencyRev ?? 0) !== cmd.currencyRev) return fail(prev, 'Your currency changed in the meantime – please try again.');
       const sets = Math.floor(cmd.sets);
-      const cost = sets * rules.fragmentsPerOrb;
-      if (sets < 1) return fail(prev, 'Choose at least one Orb.');
+      const cost = sets * rules.fragmentsPerSeal;
+      if (sets < 1) return fail(prev, 'Choose at least one Seal.');
       if (haveOrbs(t0, 'fragment') < cost) return fail(prev, `Requires ${currencyLabel('fragment', cost)}.`);
-      if (balanceOf(t0, 'orb') + sets > MAX_CURRENCY) return fail(prev, `At most ${MAX_CURRENCY} Orbs.`);
+      if (balanceOf(t0, 'seal') + sets > MAX_CURRENCY) return fail(prev, `At most ${MAX_CURRENCY} Seals.`);
       const state = prepare(prev, cmd.tokenId);
       const t = state.tokens[cmd.tokenId];
       spendOrbs(t, 'fragment', cost);
-      t.currency = { ...(t.currency ?? {}), orb: balanceOf(t, 'orb') + sets };
+      t.currency = { ...(t.currency ?? {}), seal: balanceOf(t, 'seal') + sets };
       t.currencyRev = (t.currencyRev ?? 0) + 1;
-      audit(state, { by: byName(prev, actor), action: 'combine', tokenId: t.id, detail: `${currencyLabel('fragment', cost)} → ${currencyLabel('orb', sets)}` });
-      return { ok: true, state, message: `Created ${currencyLabel('orb', sets)}.` };
+      audit(state, { by: byName(prev, actor), action: 'combine', tokenId: t.id, detail: `${currencyLabel('fragment', cost)} → ${currencyLabel('seal', sets)}` });
+      return { ok: true, state, message: `Created ${currencyLabel('seal', sets)}.` };
     }
   }
 }

@@ -149,12 +149,12 @@ describe('identify, equip, reroll, salvage, combine', () => {
   it('combines fragments atomically with a purse revision (no double spend)', () => {
     const rev = s.tokens.sinna.currencyRev!;
     const t = run(s, { type: 'combineFragments', tokenId: 'sinna', sets: 1, currencyRev: rev }, SINNA);
-    expect(t.tokens.sinna.currency).toMatchObject({ fragment: 0, orb: 3 });
+    expect(t.tokens.sinna.currency).toMatchObject({ fragment: 5, seal: (s.tokens.sinna.currency!.seal ?? 0) + 1 });
     expect(executeCommand(t, SINNA, { type: 'combineFragments', tokenId: 'sinna', sets: 1, currencyRev: rev }).ok).toBe(false);
-    expect(executeCommand(s, SINNA, { type: 'combineFragments', tokenId: 'sinna', sets: 2, currencyRev: rev }).ok).toBe(false);
+    expect(executeCommand(s, SINNA, { type: 'combineFragments', tokenId: 'sinna', sets: 3, currencyRev: rev }).ok).toBe(false);
     // GM-configurable ratio
-    const cheap = run(s, { type: 'setItemRules', rules: { fragmentsPerOrb: 5 } });
-    expect(run(cheap, { type: 'combineFragments', tokenId: 'sinna', sets: 2, currencyRev: rev }, SINNA).tokens.sinna.currency).toMatchObject({ fragment: 0, orb: 4 });
+    const cheap = run(s, { type: 'setItemRules', rules: { fragmentsPerSeal: 2 } });
+    expect(run(cheap, { type: 'combineFragments', tokenId: 'sinna', sets: 5, currencyRev: rev }, SINNA).tokens.sinna.currency).toMatchObject({ fragment: 0, seal: (s.tokens.sinna.currency!.seal ?? 0) + 5 });
   });
 
   it('reward table is predictable', () => {
@@ -254,7 +254,7 @@ describe('API: the full loot loop', () => {
 
     // "refresh": a new load sees everything; the GM can inspect inventory + audit
     me = ((await call("GET", "state", null, hannah)).body as PlayerPayload).view!.tokens.find((t) => t.id === 'sinna')!.details!;
-    expect(me.currency).toEqual({ seal: 1, orb: 2, fragment: 5, scrap: 1 });
+    expect(me.currency).toEqual({ seal: 2, orb: 1, fragment: 10, scrap: 1 });
     expect(me.inventory.map((i) => i.id)).toEqual(['sw']);
     expect(me.equipment!.slots.main1).toBe('sw');
     const gmState = ((await call("GET", "state", null, gm)).body as GmPayload).state!;

@@ -261,6 +261,8 @@ export interface Repo {
   loadState(campaignId: string): Promise<StoredState | null>;
   /** Only the version number of the stored state (cheap; no state transfer). null = no state yet. */
   stateVersion(campaignId: string): Promise<number | null>;
+  /** APEX 4.5 – this process still knows the state: loading it again costs only what has changed. */
+  stateWarm?(campaignId: string): boolean;
   /** Creates or replaces the state unconditionally (GM initialisation / restore). Returns the new version. */
   replaceState(campaignId: string, state: GameState, userId: string): Promise<number>;
   /** Optimistic write: succeeds only if the stored version still equals `expectedVersion`. */

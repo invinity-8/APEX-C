@@ -185,6 +185,8 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       </button>
     );
   };
+  // APEX 4.5 – a wand in the hand takes one of the three artifact slots: the last free one shows it
+  const heldArtifacts: Partial<Record<EquipSlot, Item>> = {}; { const free = ARTIFACT_SOCKETS.filter((x) => !eq.slots[x]); for (const x of artifactsWorn({ inventory: items, equipment: d.equipment }).filter((i) => i.equip?.kind !== 'artifact')) { const at = free.pop(); if (at) heldArtifacts[at] = x; } }
   const cls = ((sheet && classesOf(sheet)[0]) || classIn(token.title)) as ClassId | null;
   const tab = (id: Exclude<Side, null>, label: string, title: string, mine = true) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id && mine ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id && mine} title={title} onClick={() => setSide(side === id && mine ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
@@ -200,8 +202,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
             {/* the drawing stays bare: what is worn shows in the slots and on the big figure, not twice */}<div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={{}} body={d.bodyType} cls={cls} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
           </div>
-          <div className="bag-artifacts" aria-label="Artifacts" data-testid="artifacts"><h4>Artifacts <small title="Three at a time. A magic weapon or mail in use takes one, too.">{artifactsWorn({ inventory: items, equipment: d.equipment }).length}/3</small></h4><div>{ARTIFACT_SOCKETS.map((x) => socket(x, 'auto'))}</div>
-            {artifactsWorn({ inventory: items, equipment: d.equipment }).filter((x) => x.equip?.kind !== 'artifact').map((x) => <small key={x.id}>+ {x.name} (in hand or worn)</small>)}</div>
+          <div className="bag-artifacts" aria-label="Artifacts" data-testid="artifacts"><h4>Artifacts <small title="Three at a time. A magic weapon or mail in use takes one, too.">{artifactsWorn({ inventory: items, equipment: d.equipment }).length}/3</small></h4><div>{ARTIFACT_SOCKETS.map((x) => { const held = heldArtifacts[x]; return held ? <span key={x} className="bag-art-held" title={`${held.name} is in hand or worn – it takes this artifact slot`} data-testid={`art-held-${x}`}><ItemIcon item={held} bare size={40} /><i aria-hidden>🔒</i></span> : socket(x, 'auto'); })}</div></div>
           <div className="bag-sets">
             {([1, 2] as const).map((n) => (
               <div key={n} className={`bag-set ${eq.activeSet === n ? 'bag-set-on' : ''}`}>
@@ -219,6 +220,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         <button type="button" className="btn btn-ghost px-2.5 py-1 text-xs" onClick={tidy}>Tidy up</button>
         {atHome && !isGm && tab('chest', '🧰 Chest', 'Your chest at camp and at home')}
         {merchants.length > 1 && !isGm ? merchants.map((m) => <span key={m.id ?? 'first'} onClickCapture={() => setStall(m.id)}>{tab('shop', `🏛 ${m.name}`, 'Buy and sell', m.id === merchant?.id)}</span>) : merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
+        {!isGm && !!game.view.friends?.length && <span className="bag-trade" data-testid="bag-trade">🤝 Trade with {game.view.friends.map((f) => <button key={f.tokenId} type="button" className="btn btn-ghost px-2.5 py-1 text-xs" title={`Lay things and gold on the table with ${f.name}: both must agree`} onClick={() => void tell(run({ type: 'tradeOpen', tokenId: token.id, to: f.tokenId, tradeId: newEntryId('trade') }))}>{f.name}</button>)}</span>}
         {tab('salvage', '⚒ Salvage', 'Break equipment up into Arcane Fragments')}
         <button type="button" className={`btn px-2.5 py-1 text-xs ${wish ? 'btn-active' : 'btn-ghost'}`} aria-pressed={wish} onClick={() => setWish(!wish)} data-testid="bag-wish">{isGm ? '＋ New thing' : '＋ Ask for a thing'}</button>
       </div>
@@ -228,6 +230,10 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       {!!d.itemRequests?.length && <ul className="flex flex-wrap gap-2 text-[11px] text-marble-300" aria-label="Your item requests">{d.itemRequests.map((r) => <li key={r.id} className="rounded border border-ink-600 px-2 py-0.5"><b>{r.name}</b> · {r.status}</li>)}</ul>}
       {ask && <div className="bag-note bag-ask" role="alertdialog" aria-label={ask.text}><span className="flex-1">{ask.text}</span><button type="button" autoFocus className="btn btn-gold px-3 py-0.5" onClick={ask.go} data-testid="bag-yes">{ask.yes}</button><button type="button" className="btn btn-ghost px-3 py-0.5" onClick={() => setAsk(null)}>No</button></div>}
       {said && <p role="status" className="text-sm text-gold-200">{said}</p>}
+      {picked && !isGm && side !== 'salvage' && <div className="bag-note bag-act" data-testid="bag-act"><ItemIcon item={picked} bare size={34} /><b className="flex-1" style={{ color: RARITY_STYLE[picked.rarity ?? 'normal'].color }}>{picked.name}</b>
+        {useOf(picked) && <button type="button" className="btn btn-gold px-3 py-1" onClick={() => (useOf(picked)!.kind === 'other' ? setAsk({ text: `Use up ${picked.name}?`, yes: 'Use it', go: () => { setAsk(null); void use(picked); } }) : void use(picked))} data-testid="bag-use">Use · {useOf(picked)!.label}</button>}
+        {game.mode === 'online' && <SendTo key={picked.id} tokenId={token.id} item={picked} friends={game.view.friends ?? []} refresh={() => game.online?.refresh()} done={(t) => { setSaid(t); setPick(null); }} />}
+        <button type="button" aria-label="Put it down" className="btn btn-ghost px-2 py-1" onClick={() => setPick(null)}>✕</button></div>}
       <div className={`bag-grids ${side === 'chest' || side === 'shop' ? 'bag-grids-2' : 'bag-grids-case'}`}>
         <section aria-label="Backpack"><h3 className="bag-title">Backpack <span className="bag-gold" title="Gold pieces"><CurrencyIcon id="gold" size={15} /><b data-testid="balance-gold">{balanceOf(purse, 'gold')}</b></span>{side === 'shop' && merchant ? <small> right-click to sell · can pay {merchant.gold} gold</small> : side === 'chest' ? <small> right-click to store <button type="button" className="underline" onClick={() => void chest({ action: 'stashUnworn' })}>store all</button></small> : null}</h3>
           <div className="bag-scroll"><Grid items={bag} at={at} more={powersOf({ inventory: items, equipment: d.equipment }).roomy} testId="bag" label="Backpack" picked={pick} dim={dim} onHover={setHover} price={side === 'shop' ? offer : undefined} tone={side === 'salvage' ? (i) => (maySalvage(i) ? 'go' : 'stay') : orb ? (i) => (orbOf(i) ? null : orbReason(i) ? 'stay' : 'go') : undefined} flash={changed}
@@ -242,8 +248,6 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       {picked && !side && (
         <section className="bag-detail" aria-label={`Selected: ${picked.name}`} data-testid="bag-detail">
           <div className="mb-2 flex flex-wrap gap-2">
-            {useOf(picked) && !isGm && <button type="button" className="btn btn-gold px-3 py-1" onClick={() => (useOf(picked)!.kind === 'other' ? setAsk({ text: `Use up ${picked.name}?`, yes: 'Use it', go: () => { setAsk(null); void use(picked); } }) : void use(picked))} data-testid="bag-use">Use · {useOf(picked)!.label}</button>}
-            {!isGm && <SendTo key={picked.id} tokenId={token.id} item={picked} refresh={() => game.online?.refresh()} done={(t) => { setSaid(t); setPick(null); }} />}
             {isGm && <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setProps(picked)}>✎ Properties …</button>}
           </div>
           <ul><ItemRow key={picked.id} game={game} token={token} container={containers[0]} items={[picked]} allInside={items} allItems={items} containers={containers} run={run} canDelete={false} reorderable={false} eqSlot={(id) => slotOfItem(eq, id)}

@@ -4,6 +4,7 @@
  * resource splits the orb into two halves. The numbers are always shown as text; the fill only illustrates
  * them. Only value changes animate (600 ms; none with prefers-reduced-motion) – no endless animation (measured cost).
  */
+import { TempHp } from './TempHp';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { effectiveOrbs, orbValue, spellSlotLevels, suggestedResources, walkingSpeed, movePointsForSpeed, type OrbValue } from '../game/resources';
 import { newEntryId, type CharacterSheet, type OrbSource } from '../game/sheet';
@@ -118,6 +119,7 @@ export function useVitals(game: GameApi, tokenId: string) {
   };
   const hpChange = (kind: 'damage' | 'heal', amount: number) => ability({ action: kind, amount });
   const temp = (total: number) => ability(total > 0 ? { action: 'tempHp', mode: 'replace', amount: total } : { action: 'tempHp', mode: 'remove', amount: 0 });
+  const grantTemp = (n: number) => ability({ action: 'tempHp', mode: 'grant', amount: n }), mageArmor = (spellId: string) => ability({ action: 'castMageArmor', spellId });
   const adjust = useCallback(async (target: 'hp' | 'resource', delta: number, resourceId?: string) => {
     const r = await sheets.adjust(tokenId, target, delta, resourceId);
     if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version }); else setErr(r.error);
@@ -127,7 +129,7 @@ export function useVitals(game: GameApi, tokenId: string) {
     const r = await sheets.save(tokenId, sheet, data.version);
     if (r.ok) setData({ sheet: r.sheet.sheet, version: r.sheet.version }); else setErr(r.error);
   };
-  return { data, err, hpChange, temp, adjust, saveSheet };
+  return { data, err, hpChange, temp, grantTemp, mageArmor, adjust, saveSheet };
 }
 /** The two orbs of a character: numbers, Energy Shield, what stands in the second one. */
 export function orbsOf(game: GameApi, token: TokenView, sheet: CharacterSheet) {
@@ -140,7 +142,7 @@ export const ORB_COLOURS = { health: HEALTH, arcane: ARCANE, verdant: VERDANT, b
 
 /** Shows the orbs and the authorised controls (the narrow panel beside the map). */
 export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { game: GameApi; token: TokenView; canEdit: boolean; /** Arena daily MP – hidden while the character is on a scene. */ arenaMovement?: boolean }) {
-  const { data, err, hpChange, temp, adjust, saveSheet } = useVitals(game, token.id);
+  const { data, err, hpChange, grantTemp, temp, adjust, saveSheet } = useVitals(game, token.id);
   const [configOpen, setConfigOpen] = useState(false);
   if (!data) return <p className="text-xs text-marble-500">{err ?? 'Loading…'}</p>;
   const { sheet } = data;
@@ -179,9 +181,7 @@ export function VitalsPanel({ game, token, canEdit, arenaMovement = true }: { ga
               {game.view.role === 'gm' && <button className="btn btn-ghost h-7 w-9 px-0" aria-label="Heal 1 hit point" onClick={() => void hpChange('heal', 1)}>
                 +1
               </button>}
-              <button className="btn btn-ghost h-7 px-1.5 text-[#8cc4ec]" aria-label="One temporary hit point more" title="Temporary hit points: +1 (right-click: take them away)" onClick={() => void temp((hp.temp ?? 0) + 1)} onContextMenu={(e) => { e.preventDefault(); void temp(0); }}>
-                🛡+1
-              </button>
+              <TempHp now={hp.temp ?? 0} grant={grantTemp} clear={() => temp(0)} />
             </div>
           )}
         </div>

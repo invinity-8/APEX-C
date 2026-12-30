@@ -23,7 +23,7 @@ import { forgetThings } from './sceneThings.js';
 import { runOf } from '../game/obelisk.js';
 import { witness } from '../game/chronicle.js';
 import { itemRulesOf } from '../game/items/rules.js';
-import { hpBonusOf } from '../game/gearSheet.js';
+import { hpBonusOf, hurtShield, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { withUndoRecorder, type UndoRecorder } from './undoRecorder.js';
 import { createDemoState, MAX_RADIUS, MIN_RADIUS } from '../data/demo.js';
 import { CHARACTER_COMMANDS, executeCommand, validateMove, type Command } from '../game/commands.js';
@@ -37,7 +37,8 @@ import { readBuildInfo } from '../build/buildInfo.js';
 import { APP_VERSION } from '../build/version.js';
 import { emptySheet, type CharacterSheet } from '../game/sheet.js';
 import { readSheet } from '../game/ownNumbers.js';
-import { castMageArmor, isWearingArmor } from '../game/spells.js';
+import { castMageArmor } from '../game/spells.js';
+import { isWearingArmor } from '../game/equipment.js';
 import { importSpellList } from '../game/spellImport.js';
 import { preparationLimitRaised, preparationViolation } from '../game/spellPreparation.js';
 import { characterPace } from '../game/items/pace.js';
@@ -80,7 +81,7 @@ import { sceneRequest } from './scenes.js';
 import { journalRequest } from './journals.js';
 import { runtimeRequest, sceneContext, sceneSnapshot } from './sceneRuntime.js';
 import { withRequestCache, type CachedRepo } from './requestCache.js';
-import { sceneTurnRequest } from './sceneTurns.js';
+import { mutate, sceneTurnRequest } from './sceneTurns.js';
 import { settleFallen } from './dying.js';
 import { restRequest } from './rest.js';
 import { SLOT_RE } from '../game/resources.js';
@@ -282,6 +283,8 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
         // Clients pass the version they already have: nothing is re-downloaded if it did not change.
         // APEX 4.5: the version comes with the (partial) state, and everything a view needs is asked for at the same time
         const since = Number(req.query.since);
+        // a fresh process would have to fetch the whole state only to say that nothing happened: it asks for the version first
+        if (Number.isInteger(since) && since > 0 && !repo.stateWarm?.(user.campaignId) && (await repo.stateVersion(user.campaignId)) === since) return ok({ unchanged: true, version: since });
         if (user.role !== 'gm') cached.warmScene(user.campaignId, user.id);
         const stored = await repo.loadState(user.campaignId);
         if (Number.isInteger(since) && since > 0 && stored?.version === since) return ok({ unchanged: true, version: since });
@@ -959,6 +962,11 @@ async function portraitRedirect(user: AuthUser, tokenId: unknown, repo: Repo): P
 // ---------------------------------------------------------------- character sheets
 
 /** Which characters may this profile see/edit the sheet of? GM: all player characters; players: their own. */
+/** APEX 4.5 – the Game Master opens the sheets of heroes that rest, too: here they stand among the others. */
+function withResting(user: AuthUser, state: GameState | null): GameState | null {
+  const bench = user.role === 'gm' ? state?.heroes?.bench : undefined; if (!state || !bench) return state;
+  return { ...state, tokens: { ...Object.fromEntries(Object.entries(bench).map(([id, b]) => [id, b.token])), ...state.tokens } };
+}
 function sheetAccess(user: AuthUser, tokenId: unknown, state: GameState | null): string {
   if (!isId(tokenId)) throw new HttpError(400, 'Invalid character.');
   if (!state) throw new HttpError(409, 'The campaign has not been initialised yet.', 'not_initialised');
@@ -988,7 +996,7 @@ async function partyVitals(user: AuthUser, repo: Repo): Promise<{ members: Party
 }
 
 async function getSheet(user: AuthUser, tokenId: unknown, repo: Repo): Promise<SheetPayload> {
-  const state = (await repo.loadState(user.campaignId))?.state ?? null;
+  const state = withResting(user, (await repo.loadState(user.campaignId))?.state ?? null);
   const id = sheetAccess(user, tokenId, state);
   return sheetPayload(repo, user.campaignId, id, state!);
 }
@@ -1007,7 +1015,7 @@ async function sheetPayload(repo: Repo, campaignId: string, tokenId: string, sta
 
 async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<SheetPayload> {
   if (!isObj(body)) throw new HttpError(400, 'Invalid request.');
-  const state = (await repo.loadState(user.campaignId))?.state ?? null;
+  const state = withResting(user, (await repo.loadState(user.campaignId))?.state ?? null);
   const tokenId = sheetAccess(user, body.tokenId, state);
   const cid = user.campaignId;
   const extraHp = (sh: CharacterSheet) => hpBonusOf(sh, state!.tokens[tokenId], itemRulesOf(state!));
@@ -1083,7 +1091,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       } else {
         if (!sheet.hitPoints) throw new HttpError(400, 'This character sheet has no hit points.');
         if (target === 'hp') sheet.hitPoints.current = Math.max(-sheet.hitPoints.max, Math.min(sheet.hitPoints.max + extraHp(sheet), sheet.hitPoints.current + delta));
-        else sheet.hitPoints.temp = Math.max(0, Math.min(100000, sheet.hitPoints.temp + delta));
+        else sheet.hitPoints.temp = delta > 0 ? Math.max(sheet.hitPoints.temp, Math.min(100000, delta)) : Math.max(0, sheet.hitPoints.temp + delta); // temporary hit points never add up
       }
       const v = await repo.saveSheet(cid, tokenId, sheet, cur?.version ?? 0, user.id);
       if (v !== null) return sheetPayload(repo, cid, tokenId, state!);
@@ -1120,7 +1128,7 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
     }
     const parsed = cur ? readSheet(cur.data) : null;
     const sheet = parsed?.ok ? parsed.sheet : emptySheet();
-    const cast = castMageArmor(sheet, state!.tokens[tokenId], body.spellId, Date.now());
+    const cast = castMageArmor(sheet, body.spellId, Date.now());
     if (!cast.ok) throw new HttpError(422, cast.error, 'rejected');
     const version = await repo.saveSheet(cid, tokenId, cast.sheet, body.expectedVersion, user.id);
     if (version === null) {
@@ -1153,16 +1161,24 @@ async function runSheet(user: AuthUser, body: unknown, repo: Repo): Promise<Shee
       case 'revert':
         r = revert(sheet);
         break;
-      case 'damage':
-        r = applyDamage(sheet, amount(body.amount));
+      case 'damage': {
+        // APEX 4.5 – also by hand: the Energy Shield first, then temporary hit points, then life
+        let n = amount(body.amount), took = 0; const token = state!.tokens[tokenId], pool = token ? shieldMax(sheet, token, itemRulesOf(state!)) : 0;
+        if (pool && repo.sceneRuntime) {
+          const owner = (await repo.profiles(cid)).find((p) => p.role === 'player' && p.tokenIds.includes(tokenId)), at = owner && (await repo.sceneRuntime.assignments(cid)).find((a) => a.user_id === owner.userId)?.scene_id;
+          if (at) await mutate(user, repo, (s) => { took = Math.min(n, shieldOf(s, at, tokenId, pool).value); if (!took) return { ok: true, state: s }; const st = structuredClone(s); hurtShield(st, at, tokenId, took, pool); return { ok: true, state: st }; });
+        }
+        n -= took; r = applyDamage(sheet, n); if (took && r.ok) r.message = `Energy Shield −${took}${n ? `, ${r.message}` : '.'}`;
         break;
+      }
       case 'heal':
         r = applyHealing(sheet, amount(body.amount), extraHp(sheet));
         break;
       case 'tempHp': {
         const mode = body.mode === 'grant' || body.mode === 'replace' || body.mode === 'remove' ? body.mode : null;
         if (!mode) throw new HttpError(400, 'Invalid temporary HP mode.');
-        r = setTempHp(sheet, mode, mode === 'remove' ? 0 : amount(body.amount));
+        // they never add up: only the Game Master writes a smaller number over a bigger one
+        r = setTempHp(sheet, mode === 'replace' && user.role !== 'gm' ? 'grant' : mode, mode === 'remove' ? 0 : amount(body.amount));
         break;
       }
       default: {

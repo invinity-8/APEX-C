@@ -44,6 +44,7 @@ export function shortRest(sheet: CharacterSheet, spent: number, want: number | n
 
 export function longRest(sheet: CharacterSheet, spent: number, extraMax = 0): { sheet: CharacterSheet; spent: number; text: string } {
   const next = structuredClone(sheet), healed = next.hitPoints ? Math.max(0, next.hitPoints.max + extraMax - next.hitPoints.current) : 0, total = hitDice(sheet).total, dice = Math.min(spent, Math.max(1, Math.floor(total / 2)));
+  next.spellEffects = next.spellEffects.filter((e) => e.kind !== 'mageArmor'); // APEX 4.5 – Mage Armor lasts until here
   if (next.hitPoints) next.hitPoints = { ...next.hitPoints, current: next.hitPoints.max + extraMax, temp: 0 };
   let refilled = 0; for (const r of next.resources) if (r.max !== null && !COINS.test(r.name) && r.current !== r.max && (r.current < r.max || SLOT_RE.test(r.name.trim()))) { r.current = r.max; refilled++; }
   return { sheet: next, spent: spent - dice, text: [healed ? `+${healed} HP` : 'unhurt', refilled ? 'slots and uses full' : '', dice ? `${dice} Hit ${dice === 1 ? 'Die' : 'Dice'} back` : ''].filter(Boolean).join(' · ') };

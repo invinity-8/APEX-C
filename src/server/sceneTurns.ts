@@ -82,6 +82,7 @@ import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/gro
 import { defaultProfile, parseProfile, planAiStep, type AiFigure, type AiProfile, type AiSelf, type AiSpell, type AiStep } from '../game/enemyAi.js';
 import { sceneTone } from '../game/individual.js';
 import { offerFor } from '../game/reactionPrefs.js';
+import { withMageArmor } from '../game/spells.js';
 import { hitDecision, hitOffers, mayDo, saveDecision, saveOffers, settleOpen, waitFor, waitSaves, type MadeSave } from './hitReactions.js';
 import { creaturePersonality, isLeader, leaderBonus, rally, rollMorale, surrenders, type MoraleSituation, type Personality } from '../game/morale.js';
 import { WEATHERS, WEATHER_FX, type WeatherFx, changeWorldTime, clockText, dayOf, parseWorldTimeChange } from '../game/worldTime.js';
@@ -1555,6 +1556,8 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
       if (ok) { steps.push((st) => { pushFx(st, scene.id, [{ kind: 'resist', from: casterActor, to: actorOf(who), label: plan.spell.name, element: elementOf(plan.spell.name, true), ranged: true }]); return st; }); return; }
     } else lines.push(`${name}: ${def.effect.name}.`);
     steps.push((st) => { pushFx(st, scene.id, [{ kind: def.targeting === 'enemy' || def.targeting === 'point' ? 'debuff' : 'buff', from: casterActor, to: actorOf(who), label: def.effect!.name, element: def.targeting === 'enemy' || def.targeting === 'point' ? elementOf(plan.spell.name, true) : 'radiant', ranged: true }]); return st; });
+    // APEX 4.5 – Mage Armor on a character lives on the sheet: it comes along to every map, until the long rest
+    if (def.effect.key === 'mage-armor' && who.kind === 'pc') { for (let i = 0; i < 4; i++) { const row = await repo.loadSheet(user.campaignId, who.tokenId); if (!row) break; if ((await repo.saveSheet(user.campaignId, who.tokenId, withMageArmor(parseStoredSheet(row.data), plan.spell.id), row.version, user.id)) !== null) return; } }
     const fx = makeEffect(def.effect);
     steps.push((st) => { addEffect(st, scene.id, actorOf(who), fx); return st; });
   };

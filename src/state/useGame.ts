@@ -166,7 +166,7 @@ function useDemoSheets(state: GameState): SheetApi {
         return { ok: true, sheet: { ...payload(tokenId), message: `${r.added} spell${r.added === 1 ? '' : 's'} added, ${r.changed} updated.` } };
       }
       if (body.action === 'castMageArmor') {
-        const cast = castMageArmor(cur.sheet, state.tokens[tokenId], body.spellId, Date.now());
+        const cast = castMageArmor(cur.sheet, body.spellId, Date.now());
         if (!cast.ok) return { ok: false, error: cast.error };
         write(tokenId, cast.sheet, cur.version + 1);
         return { ok: true, sheet: payload(tokenId) };
@@ -200,7 +200,7 @@ function useDemoSheets(state: GameState): SheetApi {
         r.current = Math.max(0, Math.min(r.max ?? 100000, r.current + delta));
       } else if (sh.hitPoints) {
         if (target === 'hp') sh.hitPoints.current = Math.max(-sh.hitPoints.max, Math.min(sh.hitPoints.max, sh.hitPoints.current + delta));
-        else sh.hitPoints.temp = Math.max(0, sh.hitPoints.temp + delta);
+        else sh.hitPoints.temp = delta > 0 ? Math.max(sh.hitPoints.temp, delta) : Math.max(0, sh.hitPoints.temp + delta);
       }
       write(tokenId, sh, cur.version + 1);
       return { ok: true, sheet: payload(tokenId) };

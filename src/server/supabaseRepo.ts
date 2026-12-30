@@ -685,6 +685,8 @@ export class SupabaseRepo implements Repo {
     return row ? { state: row.state, version: Number(row.version) } : null;
   }
 
+  stateWarm(campaignId: string): boolean { return Date.now() >= wholeUntil && known(campaignId).version !== null; }
+
   async stateVersion(campaignId: string): Promise<number | null> {
     const row = check(await this.db.from('apex_game_states').select('version').eq('campaign_id', campaignId).maybeSingle(), 'state version') as {
       version: number;

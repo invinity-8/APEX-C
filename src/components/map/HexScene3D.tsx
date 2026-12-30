@@ -1617,9 +1617,12 @@ function Scene3D(given: Props & { onLost: () => void }) {
   const aimKey = p.holding?.aim ? JSON.stringify(p.holding.aim) : '';
   useEffect(() => { const h = p.holding; director.current.aim(h ? `pc-${h.tokenId}` : '', h?.aim ?? null, h ? ELEMENT_COLORS[h.element] : undefined); redraw(); return () => { director.current.aim('', null); redraw(); }; }, [aimKey, p.holding?.element, quality]); // eslint-disable-line react-hooks/exhaustive-deps
   // APEX 4.1 – the merchant with the llamas: walks in when the shop opens, leaves when it closes
-  const traderRef = useRef(new Map<string, { guest: Trader; visit: string }>()), leavingRef = useRef<Trader[]>([]), tradersKey = p.traders ? JSON.stringify(p.traders.map((x) => [x.id ?? 'first', `${x.spot.q},${x.spot.r}`, x.kind ?? 'wanderer', x.visit ?? 0, x.since ?? 0])) : '';
+  const traderPlace = useRef(p.label), traderRef = useRef(new Map<string, { guest: Trader; visit: string }>()), leavingRef = useRef<Trader[]>([]), tradersKey = p.traders ? JSON.stringify(p.traders.map((x) => [x.id ?? 'first', `${x.spot.q},${x.spot.r}`, x.kind ?? 'wanderer', x.visit ?? 0, x.since ?? 0])) : '';
   useEffect(() => {
-    const t = three.current; if (!t || !tradersKey) return; const now = performance.now(), want = new Map((JSON.parse(tradersKey) as Array<[string, string, string, number, number]>).map((x) => [x[0], x]));
+    const t = three.current; if (!t) return;
+    // APEX 4.5 – another map (the Obelisk, a battle): the camp of the last one is not carried along, not even while it packs up
+    if (!tradersKey || traderPlace.current !== p.label) { for (const g of [...traderRef.current.values()].map((x) => x.guest).concat(leavingRef.current)) { t.effects.remove(g.group); g.dispose(); } traderRef.current.clear(); leavingRef.current = []; traderPlace.current = p.label; redraw(); if (!tradersKey) return; }
+    const now = performance.now(), want = new Map((JSON.parse(tradersKey) as Array<[string, string, string, number, number]>).map((x) => [x[0], x]));
     // who is no longer wanted packs up and leaves; the others are set up again where they are (another quality, new heights)
     for (const [id, x] of [...traderRef.current]) { const w = want.get(id), same = !!w && `${w[2]}|${w[3]}` === x.visit; if (same) { t.effects.remove(x.guest.group); x.guest.dispose(); } else { x.guest.leave(now); leavingRef.current.push(x.guest); } traderRef.current.delete(id); }
     const R = p.map.hex!.radius, mid = toWorld(center({ q: 0, r: 0 }));
@@ -1633,7 +1636,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       const guest = buildTrader(path.length > 1 ? path : [path[0], path[0].clone()], since ? Math.max(0, Date.now() - since) : Infinity, now, new THREE.Vector3(mid.x, 0, mid.z), kind); traderRef.current.set(id, { guest, visit: `${kind}|${visit}` }); t.effects.add(guest.group);
     }
     redraw();
-  }, [tradersKey, quality, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tradersKey, quality, height, p.label]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const here = traderRef.current; return () => { for (const x of here.values()) x.guest.dispose(); here.clear(); for (const x of leavingRef.current) x.dispose(); leavingRef.current = []; }; }, []);
 
   // --- picking

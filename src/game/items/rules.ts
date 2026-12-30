@@ -52,8 +52,8 @@ export interface ItemRules {
   spellDcCap: number;
   abilityCap: number;
   thornsCap: number;
-  /** Economy: Arcane Fragments needed for one Orb of Renewal. */
-  fragmentsPerOrb: number;
+  /** Economy: Arcane Fragments needed for one Seal of Revelation (APEX 4.5; an Orb of Renewal comes from the rune table). */
+  fragmentsPerSeal: number;
   /** APEX 0.7 – Arcane Transmutation: fragments per random Orb and the relative weights of the outcomes. */
   fragmentsPerRandomOrb: number;
   transmuteWeightRenewal: number;
@@ -79,7 +79,7 @@ export const DEFAULT_ITEM_RULES: ItemRules = {
   spellDcCap: 1,
   abilityCap: 2,
   thornsCap: 4,
-  fragmentsPerOrb: 10,
+  fragmentsPerSeal: 5,
   fragmentsPerRandomOrb: 10,
   transmuteWeightRenewal: 65,
   transmuteWeightAugment: 30,
@@ -102,7 +102,7 @@ export const ITEM_RULE_LIMITS: Record<keyof ItemRules, [number, number]> = {
   spellDcCap: [0, 1],
   abilityCap: [0, 4],
   thornsCap: [0, 8],
-  fragmentsPerOrb: [2, 100],
+  fragmentsPerSeal: [2, 100],
   fragmentsPerRandomOrb: [2, 100],
   transmuteWeightRenewal: [0, 1000],
   transmuteWeightAugment: [0, 1000],

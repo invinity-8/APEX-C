@@ -439,6 +439,9 @@ export function effectiveAbilities(sheet: CharacterSheet, bonuses: ItemBonuses):
   return { mods, scores };
 }
 
+/** Body armour of metal or leather – arcane cloth (Energy Shield) is none. */
+export function isWearingArmor(token: Pick<Token, 'inventory' | 'equipment'>): boolean { const eq = equipmentOf(token), id = activeSlots(eq).includes('chest') ? eq.slots.chest : undefined, e = token.inventory.find((i) => i.id === id)?.equip; return e?.kind === 'armor' && e.es === undefined; }
+
 export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'>, rules: ItemRules = DEFAULT_ITEM_RULES, nowMs = Date.now()): DerivedStats {
   const eq = equipmentOf(token);
   const pb = num(sheet.combat.find((c) => /^proficiency bonus$/i.test(c.label))?.value);
@@ -449,10 +452,9 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
   const pieceOf = (slot: EquipSlot, kind: ItemKind) => worn.find((w) => w.slot === slot && w.item.equip!.kind === kind)?.item;
   const pieces: PieceInput[] = ([['body', pieceOf('chest', 'armor')], ['head', pieceOf('head', 'head')], ['shoulders', pieceOf('shoulders', 'shoulders')], ['hands', pieceOf('gloves', 'gloves')], ['feet', pieceOf('boots', 'boots')]] as Array<[PieceSlot, Item | undefined]>)
     .map(([slot, item]) => ({ slot, name: item?.name, defence: item ? defenceOf(slot, item.equip, baseItem(item.baseId)?.equip) : null }));
-  // arcane cloth is no armour: Mage Armor lasts under it
   const armor = !!pieces[0].name && pieces[0].defence?.kind !== 'es';
   const mageArmor = sheet.spellEffects.find((effect) => effect.kind === 'mageArmor');
-  const mageArmorActive = !!mageArmor && Date.parse(mageArmor.expiresAt) > nowMs && !armor && !(token.armorWornAt && Date.parse(token.armorWornAt) > Date.parse(mageArmor.castAt));
+  const mageArmorActive = !!mageArmor && Date.parse(mageArmor.expiresAt) > nowMs;
   const bonuses = itemBonuses(worn, rules);
   const { mods, scores } = effectiveAbilities(sheet, bonuses);
   const anyPiece = pieces.some((p) => p.defence);
@@ -468,7 +470,7 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
     const ways: Array<{ value: number; steps: CalcStep[] }> = [];
     if (r.armour) ways.push({ value: r.byArmour, steps: [{ label: 'Base 10', value: 10, op: '=' }, { label: `Armour: ${named('armour')}`, value: r.armour, op: '+' }, { label: 'Dexterity does not count with armour', value: 0, op: 'cap' }] });
     ways.push({ value: r.byEvasion, steps: [{ label: eq.resting ? 'Unarmored (resting): 10' : 'Base 10', value: 10, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, ...(r.evasion ? [{ label: `Evasion: ${named('evasion')}`, value: Math.floor(r.evasion), op: '+' as const }] : [])] });
-    if (mageArmorActive) ways.push({ value: 13 + dex, steps: [{ label: 'Mage Armor (active): base AC 13', value: 13, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }] });
+    if (mageArmorActive) { const half = Math.max(0, Math.floor((mods.int ?? 0) / 2)); ways.push({ value: 13 + dex + half, steps: [{ label: 'Mage Armor (until your long rest): 13', value: 13, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }, ...(half ? [{ label: 'Half your Intelligence modifier', value: half, op: '+' as const }] : [])] }); }
     // APEX 4.4 – scales (lizardfolk, Dragon Hide) and the bare skin of barbarians and monks
     const born = traitsOf(sheet), shielded = worn.some((w) => w.item.equip!.kind === 'shield');
     if (born.naturalArmor) ways.push({ value: born.naturalArmor + dex, steps: [{ label: `Natural armour: ${born.naturalArmor}`, value: born.naturalArmor, op: '=' }, { label: 'Dexterity modifier', value: dex, op: '+' }] });

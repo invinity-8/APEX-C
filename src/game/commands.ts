@@ -8,6 +8,7 @@
  * In online mode the browser only sends commands to the server, which runs
  * exactly this function. Players therefore cannot cheat.
  */
+import { executeTrade, TRADE_COMMANDS, type TradeCommand } from './trade.js';
 import { activeActors, useInteraction } from './sceneActions.js';
 import { remember, type Voice } from './chronicle.js';
 import type { FoeStrength } from './sceneCombat.js';
@@ -103,6 +104,7 @@ export type Command =
       equipment?: Pick<Equipment, 'slots' | 'twoHandedGrips' | 'activeSet' | 'resting' | 'restingKeep'>;
     }
   | { type: 'invAddItem'; tokenId: string; itemId: string; name: string; quantity?: number; description?: string; notes?: string; container?: string }
+  | TradeCommand
   | { type: 'invRequestItem'; tokenId: string; requestId: string; name: string; quantity: number; description: string; notes?: string; container?: string }
   | { type: 'gmReviewItemRequest'; tokenId: string; requestId: string; decision: 'approve' | 'reject'; edits?: { name?: string; description?: string; notes?: string; quantity?: number; container?: string } }
   | { type: 'invUpdateItem'; tokenId: string; itemId: string; rev: number; name?: string; quantity?: number; description?: string; notes?: string; container?: string }
@@ -133,6 +135,7 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'chronicleVoice',
   'setSneak',
   'setReactionPref',
+  'tradeOpen', 'tradeSet', 'tradeOk', 'tradeEnd',
   'setFigureGear',
   'setCosmetics',
   'invAddItem',
@@ -249,11 +252,19 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 /** Executes a command. The given state is never mutated. */
 export function executeCommand(prev: GameState, actor: Actor, cmd: Command): CommandResult {
+  // APEX 4.5 – the Game Master reaches heroes that rest, too: taken up for this one change, then laid back
+  const id = (cmd as { tokenId?: string }).tokenId, rests = actor.role === 'gm' && id && !prev.tokens[id] ? prev.heroes?.bench?.[id] : undefined;
+  if (!rests || !CHARACTER_COMMANDS.has(cmd.type)) return runCommand(prev, actor, cmd);
+  const r = runCommand({ ...prev, tokens: { ...prev.tokens, [id!]: rests.token } }, actor, cmd); if (!r.ok) return { ...r, state: prev } as CommandResult;
+  const { [id!]: token, ...tokens } = r.state.tokens; return { ...r, state: { ...r.state, tokens, heroes: { ...r.state.heroes, bench: { ...r.state.heroes?.bench, [id!]: { ...rests, token } } } } };
+}
+function runCommand(prev: GameState, actor: Actor, cmd: Command): CommandResult {
   const gmOnly = cmd.type !== 'move' && !CHARACTER_COMMANDS.has(cmd.type);
   if (gmOnly && actor.role !== 'gm') return fail(prev, T.gmOnly);
   if (CHARACTER_COMMANDS.has(cmd.type) && !canEditCharacter(prev, actor, (cmd as { tokenId: string }).tokenId)) {
     return fail(prev, prev.tokens[(cmd as { tokenId: string }).tokenId] ? T.notYourCharacter : T.noSuchToken);
   }
+  if (TRADE_COMMANDS.has(cmd.type)) { const r = executeTrade(prev, cmd as TradeCommand); return r.ok ? r : fail(prev, r.error); }
   if (LOOT_COMMANDS.has(cmd.type)) return executeLoot(prev, actor, cmd as LootCommand);
   if (PARTY_LOOT_COMMANDS.has(cmd.type)) return executePartyLoot(prev, actor, cmd as PartyLootCommand);
   if (MERCHANT_COMMANDS.has(cmd.type)) return executeMerchant(prev, actor, cmd as MerchantCommand);
