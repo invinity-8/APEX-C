@@ -151,7 +151,7 @@ export interface ObeliskRecord {
   losses?: ObeliskLoss[];
 }
 /** What a sheet looked like before a trial (put back afterwards: the trial does not cost campaign HP or slots). */
-export type SheetSnap = Pick<CharacterSheet, 'hitPoints' | 'resources' | 'spellEffects'> & { wildShape?: CharacterSheet['wildShape'] };
+export type SheetSnap = Pick<CharacterSheet, 'hitPoints' | 'resources' | 'spellEffects' | 'beastHp'> & { wildShape?: CharacterSheet['wildShape'] };
 export interface ObeliskRun {
   id: string;
   userId: string;

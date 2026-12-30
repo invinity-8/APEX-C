@@ -22,7 +22,7 @@ export function weaponProblem(use: WeaponUse | null, kind: 'attack' | 'bonus' | 
   if (!budget || !use) return null;
   if (kind === 'attack' && use.properties.includes('loading') && budget.attackAction && budget.loaded && !has(sheet, /crossbow expert/i)) return `${use.name} has to be loaded: only one shot with it per action (Loading).`;
   if (kind === 'bonus' && !has(sheet, BONUS_ATTACKS)) {
-    if (!budget.attackAction) return 'The off-hand attack follows the Attack action: attack with the main weapon first.';
+    if (!budget.attackAction && !budget.struck) return 'The off-hand attack follows the Attack action: attack with the main weapon first.';
     if (!use.slot?.startsWith('off')) return 'The bonus attack is made with the weapon in the other hand (Two-Weapon Fighting) – take a light weapon in the off hand.';
     if (!use.properties.includes('light') || (main && !main.properties.includes('light'))) return 'Two-Weapon Fighting needs a light melee weapon in each hand.';
   }

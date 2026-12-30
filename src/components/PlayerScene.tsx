@@ -4,12 +4,14 @@ import { loadStandard, saveStandard, type Standard } from './attackChoice';
 import { againOf, lastActOf, loadLast, saveLast, type LastAct } from './again';
 import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
-import { hexAt, tileLookup } from '../campaign/hexScene';
+import { hexAt, hexCentre, tileLookup } from '../campaign/hexScene';
 import { distance, hexKey, parseKey, type HexKey } from '../game/hex';
 import { noteInfo } from '../state/actionFeed';
 import { GraveChest } from './Graves';
 import { blink } from '../state/blink';
 import { isBed } from '../game/sleep';
+import { faunaOf } from '../game/fauna';
+import type { MapMenuItem } from './SceneSurface';
 import { traderSpots } from '../campaign/trader';
 import { GATE } from '../campaign/homeStyle';
 import { plotOf } from '../campaign/groupHome';
@@ -97,7 +99,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const [lastWalk, setLastWalk] = useState<{ x: number; y: number; spent: number; turn: string } | null>(null);
   const turnKey = game.view.sceneEncounter ? `${game.view.sceneEncounter.id}:${game.view.sceneEncounter.turnSerial ?? 0}` : '';
   const pendingRef = useRef(false);
-  const self = useRef<{ sceneAction: (input: Record<string, unknown>) => Promise<boolean>; move: (x: number, y: number, viaRightClick?: boolean, alt?: number) => Promise<boolean> } | null>(null);
+  const self = useRef<{ sceneAction: (input: Record<string, unknown>) => Promise<boolean>; move: (x: number, y: number, viaRightClick?: boolean, alt?: number, way?: { keys: string[]; careful: boolean }) => Promise<boolean> } | null>(null);
   // APEX 4.2 – the target of the spell in hand, waiting for the go-ahead
   const [aimed, setAimed] = useState<{ input: Record<string, unknown>; label: string; key: string } | null>(null), [atOnce, setAtOnce] = useState(() => { try { return localStorage.getItem('apex.castAtOnce') === '1'; } catch { return false; } }), justAimed = useRef(false), confirmRef = useRef<((yes: boolean) => void) | null>(null);
   const heldId = ready?.kind === 'spell' ? ready.spellId : null, told = useRef<string | null>(null);
@@ -127,11 +129,11 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     catch (e) { setWalk(null); if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) setUncertain(input); else { setUncertain(null); game.online?.refresh(); } return false; }
     finally { pendingRef.current = false; setPending(false); next(); }
   }
-  function move(x: number, y: number, viaRightClick = false, alt?: number): Promise<boolean> {
+  function move(x: number, y: number, viaRightClick = false, alt?: number, way?: { keys: string[]; careful: boolean }): Promise<boolean> {
     if (!scene?.scene || !me || (!moveMode && !viaRightClick) || uncertain) return Promise.resolve(false);
     if (pendingRef.current) return viaRightClick ? later(`move:${x},${y}`, () => self.current!.move(x, y, true, alt)) : Promise.resolve(false);
     const token = scene.motion?.tokens.find(t => t.tokenId === me.id);
-    return send({ action: 'move', requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: token?.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.scene.category === 'battle' ? scene.motion?.round ?? 0 : scene.motion?.hour ?? 0, x, y, ...(scene.scene.category === 'battle' ? altFor(scene.scene.map, x, y, alt, !!scene.movement?.fly) : {}) });
+    return send({ action: 'move', requestId: crypto.randomUUID(), tokenId: me.id, tokenVersion: token?.version ?? 0, sceneId: scene.scene.id, sceneRevision: scene.scene.revision, assignmentRevision: scene.assignmentRevision, epoch: scene.scene.category === 'battle' ? scene.motion?.round ?? 0 : scene.motion?.hour ?? 0, x, y, ...(way?.keys.length ? { way: way.keys, careful: way.careful } : {}), ...(scene.scene.category === 'battle' ? altFor(scene.scene.map, x, y, alt, !!scene.movement?.fly) : {}) });
   }
   /** APEX 3.7 – up or down the stairs one stands on. */
   function takeStairs(storey: number) {
@@ -216,7 +218,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
   const base: SceneInteraction = category !== 'battle' || !me ? {} : pcInteraction({
     snapshot: scene, encounter: liveEncounter, tokenId: me.id, name: me.name, sheet: mySheet, attacks: attacksNow, acting, canMove, remaining: free ? null : remaining,
     ready, setReady: keepReady, standard: stance, fixed: !!stance, setStandard, sneakHeld: !sneakOn, token: game.view.tokens.find((t) => t.id === me.id)?.details,
-    setSpellTargets, act: (input) => (input.action === 'cast' && ready?.kind === 'spell' && !atOnce ? takeAim(input) : sceneAction(input)), move: (x, y, alt) => move(x, y, true, alt),
+    setSpellTargets, act: (input) => (input.action === 'cast' && ready?.kind === 'spell' && !atOnce ? takeAim(input) : sceneAction(input)), move: (x, y, alt, way) => move(x, y, true, alt, way),
     openTargetMenu: (id) => setTarget(id), notify: setMessage,
     focusKey: myTurn && liveEncounter ? `${liveEncounter.id}:${liveEncounter.turnSerial ?? 0}` : null,
     dash: dashOptions(liveEncounter, pcActor(me.id), mv, mySheet, myTurn),
@@ -248,7 +250,10 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     const busyAt = (h: string) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h);
     const thingsOf = (k: string) => (!at || standsAt(k) ? null : thingMenu({ map: handled, from: at, busy: (h) => (scene.figures ?? []).some((f) => f.condition !== 'down' && hexKey(hexAt(handled, f)) === h) || (scene.items ?? []).some((i) => hexKey(hexAt(handled, i)) === h),
       act: (deed, hex) => void sceneAction({ action: 'thing', deed, hex, tokenId: me.id }), ...(free || remaining ? { walk: (x: number, y: number) => void move(x, y, true) } : {}) }, k));
-    const menuOf = (k: string) => { const extra = at ? goodieMenu({ map: handled, goodies: scene.goodies, key: k, from: at, tokenId: me.id, act: (input) => void sceneAction(input), busy: busyAt, ...(free || remaining ? { walk: (x: number, y: number) => move(x, y, true) } : {}) }) : [], rest = thingsOf(k); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
+    // APEX 4.7 – the animals of the land can be petted (they roam two hexes round their place)
+    const pets = (k: string): MapMenuItem[] => { if (!at || liveEncounter) return []; const h = parseKey(k as HexKey), n = handled.nodes.find((x) => x.kind === 'fauna' && distance(hexAt(handled, x), h) <= 1), f = n && faunaOf(n.species); if (!n || !f || f.behaviour === 'fly') return []; const near = distance(hexAt(handled, at), hexAt(handled, n)) <= 4, pet = () => void sceneAction({ action: 'pet', tokenId: me.id, node: n.id });
+      return [{ icon: '🤚', label: `Pet the ${f.label.toLowerCase().replace(/ \(.*$/, '').split(' / ')[0]}`, ...(near ? { run: pet } : { note: 'walk there first', run: () => { const p = hexCentre(handled, h); void move(p.x, p.y, true).then((ok) => { if (ok) pet(); }); } }) }]; };
+    const menuOf = (k: string) => { const extra = at ? goodieMenu({ map: handled, goodies: scene.goodies, key: k, from: at, tokenId: me.id, act: (input) => void sceneAction(input), busy: busyAt, ...(free || remaining ? { walk: (x: number, y: number) => move(x, y, true) } : {}) }) : [], rest = thingsOf(k); extra.push(...pets(k)); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
     interaction.menuAt = (k, p) => { const m = p.alt ? null : menuOf(k); return m ? withWay(m, plain.intentAt?.(k) ?? null, () => plain.go?.(k, p)) : plain.menuAt?.(k, p) ?? null; };
     interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); const secret = scene.goodies?.find((g) => !g.open && hexKey(hexAt(handled, g)) === k); if (m && secret && m[0]?.note) return { icon: m[0].icon, label: m[0].label, note: m[0].note, tone: 'menu' }; return m ? { icon: '✋', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
   }

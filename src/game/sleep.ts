@@ -11,19 +11,21 @@ import { DAY_MIN, hourOf, nowMinute, type WorldTime } from './worldTime.js';
 /** Everything one can sleep in. */
 export const BED = /^(bed|doublebed|noblebed|bunkbed|cot|bedroll|tent|yurt|pavilion)$/;
 export const isBed = (id: string | undefined): boolean => !!id && BED.test(id);
-export interface Sleeper { scene: string; hex: HexKey; at: number; /** the player has signed out */ out?: boolean; /** ready to sleep until morning */ yes?: boolean }
-export interface Night { since: number; /** heroes that sleep through it */ who: string[]; until: number }
-export interface SleepState { beds: Record<string, Sleeper>; /** whoever has to agree right now: hero and name */ need?: Array<{ id: string; name: string }>; night?: Night }
+export type SleepWish = 'morning' | 'evening';
+export interface Sleeper { scene: string; hex: HexKey; at: number; /** the player has signed out */ out?: boolean; /** wants to sleep until morning or wait for the evening (`true`: from 4.6, morning) */ yes?: boolean | SleepWish; /** sleeps while others are up: rested at this moment (epoch ms) */ nap?: number }
+export interface Night { since: number; /** heroes that lie through it */ who: string[]; until: number; /** the evening brings no rest */ kind?: SleepWish }
+export interface SleepState { beds: Record<string, Sleeper>; /** whoever has to lie down, too: hero and name */ need?: Array<{ id: string; name: string }>; night?: Night }
 
 export const EVENING = 18, DAWN = 6;
-export const isEvening = (minute: number) => { const h = hourOf(minute); return h >= EVENING || h < DAWN - 1; };
-/** How fast the night may pass (the players' ×6 and ×12, and an hour a minute for a table that wants to go on). */
-export const NIGHT_RATES = [6, 12, 60] as const;
-export const NIGHT_RATE = 12;
-/** The dawn that follows. */
-export const dawnAfter = (minute: number) => { const day = Math.floor(minute / DAY_MIN) * DAY_MIN; return day + DAWN * 60 > minute + 0.5 ? day + DAWN * 60 : day + DAY_MIN + DAWN * 60; };
-/** The night passes `rate` times as fast until `until`; from then on the time runs as it really does. */
-export function passNight(w: WorldTime | undefined, rate: number, until: number | undefined, now = Date.now()): WorldTime { const minute = nowMinute(w ?? { minute: 20 * 60 }, now); return { ...(w ?? { season: 'summer', snow: 0 }), minute, runningSince: now, rate, fastUntil: until ?? dawnAfter(minute) }; }
+/** APEX 4.7 – however long the sleep is on the clock of the world, at the table it takes this long. */
+export const SLEEP_MS = 20_000;
+const nextHour = (hour: number) => (minute: number) => { const day = Math.floor(minute / DAY_MIN) * DAY_MIN; return day + hour * 60 > minute + 0.5 ? day + hour * 60 : day + DAY_MIN + hour * 60; };
+/** The dawn, the evening that follows. */
+export const dawnAfter = nextHour(DAWN), eveningAfter = nextHour(EVENING);
+export const wishOf = (b: Sleeper | undefined): SleepWish | null => (!b?.yes ? null : b.yes === 'evening' ? 'evening' : 'morning');
+export const isEvening = (minute: number) => { const h = hourOf(minute); return h >= EVENING || h < DAWN; };
+/** The time runs to `until` in SLEEP_MS; from then on it runs as it really does. */
+export function passTime(w: WorldTime | undefined, until: number, now = Date.now()): WorldTime { const minute = nowMinute(w ?? { minute: 20 * 60 }, now); return { ...(w ?? { season: 'summer', snow: 0 }), minute, runningSince: now, rate: Math.max(1, (until - minute) / (SLEEP_MS / 60_000)), fastUntil: until }; }
 /** Real time from here on. */
 export function calm(w: WorldTime, now = Date.now()): WorldTime { const { fastUntil: _f, ...rest } = w; return { ...rest, minute: nowMinute(w, now), runningSince: now, rate: 1 }; }
 
@@ -40,5 +42,8 @@ export function bedFor(map: SceneMap, from: Axial, taken: ReadonlySet<string>, a
   return hexKey(from);
 }
 export const spotOf = (map: SceneMap, k: HexKey) => hexCentre(map, parseKey(k));
-/** Everybody who counts has said yes, and it is evening. */
-export const allAsleep = (s: SleepState, need: string[], minute: number) => need.length > 0 && isEvening(minute) && need.every((id) => s.beds[id]?.yes || s.beds[id]?.out);
+/** Everybody who counts lies in bed and somebody has said what for: until when (morning goes before evening). */
+export function agreed(s: SleepState, need: string[]): SleepWish | null {
+  if (!need.length || !need.every((id) => s.beds[id])) return null; const wishes = need.map((id) => wishOf(s.beds[id]));
+  return wishes.includes('morning') ? 'morning' : wishes.includes('evening') ? 'evening' : null;
+}

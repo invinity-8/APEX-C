@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Item, SceneEncounter } from '../game/types';
 import type { SheetAttack } from '../game/sheet';
-import { INTERACTIONS, budgetOf, interactionsLeft, reactionUsed } from '../game/sceneActions';
+import { INTERACTIONS, actionsLeft, budgetOf, interactionsLeft, reactionUsed } from '../game/sceneActions';
 import { ammoLeft, ammoOf, ammoPiles } from '../game/ammunition';
 import { useOf } from '../game/potions';
 import { BLINK, blink, type Spent } from '../state/blink';
@@ -35,10 +35,10 @@ function Token({ kind, label, used, note, count, of }: { kind: Spent; label: str
   );
 }
 export function TurnTokens({ encounter, actor, haste, attacks }: { encounter: SceneEncounter; actor: string; haste?: boolean; /** weapon attacks one action allows */ attacks: number }) {
-  const b = budgetOf(encounter, actor), blows = b.attackAction ? Math.max(0, attacks - (b.attacks ?? 0)) : b.action ? 0 : attacks, left = interactionsLeft(b);
+  const b = budgetOf(encounter, actor), more = actionsLeft(b), blows = b.attackAction ? Math.max(0, attacks - (b.attacks ?? 0)) : b.action ? 0 : attacks, left = interactionsLeft(b);
   return (
     <div className="turn-tokens" aria-label="Turn economy">
-      <Token kind="action" label="Action" used={!!b.action && blows === 0} count={blows} of={attacks > 1 ? attacks : undefined} note={b.attackAction ? `${blows} attack${blows === 1 ? '' : 's'} left` : b.last ? `used for ${b.last}` : 'attack, cast, dash …'} />
+      <Token kind="action" label={more > 1 ? `Action ×${more}` : 'Action'} used={more < 1 && blows === 0} count={more > 1 || (b.surged && b.extra) ? more : blows} of={more > 1 || (b.surged && b.extra) ? 2 : attacks > 1 ? attacks : undefined} note={b.attackAction ? `${blows} attack${blows === 1 ? '' : 's'} left` : b.last ? `used for ${b.last}` : 'attack, cast, dash …'} />
       <Token kind="bonus" label="Bonus" used={!!b.bonus} note="off-hand attack, potion, some spells and features" />
       <Token kind="reaction" label="Reaction" used={reactionUsed(encounter, actor)} note="comes back at the start of your turn" />
       <Token kind="interact" label="Quick" used={!left} count={left} of={INTERACTIONS} note="pick up, open, hand over, change weapons or gear" />

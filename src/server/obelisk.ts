@@ -21,7 +21,7 @@ import { sceneTemplate } from '../campaign/templates.js';
 import { livingMap } from '../game/living.js';
 import { bestiary } from '../game/bestiary.js';
 import { enemiesOf, parseBonus, parseDamage, type SceneEnemy } from '../game/sceneCombat.js';
-import { muster, plainHero, type HeroRead, type MusterEntry } from '../game/muster.js';
+import { answered, muster, plainHero, type HeroRead, type MusterEntry } from '../game/muster.js';
 import { attacksPerAction, spellSlots } from '../game/sceneActions.js';
 import { combatAttacks, targetAc } from '../game/effectiveStats.js';
 import { decodeTiles, heightLookup } from '../campaign/hexScene.js';
@@ -179,11 +179,14 @@ function readHero(sheet: ReturnType<typeof parseStoredSheet>, token: Token, rule
 }
 /** Sharper steel against heroes in good armour. */
 const steel = (e: SceneEnemy, n: number): SceneEnemy => (n ? { ...e, ...(e.attacks ? { attacks: e.attacks.map((a) => ({ ...a, bonus: a.bonus + n })) } : {}), attack: { ...e.attack, bonus: e.attack.bonus + n } } : e);
-/** A guardian who knows how strong the heroes are: he lasts longer, and his blows find their way. */
+/** A guardian who knows how strong the heroes are: he lasts longer, and his blows find their way – more so from gate to gate; the first two are gentler. */
 function answer(e: SceneEnemy, heroes: HeroRead[], tier: number): SceneEnemy {
-  const p = plainHero(tierLevel(tier)), dealt = heroes.reduce((n, h) => n + h.dpr, 0) / p.dpr, k = Math.max(1, Math.min(3.5, dealt)), ac = heroes.reduce((n, h) => n + h.ac, 0) / heroes.length, hp = Math.round(e.maxHp * k * 1.15);
-  return steel({ ...e, hp, maxHp: hp }, Math.max(0, Math.min(6, Math.round(ac - 12 - e.attack.bonus))));
+  const p = plainHero(tierLevel(tier)), share = answered(tier), more = heroes.length - 1, dealt = heroes.reduce((n, h) => n + h.dpr, 0) / heroes.length / p.dpr, k = (tier < 5 ? 0.55 : tier < 9 ? 0.8 : 1) * (1 + more * 0.8) * (1 + Math.max(0, Math.min(2.5, dealt) - 1) * share), ac = heroes.reduce((n, h) => n + h.ac, 0) / heroes.length, hp = Math.round(e.maxHp * k);
+  const soft = tier < 5 ? 0.6 : tier < 9 ? 0.85 : 1, eased = soft === 1 ? e : { ...e, attacks: e.attacks?.map((a) => ({ ...a, damage: easier(a.damage, soft) })), attack: { ...e.attack, damage: easier(e.attack.damage, soft) } };
+  return steel({ ...eased, hp, maxHp: hp }, Math.round(Math.max(0, Math.min(6, ac - 12 - e.attack.bonus)) * share));
 }
+/** The same blow with a part of its strength. */
+const easier = (d: string, k: number): string => { const x = parseDamage(d); if (!x) return d; const avg = ((x.count * (x.sides + 1)) / 2 + x.mod) * k, n = Math.max(1, Math.round(avg / 4.5)), mod = Math.max(0, Math.round(avg - n * 3.5)); return `${n}d6${mod ? `+${mod}` : ''}`; };
 /** Where an archer waits: high up or beside cover, 40 to 80 ft from the arrival, apart from each other. */
 function nestsFor(map: SceneMap, n: number): Array<{ x: number; y: number }> {
   const spawn = map.nodes.find((x) => x.kind === 'spawn'); if (!n || !spawn || !map.hex) return []; const c = hexAt(map, spawn), tiles = decodeTiles(map.hex), high = heightLookup(map), sight = sightRules(map), out: ReturnType<typeof parseKey>[] = [];
@@ -263,7 +266,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const guard = boss ? guardianOf(tier) : null, 
     heroes = tokens.map((id, i) => readHero(sheets[i], state.tokens[id], itemRulesOf(state))), blocks = bestiary({ ...state, party: { level: tierPlan(tier).partyLevel } }), found = muster(tier, heroes, seed, blocks);
   // APEX 4.6 – the later guardians have people of rank at their side
-  const court: MusterEntry[] = guard ? found.entries.filter((e) => e.as).slice(0, (tier >= 12 ? 2 : tier >= 8 ? 1 : 0) + (tokens.length > 1 ? 1 : 0)) : [];
+  const court: MusterEntry[] = guard ? found.entries.filter((e) => e.as).slice(0, (tier >= 24 ? 2 : tier >= 12 ? 1 : 0) + (tokens.length > 1 && tier >= 8 ? 1 : 0)) : [];
   const proposal: { name: string; entries: MusterEntry[] } = guard ? { name: `${guard.name}, ${guard.title}`, entries: [{ templateId: guard.template, name: guard.name, cr: '1', xp: 0, role: 'leader', spot: -1 }, ...court.map((e) => ({ ...e, spot: -1 }))] } : { name: found.name, entries: found.entries };
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
@@ -292,7 +295,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
 
   // ---- the run (and the keystone) before the player moves: a failed move takes it back
   const run: ObeliskRun = { id: crypto.randomUUID(), userId: user.id, tokenId: token.id, tokenIds: tokens, tier, sceneId, prevSceneId: party[0].prevSceneId, party, phase: 'ready', ready: [], startedAt: new Date().toISOString(), name: proposal.name, snapshot: {}, gear: Object.fromEntries(tokens.map((id) => [id, { slots: { ...(state.tokens[id].equipment?.slots ?? {}) } as Record<string, string>, ...(state.tokens[id].equipment?.activeSet ? { activeSet: state.tokens[id].equipment!.activeSet } : {}) }])), ...(guard ? { boss: { id: guard.id, name: guard.name, ...(bossId ? { enemyId: bossId } : {}), done: [] } } : {}), ...(extract ? { extract } : {}) };
-  sheets.forEach((sh, i) => { const snap: SheetSnap = { hitPoints: sh.hitPoints, resources: sh.resources, spellEffects: sh.spellEffects, ...(sh.wildShape ? { wildShape: sh.wildShape } : {}) }; run.snapshot[tokens[i]] = structuredClone(snap); });
+  sheets.forEach((sh, i) => { const snap: SheetSnap = { hitPoints: sh.hitPoints, resources: sh.resources, spellEffects: sh.spellEffects, ...(sh.wildShape ? { wildShape: sh.wildShape } : {}), ...(sh.beastHp ? { beastHp: sh.beastHp } : {}) }; run.snapshot[tokens[i]] = structuredClone(snap); });
   const saved = await update(repo, user.campaignId, user.id, (_s, o) => {
     if (party.some((m) => runOf({ obelisk: o }, m.userId))) return 'A trial is already running.';
     const r = recordOf({ obelisk: o }, token.id);
@@ -305,7 +308,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   });
   if (!saved.ok) { await scrap(); return err(409, saved.error); }
   // full strength for the trial (the campaign values come back afterwards)
-  for (const id of tokens) await editSheet(repo, user, id, (s) => { const f = freshSheet(s, hpBonusOf(s, state.tokens[id], itemRulesOf(state))); const { wildShape: _w, ...rest } = f; return { ...rest, spellEffects: [] }; });
+  for (const id of tokens) await editSheet(repo, user, id, (s) => { const f = freshSheet(s, hpBonusOf(s, state.tokens[id], itemRulesOf(state))); const { wildShape: _w, beastHp: _b, ...rest } = f; void _b; return { ...rest, spellEffects: [] }; });
   const moved = await repo.sceneRuntime.transition(gm, sceneId, party.map((m) => ({ userId: m.userId, revision: inOf(m.userId)?.revision ?? 0 })), crypto.randomUUID());
   if (!moved.ok) {
     await finish(gm, repo, run, 'recalled', false);
@@ -428,7 +431,7 @@ async function playTricks(gm: AuthUser, repo: Repo, run: ObeliskRun, state: Game
     if (fight?.status !== 'active') return '';
     const round = fight.round, lair = round === 2 || round === 5;
     const legendary = round === 3 || round === 6;
-    if (!lair && !legendary) return '';
+    if ((!lair && !legendary) || run.tier < 12) return ''; // APEX 4.7 – the first guardians fight without it
     const key = `guardian-pulse-${round}`;
     if (run.boss!.done.includes(key)) return '';
     const title = LAIRS[g.id]?.[0] ?? g.title;
@@ -511,7 +514,7 @@ async function finish(gm: AuthUser, repo: Repo, run: ObeliskRun, how: How, moveB
       r.keystones = Math.min(MAX_KEYSTONES, r.keystones + keys);
       for (const id of m.tokenIds) if (s.tokens[id]) { loot.push(...obeliskLoot(own(id), run.tier, (seed + nth * 0x85ebca6b) >>> 0, day, `${run.id}${nth}`, boss, items)); nth++; }
       // APEX 4.6 – what somebody of rank wore: one good piece of it is taken along
-      if (!n) { const worn = enemiesOf(s, run.sceneId).filter((e) => e.elite && e.defeated && e.gear?.length).flatMap((e) => e.gear!.map((g) => ({ g, e }))).filter(({ g }) => g.item.rarity !== 'normal'), x = worn[seed % Math.max(1, worn.length)]; if (x && !addToInventory(own(m.tokenId), structuredClone(x.g.item))) { items.push(x.g.item); loot.push(`${x.g.item.name} (from ${x.e.name})`); } }
+      if (!n) { const worn = enemiesOf(s, run.sceneId).filter((e) => e.elite && e.defeated && e.gear?.length).flatMap((e) => e.gear!.map((g) => ({ g, e }))).filter(({ g }) => g.item.rarity !== 'normal'), x = worn[seed % Math.max(1, worn.length)], prize = x && { ...structuredClone(x.g.item), id: `ob-${run.id.slice(0, 8)}-${m.tokenId.slice(-10)}-prize` }; if (x && prize && !addToInventory(own(m.tokenId), prize)) { items.push(prize); loot.push(`${x.g.item.name} (from ${x.e.name})`); } }
       const last: ObeliskResult = { run: run.id, outcome: 'victory', tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}), party: party.length, ...(party.length === 1 ? rankTime(ob, { tokenId: m.tokenId, name: s.tokens[m.tokenId]?.name ?? 'A hero', tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : party.length === 2 ? rankTime(ob, { party: 2, tokenId: party.map((x) => x.tokenId).sort().join('+'), name: party.map((x) => s.tokens[x.tokenId]?.name ?? 'A hero').join(' & '), tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : {}), keys, loot, items: items.map(redactItem), floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) };
       ob.records[m.tokenId] = { ...r, last } as RecordWithLast;
       if (loot.length) allLoot.push(`${s.tokens[m.tokenId]?.name ?? 'Hero'} → ${loot.join(', ')}`);
@@ -530,7 +533,7 @@ async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMem
   if (end) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'endInitiative' }, repo).catch(() => undefined);
   for (const id of who.flatMap((m) => m.tokenIds)) {
     const snap = run.snapshot[id];
-    if (snap) await editSheet(repo, gm, id, (s) => { const { wildShape: _w, ...rest } = s; return { ...rest, ...structuredClone(snap) }; });
+    if (snap) await editSheet(repo, gm, id, (s) => { const { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return { ...rest, ...structuredClone(snap) }; });
   }
   let text = ''; const results: Record<string, ObeliskResult> = {}, ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss;
   const done = await update(repo, cid, gm.id, (s, ob, own) => {

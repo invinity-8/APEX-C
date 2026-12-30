@@ -113,13 +113,15 @@ export function transform(sheet: CharacterSheet, form: BeastForm, now = new Date
   const uses = ensureResource(next, WILD_SHAPE_RESOURCE, 2);
   if (uses.current < 1) return fail('No Wild Shape use left – uses return after a short or long rest.');
   uses.current -= 1;
-  next.wildShape = { formId: form.id, formName: form.name, hp: form.hp, maxHp: form.hp, since: now.toISOString() };
-  return { ok: true, sheet: next, message: `Transformed into a ${form.name}.` };
+  next.wildShape = { formId: form.id, formName: form.name, hp: Math.min(form.hp, sheet.beastHp?.[form.id] ?? form.hp), maxHp: form.hp, since: now.toISOString() };
+  return { ok: true, sheet: next, message: `Transformed into a ${form.name}${next.wildShape.hp < form.hp ? ` – still wounded (${next.wildShape.hp} of ${form.hp})` : ''}.` };
 }
 
 export function revert(sheet: CharacterSheet): AbilityResult {
   if (!sheet.wildShape) return fail('Not transformed.');
-  const next = structuredClone(sheet);
+  const next = structuredClone(sheet), was = sheet.wildShape;
+  // APEX 4.7 – turning back heals neither the druid nor the beast: the same form returns with the same wounds until a rest
+  if (was.hp > 0 && was.hp < was.maxHp) next.beastHp = { ...(next.beastHp ?? {}), [was.formId]: was.hp }; else if (next.beastHp) delete next.beastHp[was.formId];
   delete next.wildShape;
   return { ok: true, sheet: next, message: 'Back in your normal form.' };
 }
@@ -141,6 +143,7 @@ export function applyDamage(sheet: CharacterSheet, amount: number): AbilityResul
       rest = 0;
     } else {
       rest -= ws.hp;
+      if (next.beastHp) delete next.beastHp[ws.formId]; // used up: the next use brings a fresh one
       delete next.wildShape;
       reverted = true;
     }

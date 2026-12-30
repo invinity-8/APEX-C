@@ -12,7 +12,7 @@ import type { MapIntent, MapMenuItem, SceneInteraction } from './SceneSurface';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import type { ReadyAction } from './PlayerCombat';
 import { areaHexes, parseArea } from '../campaign/hexArea';
-import { hexAt, hexCentre, hexMovementCost, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
+import { hexAt, hexCentre, hexMovementCost, carefulWay, type Threat, pathChecks, pathDrops, tileLookup, type MoveMode } from '../campaign/hexScene';
 import { CHECK_ICON, climbFt, modeFor, wayText } from '../campaign/climbing';
 import { pcAthletics, pcStealth } from '../game/perception';
 import { stealthOf } from '../game/stealth';
@@ -20,12 +20,12 @@ import { hideSpot, watchersOf } from '../game/watchField';
 import { jumpPlan } from '../campaign/jumping';
 import { damageRange } from '../game/potions';
 import { attackChoices, edgeText, previewEdge, sameStandard, sneakView, type AttackChoice, type Standard } from './attackChoice';
-import type { Item } from '../game/types';
+import type { Item, SceneEncounter } from '../game/types';
 import { aimProblem } from '../campaign/aim';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
-import { budgetOf, characterLevel, planSpell, spellRangeFt, attacksPerAction } from '../game/sceneActions';
+import { reactionUsed, actionSpent, budgetOf, characterLevel, planSpell, spellRangeFt, attacksPerAction } from '../game/sceneActions';
 import { blink } from '../state/blink';
 import { helpOptions } from './helpFallen';
 import { spellCount, spellEffectOf, spellHealing, supportive } from '../game/spellEffects';
@@ -36,7 +36,7 @@ export const harmful = (spell: { name: string; description: string; level: numbe
 export type SpellTarget = { kind: 'pc'; tokenId: string; name: string } | { kind: 'npc'; id: string; name: string };
 
 /** APEX 3.1 – Two-Weapon Fighting: after the Attack action the weapon in the off hand strikes as the bonus action. */
-export const offHandNow = (attack: { id: string } | undefined, b: { attackAction?: boolean; bonus?: boolean }) => !!attack && /^eq-off\d$/.test(attack.id) && !!b.attackAction && !b.bonus;
+export const offHandNow = (attack: { id: string } | undefined, b: { attackAction?: boolean; struck?: boolean; bonus?: boolean }) => !!attack && /^eq-off\d$/.test(attack.id) && (!!b.attackAction || !!b.struck) && !b.bonus;
 
 /** Names of the enemies in view that would see somebody hiding at `me` (the server checks the rest, e.g. light). */
 export function canHideFrom(snap: SceneSnapshot, me: { x: number; y: number } | null, figures: NonNullable<SceneSnapshot['figures']>): string[] {
@@ -87,7 +87,7 @@ export interface PcInteractionInput {
   act: (input: Record<string, unknown>) => Promise<boolean> | void;
   /** Move the character; resolves to true when it arrived (not paused by an opportunity attack). */
   /** `alt`: altitude in feet above the destination's ground (flying, APEX 1.9). */
-  move: (x: number, y: number, alt?: number) => Promise<boolean>;
+  move: (x: number, y: number, alt?: number, /** APEX 4.7 – the way that was shown (hex keys), and whether it goes round everybody */ way?: { keys: string[]; careful: boolean }) => Promise<boolean>;
   openTargetMenu: (enemyId: string) => void;
   notify: (text: string) => void;
   focusKey?: string | null;
@@ -103,7 +103,7 @@ export function dashOptions(encounter: Parameters<typeof budgetOf>[0], actor: st
   const b = budgetOf(encounter, actor);
   if (b.dash) return null;
   const cunning = !!sheet?.abilities.some((a) => /cunning action/i.test(a.name));
-  return { action: !b.action, bonus: cunning && !b.bonus, speedFt: movement.allowance };
+  return { action: !actionSpent(b), bonus: cunning && !b.bonus, speedFt: movement.allowance };
 }
 
 /** APEX 2.5 – the last step of a path that the movement left still pays for. */
@@ -159,8 +159,13 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
   const remaining = i.remaining;
   const tileAt = tileLookup(map), here = { key: me, alt: mv?.alt ?? 0 };
   const wayTo = (p: { x: number; y: number }, aimFt = 0) => { const goal = hexKey(hexAt(map, p)); return modeFor(moveMode, goal, tileAt(goal)?.id, aimFt, here); };
-  const pathTo = (p: { x: number; y: number; alt?: number }) => { const w = wayTo(p, p.alt ?? 0), r = hexMovementCost(map, pos, p, w.mode); return r.ok ? { ...r, cost: r.cost + w.extraFt } : r; };
-  const dashThen = (viaBonus: boolean, x: number, y: number) => { void Promise.resolve(i.act({ action: 'standard', actor: { kind: 'pc', tokenId: i.tokenId }, act: 'dash', ...(viaBonus ? { viaBonus: true } : {}) })).then((ok) => { if (ok !== false) void i.move(x, y); }); };
+  // APEX 4.7 – everybody who could strike when one leaves their reach: the way goes round them where it can
+  const threats: Threat[] = !i.encounter || (i.encounter as SceneEncounter).status !== 'active' || budgetOf(i.encounter, `pc-${i.tokenId}`).disengage ? [] : figures.filter((x) => x.kind === 'enemy' && x.side !== 'ally' && x.condition !== 'down' && !(x.effects ?? []).some((e) => e.mods?.incapacitated) && !reactionUsed(i.encounter as SceneEncounter, `npc-${x.id}`)).map((x) => ({ x: x.x, y: x.y, reachFt: (x as { reachFt?: number }).reachFt ?? 5 }));
+  const wayOf = (p: { x: number; y: number }, mode: MoveMode) => carefulWay(map, pos, p, mode, threats, i.remaining);
+  const pathTo = (p: { x: number; y: number; alt?: number }) => { const w = wayTo(p, p.alt ?? 0), r = wayOf(p, w.mode); return r.ok ? { ...r, cost: r.cost + w.extraFt } : r; };
+  /** Goes exactly the way that is drawn on the map. */
+  const walk = (x: number, y: number, alt?: number) => { const w = pathTo({ x, y, ...(alt !== undefined ? { alt } : {}) }); return i.move(x, y, alt, w.ok ? { keys: w.path.map(hexKey), careful: !('risky' in w && w.risky) } : undefined); };
+  const dashThen = (viaBonus: boolean, x: number, y: number) => { void Promise.resolve(i.act({ action: 'standard', actor: { kind: 'pc', tokenId: i.tokenId }, act: 'dash', ...(viaBonus ? { viaBonus: true } : {}) })).then((ok) => { if (ok !== false) void walk(x, y); }); };
   // APEX 3.0 – things on the ground: walk onto the hex (when needed) and pick up
   const itemAt = (k: string) => (i.snapshot.items ?? []).find((x) => hexKey(hexAt(map, x)) === k);
   const feet = (k: string) => distance(hexAt(map, pos), parseKey(k)) * 5;
@@ -182,14 +187,14 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     const go = () => (c.what.k === 'spell'
       ? i.act({ action: 'cast', tokenId: i.tokenId, spellId: c.what.id, slotLevel: 0, targets: [{ kind: 'npc', id: f.id }] })
       : i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex: handFor(c.what.i), ...(offHandNow(i.attacks[handFor(c.what.i)], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) }));
-    if (c.walk) void i.move(c.walk.x, c.walk.y).then((arrived) => { if (arrived) void go(); });
+    if (c.walk) void walk(c.walk.x, c.walk.y).then((arrived) => { if (arrived) void go(); });
     else void go();
   };
-  const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return !!b.action && !b.attackAction && !b.hasted; };
+  const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return actionSpent(b) && !b.attackAction && !b.hasted; };
   /** The attack a right-click makes at once: the standard one while it reaches, or the only one there is. */
   const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 && !i.fixed ? ok[0] : null); };
   /** APEX 4.1 – the main weapon has struck as often as it may: the next blow is the off hand's, with the bonus action. */
-  const handFor = (index: number) => { const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`), own = i.attacks[index]; if (!i.encounter || !b.attackAction || b.bonus || (b.attacks ?? 0) < attacksPerAction(i.sheet) || !/^eq-main/.test(own?.id ?? '')) return index; const off = i.attacks.findIndex((a) => /^eq-off\d$/.test(a.id)); return off < 0 ? index : off; };
+  const handFor = (index: number) => { const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`), own = i.attacks[index]; if (!i.encounter || !b.attackAction || b.extra || b.bonus || (b.attacks ?? 0) < attacksPerAction(i.sheet) || !/^eq-main/.test(own?.id ?? '')) return index; const off = i.attacks.findIndex((a) => /^eq-off\d$/.test(a.id)); return off < 0 ? index : off; };
   const whyNot = (f: (typeof figures)[number]) => { const c = choicesFor(f).find((x) => sameStandard(x.what, i.standard)); return c && !c.ok ? c.why ?? 'not possible from here' : ''; };
   // APEX 3.9 – what a Sneak Attack would do here, and whether the player lets it happen
   const sneakOf = (f: (typeof figures)[number], c: AttackChoice) => sneakView({ snapshot: i.snapshot, tokenId: i.tokenId, attacks: i.attacks, sheet: i.sheet, token: (i.token ?? null) as never, used: !!budgetOf(i.encounter ?? null, `pc-${i.tokenId}`).sneak }, f, c);
@@ -201,7 +206,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     const ft = distance(hexAt(map, pos), hexAt(map, f)) * 5, list = helpOptions({ me: i.tokenId, target: f.tokenId!, name: f.name, feet: ft, items: i.token?.inventory ?? [], sheet: i.sheet, stable: fallen(f.tokenId!)?.stable });
     return list.flatMap((x) => {
       const spot = x.ok && ft > x.reachFt && i.canMove ? approachHex(map, pos, f, x.reachFt, occupied(), i.remaining) : null; if (!x.ok || (ft > x.reachFt && !spot)) return [];
-      return [{ icon: `${spot ? '👣' : ''}${x.icon}`, label: x.label, note: `${spot ? `walk ${spot.cost} ft · ` : ''}${x.note}`, run: () => { if (spot) void i.move(spot.x, spot.y).then((ok) => { if (ok) void i.act(x.input); }); else void i.act(x.input); } }];
+      return [{ icon: `${spot ? '👣' : ''}${x.icon}`, label: x.label, note: `${spot ? `walk ${spot.cost} ft · ` : ''}${x.note}`, run: () => { if (spot) void walk(spot.x, spot.y).then((ok) => { if (ok) void i.act(x.input); }); else void i.act(x.input); } }];
     });
   };
   const jumping = i.ready?.kind === 'jump', shoving = i.ready?.kind === 'shove' ? i.ready.mode : null, flask = i.ready?.kind === 'item' ? i.ready : null;
@@ -218,7 +223,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     i.setReady(null);
     if (distance(hexAt(map, pos), hexAt(map, f)) <= 1) { push(); return; }
     const spot = i.canMove ? approachHex(map, pos, f, 5, occupied(), i.remaining) : null;
-    if (spot) void i.move(spot.x, spot.y).then((arrived) => { if (arrived) push(); }); else i.notify(`${f.name} cannot be reached this turn.`);
+    if (spot) void walk(spot.x, spot.y).then((arrived) => { if (arrived) push(); }); else i.notify(`${f.name} cannot be reached this turn.`);
   };
   const spellHurt = () => { const plan = readySpell && i.sheet && i.ready?.kind === 'spell' ? planSpell(i.sheet, readySpell.id, i.ready.slotLevel, characterLevel(i.sheet)) : null; return plan && !('error' in plan) && plan.damage ? damageRange(plan.damage) : ''; };
   /** What a right-click on this hex does now (shown at the pointer). */
@@ -264,7 +269,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     const way = wayTo(goal, aimFt).mode, checks = pathChecks(map, r.path, hexAt(map, pos), way);
     if (typeof checks === 'string') return { icon: '⛔', label: checks, tone: 'bad' };
     const told = wayText(checks, moveMode.fly || moveMode.climb ? [] : pathDrops(map, r.path, hexAt(map, pos)), i.sheet ? pcAthletics(i.sheet) : undefined);
-    const extra = `${'rise' in way && way.rise && aimFt > top ? ` (up to ${top} ft)` : ''}${told ? ` – ${told}` : ''}`;
+    const extra = `${'risky' in r && r.risky ? ' – ⚠ leaves an enemy’s reach (opportunity attack)' : ''}${'rise' in way && way.rise && aimFt > top ? ` (up to ${top} ft)` : ''}${told ? ` – ${told}` : ''}`;
     const icon = checks.length ? CHECK_ICON[checks.at(-1)!.kind] : '👣';
     if (remaining === null || r.cost <= remaining + 1e-9) return { icon: lying ? '👣✋' : icon, label: lying ? `Walk ${r.cost} ft and pick up ${lying.name}${extra}` : `Move ${r.cost} ft${extra}`, tone: 'move' };
     if (i.dash && (i.dash.action || i.dash.bonus) && r.cost <= remaining + i.dash.speedFt + 1e-9) return { icon: '💨', label: `${r.cost} ft – needs a Dash (right-click to choose)`, tone: 'dash' };
@@ -278,14 +283,14 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     if (readyArea && readySpell && i.ready?.kind === 'spell') { void i.act({ action: 'cast', tokenId: i.tokenId, spellId: readySpell.id, slotLevel: i.ready.slotLevel, point: p }); i.setReady(null); return; }
     const lying = !readySpell && !figAt(_k) ? itemAt(_k) : undefined;
     if (lying && feet(_k) <= 5) { void pickUp(lying.id); return; }
-    if (lying && i.canMove) { void i.move(p.x, p.y).then((arrived) => { if (arrived) void pickUp(lying.id); }); return; }
+    if (lying && i.canMove) { void walk(p.x, p.y).then((arrived) => { if (arrived) void pickUp(lying.id); }); return; }
     // a spell in the hand and nobody there (or nobody one can see): the click was meant for a target, not for the feet
     if (readySpell) { i.notify(`Nobody you can see stands there. ${readySpell.name} stays ready – Esc puts it away.`); return; }
     // the aim height counts for flyers – and for walkers where there is something to climb (or to come down from)
-    if (i.canMove) void i.move(p.x, p.y, mv?.fly || climbFt(tileAt(_k)?.id) || here.alt ? (p as { alt?: number }).alt : undefined);
+    if (i.canMove) void walk(p.x, p.y, mv?.fly || climbFt(tileAt(_k)?.id) || here.alt ? (p as { alt?: number }).alt : undefined);
   };
   return {
-    moveMode,
+    moveMode, wayOf,
     ...(i.sheet?.skills ? { stealth: { bonus: pcStealth(i.sheet), total: stealthOf({ effects: i.snapshot.self?.[i.tokenId]?.effects as never }) } } : {}),
     tokenMenu: (id) => {
       const f = figOf(id);
@@ -294,7 +299,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
       const under = i.acting && !i.ready && f && f.kind === 'enemy' ? itemAt(hexKey(hexAt(map, f))) : undefined;
       if (under && f) {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5, spot = dist > 5 && i.canMove ? approachHex(map, pos, f, 5, occupied(), i.remaining) : null, c = f.side !== 'ally' && f.condition !== 'down' && !spent(f) ? direct(f) : null;
-        if (dist <= 5 || spot) return [...(c ? [{ icon: c.icon, label: c.name, edge: c.edge, note: note(c, f), run: () => doChoice(c, f) }] : []), { icon: '✋', label: `Pick up ${under.name}`, note: spot ? `walk ${spot.cost} ft` : `under ${f.name}`, run: () => { if (spot) void i.move(spot.x, spot.y).then((ok) => { if (ok) void pickUp(under.id); }); else void pickUp(under.id); } }];
+        if (dist <= 5 || spot) return [...(c ? [{ icon: c.icon, label: c.name, edge: c.edge, note: note(c, f), run: () => doChoice(c, f) }] : []), { icon: '✋', label: `Pick up ${under.name}`, note: spot ? `walk ${spot.cost} ft` : `under ${f.name}`, run: () => { if (spot) void walk(spot.x, spot.y).then((ok) => { if (ok) void pickUp(under.id); }); else void pickUp(under.id); } }];
       }
       if (!i.acting || i.ready || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f) || i.fixed) return null;
       const ok = choicesFor(f).filter((c) => c.ok);
@@ -308,7 +313,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
       if (!i.acting || !i.canMove || readyArea || jumping || leaping || remaining === null || figAt(k)) return null;
       const r = pathTo(p);
       if (!r.ok || r.cost <= remaining + 1e-9) return null;
-      return moveMenu(r.steps, r.cost, remaining, i.dash ?? null, (x, y) => void i.move(x, y, p.alt), dashThen, p);
+      return moveMenu(r.steps, r.cost, remaining, i.dash ?? null, (x, y) => void walk(x, y, p.alt), dashThen, p);
     },
     reachFrom: pos,
     pathFrom: i.acting && i.canMove && !readyArea ? pos : null,
@@ -378,7 +383,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
         if (atkRange.rangeFt) { i.notify(`${f.name} is ${dist} ft away – beyond ${readyAttack.name}'s range.`); return; }
         const spot = i.canMove ? approachHex(map, pos, f, atkRange.reachFt, occupied(), i.remaining) : null;
         if (!spot) { i.notify(`${f.name} cannot be reached with the movement left this turn.`); return; }
-        void i.move(spot.x, spot.y).then((arrived) => { if (arrived) void strike(); });
+        void walk(spot.x, spot.y).then((arrived) => { if (arrived) void strike(); });
         return;
       }
       const c = i.acting && !spent(f) ? direct(f) : null;

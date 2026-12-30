@@ -12,7 +12,8 @@ import { pcAthletics } from '../game/perception.js';
 import { sceneContext } from './sceneRuntime.js';
 import { fallDamage, hazardHarm, pausedMoveOf, planAltitude, planInterruption, pauseText, registerInterruption, rollPathChecks, floorMove, type FloorMove } from './sceneTurns.js';
 import { STOREY_FT, cutAt, floorUnder } from '../campaign/storeys.js';
-import { HAZARD, heightLookup, hexAt, hexMovementCost, pathChecks, pathDrops } from '../campaign/hexScene.js';
+import { HAZARD, heightLookup, hexAt, hexMovementCost, walkWay, pathChecks, pathDrops } from '../campaign/hexScene.js';
+import { hexKey, parseKey, type HexKey } from '../game/hex.js';
 import { jumpPlan } from '../campaign/jumping.js';
 import { findBeast } from '../game/beastCatalog.js';
 import { effectsOf } from '../game/combatEffects.js';
@@ -110,8 +111,12 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
     const occupied = pcs.some(p => p.tokenId !== token.id && hexKeyAt(map, p) === target && altOf(`pc-${p.tokenId}`) === absAlt(to, endAltWanted)) || enemiesOf(state!.state, scene.id).some(e => !e.defeated && hexKeyAt(map, e) === target && altOf(`npc-${e.id}`) === absAlt(to, endAltWanted));
     if (occupied) return { status: 409, body: { error: 'Another figure is at that spot.' } };
   }
+  // APEX 4.7 – the figure takes the way its player has seen, as long as the ground really allows it; else the cheapest one
+  const mode = air?.mode, seenWay = v.action === 'move' && battleHex && !leap && !floor?.stairs && Array.isArray(v.way) && v.way.length > 0 && v.way.length <= 400 && v.way.every((k) => typeof k === 'string' && /^-?\d{1,3},-?\d{1,3}$/.test(k)) ? (v.way as string[]).map((k) => parseKey(k as HexKey)) : null;
+  const planned = seenWay && hexKey(seenWay.at(-1)!) === hexKeyAt(map, to) ? walkWay(map, start, seenWay, mode) : null;
+  const route = () => planned ?? hexMovementCost(map!, start, to, mode);
   const checked = battleHex && air
-    ? (() => { const r = hexMovementCost(map, v.action === 'place' ? to : start, to, air.mode); return r.ok ? { ok: true as const, cost: v.action === 'place' ? r.cost : air.mode.fly ? flightCost(r.cost, air.verticalFt) : r.cost + air.verticalFt } : r; })()
+    ? (() => { const r = v.action === 'place' ? hexMovementCost(map, to, to, air.mode) : route(); return r.ok ? { ok: true as const, cost: v.action === 'place' ? r.cost : air.mode.fly ? flightCost(r.cost, air.verticalFt) : r.cost + air.verticalFt } : r; })()
     : movementCost(map, v.action === 'place' ? to : start, to);
   if (!checked.ok) return { status: 422, body: { error: checked.error } };
   if (v.action === 'move' && !internal && pausedMoveOf(state!.state, scene.id, { kind: 'pc', tokenId: token.id })) return { status: 409, body: { error: 'Movement is paused for a reaction – wait for the decision.' } };
@@ -133,12 +138,14 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   // APEX 2.6 – Athletics on the way: climbing a cliff without a climbing speed, jumping over lava / a pit / deep water
   let athletics: ReturnType<typeof rollPathChecks> = { stop: null, lines: [] };
   if (v.action === 'move' && category === 'battle' && map.hex) {
-    const path = hexMovementCost(map, start, to, air?.mode);
+    const path = route();
     if (path.ok) {
       const g = heightLookup(map);
       const z = (p: { x: number; y: number }, alt: number) => g(hexKeyAt(map, p)) * 5 + alt;
       const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p, i) => ({ ...p, z: z(p, air?.mode.fly || i === path.steps.length - 1 ? endAltWanted : 0) }))];
       stop = floor?.stairs ? null : await planInterruption(repo, user.campaignId, scene.id, full, { kind: 'pc', tokenId: token.id }, points, declined);
+      // not the way that was agreed to: nobody strikes at somebody who meant to go round
+      if (stop?.kind === 'opportunity' && seenWay && !planned && v.careful === true) return { status: 409, body: { error: 'The way you chose is no longer open, and any other one leaves an enemy’s reach. Look again.' } };
       if (stop) { dest = points[stop.stop]; cost = stop.last ? checked.cost : stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
       if (leap?.dc) {
         athletics = rollPathChecks([{ at: leap.edge, kind: 'jump', dc: leap.dc, ft: leap.ft, ...(leap.tile ? { tile: leap.tile } : {}) }], pcAthletics(await gearOf(ctx, token.id)), token.name, stop ? stop.stop : Infinity);
@@ -166,12 +173,12 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   if (result.ok && battleHex && landed !== was) await mutateState(user, repo, (s) => { const st = structuredClone(s); setAltitude(st, scene.id, actor, landed, speeds.fly && endAlt ? (speeds as { flySource?: 'speed' | 'spell' }).flySource : undefined, floor ? floor.abs(stop && cost === 0 ? start : dest, 0) : 0); return st; });
   if (result.ok && stop) {
     const pause = stop;
-    await mutateState(user, repo, (s) => registerInterruption(s, scene.id, { kind: 'pc', tokenId: token.id }, token.name, dest, to, pause, declined));
+    await mutateState(user, repo, (s) => registerInterruption(s, scene.id, { kind: 'pc', tokenId: token.id }, token.name, dest, to, pause, declined, planned?.path.slice(pause.stop).map(hexKey)));
   }
   // APEX 2.0: jumping down cliffs on the walked part of the path (falling damage from 10 ft, prone)
   let jumped = '';
   if (result.ok && battleHex && v.action === 'move' && air && !air.mode.fly && !air.mode.climb) {
-    const walked = hexMovementCost(map, start, to, air.mode);
+    const walked = route();
     if (walked.ok) for (const ft of pathDrops(map, athletics.stop !== null ? walked.path.slice(0, athletics.stop) : stop ? walked.path.slice(0, stop.stop) : walked.path, hexAt(map, start))) jumped += ' ' + await fallDamage(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, ft, 'jumps down a cliff');
   }
   if (result.ok && athletics.lines.length) await mutateState(user, repo, (s) => { const st = structuredClone(s); for (const l of athletics.lines) logCombat(st, scene.id, l); return st; });
@@ -179,12 +186,12 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
   // APEX 3.3 – outside initiative the enemies look and listen (and the character hears them)
   let alarm = '';
   if (result.ok && category === 'battle' && map.hex && (v.action === 'move' || v.action === 'place') && !stop && tense(state!.state, scene.id)) {
-    const walked = v.action === 'move' ? hexMovementCost(map, start, to, air?.mode) : null;
+    const walked = v.action === 'move' ? route() : null;
     alarm = await afterMove(user, repo, scene, full, { kind: 'pc', id: token.id }, walked?.ok ? (athletics.stop !== null ? walked.path.slice(0, Math.max(1, athletics.stop)) : walked.path) : [hexAt(map, dest)]);
   }
   // APEX 3.9 – whoever walks past a secret may notice it
   let noticed = '';
-  if (result.ok && category === 'battle' && full.hex && (v.action === 'move' || v.action === 'place') && full.nodes.some((n) => n.kind === 'goodie')) { const way = v.action === 'move' ? hexMovementCost(map, start, dest, air?.mode) : null; noticed = await noticeGoodies(user, repo, scene, full, state!.state, token.id, way?.ok ? way.path : [hexAt(map, dest)]).catch(() => ''); }
+  if (result.ok && category === 'battle' && full.hex && (v.action === 'move' || v.action === 'place') && full.nodes.some((n) => n.kind === 'goodie')) { const way = v.action === 'move' ? (planned && dest === to ? planned : hexMovementCost(map, start, dest, air?.mode)) : null; noticed = await noticeGoodies(user, repo, scene, full, state!.state, token.id, way?.ok ? way.path : [hexAt(map, dest)]).catch(() => ''); }
   const slipped = result.ok && athletics.slip ? ' ' + await fallDamage(user, repo, scene.id, { kind: 'pc', tokenId: token.id }, athletics.slip, 'slips while climbing') : '';
   const checksText = athletics.lines.length ? ` ${athletics.lines.join(' ')}${fell}${slipped}` : '';
   const message = stop ? `${pauseText(token.name, stop)}${stop.last ? '' : ' The move continues after the decision.'}${checksText}` : jumped || checksText || alarm || noticed ? `Movement saved.${checksText}${jumped}${noticed ? ` ${noticed}` : ''}${alarm ? ` ${alarm}` : ''}` : undefined;
@@ -199,7 +206,7 @@ async function ownerAssignmentOf(repo: Repo, campaignId: string, tokenId: string
 }
 
 /** Continues a character's paused move after its opportunity attacks were decided (server-initiated). */
-export async function continuePcMove(user: AuthUser, repo: Repo, sceneId: string, tokenId: string, to: { x: number; y: number }, declined: string[]): Promise<SceneResult> {
+export async function continuePcMove(user: AuthUser, repo: Repo, sceneId: string, tokenId: string, to: { x: number; y: number }, declined: string[], way?: string[]): Promise<SceneResult> {
   if (!repo.sceneMotion || !repo.sceneRuntime) return { status: 503, body: { error: 'Scene movement unavailable.' } };
   const scene = await repo.sceneRuntime.scene(user.campaignId, sceneId);
   const owner = await ownerAssignmentOf(repo, user.campaignId, tokenId);
@@ -208,7 +215,7 @@ export async function continuePcMove(user: AuthUser, repo: Repo, sceneId: string
   if (!scene) return { status: 404, body: { error: 'Scene unavailable.' } };
   // the GM's authority writes the continuation (the original request was checked when the move started)
   const gm: AuthUser = { ...user, role: 'gm' };
-  return performMove(gm, repo, { action: 'move', requestId: crypto.randomUUID(), sceneId, tokenId, x: to.x, y: to.y, sceneRevision: scene.revision, assignmentRevision: owner?.revision ?? 0, tokenVersion: row?.version ?? 0, epoch: 0 }, declined, true);
+  return performMove(gm, repo, { action: 'move', requestId: crypto.randomUUID(), sceneId, tokenId, x: to.x, y: to.y, ...(way?.length ? { way } : {}), sceneRevision: scene.revision, assignmentRevision: owner?.revision ?? 0, tokenVersion: row?.version ?? 0, epoch: 0 }, declined, true);
 }
 
 async function mutateState(user: AuthUser, repo: Repo, fn: (s: import('../game/types.js').GameState) => import('../game/types.js').GameState) {

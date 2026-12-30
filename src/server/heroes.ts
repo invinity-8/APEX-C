@@ -5,7 +5,7 @@
 import type { AuthUser, Profile, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
 import type { GameState, Item, Token } from '../game/types.js';
-import { bury, cleanText, DEED, DEEDS, EPITAPH, fromBench, heroesOf, MAX_HEROES, MAX_QUILLS, quillItem, quillsOf, sameScores, toBench, unbury, type Quills } from '../game/heroes.js';
+import { bury, cleanText, DEED, DEEDS, EPITAPH, fromBench, heroesOf, MAX_HEROES, MAX_QUILLS, quillItem, quillsOf, sameScores, toBench, toVoid, fromVoid, unbury, type Quills } from '../game/heroes.js';
 import { ABILITY_IDS, type AbilityId } from '../game/ownNumbers.js';
 import { parseSheet, type CharacterSheet } from '../game/sheet.js';
 import { sheetLevel } from '../game/progression.js';
@@ -56,7 +56,7 @@ export function setOut(t: Token, cls: string, day: number) {
 
 interface Ctx { user: AuthUser; repo: Repo; state: GameState; profiles: Profile[] }
 const ownerOf = (c: Ctx, id: string) => c.profiles.find((p) => p.role === 'player' && p.tokenIds.includes(id)) ?? c.profiles.find((p) => p.key === heroesOf(c.state).bench?.[id]?.owner) ?? null;
-const purseOf = (c: Pick<Ctx, 'state'>, p: Profile): Quills => quillsOf(c.state, p.key, p.tokenIds.length > 0 || Object.values(heroesOf(c.state).bench ?? {}).some((b) => b.owner === p.key) || !!heroesOf(c.state).hall?.some((f) => f.owner === p.key));
+const purseOf = (c: Pick<Ctx, 'state'>, p: Profile): Quills => quillsOf(c.state, p.key, p.tokenIds.length > 0 || Object.values(heroesOf(c.state).bench ?? {}).some((b) => b.owner === p.key) || Object.values(heroesOf(c.state).void ?? {}).some((b) => b.owner === p.key) || !!heroesOf(c.state).hall?.some((f) => f.owner === p.key));
 const setQuills = (s: GameState, key: string, q: Quills) => { const h = heroesOf(s); s.heroes = { ...h, quills: { ...(h.quills ?? {}), [key]: q } }; };
 const busy = (s: GameState, id: string): string | null => (Object.values(s.obelisk?.runs ?? {}).some((r) => r.tokenId === id || r.tokenIds?.includes(id)) ? 'Not from inside the Obelisk.' : Object.keys(s.sceneEncounters ?? {}).some((k) => activeEncounter(s, k)?.participants.some((p) => p.tokenId === id)) ? 'The fight is still running – it has to end first.' : null);
 
@@ -93,6 +93,7 @@ async function overview(c: Ctx) {
   const card = async ({ t, on }: { t: Token; on: boolean }) => { const sheet = parseStoredSheet((await repo.loadSheet(cid, t.id).catch(() => null))?.data); return { tokenId: t.id, name: t.name, title: t.title, color: t.color, active: on, level: sheetLevel(sheet), line: line(sheet), look: shownLook(t) ?? null, ...(on && fallenOf(state, t.id) ? { fallen: fallenOf(state, t.id) } : {}) }; };
   return {
     role: user.role, me: { key: me?.key, name: user.displayName }, heroes: await Promise.all(mine.map(card)), quills: user.role === 'gm' ? null : purseOf(c, me), draft: user.role === 'gm' ? null : h.drafts?.[me.key] ?? null, max: MAX_HEROES,
+    void: Object.entries(h.void ?? {}).filter(([, b]) => user.role === 'gm' || b.owner === me.key).map(([id, b]) => ({ id, name: b.token.name, color: b.token.color, look: shownLook(b.token) ?? null, at: b.at, player: c.profiles.find((p) => p.key === b.owner)?.displayName ?? '' })),
     party: players.map((p) => ({ key: p.key, name: p.displayName, quills: purseOf(c, p), heroes: [...p.tokenIds.flatMap((id) => (state.tokens[id] ? [{ id, name: state.tokens[id].name, fallen: fallenOf(state, id) }] : [])), ...Object.entries(h.bench ?? {}).filter(([, b]) => b.owner === p.key).map(([id, b]) => ({ id, name: b.token.name, fallen: null, rests: true }))] })),
     hall: (h.hall ?? []).map(({ token: _t, ...f }) => { void _t; return { ...f, mine: user.role === 'gm' || f.owner === me.key }; }), graves: h.graves ?? [], found: h.found ?? [],
   };
@@ -197,6 +198,28 @@ export async function heroesRequest(user: AuthUser, method: string, body: unknow
     for (let i = 0; i < 4; i++) { const row = await repo.loadSheet(cid, id), sheet = parseStoredSheet(row?.data); if (!row || !sheet.hitPoints) break; if ((await repo.saveSheet(cid, id, { ...sheet, hitPoints: { ...sheet.hitPoints, current: Math.max(1, Math.ceil(sheet.hitPoints.max / 2)) } }, row.version, user.id)) !== null) break; }
     return done(`The death of ${t.name} has been struck out.`);
   }
+  // APEX 4.7 – a hero nobody wants to play any more: into the void (with everything, to be called back) or, alive, to the hall
+  if (v.action === 'toVoid' || v.action === 'retire') {
+    const id = String(v.tokenId), h = heroesOf(c.state), t = c.state.tokens[id] ?? h.bench?.[id]?.token, p = ownerOf(c, id); if (!t || t.kind !== 'player') return err(404, 'Character not found.');
+    if (!gm && p?.key !== me.key) return err(403, 'This is not your hero.'); const no = busy(c.state, id); if (no) return err(409, no);
+    const fallen = c.state.tokens[id] ? fallenOf(c.state, id) : null; if (fallen === 'dead' && v.action === 'retire') return err(409, `${t.name} is dead. The Game Master confirms that at the figure.`); if (fallen && !gm) return err(409, `${t.name} lies on the ground – nobody walks away from that.`);
+    const at = new Date().toISOString(); let hex: string | undefined;
+    if (v.action === 'retire') { const master = gm ? user : await gmActor(user, repo), things = t.inventory.length + (t.stash?.length ?? 0) + Object.values(t.currency ?? {}).reduce((a, n) => a + (n ?? 0), 0); if (master && things) hex = await digChest(master, repo, c.state).catch(() => undefined); }
+    const sheet = v.action === 'retire' ? parseStoredSheet((await repo.loadSheet(cid, id))?.data) : null;
+    const r = await edit((s) => {
+      const n = busy(s, id); if (n) return n;
+      if (v.action === 'toVoid') return toVoid(s, id, p?.key ?? '', at) ? undefined : 'This hero is gone already.';
+      if (!s.tokens[id] && !fromBench(s, id)) return 'This hero is gone already.';
+      if (!bury(s, id, { owner: p?.key ?? '', player: p?.displayName ?? '', line: line(sheet!), level: sheetLevel(sheet!) ?? 1, look: shownLook(s.tokens[id]), tier: (s.obelisk?.records?.[id] as { best?: number } | undefined)?.best, at, retired: true, ...(hex ? { hex } : {}) })) return 'This hero is gone already.';
+    });
+    if (!r.ok) return err(409, r.error); if (p?.tokenIds.includes(id)) await repo.updateProfile(cid, p.key, { tokenIds: p.tokenIds.filter((x) => x !== id) }); await repo.assignToken(cid, id, null);
+    return done(v.action === 'toVoid' ? `${t.name} is in the void, with everything they own. They can be called back.` : `${t.name} has earned some peace and stands in the Hall of Heroes.${hex ? ' What they carried lies in a chest in the group hideout.' : ''}`);
+  }
+  if (v.action === 'fromVoid') {
+    const id = String(v.tokenId), b = heroesOf(c.state).void?.[id]; if (!b) return err(404, 'Nobody of that name is in the void.'); if (!gm && b.owner !== me.key) return err(403, 'This is not your hero.'); let name = '';
+    const owner = c.profiles.find((p) => p.key === b.owner), r = await edit((s) => { const h = heroesOf(s), living = (owner?.tokenIds ?? []).filter((x) => s.tokens[x]).length + Object.values(h.bench ?? {}).filter((x) => x.owner === b.owner).length; if (living >= MAX_HEROES) return `${MAX_HEROES} living heroes are as many as one player can lead. Send another one away first.`; const n = fromVoid(s, id); if (!n) return 'Nobody of that name is in the void.'; name = n; });
+    return r.ok ? done(`${name} is back and waits to be chosen.`, { tokenId: id }) : err(409, r.error);
+  }
   if (v.action === 'toHall') {
     if (!gm) return err(403, 'Only the Game Master confirms a death.'); const id = String(v.tokenId), t = c.state.tokens[id]; if (!t || t.kind !== 'player') return err(404, 'Character not found.'); if (fallenOf(c.state, id) !== 'dead') return err(409, `${t.name} is not dead.`); const no = busy(c.state, id); if (no) return err(409, no);
     const p = ownerOf(c, id), sheet = parseStoredSheet((await repo.loadSheet(cid, id))?.data), at = Object.entries(c.state.sceneDying ?? {}).find(([, l]) => l[id]?.dead), where = at && repo.sceneRuntime ? (await repo.sceneRuntime.scene(cid, at[0]))?.name : undefined, hex = await digChest(user, repo, c.state).catch(() => undefined);
@@ -204,7 +227,7 @@ export async function heroesRequest(user: AuthUser, method: string, body: unknow
     if (p) await repo.updateProfile(cid, p.key, { tokenIds: p.tokenIds.filter((x) => x !== id) }); await repo.assignToken(cid, id, null);
     return done(`${t.name} has gone to the Hall of Heroes. ${hex ? 'What they carried lies in a chest in the group hideout.' : 'What they carried is kept for the group.'}`);
   }
-  if (v.action === 'fromHall') { if (!gm) return err(403, 'Only the Game Master.'); let name = ''; const r = await edit((s) => { const f = unbury(s, String(v.id)); if (!f) return 'Nobody of that name is in the hall.'; name = f.name; }); return r.ok ? done(`${name} lives again and waits to be chosen. The chest stays where it is.`) : err(409, r.error); }
+  if (v.action === 'fromHall') { const was = heroesOf(c.state).hall?.find((x) => x.id === v.id); if (!gm && !(was?.retired && was.owner === me.key)) return err(403, 'Only the Game Master.'); if (!gm && me.tokenIds.filter((x) => c.state.tokens[x]).length + Object.values(heroesOf(c.state).bench ?? {}).filter((x) => x.owner === me.key).length >= MAX_HEROES) return err(409, `${MAX_HEROES} living heroes are as many as one player can lead.`); let name = ''; const r = await edit((s) => { const f = unbury(s, String(v.id)); if (!f) return 'Nobody of that name is in the hall.'; name = f.name; }); return r.ok ? done(`${name} lives again and waits to be chosen. The chest stays where it is.`) : err(409, r.error); }
   if (v.action === 'inscribe') {
     const deeds = Array.isArray(v.deeds) ? v.deeds.slice(0, DEEDS).map((d) => cleanText(d, DEED)).filter(Boolean) : [], epitaph = cleanText(v.epitaph, EPITAPH);
     const r = await edit((s) => { const h = heroesOf(s), f = h.hall?.find((x) => x.id === v.id); if (!f) return 'Nobody of that name is in the hall.'; if (!gm && f.owner !== me.key) return 'Only the player who led this hero writes here.'; s.heroes = { ...h, hall: h.hall!.map((x) => (x === f ? { ...x, epitaph, deeds } : x)) }; }); return r.ok ? done('Carved in stone.') : err(409, r.error);

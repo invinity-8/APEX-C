@@ -28,12 +28,12 @@ import { innateLeft } from '../game/featList.js';
 import type { AuthUser, Repo } from './repo.js';
 import { sceneContext } from './sceneRuntime.js';
 import { carriedLights, clockFor, hexKeyAt, parseStoredSheet, partyEyes, sheetOf, gearOf, visionFor, type SceneViewContext } from './sceneLocal.js';
-import { itemSpell, spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type PendingHit, type StandardAction, interactionsLeft, useInteraction } from '../game/sceneActions.js';
+import { type ReactionOffer, surge, itemSpell, spellSlots, STANDARD_ACTIONS, addOffers, attacksPerAction, budgetOf, characterLevel, dropOffer, firstOpportunity, activeActors, isActiveActor, npcActor, ordinal, pcActor, planSpell, reactionUsed, reactionsOf, spellNumbers, spend, spendSlot, withShillelagh, takeStandardAction, useEconomy, type Figure, type PendingHit, type StandardAction, interactionsLeft, useInteraction } from '../game/sceneActions.js';
 import { bestiary, statBlock, type AbilityKey } from '../game/bestiary.js';
 import { type SceneEffect, rollBonusDie, effectiveAc, effectiveSpeed, flanks, hiddenEffect, hiddenOf, reveal, CONDITIONS, type ConditionId, type EffectMods, PHYSICAL, addEffect, attackMods, conditionEffect, startConcentration, effectsOf, speedZero, concentrationDc, concentrationOf, endConcentration, incapacitated, removeEffect, resistsPhysical } from '../game/combatEffects.js';
 export { incapacitated, passable };
 import type { AttackOptions, SceneEnemy } from '../game/sceneCombat.js';
-import { attackExtras } from './combatFeatures.js';
+import { attackExtras, smiteDice } from './combatFeatures.js';
 import { artifactDef } from '../game/items/artifacts.js';
 import { baseByName, baseItem } from '../game/items/bases.js';
 import { createItem } from '../game/items/instance.js';
@@ -77,6 +77,7 @@ import { casterClass } from '../game/spellStyle.js';
 import { callUp, drag } from './spellHelp.js';
 import { auraTicks, powerRequest } from './subclassPower.js';
 import { POWERS } from '../game/subclassPowers.js';
+import { faunaOf } from '../game/fauna.js';
 import { traitsOf, type Traits } from '../game/traits.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
 import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
@@ -610,6 +611,15 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (!map?.hex || !at || distance(at, { q: 0, r: 0 }) > map.hex.radius) return { status: 400, body: { error: 'Invalid spot.' } };
     if (user.role !== 'gm' && !(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
     return mutate(user, repo, (s) => { const who = user.role === 'gm' ? null : s.tokens[user.tokenIds[0]]; const st = { ...s }; pushFx(st, sceneId, [{ kind: 'ping', point: hexCentre(map, at), label: who?.name ?? 'Game Master', color: who?.accent ?? who?.color ?? '#ffe39a', element: 'none' as never }]); return { ok: true, state: st }; });
+  }
+  if (v.action === 'pet') {
+    // APEX 4.7 – a hand for the animals that live here. Costs nothing, brings nothing but a friend for a moment.
+    const map = parseMap(scene.published_metadata), n = map?.hex ? map.nodes.find((x) => x.id === v.node && x.kind === 'fauna' && x.visible) : undefined, f = faunaOf(n?.species);
+    if (!map?.hex || !n || !f || f.behaviour === 'fly' || typeof v.tokenId !== 'string' || !user.tokenIds.includes(v.tokenId)) return { status: 400, body: { error: 'There is no animal to pet.' } };
+    if (!(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
+    const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId }; if (ctx.state && activeEncounter(ctx.state, sceneId)) return { status: 409, body: { error: 'Not in the middle of a fight – it is far too scared.' } };
+    const me = (await battleFigures(ctx, sceneId, map)).find((x) => x.kind === 'pc' && x.id === v.tokenId); if (!me || distance(hexAt(map, me), hexAt(map, n)) > 4) return { status: 422, body: { error: 'Go closer first.' } };
+    return mutate(user, repo, (s) => { const st = { ...s }; pushFx(st, sceneId, [{ kind: 'pet', to: pcActor(v.tokenId as string), point: { x: n.x, y: n.y }, label: n.species, element: 'radiant' }]); return { ok: true, state: st, message: `${me.name} makes a friend: ${f.label.toLowerCase()}.` }; });
   }
   if (v.action === 'hold') {
     // APEX 4.2 – a spell held ready in the hand: everybody who sees the caster sees it. Costs nothing, promises nothing.
@@ -1148,7 +1158,7 @@ export async function rollAgainst(user: AuthUser, repo: Repo, ctx: Ctx, attacker
   if (roll.hit) {
     const by: PendingHit['attacker'] = { kind: o.attacker?.kind ?? 'npc', id: o.attacker ? (o.attacker.kind === 'pc' ? o.attacker.tokenId : o.attacker.id) : '', name: attackerName };
     const plain = roll.crit ? resolveAttack('', '', '', 0, strike.damage, -99, (n) => (n === 20 ? 10 : die(n)), { ...o, mode: 'normal', toHitDice: [], autoCrit: false, critFrom: 20, halve }).damage : roll.damage;
-    const hit: PendingHit = { id: `hit-${crypto.randomUUID().slice(0, 8)}`, attacker: by, target: { kind: 'pc', id: target.tokenId, name: token.name }, total: roll.total, ac, crit: roll.crit, natural20: roll.d20 === 20, ...(strike.damageType ? { damageType: strike.damageType } : {}), damage: roll.damage, plain, d20: roll.d20, ...(o.autoCrit ? { always: true } : {}), text: roll.text + extraText, turnSerial: activeEncounter(state, sceneId)?.turnSerial ?? 0 };
+    const hit: PendingHit = { id: `hit-${crypto.randomUUID().slice(0, 8)}`, attacker: by, target: { kind: 'pc', id: target.tokenId, name: token.name }, total: roll.total, ac, crit: roll.crit, natural20: roll.d20 === 20, ...(strike.damageType ? { damageType: strike.damageType } : {}), damage: roll.damage, plain, d20: roll.d20, ...(o.autoCrit ? { always: true } : {}), text: roll.text + extraText, ...(strike.kind !== 'ranged' && strike.kind !== 'spell' && !strike.rangeFt ? { melee: true } : {}), turnSerial: activeEncounter(state, sceneId)?.turnSerial ?? 0 };
     const offers = await hitOffers(user, repo, ctx, hit);
     if (offers.length) {
       const text = `${roll.text}${extraText} – ${mayDo(offers)} (reaction).`;
@@ -1257,8 +1267,9 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     if (back) after += ` ${from.name} regains ${back} hit points${await healPc(user, repo, ctx, attacker.tokenId, back, true)}.`;
   }
   // thorns and burning shields strike back at melee attackers
-  const sting = r.hit && melee ? await thornsOf(ctx, target) : 0;
-  if (sting) after += ` ${from.name} takes ${sting} damage from ${to.name}’s thorns${attacker.kind === 'pc' ? await damagePc(user, repo, ctx, attacker.tokenId, sting) : ''}.`;
+  // APEX 4.7 – and a blow that goes wide is answered (Retort)
+  const retort = !r.hit && melee ? retortOf(ctx, target) : 0, sting = r.hit && melee ? await thornsOf(ctx, target) : retort;
+  if (sting) after += ` ${from.name} takes ${sting} damage from ${to.name}’s ${retort ? 'retort' : 'thorns'}${attacker.kind === 'pc' ? await damagePc(user, repo, ctx, attacker.tokenId, sting) : ''}.`;
   // APEX 3.8 – a monk's Stunning Strike
   const monk = attacker.kind === 'npc' ? enemiesOf(ctx.state, scene.id).find((x) => x.id === attacker.id) : undefined, serialNow = (activeEncounter(ctx.state, scene.id)?.turnSerial ?? 0) + 1;
   let stunned = false;
@@ -1276,6 +1287,9 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
     const row = await repo.loadSheet(user.campaignId, attacker.tokenId);
     await repo.saveSheet(user.campaignId, attacker.tokenId, spendSlot(sheet, extras.smiteSlot), row?.version ?? 0, user.id);
   }
+  // APEX 4.7 – a paladin's hit may become a Divine Smite; a Sentinel answers whoever strikes at somebody else beside them
+  const smites = attacker.kind === 'pc' && r.hit && melee && !extras.smiteSlot ? smiteOffer(ctx, sheet, attacker.tokenId, from.name, target, to.name, strike.name, /CRITICAL HIT/.test(r.text)) : [];
+  const guards = attacker.kind === 'npc' && activeEncounter(ctx.state, scene.id) ? (await sentinelsOf(ctx)).filter((a) => a !== actorOf(target) && !reactionUsed(activeEncounter(ctx.state!, scene.id)!, a) && !incapacitated(ctx.state!, scene.id, a) && offerFor(ctx.state!.tokens[a.slice(3)]?.reactionPrefs, 'opportunity') !== 'skip' && figures.some((f) => f.kind === 'pc' && pcActor(f.id) === a && !f.down && feetBetween(map)(f, from) <= 5)) : [];
   const calm = !asReaction && !activeEncounter(ctx.state, scene.id), wasHidden = !!hiddenOf(ctx.state, scene.id, actorOf(attacker));
   const done = await mutate(user, repo, (s) => {
     let st = r.apply(s);
@@ -1300,6 +1314,8 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
       if (born.crusher && blows === 'bludgeoning') { const shove = drag(map, figures, [target], from, -5); if (shove) { shove.apply(st, scene.id); logCombat(st, scene.id, shove.text); } if (crit) put('reeling', 'Reeling (Crusher)', { attacked: 'adv' }); }
       if (born.sentinel && asReaction) put('pinned', 'Held in place (Sentinel)', { speedZero: true });
     }
+    if (smites.length && enemiesOf(st, scene.id).some((x) => target.kind === 'npc' && x.id === target.id && !x.defeated)) addOffers(st, scene.id, smites);
+    if (guards.length && attacker.kind === 'npc') addOffers(st, scene.id, guards.map((a) => ({ id: `ro-${crypto.randomUUID().slice(0, 8)}`, kind: 'opportunity' as const, what: 'sentinel', victim: to.name, reactor: { kind: 'pc' as const, id: a.slice(3), name: st.tokens[a.slice(3)]?.name ?? 'A hero' }, target: { kind: 'npc' as const, id: attacker.id, name: from.name }, turnSerial: activeEncounter(st, scene.id)?.turnSerial ?? 0, at: new Date().toISOString(), from: { x: from.x, y: from.y } })));
     // drawing the other weapon set is part of the attack (free object interaction)
     if (strike.switchSet && attacker.kind === 'pc') {
       const t = st.tokens[attacker.tokenId];
@@ -1341,6 +1357,8 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
 export type Scene = NonNullable<Awaited<ReturnType<NonNullable<Repo['sceneRuntime']>['scene']>>>;
 
 /** Damage a creature gives back to whoever hits it in melee: item thorns, uniques, Fire Shield, Armor of Agathys. */
+/** APEX 4.7 – damage for a melee attacker who misses this character. */
+export const retortOf = (ctx: Pick<Ctx, 'state'>, who: Side): number => (who.kind === 'pc' ? powersOf(ctx.state?.tokens[who.tokenId]).retort ?? 0 : 0);
 async function thornsOf(ctx: Ctx, who: Side): Promise<number> {
   let n = 0;
   if (who.kind === 'pc') {
@@ -1821,6 +1839,8 @@ function rollDice(d: { count: number; sides: number; mod: number }) {
  * Path check for opportunity attacks (battle map, initiative): where the move must stop because a hostile may
  * react. `points` = start followed by every entered hex. Returns null when the move can run to the end.
  */
+/** Characters with the feat Sentinel. */
+async function sentinelsOf(ctx: Ctx): Promise<string[]> { const ids = Object.values(ctx.state?.tokens ?? {}).filter((t) => t.kind === 'player').map((t) => t.id), sheets = await Promise.all(ids.map((id) => sheetOf(ctx, id))); return ids.filter((_, i) => !sheets[i].wildShape && traitsOf(sheets[i]).sentinel).map(pcActor); }
 export async function planInterruption(repo: Repo, campaignId: string, sceneId: string, map: SceneMap, mover: Side, points: Array<{ x: number; y: number }>, declined: string[] = []): Promise<Interruption | null> {
   const ctx = { ...(await sceneContext(repo, campaignId)), sceneId };
   if (!ctx.state || !activeEncounter(ctx.state, sceneId)) return null;
@@ -1829,7 +1849,7 @@ export async function planInterruption(repo: Repo, campaignId: string, sceneId: 
   if (!me) return null;
   // APEX 2.9: characters who never want to be asked for an opportunity attack are not offered one
   const never = Object.entries(ctx.state.tokens).filter(([, t]) => offerFor(t.reactionPrefs, 'opportunity') === 'skip').map(([id]) => pcActor(id));
-  const leaves = firstOpportunity({ ...me, ...points[0] }, points, figures.filter((f) => f !== me), feetBetween(map), activeEncounter(ctx.state, sceneId), [...declined, ...never]);
+  const leaves = firstOpportunity({ ...me, ...points[0] }, points, figures.filter((f) => f !== me), feetBetween(map), activeEncounter(ctx.state, sceneId), [...declined, ...never], await sentinelsOf(ctx));
   // APEX 3.1: a readied action whose trigger the mover sets off on the way
   const ready = readyOnMove(ctx.state, sceneId, map, me, points, figures, declined);
   return ready && (!leaves || ready.stop <= leaves.stop) ? { ...ready, kind: 'ready', last: ready.stop === points.length - 1 } : leaves && { ...leaves, kind: 'opportunity' };
@@ -1839,7 +1859,7 @@ export interface Interruption { stop: number; reactors: Figure[]; kind: 'opportu
 export const pauseText = (name: string, stop: Interruption) => { const who = stop.reactors.map((r) => r.name).join(', '); return stop.kind === 'ready' ? `${name} ${stop.last ? 'arrives' : 'stops'} – ${who} may use a readied action.` : `${name} stops – ${who} may make an opportunity attack.`; };
 
 /** Stores the offers and the paused move (state write). */
-export function registerInterruption(state: GameState, sceneId: string, mover: Side, moverName: string, stopAt: { x: number; y: number }, to: { x: number; y: number }, stop: Interruption, declined: string[]): GameState {
+export function registerInterruption(state: GameState, sceneId: string, mover: Side, moverName: string, stopAt: { x: number; y: number }, to: { x: number; y: number }, stop: Interruption, declined: string[], way?: string[]): GameState {
   const st = structuredClone(state);
   const e = activeEncounter(st, sceneId);
   const moveId = `mv-${crypto.randomUUID().slice(0, 8)}`;
@@ -1852,7 +1872,7 @@ export function registerInterruption(state: GameState, sceneId: string, mover: S
   } else addOffers(st, sceneId, reactors.map((r) => ({ id: `ro-${crypto.randomUUID().slice(0, 8)}`, kind: 'opportunity' as const, reactor: { kind: r.kind, id: r.id, name: r.name }, target, turnSerial: e?.turnSerial ?? 0, at: now, from: stopAt, moveId })));
   if (stop.last) { if (e) st.sceneEncounters![sceneId].version++; return st; }
   const pending = (st.scenePendingMoves?.[sceneId] ?? []).filter((m) => m.turnSerial === (e?.turnSerial ?? 0));
-  st.scenePendingMoves = { ...(st.scenePendingMoves ?? {}), [sceneId]: [...pending, { id: moveId, mover: target, to, declined, turnSerial: e?.turnSerial ?? 0 }].slice(-10) };
+  st.scenePendingMoves = { ...(st.scenePendingMoves ?? {}), [sceneId]: [...pending, { id: moveId, mover: target, to, declined, turnSerial: e?.turnSerial ?? 0, ...(way?.length ? { way } : {}) }].slice(-10) };
   if (stop.kind === 'opportunity') for (const r of reactors) logCombat(st, sceneId, `${moverName} leaves the reach of ${r.name} – movement paused for an opportunity attack (reaction).`);
   if (e) st.sceneEncounters![sceneId].version++;
   return st;
@@ -1930,6 +1950,27 @@ export async function moveNpc(user: AuthUser, repo: Repo, scene: Scene, full: Sc
 }
 
 /** Take or skip an offered reaction (opportunity attack); a paused move continues once all its offers are decided. */
+/** APEX 4.7 – asked after a melee weapon hit: which slot, if any, goes into a Divine Smite. */
+function smiteOffer(ctx: Ctx, sheet: CharacterSheet | null, tokenId: string, name: string, target: Side, foe: string, weapon: string, crit: boolean): ReactionOffer[] {
+  if (!sheet || sheet.wildShape || target.kind !== 'npc' || !sheet.abilities.some((a) => /divine smite/i.test(a.name)) || /unarmed/i.test(weapon)) return [];
+  const n = spellSlots(sheet).reduce((x, s) => x + Math.max(0, s.current), 0); if (!n || offerFor(ctx.state!.tokens[tokenId]?.reactionPrefs, 'smite', n) === 'skip') return [];
+  return [{ id: `ro-${crypto.randomUUID().slice(0, 8)}`, kind: 'smite', what: weapon, ...(crit ? { crit: true } : {}), reactor: { kind: 'pc', id: tokenId, name }, target: { kind: 'npc', id: target.id, name: foe }, turnSerial: ctx.state!.sceneEncounters?.[ctx.sceneId!]?.turnSerial ?? 0, at: new Date().toISOString(), from: { x: 0, y: 0 } }];
+}
+async function smiteDecision(user: AuthUser, repo: Repo, ctx: Ctx, sceneId: string, offer: ReactionOffer, accept: boolean, level: unknown): Promise<SceneResult> {
+  const drop = (st: GameState) => { if (st.sceneReactions?.[sceneId]) st.sceneReactions = { ...st.sceneReactions, [sceneId]: st.sceneReactions[sceneId].filter((o) => o.id !== offer.id) }; };
+  if (!accept) return mutate(user, repo, (s) => { const st = structuredClone(s); drop(st); return { ok: true, state: st, message: 'No smite this time.' }; });
+  const id = offer.reactor.id, sheet = await sheetOf(ctx, id), slot = spellSlots(sheet).find((x) => x.current > 0 && (level === undefined || x.level === level)), foe = enemiesOf(ctx.state!, sceneId).find((e) => e.id === offer.target.id);
+  if (!slot) return { status: 422, body: { error: 'No such spell slot is left.' } }; if (!foe || foe.defeated) return { status: 409, body: { error: 'The target is already down.' } };
+  const row = await repo.loadSheet(user.campaignId, id); if ((await repo.saveSheet(user.campaignId, id, spendSlot(sheet, slot.level), row?.version ?? 0, user.id)) === null) return { status: 409, body: { error: 'The character sheet changed meanwhile – try again.' } };
+  const d = parseDamage(smiteDice(slot.level, /undead|fiend/i.test(statBlock(ctx.state!, foe.templateId)?.type ?? '')))!, r = rollDice({ ...d, count: d.count * (offer.crit ? 2 : 1) });
+  const text = `${offer.reactor.name}: Divine Smite (${ordinal(slot.level)}-level slot${offer.crit ? ', critical' : ''}) – ${r.total} radiant damage to ${foe.name} (${r.rolls.join('+')}).`;
+  return mutate(user, repo, (s) => {
+    if (!reactionsOf(s, sceneId).some((o) => o.id === offer.id)) return { ok: false, error: 'This smite was already decided.' };
+    const w = updateEnemy(structuredClone(s), sceneId, foe.id, { hpDelta: -r.total }); if (!w.ok) return w; const st = w.state; drop(st);
+    pushFx(st, sceneId, [{ kind: 'hit', from: pcActor(id), to: npcActor(foe.id), amount: r.total, label: 'Divine Smite', element: 'radiant' }]);
+    const down = enemiesOf(st, sceneId).find((e) => e.id === foe.id)?.defeated, said = `${text}${down ? ` ${foe.name} is defeated.` : ''}`; logCombat(st, sceneId, said); return { ok: true, state: st, message: said };
+  });
+}
 async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<string, unknown>): Promise<SceneResult> {
   if (typeof v.offerId !== 'string' || typeof v.accept !== 'boolean') return { status: 400, body: { error: 'Invalid reaction.' } };
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
@@ -1939,6 +1980,7 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   const reactor: Side = offer.reactor.kind === 'pc' ? { kind: 'pc', tokenId: offer.reactor.id } : { kind: 'npc', id: offer.reactor.id };
   const target: Side = offer.target.kind === 'pc' ? { kind: 'pc', tokenId: offer.target.id } : { kind: 'npc', id: offer.target.id };
   if (!controls(user, reactor)) return { status: 403, body: { error: 'Only the reacting creature’s controller can decide.' } };
+  if (offer.kind === 'smite') return smiteDecision(user, repo, ctx, scene.id, offer, v.accept, v.slot);
   if (offer.kind === 'counter') return counterDecision(user, repo, ctx, scene, offer, v.accept);
   if (offer.kind === 'shield' || offer.kind === 'barbs' || offer.kind === 'uncanny') return hitDecision(user, repo, ctx, scene, offer, v.accept);
   if (offer.kind === 'barbsSave') return saveDecision(user, repo, ctx, scene, offer, v.accept);
@@ -1954,8 +1996,9 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
     if (typeof strike === 'string') return { status: 422, body: { error: strike } };
     if (strike.rangeFt && strike.rangeFt > 15) return { status: 422, body: { error: 'An opportunity attack is a melee attack – choose a melee weapon.' } };
     if (reactionUsed(activeEncounter(ctx.state, scene.id), actorOf(reactor))) return { status: 409, body: { error: 'The reaction was already used this round.' } };
-    const r = await rollAgainst(user, repo, ctx, offer.reactor.name, strike, target, ' (opportunity attack)');
+    const r = await rollAgainst(user, repo, ctx, offer.reactor.name, strike, target, offer.what === 'sentinel' ? ' (Sentinel)' : ' (opportunity attack)');
     if (typeof r === 'string') return { status: 404, body: { error: r } };
+    const own = reactor.kind === 'pc' ? await sheetOf(ctx, reactor.tokenId) : null, smites = own && r.hit ? smiteOffer(ctx, own, offer.reactor.id, offer.reactor.name, target, offer.target.name, strike.name, /CRITICAL HIT/.test(r.text)) : [], holds = !!own && r.hit && target.kind === 'npc' && traitsOf(own).sentinel;
     result = await mutate(user, repo, (s) => {
       if (!reactionsOf(s, scene.id).some((o) => o.id === offer.id)) return { ok: false, error: 'This reaction is no longer available.' };
       const st = r.apply(s);
@@ -1965,6 +2008,10 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
       const err = useEconomy(e?.status === 'active' ? e : null, actorOf(reactor), 'reaction', { gm: user.role === 'gm' });
       if (err) return { ok: false, error: err };
       if (e) e.version++;
+      if (target.kind === 'npc' && enemiesOf(st, scene.id).some((x) => x.id === target.id && !x.defeated)) {
+        if (smites.length) addOffers(st, scene.id, smites);
+        if (holds) addEffect(st, scene.id, actorOf(target), { id: `fx-${crypto.randomUUID().slice(0, 8)}`, key: 'pinned', name: 'Held in place (Sentinel)', mods: { speedZero: true }, source: { actor: actorOf(reactor), name: offer.reactor.name }, untilStartOf: actorOf(target) } as SceneEffect);
+      }
       return { ok: true, state: st, message: r.text };
     });
   }
@@ -1984,7 +2031,7 @@ async function reactionRequest(user: AuthUser, repo: Repo, scene: Scene, v: Reco
   } else {
     const sheet = await sheetOf({ ...ctx, state: after.state }, pending.mover.id);
     const down = !!sheet.hitPoints && sheet.hitPoints.current <= 0;
-    cont = down ? { status: 200, body: { ok: true } } : await continuePcMove(user, repo, scene.id, pending.mover.id, pending.to, declined);
+    cont = down ? { status: 200, body: { ok: true } } : await continuePcMove(user, repo, scene.id, pending.mover.id, pending.to, declined, pending.way);
   }
   const msg = (result.body as { message?: string }).message ?? '';
   const contMsg = cont.status === 200 ? ((cont.body as { message?: string }).message ?? `${offer.target.name} continues moving.`) : `The move could not continue: ${(cont.body as { error?: string }).error ?? 'blocked'}.`;
@@ -2143,8 +2190,8 @@ async function featureRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     case 'actionSurge': {
       if (budgetOf(e, actor).surged) return { status: 409, body: { error: 'Action Surge was already used this turn.' } };
       next = spendUse(sheet, info);
-      text = `${name} uses Action Surge – one more action this turn.`;
-      steps.push((st) => { const enc = st.sceneEncounters?.[scene.id]; if (enc?.status === 'active') spend(enc, actor, { action: false, attackAction: false, attacks: 0, surged: true }); });
+      text = `${name} uses Action Surge – ${budgetOf(e, actor).action ? 'one more action' : 'two actions'} this turn.`;
+      steps.push((st) => { const enc = st.sceneEncounters?.[scene.id]; if (enc?.status === 'active') surge(enc, actor); });
       break;
     }
     case 'secondWind': {
@@ -2171,7 +2218,7 @@ async function featureRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
       const r = transform(sheet, form);
       if (!r.ok) return { status: 422, body: { error: r.error } };
       next = r.sheet;
-      text = `${name} turns into a ${form.name} (AC ${form.ac}, ${form.hp} HP).`;
+      text = `${name} turns into a ${form.name} (AC ${form.ac}, ${r.sheet.wildShape!.hp}${r.sheet.wildShape!.hp < form.hp ? ` of ${form.hp}` : ''} HP).`;
       if (concentrationOf(ctx.state, scene.id, actor)) text += ' (Concentration continues – no new spells in beast form.)';
       break;
     }

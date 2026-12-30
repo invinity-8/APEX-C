@@ -107,6 +107,8 @@ interface Props {
   onOutside?: (point: { x: number; y: number }) => void;
   onTokenContext?: (tokenId: string) => void;
   pathFrom?: { x: number; y: number } | null;
+  /** the way the figure would take (else the cheapest) */
+  wayOf?: (end: { x: number; y: number }, mode: import('../../campaign/hexScene').MoveMode) => ReturnType<typeof hexMovementCost>;
   pathBudget?: number | null;
   /** APEX 2.5 – feet a Dash would add (orange part of the path). */
   pathDash?: number | null;
@@ -1337,7 +1339,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
         // APEX 3.3 – for walkers the aim height means: up the tree, the wall, the roof
         const own0 = hexKey(hexAt(p.map, p.pathFrom)), ownAlt = (p.tokens ?? []).find((x) => hexKey(hexAt(p.map, x)) === own0 && x.alt)?.alt ?? 0;
         const up = flying ? { mode: { ...p.pathMode, fly: true }, extraFt: 0 } : modeFor(p.pathMode ?? {}, hover, tiles.get(hover)?.id, p.aimAlt ?? 0, { key: own0, alt: ownAlt }), riseFt = flying ? 0 : 'into' in up.mode && up.mode.into ? Math.min(p.aimAlt ?? 0, climbFt(tiles.get(hover)?.id)) : 0;
-        const r = hexMovementCost(p.map, p.pathFrom, scenePoint(hover), up.mode);
+        const r = p.wayOf?.(scenePoint(hover), up.mode) ?? hexMovementCost(p.map, p.pathFrom, scenePoint(hover), up.mode);
         if (r.ok && r.steps.length) {
           // flying: the path rises / sinks from the current altitude to the aim height; climbing costs feet too
           const unit = p.map.unitsPerCell || 5;
@@ -1558,6 +1560,13 @@ function Scene3D(given: Props & { onLost: () => void }) {
       if (f.kind === 'loot') { const at = posOf(f.to), got = (f.got ?? []).slice(0, 5); if (!at || !got.length) return;
         const cards = got.map((x) => { const map = new THREE.CanvasTexture(lootCard(x, () => { map.needsUpdate = true; redraw(); })); map.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, opacity: 0 })); s.renderOrder = 12; t.effects.add(s); return s; }), side = new THREE.Vector3().setFromMatrixColumn(t.camera.matrixWorld, 0);
         anim.current.fx.push({ born: now + i * 120, life: 4200, update: (k) => cards.forEach((s, n) => { const w = lootFlight(n, cards.length, k), z = Math.min(2.2, Math.max(0.9, t.camera.position.distanceTo(at) * 0.055)); s.position.copy(at).addScaledVector(side, w.x * 1.75 * z).add(new THREE.Vector3(0, 0.4 + w.y * 1.9 * z, 0)); s.scale.set(1.7 * w.size * z, 2.05 * w.size * z, 1); s.material.opacity = w.alpha; }), dispose: () => cards.forEach((s) => { t.effects.remove(s); s.material.map?.dispose(); s.material.dispose(); }) }); play('coins'); return; }
+      // APEX 4.7 – petted: the nearest of them comes along, and hearts rise
+      if (f.kind === 'pet' && f.point) {
+        const who = t.tokens.children.find((c) => c.userData.tokenId === f.to?.replace(/^pc-/, '')), w = toWorld(center(parseKey(hexKey(hexAt(p.map, f.point))))), sec = anim.current.time.value, pal = anim.current.fauna.filter((c) => c.behaviour !== 'fly' && Math.hypot(c.home.x - w.x, c.home.z - w.z) < 5).sort((a, b) => (who ? a.obj.position.distanceTo(who.position) - b.obj.position.distanceTo(who.position) : 0))[0]; if (!pal) return;
+        if (who) pal.fond = { until: sec + 14, who };
+        const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!; g.fillStyle = '#ff6f91'; g.beginPath(); g.moveTo(32, 56); g.bezierCurveTo(2, 34, 8, 8, 24, 10); g.bezierCurveTo(30, 11, 32, 17, 32, 20); g.bezierCurveTo(32, 17, 34, 11, 40, 10); g.bezierCurveTo(56, 8, 62, 34, 32, 56); g.fill();
+        const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; const hearts = [0, 1, 2, 3, 4].map(() => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, opacity: 0 })); s.renderOrder = 12; t.effects.add(s); return s; });
+        anim.current.fx.push({ born: now, life: 4200, update: (k) => hearts.forEach((s, n) => { const q = k * 1.6 - n * 0.14, on = q > 0 && q < 1; s.position.copy(pal.obj.position).add(new THREE.Vector3(Math.sin(n * 2.3 + q * 3) * 0.28, 0.9 + q * 1.3, Math.cos(n * 1.7) * 0.2)); s.scale.setScalar(0.34); s.material.opacity = on ? Math.sin(q * Math.PI) : 0; }), dispose: () => { hearts.forEach((s) => { t.effects.remove(s); s.material.dispose(); }); map.dispose(); } }); return; }
       const due = director.current.due(f); if (due !== null && f.kind === 'area') return;
       const born = due !== null ? due - 440 : now + i * 220;
       const color = new THREE.Color(FX_COLOR[f.element] ?? '#ffffff');
@@ -1869,7 +1878,7 @@ function stepMove(m: Move, now: number): boolean {
 }
 type Idle = { kind: string; body: THREE.Object3D; head?: THREE.Object3D; baseY: number; phase: number; hostile: boolean; yaw: number; rest: number; height: number; wings: THREE.Object3D[]; target?: number | null; /** APEX 2.4 – sneaking: 1 = crouched low */ crouch: number; crouchNow: number };
 const ALERT_RANGE = 5 * Math.sqrt(3) * 1.05; // ≈ 5 hexes (25 ft): closer opponents wake resting creatures
-type Critter = { obj: THREE.Object3D; behaviour: string; spots: THREE.Vector3[]; home: THREE.Vector3; target: THREE.Vector3 | null; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
+type Critter = { /** petted: until then (s) it stays with whoever did it */ fond?: { until: number; who: THREE.Object3D }; obj: THREE.Object3D; behaviour: string; spots: THREE.Vector3[]; home: THREE.Vector3; target: THREE.Vector3 | null; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
 /** Ambient animals: walk between spots and graze, hop, peck, prowl – or circle in the sky; shy away from figures. */
 function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
   for (const c of list) {
@@ -1882,9 +1891,12 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
       for (const w of c.wings) w.rotation.z = Math.sin(sec * 9 + c.phase) * 0.6 * ((w.userData.side as number) ?? 1);
       continue;
     }
+    // APEX 4.7 – petted: it comes and stays for a while
+    if (c.fond && sec > c.fond.until) delete c.fond;
+    if (c.fond) { const w = c.fond.who.position, d = Math.hypot(w.x - o.position.x, w.z - o.position.z); if (d > 1.25) c.target = new THREE.Vector3(w.x + ((o.position.x - w.x) / d) * 1.1, o.position.y, w.z + ((o.position.z - w.z) / d) * 1.1); else { c.target = null; c.wait = 1; o.rotation.y = Math.atan2(w.x - o.position.x, w.z - o.position.z); } }
     // shy: a figure close by → run to the farthest spot
     let near: THREE.Object3D | null = null, nd = 2.4;
-    for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if (d < nd) { nd = d; near = tk; } }
+    if (!c.fond) for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if (d < nd) { nd = d; near = tk; } }
     if (near && (!c.target || c.target.distanceTo(near.position) < 2.4)) { c.target = c.spots.reduce((b, sp) => (sp.distanceTo(near!.position) > b.distanceTo(near!.position) ? sp : b), c.spots[0]).clone(); c.wait = 0; }
     if (c.mover) { c.mover.setLoop(c.target ? (near || c.behaviour === 'prowl' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : c.behaviour === 'graze' && Math.sin(sec * 0.13 + c.phase) > -0.2 ? 'Graze' : 'Idle_Loop', near ? 1.2 : 0.8, 0.35); c.mover.update(dt); }
     if (!c.target) {

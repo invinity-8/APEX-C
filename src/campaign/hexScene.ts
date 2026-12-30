@@ -1429,6 +1429,31 @@ export function hexMovementCost(map: HexMapLike, start: { x: number; y: number }
   return { ok: true, cost: Math.round(info.cost * map.unitsPerCell * 1e6) / 1e6, to: hexCentre(map, goal), path, steps };
 }
 
+/**
+ * APEX 4.7 – the cost of exactly this way (`way`: every hex entered, in order), as hexMovementCost tells it for the cheapest
+ * one. What a player has seen on the map is what the figure walks; null: somewhere it does not go on.
+ */
+export function walkWay(map: HexMapLike, start: { x: number; y: number }, way: readonly Axial[], mode: MoveMode = {}): Extract<ReturnType<typeof hexMovementCost>, { ok: true }> | null {
+  const step = stepCost(map, tileLookup(map), mode); let at = hexAt(map, start), sum = 0; const steps: Array<{ x: number; y: number; cost: number }> = []; if (!way.length) return null;
+  for (const h of way) { if (distance(at, h) !== 1) return null; const c = step(hexKey(h), hexKey(at)); if (c === null) return null; sum += c; steps.push({ ...hexCentre(map, h), cost: Math.round(sum * map.unitsPerCell * 1e6) / 1e6 }); at = h; }
+  return { ok: true, cost: steps.at(-1)!.cost, to: hexCentre(map, at), path: [...way], steps };
+}
+/** Somebody who may strike when one leaves their reach. */
+export interface Threat { x: number; y: number; reachFt: number }
+/**
+ * APEX 4.7 – the way a player means: the cheapest one, but round the reach of enemies when that costs nothing or still fits
+ * into the movement left. `risky`: every way that fits leaves somebody's reach.
+ */
+export function carefulWay(map: HexMapLike, start: { x: number; y: number }, end: { x: number; y: number }, mode: MoveMode, threats: readonly Threat[], budget: number | null): (Extract<ReturnType<typeof hexMovementCost>, { ok: true }> & { risky?: boolean }) | Extract<ReturnType<typeof hexMovementCost>, { ok: false }> {
+  const plain = hexMovementCost(map, start, end, mode); if (!plain.ok || !threats.length || mode.fly) return plain;
+  const foes = threats.map((t) => ({ h: hexAt(map, t), n: Math.max(1, Math.round(t.reachFt / map.unitsPerCell)) })), leaves = (from: Axial, to: Axial) => foes.some((f) => distance(f.h, from) <= f.n && distance(f.h, to) > f.n);
+  const provokes = (path: readonly Axial[]) => { let at = hexAt(map, start); for (const h of path) { if (leaves(at, h)) return true; at = h; } return false; };
+  if (!provokes(plain.path)) return plain;
+  const base = stepCost(map, tileLookup(map), mode), goal = hexKey(hexAt(map, end)), reach = dijkstra(hexKey(hexAt(map, start)), (k, from) => { const c = base(k, from); return c === null || (from !== undefined && leaves(parseKey(from), parseKey(k))) ? null : c; }, Infinity, goal);
+  const path = reach.has(goal) ? pathTo(reach, goal) : null, round = path && walkWay(map, start, path, mode);
+  return round && (budget === null ? round.cost <= plain.cost + 30 : round.cost <= Math.max(budget, plain.cost) + 1e-9) ? round : { ...plain, risky: true };
+}
+
 /** Hexes reachable with a remaining budget (in feet or miles) – the gold movement area. */
 export function hexReach(map: HexMapLike, start: { x: number; y: number }, budgetUnits: number, mode: MoveMode = {}): Map<HexKey, { cost: number; prev: HexKey | null }> {
   const lookup = tileLookup(map);

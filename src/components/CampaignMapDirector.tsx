@@ -455,14 +455,14 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     return out;
   }
   /** GM moves a character by the rules; resolves true when it arrived (not paused by an opportunity attack). */
-  async function moveCharacterP(tokenId: string, x: number, y: number, alt?: number): Promise<boolean> {
+  async function moveCharacterP(tokenId: string, x: number, y: number, alt?: number, way?: { keys: string[]; careful: boolean }): Promise<boolean> {
     const scene = shownScene;
     if (!scene) return false;
     let arrived = false;
     await guarded(async () => {
       const position = snapshot?.motion?.tokens.find((t) => t.tokenId === tokenId);
       const assignment = shownPlayers.find((p) => p.tokenIds.includes(tokenId));
-      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(snapshot?.scene?.map ? altFor(snapshot.scene.map, x, y, alt, !!snapshot.pcMovement?.[tokenId]?.fly) : {}) })) as SceneReply;
+      const r = (await api.sceneMove({ action: 'move', requestId: crypto.randomUUID(), sceneId: scene.id, sceneRevision: scene.revision, tokenId, tokenVersion: position?.version ?? 0, assignmentRevision: assignment?.revision ?? 0, epoch: snapshot?.motion?.round ?? 0, x, y, ...(way?.keys.length ? { way: way.keys, careful: way.careful } : {}), ...(snapshot?.scene?.map ? altFor(snapshot.scene.map, x, y, alt, !!snapshot.pcMovement?.[tokenId]?.fly) : {}) })) as SceneReply;
       arrived = !r.paused;
       if (!r.synced) game.online?.refresh();
     });
@@ -929,7 +929,7 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
       const interaction = pcInteraction({
         snapshot, encounter: gmEncounter, tokenId: selected.id, name: fig.name, sheet: pcSheet, attacks: pcAttacksNow, acting: active, canMove: !!mv?.canMove && (free || (left ?? 0) > 0), remaining: free ? null : left,
         standard: loadStandard(selected.id), ready: pcReady, setReady: setPcReady, setSpellTargets: setPcTargets,
-        act: async (input) => (await sceneTurnP(input)).ok, move: (x, y, alt) => moveCharacterP(selected.id, x, y, alt),
+        act: async (input) => (await sceneTurnP(input)).ok, move: (x, y, alt, way) => moveCharacterP(selected.id, x, y, alt, way),
         openTargetMenu: (id) => setPcMenu(id), notify: setNotice,
         focusKey: gmEncounter && active ? `${turnKey}:${actor}` : null,
         dash: dashOptions(gmEncounter, actor, mv, pcSheet, active),

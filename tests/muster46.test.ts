@@ -4,23 +4,28 @@ import { BUILTIN_BESTIARY } from '../src/game/bestiary';
 import { rollEnemyGear } from '../src/game/items/enemyGear';
 import { classedId, withClass } from '../src/game/npcClasses';
 import { statBlock } from '../src/game/bestiary';
-import { muster, plainHero, pressure, wantedPressure, type HeroRead } from '../src/game/muster';
+import { answered, muster, plainHero, pressure, wantedPressure, yardstick, type HeroRead } from '../src/game/muster';
+import { tierLevel } from '../src/game/obelisk';
 const strong = (L: number): HeroRead => { const p = plainHero(L); return { ...p, ac: p.ac + 5, hp: Math.round(p.hp * 1.6), hit: p.hit + 3, dpr: Math.round(p.dpr * 1.7) }; }, SEEDS = [1, 7, 77, 4242, 99991, 123456];
 describe('the muster', () => {
-  it('the same seed is the same fight; from level 3 on a crowd with people of rank, bigger land', () => {
+  const hpOf = (id: string) => statBlock({ enemyLibrary: [] }, id)!.hp;
+  it('the same seed is the same fight; higher up a crowd with people of rank, archers only from tier 12 on', () => {
     expect(muster(30, [strong(6)], 7, BUILTIN_BESTIARY)).toEqual(muster(30, [strong(6)], 7, BUILTIN_BESTIARY));
-    const roles = new Set<string>(); for (const s of SEEDS) for (const t of [20, 30, 45, 80]) { const m = muster(t, [strong(6)], s, BUILTIN_BESTIARY); expect(m.entries.length, `T${t} ${s}`).toBeGreaterThanOrEqual(4); expect(m.entries.length).toBeLessThanOrEqual(18); expect(m.radius).toBeGreaterThanOrEqual(22); const named = m.entries.filter((e) => e.as); expect(named.length).toBeGreaterThan(0); expect(new Set(named.map((e) => e.as!.name)).size).toBe(named.length); for (const e of named) { roles.add(e.as!.role); expect(!!e.hide).toBe(e.as!.role === 'sniper'); expect(classedId(e.templateId)).toBeTruthy(); } }
+    const roles = new Set<string>(); for (const s of SEEDS) for (const t of [20, 30, 45, 80]) { const m = muster(t, [strong(6)], s, BUILTIN_BESTIARY); expect(m.entries.length, `T${t} ${s}`).toBeGreaterThanOrEqual(3); expect(m.entries.length).toBeLessThanOrEqual(18); const named = m.entries.filter((e) => e.as); expect(named.length).toBeGreaterThan(0); expect(new Set(named.map((e) => e.as!.name)).size).toBe(named.length); for (const e of named) { roles.add(e.as!.role); expect(!!e.hide).toBe(e.as!.role === 'sniper'); expect(classedId(e.templateId)).toBeTruthy(); } }
     for (const r of ['paladin', 'sniper', 'druid', 'champion']) expect([...roles]).toContain(r);
+    for (const s of SEEDS) for (const t of [1, 4, 8, 11]) { const m = muster(t, [strong(3), strong(3)], s, BUILTIN_BESTIARY); expect(m.entries.some((e) => e.hide)).toBe(false); if (t < 5) expect(m.entries.some((e) => e.as)).toBe(false); }
   });
-  it('better heroes meet more; friends bring more foes; the first tiers stay small', () => {
-    const hp = (t: number, h: HeroRead[]) => SEEDS.reduce((n, s) => n + muster(t, h, s, BUILTIN_BESTIARY).entries.reduce((x, e) => x + statBlock({ enemyLibrary: [] }, e.templateId)!.hp, 0), 0);
-    expect(hp(30, [strong(6)])).toBeGreaterThan(hp(30, [plainHero(6)]) * 1.2); expect(hp(30, [strong(6), strong(6), strong(6)])).toBeGreaterThan(hp(30, [strong(6)]) * 1.8);
-    for (const s of SEEDS) { const m = muster(1, [plainHero(1)], s, BUILTIN_BESTIARY); expect(m.entries.length).toBeGreaterThanOrEqual(1); expect(m.entries.length).toBeLessThanOrEqual(5); for (const e of m.entries) expect(statBlock({ enemyLibrary: [] }, e.templateId)!.hp).toBeLessThan(30); }
-    // good armour is answered, ordinary armour is not
-    expect(muster(30, [strong(6)], 7, BUILTIN_BESTIARY).edge.named).toBeGreaterThan(0); expect(muster(30, [plainHero(6)], 7, BUILTIN_BESTIARY).edge.named).toBe(0);
+  it('APEX 4.7 – tier 1 can be done by the weakest hero, and it grows from there without teeth', () => {
+    const weak: HeroRead = { level: 1, ac: 14, hp: 10, hit: 5, dpr: 7, attacks: 1 };
+    for (const s of SEEDS) { const m = muster(1, [weak], s, BUILTIN_BESTIARY); expect(m.entries).toHaveLength(1); expect(hpOf(m.entries[0].templateId)).toBeLessThan(14); expect(m.pressure).toBeLessThan(0.45); }
+    let was = 0; for (let t = 1; t <= 150; t++) { expect(wantedPressure(t)).toBeGreaterThanOrEqual(was); was = wantedPressure(t); } expect(wantedPressure(1)).toBeLessThan(0.25); expect(wantedPressure(150)).toBeLessThan(0.65);
+    const mass = (t: number) => SEEDS.reduce((n, s) => n + muster(t, [plainHero(tierLevel(t))], s, BUILTIN_BESTIARY).entries.reduce((x, e) => x + hpOf(e.templateId), 0), 0); expect(mass(1)).toBeLessThan(mass(8)); expect(mass(8)).toBeLessThan(mass(30)); expect(mass(30)).toBeLessThan(mass(80));
+    // good gear is enjoyed at the bottom and answered further up
+    for (const s of SEEDS) expect(muster(3, [strong(2)], s, BUILTIN_BESTIARY).entries.length).toBeLessThanOrEqual(3); expect(answered(4)).toBe(0); expect(answered(30)).toBeGreaterThan(0.4); expect(yardstick(strong(6), 1)).toEqual(plainHero(tierLevel(1)));
   });
-  it('the measure: close to what the tier wants, harder within a level, more foes cost more', () => {
-    expect(wantedPressure(26, 5)).toBeLessThan(wantedPressure(30, 5)); let sum = 0; for (const s of SEEDS) sum += muster(30, [strong(6)], s, BUILTIN_BESTIARY).pressure / wantedPressure(30, 6); expect(sum / SEEDS.length).toBeGreaterThan(0.75); expect(sum / SEEDS.length).toBeLessThan(1.35);
+  it('better heroes meet more higher up; friends bring more foes', () => {
+    const hp = (t: number, h: HeroRead[]) => SEEDS.reduce((n, s) => n + muster(t, h, s, BUILTIN_BESTIARY).entries.reduce((x, e) => x + hpOf(e.templateId), 0), 0);
+    expect(hp(40, [strong(7)])).toBeGreaterThan(hp(40, [plainHero(7)]) * 1.1); expect(hp(30, [strong(6), strong(6), strong(6)])).toBeGreaterThan(hp(30, [strong(6)]) * 1.6);
     const orc = statBlock({ enemyLibrary: [] }, 'orc')!; expect(pressure([orc, orc, orc], [plainHero(5)])).toBeGreaterThan(pressure([orc, orc], [plainHero(5)]));
   });
   it('people of rank wear a weapon and good things', () => {

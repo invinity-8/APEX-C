@@ -238,6 +238,7 @@ export type HallEntry = Omit<import('../game/heroes').FallenHero, 'token'> & { m
 export interface HeroesStatus {
   role: 'gm' | 'player'; me: { key: string; name: string }; heroes: HeroCard[]; quills: import('../game/heroes').Quills | null; draft: { rolls: number[][]; at: string } | null; max: number;
   party: Array<{ key: string; name: string; quills: import('../game/heroes').Quills; heroes: Array<{ id: string; name: string; fallen: 'dead' | 'dying' | null; rests?: boolean }> }>;
+  /** APEX 4.7 – sent away, to be called back */ void?: Array<{ id: string; name: string; color: string; look: import('../game/figure').FigureLook | null; at: string; player: string }>;
   hall: HallEntry[]; graves: import('../game/heroes').Grave[]; found: Array<{ id: string; kind: 'black' | 'white'; by: string }>;
 }
 export interface RestStatus { /** GM: a fight is running where heroes stand */ fight?: boolean; heroes: Array<{ fallen?: 'dead' | 'dying'; tokenId: string; name: string; hp: { current: number; max: number } | null; slots: Array<{ level: number; current: number; max: number }>; hitDice: { die: number; total: number; left: number } }> }
