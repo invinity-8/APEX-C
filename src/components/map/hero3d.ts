@@ -170,7 +170,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   // ---- materials
   const S = (c: string, surface: Surface, o: { rough?: number; metal?: number; glow?: number; side?: boolean; paint?: boolean } = {}) => skin(c, { surface, ...(o.paint ? { paint: true } : {}), rough: o.rough ?? 0.8, ...(o.metal ? { metal: o.metal } : {}), ...(o.glow ? { glow: o.glow } : {}), ...(o.side ? { side: true } : {}) });
   const skinC = zombie ? mixHex(look.skin, '#7a8a6a', 0.5) : look.skin;
-  const skinM = bone ? S('#d8d0b8', 'bone', { rough: 0.7 }) : S(skinC, look.beast && look.beast !== 'lizard' ? 'fur' : a.snout || look.beast ? 'scales' : 'skin', { rough: a.snout ? 0.75 : 0.62 });
+  const skinM = bone ? S('#d8d0b8', 'bone', { rough: 0.7 }) : S(skinC, look.beast && look.beast !== 'lizard' ? 'fur' : a.snout || look.beast ? 'scales' : 'skin', { rough: a.snout ? 0.75 : 0.62, paint: true });
   const skinD = S(tone(skinC, 0.72), 'skin', { rough: 0.7 });
   const prim = S(quiet(look.primary), 'cloth', { rough: 0.92 }), primD = S(tone(quiet(look.primary), 0.66), 'cloth', { rough: 0.92 });
   const sec = S(quiet(look.secondary), 'cloth', { rough: 0.9 });
@@ -396,8 +396,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
     chubby: look.face === 'chubby' || look.face === 'round' ? 0.06 : Math.max(0, G.full) * 0.045,
   };
   const old = look.face === 'weathered' || look.face === 'wrinkles' ? 1 : G.age > 0.62 ? (G.age - 0.62) * 2 : 0, shaven = !fem && !['elf', 'goblin', 'halfling'].includes(kind) && !zombie && (look.beard === 'none' || look.beard === 'stubble');
-  const paintM = S(skinC, look.beast && look.beast !== 'lizard' ? 'fur' : look.beast ? 'scales' : 'skin', { rough: 0.62, paint: true });
-  if (F) part(head, headGeometry(F, hr, { rosy: look.extra === 'blush' ? 1.5 : zombie ? 0 : G.rosy, shade: zombie ? 1.6 : 0.4 + G.bags * 0.6 + old * 0.4, stubble: look.beard === 'stubble' || look.face === 'stubbled' ? 1.7 : shaven ? 0.35 + G.stubble * 0.75 : 0, hair: new THREE.Color(look.hairColor), skin: new THREE.Color(skinC), nose: zombie ? 0 : G.rosy, age: old }), paintM);
+  if (F) part(head, headGeometry(F, hr, { rosy: look.extra === 'blush' ? 1.5 : zombie ? 0 : G.rosy, shade: zombie ? 1.6 : 0.4 + G.bags * 0.6 + old * 0.4, stubble: look.beard === 'stubble' || look.face === 'stubbled' ? 1.7 : shaven ? 0.35 + G.stubble * 0.75 : 0, hair: new THREE.Color(look.hairColor), skin: new THREE.Color(skinC), nose: zombie ? 0 : G.rosy, age: old }), skinM);
   else {
     blob(head, [hr * 0.9 * hs[0], hr * 1.02 * hs[1], hr * 1.0 * hs[2]], skinM, [0, hr * 0.06, -hr * 0.04], undefined, 1.4);
     if (!a.snout) {
@@ -458,16 +457,16 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   // APEX 4.3 – the mouth: real lips on the curve of the face (mouth3d.ts), teeth behind them; fangs and tusks
   if (!bone && !a.snout) {
     const L = lipsOf(look, G, fem, brute), M = mouthParts(L, on), stick = ['#7a1a2a', '#a3283a', '#5a1a3a', '#b04a3a'][Math.floor(G.tint * 4)], warm = ['orc', 'goblin', 'ogre'].includes(kind) || zombie ? '#4a2a2a' : '#9c3a38';
-    const lipM = look.face === 'lipstick' ? skin(stick, { rough: 0.35 }) : S(tone(mixHex(skinC, warm, (fem ? 0.5 : 0.36) + G.tint * 0.14), fem ? 0.98 : 0.9), 'skin', { rough: 0.5 }), lineM = skin(tone(mixHex(skinC, '#2a0f0c', 0.72), 0.8), { rough: 0.7 });
-    part(head, M.lips, lipM); if (M.dark) part(head, M.dark, skin('#2a0c0c', { rough: 0.9 })); else tube(head, M.line, (t) => hr * 0.0115 * (0.45 + Math.sin(t * 3.14) * 0.75), lineM, { sides: 5 });
-    if (M.tongue) part(head, M.tongue, skin('#a8484a', { rough: 0.5 })); if (M.teeth) part(head, M.teeth, skin(brute || zombie ? '#cdbf94' : '#efe8d8', { rough: 0.35 }));
+    const lipM = look.face === 'lipstick' ? skin(stick, { rough: 0.35 }) : S(tone(mixHex(skinC, warm, (fem ? 0.5 : 0.36) + G.tint * 0.14), fem ? 0.98 : 0.9), 'skin', { rough: 0.5 }), lineM = lash;
+    part(head, M.lips, lipM); if (M.dark) part(head, M.dark, dark); else tube(head, M.line, (t) => hr * 0.0115 * (0.45 + Math.sin(t * 3.14) * 0.75), lineM, { sides: 5 });
+    if (M.tongue) part(head, M.tongue, lipM); if (M.teeth) part(head, M.teeth, whiteM);
     // the corners of the mouth: a small shade each, so that it reads from afar
     for (const sx of [-1, 1]) blob(head, [hr * 0.016, hr * 0.014, hr * 0.012], lineM, on(sx * L.w * 1.03, -0.44 + L.curve * 0.68 + (L.lean ? L.lean * 0.04 * sx : 0), 0.004));
     if (look.mouth === 'tusks' || brute) for (const sx of [-1, 1]) claw(head, on(sx * 0.17, -0.5, -0.005), [sx * 0.15, 1, 0.3], hr * 0.2, hr * 0.045, boneM, -0.15);
     if (look.mouth === 'fangs' || look.mouth === 'snarl') for (const sx of [-1, 1]) claw(head, on(sx * 0.13, -0.435, 0.03), [0, -1, 0.3], hr * 0.075, hr * 0.018, boneM, 0);
     // what a life leaves behind: folds beside the nose, lines at the eyes and on the brow
-    if (old > 0.15 && F) { const fold = S(tone(skinC, 0.72), 'skin'), k = Math.min(1, old); for (const sx of [-1, 1]) { tube(head, [on(sx * 0.14, -0.25, 0.002), on(sx * 0.215, -0.34, 0.004), on(sx * 0.245, -0.45, 0)], (t) => hr * 0.012 * k * Math.sin(0.3 + t * 2.5), fold, { sides: 5 }); for (const d of [-0.035, 0.03]) tube(head, [on(sx * 0.5, 0.035 + d * 0.5, 0.001), on(sx * 0.57, 0.03 + d * 1.6, 0)], () => hr * 0.007 * k, fold, { sides: 4 }); } for (const y of look.face === 'weathered' || k > 0.6 ? [0.42, 0.52] : [0.46]) tube(head, [-0.26, -0.1, 0.1, 0.26].map((x) => on(x, y + (Math.abs(x) > 0.2 ? -0.012 : 0.006), 0.001)), (t) => hr * 0.008 * k * Math.sin(0.2 + t * 2.7), fold, { sides: 4 }); }
-    if (F && (look.extra === 'freckles' || look.face === 'freckled' || (G.freckles > 0.86 && !brute))) { const spot = S(mixHex(skinC, '#7a3a1c', 0.5), 'skin'); for (let i = 0; i < 26; i++) { const q = Math.sin(i * 91.3 + G.freckles * 40) * 4375.5, w = q - Math.floor(q), e = Math.sin(i * 47.7) * 917.3, v = e - Math.floor(e), x = (w - 0.5) * 1.05; blob(head, [hr * (0.009 + v * 0.007), hr * 0.009, hr * 0.004], spot, on(x, -0.06 - v * 0.24 - Math.abs(x) * 0.1, 0.001), undefined, 0.4); } }
+    if (old > 0.15 && F) { const fold = skinD, k = Math.min(1, old); for (const sx of [-1, 1]) { tube(head, [on(sx * 0.14, -0.25, 0.002), on(sx * 0.215, -0.34, 0.004), on(sx * 0.245, -0.45, 0)], (t) => hr * 0.012 * k * Math.sin(0.3 + t * 2.5), fold, { sides: 5 }); for (const d of [-0.035, 0.03]) tube(head, [on(sx * 0.5, 0.035 + d * 0.5, 0.001), on(sx * 0.57, 0.03 + d * 1.6, 0)], () => hr * 0.007 * k, fold, { sides: 4 }); } for (const y of look.face === 'weathered' || k > 0.6 ? [0.42, 0.52] : [0.46]) tube(head, [-0.26, -0.1, 0.1, 0.26].map((x) => on(x, y + (Math.abs(x) > 0.2 ? -0.012 : 0.006), 0.001)), (t) => hr * 0.008 * k * Math.sin(0.2 + t * 2.7), fold, { sides: 4 }); }
+    if (F && (look.extra === 'freckles' || look.face === 'freckled' || (G.freckles > 0.86 && !brute))) { const spot = skinD; for (let i = 0; i < 26; i++) { const q = Math.sin(i * 91.3 + G.freckles * 40) * 4375.5, w = q - Math.floor(q), e = Math.sin(i * 47.7) * 917.3, v = e - Math.floor(e), x = (w - 0.5) * 1.05; blob(head, [hr * (0.009 + v * 0.007), hr * 0.009, hr * 0.004], spot, on(x, -0.06 - v * 0.24 - Math.abs(x) * 0.1, 0.001), undefined, 0.4); } }
   }
   if (bone) { blob(head, [hr * 0.62, hr * 0.3, hr * 0.6], boneM, [0, -hr * 0.62, hr * 0.15]); for (let i = 0; i < 6; i++) part(head, new THREE.BoxGeometry(hr * 0.07, hr * 0.1, hr * 0.05), boneM, [(i - 2.5) * hr * 0.09, -hr * 0.5, hr * 0.68]); blob(head, [hr * 0.06, hr * 0.08, hr * 0.04], dark, [0, -hr * 0.22, fz]); }
   // ears
