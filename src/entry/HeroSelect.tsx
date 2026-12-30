@@ -24,7 +24,7 @@ export function HeroFace({ look, name, color, grey = false, size = 84 }: { look:
 }
 
 export function HeroSelect({ name, onPlay, signOut }: { name: string; onPlay: (tokenId: string) => void; signOut: () => void }) {
-  const [s, setS] = useState<HeroesStatus | null>(null), [error, setError] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [burn, setBurn] = useState(false), [rolls, setRolls] = useState<number[][] | null>(null), [trial, setTrial] = useState<number[][] | null>(null), [hall, setHall] = useState<string | null>(null), [said, setSaid] = useState('');
+  const [s, setS] = useState<HeroesStatus | null>(null), [error, setError] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [burn, setBurn] = useState(false), [rolls, setRolls] = useState<number[][] | null>(null), [trial, setTrial] = useState<number[][] | null>(null), [hall, setHall] = useState<string | null>(null), [said, setSaid] = useState(''), [bye, setBye] = useState<HeroCard | null>(null);
   const load = useCallback(async () => { try { setS(await api.heroes()); setError(''); } catch (e) { setError(msg(e)); } }, []); useEffect(() => { void load(); }, [load]);
   if (!s) return <main className="hero-select"><SwirlField /><div className="hero-loading">{error ? <><p role="alert">{error}</p><button type="button" className="btn btn-gold" onClick={() => void load()}>Try again</button><button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button></> : <ApexEmblem loading className="h-32 w-32" />}</div></main>;
   if (hall !== null) return <Suspense fallback={<main className="hero-select" />}><Hall start={hall || undefined} onClose={() => { setHall(null); void load(); }} /></Suspense>;
@@ -32,7 +32,7 @@ export function HeroSelect({ name, onPlay, signOut }: { name: string; onPlay: (t
   const act = async (input: Record<string, unknown>) => { setBusy(true); setSaid(''); try { const r = await api.heroesAction(input); return r; } catch (e) { setSaid(msg(e)); return null; } finally { setBusy(false); } };
   const start = async () => { if (!shown) return; if (gone) { setHall((shown as HallEntry).id); return; } const id = (shown as HeroCard).tokenId; if (!(await act({ action: 'choose', tokenId: id }))) return; const at = Date.now(); playPassage('gate', () => Date.now() - at > 2600); setTimeout(() => onPlay(id), 1100); };
   const begin = async () => { const r = await act({ action: 'begin' }); if (!r?.rolls) return; setAsk(false); setBurn(true); setRolls(r.rolls); void load(); };
-  const [bye, setBye] = useState<HeroCard | null>(null), away = async (action: 'toVoid' | 'retire') => { if (!bye) return; const r = await act({ action, tokenId: bye.tokenId }); if (r) { setBye(null); setPick(null); setSaid(r.message ?? ''); void load(); } };
+  const away = async (action: 'toVoid' | 'retire') => { if (!bye) return; const r = await act({ action, tokenId: bye.tokenId }); if (r) { setBye(null); setPick(null); setSaid(r.message ?? ''); void load(); } };
   const canWrite = q.black > 0 || !!s.draft, full = s.heroes.length >= s.max;
   const pending = rolls ?? trial;
   const throwOne = async (index: number) => {

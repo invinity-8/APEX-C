@@ -17,8 +17,8 @@ export interface Night { since: number; /** heroes that lie through it */ who: s
 export interface SleepState { beds: Record<string, Sleeper>; /** whoever has to lie down, too: hero and name */ need?: Array<{ id: string; name: string }>; night?: Night }
 
 export const EVENING = 18, DAWN = 6;
-/** APEX 4.7 – however long the sleep is on the clock of the world, at the table it takes this long. */
-export const SLEEP_MS = 20_000;
+/** APEX 4.7 – however long the sleep is on the clock of the world, at the table it takes this long (about twenty seconds with the way to the server and back). */
+export const SLEEP_MS = 17_000;
 const nextHour = (hour: number) => (minute: number) => { const day = Math.floor(minute / DAY_MIN) * DAY_MIN; return day + hour * 60 > minute + 0.5 ? day + hour * 60 : day + DAY_MIN + hour * 60; };
 /** The dawn, the evening that follows. */
 export const dawnAfter = nextHour(DAWN), eveningAfter = nextHour(EVENING);

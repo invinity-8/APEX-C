@@ -67,7 +67,7 @@ export function TimeDial({ world, weather, weatherFx, followTime = true, gm = fa
       </svg>
       <div className="time-dial-info">
         <b>{drag !== null ? clockText(Math.floor(minute / DAY_MIN) * DAY_MIN + drag * 60) : clockText(minute)}</b>
-        <span>Day {dayOf(minute)}{world?.season ? ` · ${SEASON_LABEL[world.season]}` : ''}{world?.runningSince ? ` · ▶ ×${world.rate ?? 1}` : ''}</span>
+        <span>Day {dayOf(minute)}{world?.season ? ` · ${SEASON_LABEL[world.season]}` : ''}{world?.runningSince ? (world.rate ?? 1) > 1000 ? ' · 💤' : ` · ▶ ×${Math.round(world.rate ?? 1)}` : ''}</span>
         {(weather || weatherFx?.length) && <span>{weatherText(mix)}</span>}
       </div>
       {gm && (

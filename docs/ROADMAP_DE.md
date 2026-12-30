@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.6
+# Roadmap ab APEX 4.7
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.6 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.7 (vor allem anderen)
+
+- 4.7 am Tisch prüfen: Schwierigkeit des Obelisken Stufe für Stufe mit den echten Helden (`wantedPressure` und `answered` in `src/game/muster.ts`), Divine Smite und Sentinel im echten Kampf, Schlafen mit mehreren Geräten.
+- Noch offen aus 4.7: Tiere als Begleiter mit eigenen Werten (heute kann man sie streicheln, sie laufen kurz mit).
 
 - 4.6 am Tisch prüfen: Dauer von Zügen und Aktionen mit allen Geräten (auch Firefox), Stärke des Obelisken für jeden Helden (`wantedPressure` in `src/game/muster.ts` ist die eine Zahl zum Drehen), Handel nach Gruppen-Runs, eine Nacht mit allen (Tempo ×6/×12/×60), Klänge für Treffer und Fehlschlag, die mitlaufende Kamera.
 - Noch offen aus 4.6: den Spielstand in Zeilen aufteilen (heute ein Dokument, das bei jeder Aktion als Ganzes in der Datenbank liegt), falls die Datenbank mit mehr Leuten wieder stockt; wer nur den Tab schließt, geht nicht zu Bett (nur „Sign out“ und das Bett tun das).
