@@ -2833,7 +2833,6 @@ async function useItemRequest(user: AuthUser, repo: Repo, scene: Scene, v: Recor
     const st = structuredClone(s), t = st.tokens[me.tokenId], it = t.inventory.find((x) => x.id === itemId);
     if (!it) return { ok: false, error: `${item.name} is used up.` };
     // APEX 4.0 – inside the Obelisk it is noted: it comes back afterwards
-    const trial = Object.values(st.obelisk?.runs ?? {}).find((x) => x.sceneId === scene.id); if (trial) { const list = trial.used?.[me.tokenId] ?? [], had = list.find((x) => x.id === it.id); trial.used = { ...(trial.used ?? {}), [me.tokenId]: had ? list.map((x) => (x === had ? { ...x, quantity: x.quantity + 1 } : x)) : [...list, { ...structuredClone(it), quantity: 1 }] }; }
     if (it.quantity > 1) it.quantity -= 1; else { t.inventory = t.inventory.filter((x) => x.id !== itemId); reconcileEquipment(t); }
     const e = st.sceneEncounters?.[scene.id];
     const err = useEconomy(e?.status === 'active' ? e : null, actor, kind, { gm: user.role === 'gm', haste: kind === 'action' && hasted(st, scene.id, actor) });

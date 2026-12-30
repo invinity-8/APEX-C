@@ -517,6 +517,8 @@ export interface GameState {
   scenePendingMoves?: Record<string, import('./sceneActions.js').PendingMove[]>;
   /** APEX 0.7: the GM Merchant (stock, prices, gold). */
   merchant?: Merchant;
+  /** APEX 4.4 – more merchants beside the first */
+  merchants?: Merchant[];
   /** APEX 0.6: item audit trail (GM-only, bounded). */
   itemAudit?: ItemAuditEntry[];
   nextAuditId?: number;

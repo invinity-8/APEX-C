@@ -67,7 +67,12 @@ function sceneParticipant(v: unknown) {
 
 export type ParseResult = { ok: true; command: Command } | { ok: false; error: string };
 
+/** APEX 4.4 – an order may name one of several merchants. */
 export function parseCommand(raw: unknown): ParseResult {
+  const r = parseOne(raw), id = (raw as { merchantId?: unknown } | null)?.merchantId; if (!r.ok || !r.command.type.startsWith('merchant') || id === undefined) return r;
+  return typeof id === 'string' && /^m-[a-z0-9-]{1,24}$/.test(id) ? { ok: true, command: { ...r.command, merchantId: id } as typeof r.command } : { ok: false, error: 'Unknown merchant.' };
+}
+function parseOne(raw: unknown): ParseResult {
   const bad = (why: string): ParseResult => ({ ok: false, error: `Invalid command: ${why}.` });
   if (!isObj(raw) || typeof raw.type !== 'string') return bad('missing type');
   const c = raw;

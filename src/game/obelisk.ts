@@ -178,7 +178,7 @@ export interface ObeliskRun {
   goAt?: number;
   /** The foes are beaten: the party looks round until it leaves. */
   won?: string;
-  /** What was worn on entering, and what was used up inside (it comes back). */
+  /** What was worn on entering (it is in the hands again afterwards); `used`: from older runs, no longer read. */
   gear?: Record<string, { slots: Record<string, string>; activeSet?: 1 | 2 }>;
   used?: Record<string, Item[]>;
 }

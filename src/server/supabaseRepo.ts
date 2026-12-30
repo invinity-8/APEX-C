@@ -399,6 +399,10 @@ export class SupabaseRepo implements Repo {
     check(await this.db.from('apex_profiles').update(row).eq('campaign_id', campaignId).eq('profile_key', key), 'update profile');
   }
 
+  async createProfile(campaignId: string, p: { key: string; displayName: string; sort: number }): Promise<void> {
+    check(await this.db.from('apex_profiles').insert({ campaign_id: campaignId, profile_key: p.key, display_name: p.displayName, character_name: '', role: 'player', token_ids: [], sort: p.sort }), 'create profile');
+  }
+
   // ---------------------------------------------------------------- credentials & sessions
 
   async credential(campaignId: string, key: string): Promise<Credential | null> {

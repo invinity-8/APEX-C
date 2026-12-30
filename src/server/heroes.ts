@@ -62,6 +62,12 @@ async function play(c: Ctx, p: Profile, id: string): Promise<string | null> {
   const gm = await gmActor(user, repo), at = gm && repo.sceneRuntime ? (await repo.sceneRuntime.assignments(cid)).find((a) => a.user_id === p.userId)?.scene_id : null; if (gm && at) await placeArrivals(gm, repo, at).catch(() => undefined); return null;
 }
 
+/** APEX 4.4 – a player stops: the hero in play rests with everything it owns and waits. Returns why not. */
+export async function restHeroes(user: AuthUser, repo: Repo, p: Profile): Promise<string | null> {
+  const cid = user.campaignId, r = await update(repo, cid, user.id, (s) => { for (const id of p.tokenIds) { if (!s.tokens[id]) continue; const no = busy(s, id); if (no) return no; toBench(s, id, p.key); } }); if (!r.ok) return r.error;
+  for (const id of p.tokenIds) await repo.assignToken(cid, id, null); await repo.updateProfile(cid, p.key, { tokenIds: [] }); return null;
+}
+
 /** The chest of a fallen hero on the common ground of the group hideout; returns its hex. */
 async function digChest(gm: AuthUser, repo: Repo, state: GameState): Promise<string | undefined> {
   const id = repo.sceneCatalog && repo.sceneRuntime ? await foundGroup(gm, repo, state) : null; if (!id) return undefined;

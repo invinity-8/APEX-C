@@ -89,6 +89,9 @@ export type AdminAction =
   | { action: 'setPassword'; profile: string; password: string }
   | { action: 'clearPassword'; profile: string }
   | { action: 'setActive'; profile: string; active: boolean }
+  /** APEX 4.4 – a new player with a password; archived: signed out, the hero rests, everything is kept */
+  | { action: 'createProfile'; name: string; password: string }
+  | { action: 'archiveProfile'; profile: string }
   | { action: 'revokeSessions'; profile: string }
   | { action: 'setProfileCharacters'; profile: string; tokenIds: string[] }
   | { action: 'applyRoster' }

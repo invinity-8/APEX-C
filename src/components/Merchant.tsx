@@ -18,7 +18,12 @@ const clampInt = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi
 
 // ---------------------------------------------------------------- GM controls (Arsenal)
 
-export function MerchantAdmin({ merchant, staged, run }: { merchant: Merchant; staged: Item[]; run: Run }) {
+/** APEX 4.4 – one of several merchants at a time. */
+export function MerchantAdmin({ merchant, merchants = [], staged, run }: { merchant: Merchant; merchants?: Merchant[]; staged: Item[]; run: Run }) {
+  const all = [...(merchant.active ? [merchant] : []), ...merchants.filter((m) => m.active)], [id, setId] = useState<string | undefined>(undefined), one = merchants.find((m) => m.id === id) ?? (merchant.active ? merchant : all[0] ?? merchant), send: Run = (c) => run(one.id && c.type.startsWith('merchant') && !(c.type === 'merchantSpawn' && !c.wares) ? ({ ...c, merchantId: one.id } as typeof c) : c);
+  return <div className="space-y-2"><section className="panel p-3"><TraderPicker merchant={one} all={all} run={send} onPick={setId} /></section><OneMerchant key={one.id ?? 'first'} merchant={one} staged={staged} run={send} /></div>;
+}
+function OneMerchant({ merchant, staged, run }: { merchant: Merchant; staged: Item[]; run: Run }) {
   const [name, setName] = useState(merchant.name);
   const [gold, setGold] = useState(String(merchant.gold));
   const [rate, setRate] = useState(String(merchant.buyRate));
@@ -30,7 +35,6 @@ export function MerchantAdmin({ merchant, staged, run }: { merchant: Merchant; s
   const suggested = chosen ? (itemValue(chosen) ?? 1) : 1;
   return (
     <section className="panel space-y-2 p-3" aria-label="Merchant settings">
-      <TraderPicker merchant={merchant} run={run} />
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="panel-title flex-1">Merchant</h3>
         <label className="inline-flex items-center gap-1.5 text-xs text-marble-300">
@@ -122,16 +126,17 @@ function CurrencySelect({ value, onChange, label }: { value: CurrencyId; onChang
 }
 
 /** APEX 4.2 – one click and somebody comes: the wares, the prices and the purse fit the party. */
-function TraderPicker({ merchant, run }: { merchant: Merchant; run: Run }) {
+function TraderPicker({ merchant, all, run, onPick }: { merchant: Merchant; all: Merchant[]; run: Run; onPick: (id: string | undefined) => void }) {
   const [busy, setBusy] = useState(false), go = async (c: Parameters<Run>[0]) => { setBusy(true); try { await run(c); } finally { setBusy(false); } }, here = merchant.active && merchant.kind ? TRADES[merchant.kind] : null;
   return (
     <div className="space-y-2" data-testid="trader-picker">
       <h3 className="panel-title">Send a merchant</h3>
       <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(9.5rem, 1fr))' }}>
-        {TRADE_IDS.map((k) => <button key={k} type="button" disabled={busy} aria-pressed={merchant.active && merchant.kind === k} title={TRADES[k].text} className={`rounded-lg border p-2 text-left ${merchant.active && merchant.kind === k ? 'border-gold-300 bg-gold-400/15' : 'border-ink-600 bg-ink-900/60 hover:border-gold-500'}`} onClick={() => void go({ type: 'merchantSpawn', kind: k })} data-testid={`trader-${k}`}><b className="block text-[13px] text-marble-50"><span aria-hidden>{TRADES[k].icon}</span> {TRADES[k].label}</b><small className="block text-[11px] leading-snug text-marble-300">{TRADES[k].text}</small></button>)}
+        {TRADE_IDS.map((k) => <button key={k} type="button" disabled={busy} aria-pressed={all.some((m) => m.kind === k)} title={TRADES[k].text} className={`rounded-lg border p-2 text-left ${all.some((m) => m.kind === k) ? 'border-gold-300 bg-gold-400/15' : 'border-ink-600 bg-ink-900/60 hover:border-gold-500'}`} onClick={() => { const there = all.find((m) => m.kind === k); if (there) onPick(there.id); else void go({ type: 'merchantSpawn', kind: k }); }} data-testid={`trader-${k}`}><b className="block text-[13px] text-marble-50"><span aria-hidden>{TRADES[k].icon}</span> {TRADES[k].label}</b><small className="block text-[11px] leading-snug text-marble-300">{TRADES[k].text}</small></button>)}
       </div>
+      {all.length > 1 && <div className="flex flex-wrap gap-1" role="tablist" aria-label="Merchants here">{all.map((m) => <button key={m.id ?? 'first'} type="button" role="tab" aria-selected={m.id === merchant.id} className={`btn px-2 py-0.5 text-xs ${m.id === merchant.id ? 'btn-active' : 'btn-ghost'}`} onClick={() => onPick(m.id)}>{m.kind ? TRADES[m.kind].icon : '🏛'} {m.name}</button>)}</div>}
       {here && <div className="flex flex-wrap items-center gap-1.5 text-xs text-marble-200"><span className="flex-1"><b>{merchant.name}</b> · {merchant.stock.length} offers · {merchant.gold} gold · pays {merchant.buyRate} %</span><button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} onClick={() => void go({ type: 'merchantSpawn', kind: merchant.kind!, wares: true })} data-testid="trader-wares">🎲 New wares</button><button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} onClick={() => void go({ type: 'merchantSetup', active: false })} data-testid="trader-leave">👋 Send away</button></div>}
-      <p className="text-[11px] text-marble-500">Wares, prices and purse follow the level of the party and what the heroes wear. In the Group Hideout they walk in and put up their tents. What you lay out yourself below stays.</p>
+      <p className="text-[11px] text-marble-500">Wares, prices and purse follow the level of the party and what the heroes wear. Up to four may camp at once; in the Group Hideout they walk in and put up their tents. What you lay out yourself below stays.</p>
     </div>
   );
 }

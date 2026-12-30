@@ -47,7 +47,7 @@ export function GmHandOut({ state, run, sceneId }: { state: GameState; run: Run;
   const players = Object.values(state.tokens).filter((t) => t.kind === 'player'), staged = state.arsenal?.staged ?? [], open = (state.lootRolls ?? []).filter((r) => r.status === 'open').length;
   return <WidgetTabs id="gm-handout" tabs={[
     { id: 'loot', label: '🎁 Loot', badge: staged.length + open, render: () => <div className="space-y-3"><QuickItem players={players} run={run} trayFull={staged.length >= MAX_STAGED} /><Tray staged={staged} players={players} run={run} /><LootDraftPanel draft={state.arsenal?.draft} run={run} trayFree={MAX_STAGED - staged.length} /><GmLootRolls rolls={state.lootRolls ?? []} staged={staged} players={players.map((p) => ({ id: p.id, name: p.name }))} run={run} /></div> },
-    { id: 'merchant', label: `🏛 Merchant${state.merchant?.active ? ' ●' : ''}`, render: () => <MerchantAdmin merchant={state.merchant ?? DEFAULT_MERCHANT} staged={staged} run={run} /> },
+    { id: 'merchant', label: `🏛 Merchant${state.merchant?.active || state.merchants?.length ? ' ●' : ''}`, render: () => <MerchantAdmin merchant={state.merchant ?? DEFAULT_MERCHANT} merchants={state.merchants} staged={staged} run={run} /> },
     { id: 'currency', label: '🪙 Currency', render: () => <QuickCurrency players={players} run={run} /> },
     { id: 'quills', label: '🪶 Quills', render: () => <GmQuills sceneId={sceneId} trigger={state.heroes} /> },
   ]} />;

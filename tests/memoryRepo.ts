@@ -339,6 +339,10 @@ export class MemoryRepo implements Repo {
     const p = this.profileList.find((x) => x.campaignId === campaignId && x.key === key);
     if (p) Object.assign(p, patch);
   }
+  async createProfile(campaignId: string, p: { key: string; displayName: string; sort: number }) {
+    if (this.profileList.some((x) => x.campaignId === campaignId && x.key === p.key)) throw new Error('duplicate key');
+    this.profileList.push({ campaignId, key: p.key, displayName: p.displayName, characterName: '', role: 'player', tokenIds: [], userId: crypto.randomUUID(), active: false });
+  }
   async credential(campaignId: string, key: string) {
     const c = this.credentials.get(`${campaignId}:${key}`);
     return c ? { ...c } : null;

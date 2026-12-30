@@ -78,12 +78,14 @@ const DOLL: Array<{ slot: EquipSlot; area: string }> = [
 type Side = 'chest' | 'shop' | 'salvage' | null;
 type Ask = { text: string; yes: string; go: () => void } | null;
 
-export function Backpack({ game, token, run, isGm = false, atHome = false, merchant = null, open: openSide = null, children }: {
+export function Backpack({ game, token, run, isGm = false, atHome = false, merchant: first = null, merchants = [], open: openSide = null, children }: {
   game: GameApi; token: TokenView; run: Run; isGm?: boolean;
   /** The character is at camp or at home: the chest stands there. */
   atHome?: boolean;
   /** An open merchant: his stall can be shown. */
   merchant?: Merchant | null;
+  /** APEX 4.4 – all who are here, to go from one to the next */
+  merchants?: Merchant[];
   /** What is opened first. */
   open?: Side;
   children?: ReactNode;
@@ -93,7 +95,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const eq = equipmentOf({ equipment: d?.equipment }), byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const wornIds = new Set(Object.values(eq.slots).filter(Boolean) as string[]);
   const [at, setAt] = useState(() => load(token.id));
-  const [craft, setCraft] = useState(false);
+  const [craft, setCraft] = useState(false), [stall, setStall] = useState<string | undefined>(first?.id), merchant = merchants.find((m) => m.id === stall) ?? first;
   const [pick, setPick] = useState<string | null>(null), [hover, setHover] = useState<Hover | null>(null), [q, setQ] = useState('');
   const [over, setOver] = useState<EquipSlot | null>(null), [dragId, setDragId] = useState<string | null>(null);
   const [said, setSaid] = useState(''), [ask, setAsk] = useState<Ask>(null), [numbers, setNumbers] = useState(false), [wish, setWish] = useState(false), [props, setProps] = useState<Item | null>(null);
@@ -124,13 +126,13 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
     const o = merchant ? sellOffer(merchant, { inventory: items, equipment: d.equipment }, i) : null; if (!merchant || !o) return;
     if ('refused' in o) { setSaid(o.refused); return; }
     if (o.gold > merchant.gold) { setSaid(`${merchant.name} cannot pay ${o.gold} gold.`); return; }
-    const go = () => { setAsk(null); void tell(run({ type: 'merchantSell', tokenId: token.id, itemId: i.id, quantity: i.quantity, rev: i.rev ?? 0, merchantRev: merchant.rev })); };
+    const go = () => { setAsk(null); void tell(run({ type: 'merchantSell', tokenId: token.id, itemId: i.id, quantity: i.quantity, rev: i.rev ?? 0, merchantRev: merchant.rev, ...(merchant.id ? { merchantId: merchant.id } : {}) })); };
     if (i.rarity === 'rare' || i.quantity > 1) setAsk({ text: `Sell ${i.quantity > 1 ? `${i.quantity} × ` : ''}${i.name} for ${o.gold} gold?`, yes: 'Sell', go }); else go();
   };
   const buy = (i: Item) => {
     const s = merchant?.stock.find((x) => x.item.id === i.id); if (!merchant || !s) return;
     if (balanceOf(purse, s.currency) < s.price) { setSaid(`${i.name} costs ${currencyLabel(s.currency, s.price)}.`); return; }
-    setAsk({ text: `Buy ${s.lot && s.lot > 1 ? `${Math.min(s.lot, s.item.quantity)} × ` : ''}${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0 })); } });
+    setAsk({ text: `Buy ${s.lot && s.lot > 1 ? `${Math.min(s.lot, s.item.quantity)} × ` : ''}${i.name} for ${currencyLabel(s.currency, s.price)}?`, yes: 'Buy', go: () => { setAsk(null); void tell(run({ type: 'merchantBuy', tokenId: token.id, stockId: s.id, quantity: 1, merchantRev: merchant.rev, currencyRev: d.currencyRev ?? 0, ...(merchant.id ? { merchantId: merchant.id } : {}) })); } });
   };
   // ---- salvage: click what may go; uniques ask first
   const maySalvage = (i: Item) => canSalvage(me, i, actor).ok;
@@ -183,7 +185,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
     );
   };
   const cls = ((sheet && classesOf(sheet)[0]) || classIn(token.title)) as ClassId | null;
-  const tab = (id: Exclude<Side, null>, label: string, title: string) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id} title={title} onClick={() => setSide(side === id ? null : id)} data-testid={`side-${id}`}>{label}</button>;
+  const tab = (id: Exclude<Side, null>, label: string, title: string, mine = true) => <button type="button" className={`btn px-2.5 py-1 text-xs ${side === id && mine ? 'btn-active' : 'btn-ghost'}`} aria-pressed={side === id && mine} title={title} onClick={() => setSide(side === id && mine ? null : id)} data-testid={`side-${id}`}>{label}</button>;
   return (
     <div className="bag-window" data-testid="backpack">
       <div className="bag-top">
@@ -215,7 +217,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         <input className="min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs text-marble-50" placeholder="Find …" aria-label="Find an item" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className="btn btn-ghost px-2.5 py-1 text-xs" onClick={tidy}>Tidy up</button>
         {atHome && !isGm && tab('chest', '🧰 Chest', 'Your chest at camp and at home')}
-        {merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
+        {merchants.length > 1 && !isGm ? merchants.map((m) => <span key={m.id ?? 'first'} onClickCapture={() => setStall(m.id)}>{tab('shop', `🏛 ${m.name}`, 'Buy and sell', m.id === merchant?.id)}</span>) : merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
         {tab('salvage', '⚒ Salvage', 'Break equipment up into Arcane Fragments')}
         <button type="button" className={`btn px-2.5 py-1 text-xs ${wish ? 'btn-active' : 'btn-ghost'}`} aria-pressed={wish} onClick={() => setWish(!wish)} data-testid="bag-wish">{isGm ? '＋ New thing' : '＋ Ask for a thing'}</button>
       </div>

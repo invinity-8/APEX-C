@@ -100,7 +100,8 @@ export function PlayersPanel({ state, online, notify }: Props) {
               </button>
             </div>
           )}
-          {data.profiles.map((p) => (
+          <NewPlayer act={act} />
+          {data.profiles.filter((p) => p.active || !p.passwordSet || p.role === 'gm').map((p) => (
             <ProfileRow
               key={p.key}
               p={p}
@@ -110,6 +111,12 @@ export function PlayersPanel({ state, online, notify }: Props) {
               act={act}
             />
           ))}
+          {data.profiles.some((p) => !p.active && p.passwordSet && p.role !== 'gm') && (
+            <details className="rounded-lg border border-ink-600 bg-ink-900/50 p-2 text-xs" data-testid="archived-players">
+              <summary className="cursor-pointer text-marble-200">🗄 Archived players ({data.profiles.filter((p) => !p.active && p.passwordSet && p.role !== 'gm').length})</summary>
+              <ul className="mt-1.5 space-y-1">{data.profiles.filter((p) => !p.active && p.passwordSet && p.role !== 'gm').map((p) => <li key={p.key} className="flex items-center gap-2"><span className="flex-1 text-marble-100">{p.displayName}</span><button className="btn btn-ghost px-2 py-0.5" data-testid={`restore-${p.key}`} onClick={() => act({ action: 'setActive', profile: p.key, active: true }, `${p.displayName} is back. The heroes wait after signing in.`)}>↩ Bring back</button></li>)}</ul>
+            </details>
+          )}
           <p className="text-[11px] leading-relaxed text-marble-500">
             Each profile signs in with its own password – no email needed. Setting or resetting a password signs that profile out on all devices.
             Profiles without a password stay locked. Passwords are stored only as secure hashes; nobody (not even you) can read them later.
@@ -147,6 +154,17 @@ export function PlayersPanel({ state, online, notify }: Props) {
       )}
     </Section>
   );
+}
+
+/** APEX 4.4 – somebody new at the table: a name to sign in with and a first password. */
+function NewPlayer({ act }: { act: (action: Record<string, unknown>, success?: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false), [name, setName] = useState(''), [pw, setPw] = useState(''), field = 'w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm text-marble-50';
+  if (!open) return <button className="btn btn-gold w-full" data-testid="new-player" onClick={() => setOpen(true)}>＋ New player</button>;
+  return <form className="space-y-1.5 rounded-lg border border-gold-500/50 bg-ink-800/60 p-2 text-xs" onSubmit={async (e) => { e.preventDefault(); if (await act({ action: 'createProfile', name: name.trim(), password: pw }, `${name.trim()} can sign in now. Tell them name and password in person – they write their first hero themselves.`)) { setOpen(false); setName(''); setPw(''); } }}>
+    <label className="block text-marble-300">First name (they sign in with it)<input className={field} autoFocus required minLength={2} maxLength={32} value={name} onChange={(e) => setName(e.target.value)} data-testid="new-player-name" autoComplete="off" /></label>
+    <label className="block text-marble-300">First password (at least 8 characters)<input className={field} required minLength={8} type="text" value={pw} onChange={(e) => setPw(e.target.value)} data-testid="new-player-password" autoComplete="off" /></label>
+    <p className="text-marble-500">They start with two black quills: one for the first hero, one in reserve.</p>
+    <div className="flex gap-1.5"><button type="submit" className="btn btn-gold flex-1" data-testid="new-player-done">Create</button><button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Cancel</button></div></form>;
 }
 
 function ProfileRow({
@@ -189,12 +207,13 @@ function ProfileRow({
         <button className="btn btn-ghost px-2 py-0.5" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           🔑 {p.passwordSet ? 'Reset password' : 'Set password'}
         </button>
-        {!self && p.passwordSet && (
+        {!self && !gm && p.active && (
           <button
             className="btn btn-ghost px-2 py-0.5"
-            onClick={() => act({ action: 'setActive', profile: p.key, active: !p.active }, `${p.displayName} ${p.active ? 'deactivated – signed out everywhere' : 'activated'}.`)}
+            data-testid={`archive-${p.key}`}
+            onClick={() => confirm(`Archive ${p.displayName}? They can no longer sign in; the hero rests with everything it owns. You can bring them back at any time.`) && act({ action: 'archiveProfile', profile: p.key }, `${p.displayName} is archived.`)}
           >
-            {p.active ? 'Deactivate' : 'Activate'}
+            🗄 Archive
           </button>
         )}
         {p.sessions > 0 && (

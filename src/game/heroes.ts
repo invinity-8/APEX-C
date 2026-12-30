@@ -33,8 +33,8 @@ export const QUILL_NAME: Record<Quill, string> = { black: 'Black quill', white: 
 export const quillOf = (i: Pick<Item, 'baseId'>): Quill | null => (i.baseId === 'quill-black' ? 'black' : i.baseId === 'quill-white' ? 'white' : null);
 export const quillItem = (kind: Quill, id: string): Item => ({ id, name: QUILL_NAME[kind], baseId: `quill-${kind}`, kind: 'misc', quantity: 1, rarity: 'unique', locked: true, description: kind === 'black' ? 'It writes a new hero into the world. Once.' : 'It strikes out one death. Once.' });
 export const heroesOf = (s: Pick<GameState, 'heroes'>): HeroesState => s.heroes ?? {};
-/** Whoever played before there were quills has used one for the hero they have, and holds one more. */
-export const quillsOf = (s: Pick<GameState, 'heroes'>, profile: string, hasHero: boolean): Quills => heroesOf(s).quills?.[profile] ?? { black: 1, white: 0, spent: hasHero ? 1 : 0 };
+/** Whoever played before there were quills has used one for the hero they have, and holds one more; somebody new (APEX 4.4) starts with both. */
+export const quillsOf = (s: Pick<GameState, 'heroes'>, profile: string, hasHero: boolean): Quills => heroesOf(s).quills?.[profile] ?? (hasHero ? { black: 1, white: 0, spent: 1 } : { black: 2, white: 0, spent: 0 });
 
 /** 4d6, the lowest does not count; six times. `d6` comes from the server. */
 export const rollStats = (d6: () => number): StatRolls => Array.from({ length: 6 }, () => Array.from({ length: 4 }, d6));

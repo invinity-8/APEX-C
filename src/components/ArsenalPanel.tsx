@@ -99,7 +99,7 @@ export function ArsenalPanel({ state, run }: { state: GameState; run: Run }) {
                 </div>
               ),
             },
-            { id: 'merchant', label: `🏛 Merchant${state.merchant?.active ? ' (open)' : ''}`, render: () => <MerchantAdmin merchant={state.merchant ?? DEFAULT_MERCHANT} staged={staged} run={run} /> },
+            { id: 'merchant', label: `🏛 Merchant${state.merchant?.active ? ' (open)' : ''}`, render: () => <MerchantAdmin merchant={state.merchant ?? DEFAULT_MERCHANT} merchants={state.merchants} staged={staged} run={run} /> },
             {
               id: 'characters',
               label: '👥 Characters',

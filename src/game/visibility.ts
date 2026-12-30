@@ -39,7 +39,7 @@ import type { CharacterCosmetics } from './cosmetics.js';
 import type { CurrencyId } from './items/currency.js';
 import { itemRulesOf, type ItemRules } from './items/rules.js';
 import { lootRollsView, type LootRoll } from './items/partyLoot.js';
-import { merchantView, type Merchant } from './items/merchant.js';
+import { merchantView, merchantViews, merchantsOf, type Merchant } from './items/merchant.js';
 
 // ---------------- Grundfunktionen ----------------
 
@@ -264,6 +264,8 @@ export interface ViewModel {
   lootRolls: LootRoll[];
   /** APEX 0.7: the GM Merchant – players only receive it while it is open (items redacted). */
   merchant: Merchant | null;
+  /** APEX 4.4 – all who are here, the first included */
+  merchants?: Merchant[];
   /** Scene-local announcements only. */
   sceneAnnouncements: SceneAnnouncement[];
   /** Scene-local encounter; hidden participants are removed from player views. */
@@ -380,6 +382,7 @@ export function buildGmView(state: GameState): ViewModel {
     customBeasts: state.customBeasts ?? [],
     lootRolls: lootRollsView(state, 'gm'),
     merchant: state.merchant ? structuredClone(state.merchant) : null,
+    merchants: structuredClone(merchantsOf(state)),
     party: partyView(state),
     ...(state.rest ? { rest: state.rest } : {}),
     ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
@@ -522,6 +525,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     customBeasts: state.customBeasts ?? [],
     lootRolls: lootRollsView(state, [viewerId], sceneId),
     merchant: merchantView(state, redactItem),
+    merchants: merchantViews(state, redactItem),
     party: partyView(state),
     ...(state.rest ? { rest: state.rest } : {}),
     ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),

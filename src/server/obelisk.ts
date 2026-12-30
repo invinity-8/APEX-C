@@ -112,7 +112,7 @@ function forgetScene(s: GameState, sceneId: string) {
   }
 }
 /**
- * APEX 4.0 – a trial costs no gear: what was thrown, shot, laid down or used up inside comes back, and what was in the hands
+ * APEX 4.0 – a trial costs no gear: weapons thrown, arrows shot and things laid down inside come back (potions and scrolls do not: APEX 4.4), and what was in the hands
  * before is in the hands again. `last`: nobody stays behind, so things without an owner go along, too.
  */
 export function bringBack(s: GameState, run: ObeliskRun, ids: string[], last: boolean, own: (id: string) => Token) {
@@ -124,7 +124,7 @@ export function bringBack(s: GameState, run: ObeliskRun, ids: string[], last: bo
   for (const who of ids) {
     if (!s.tokens[who]) continue; const t = own(who);
     recoverAmmo(s, run.sceneId, who, id, true);
-    for (const item of run.used?.[who] ?? []) { const pile = t.inventory.find((i) => i.id === item.id || (i.name === item.name && i.baseId === item.baseId && !i.equip && !i.uniqueId && !i.mods?.length)); if (pile) pile.quantity += item.quantity; else t.inventory = [...t.inventory, structuredClone(item)]; }
+    // APEX 4.4 – what was drunk, thrown as a flask or read inside is gone: potions are no longer free in a trial
     const was = run.gear?.[who];
     if (was) for (const [slot, itemId] of Object.entries(was.slots)) if (!t.equipment?.slots[slot as EquipSlot] && t.inventory.some((i) => i.id === itemId) && !Object.values(t.equipment?.slots ?? {}).includes(itemId)) equipItem(t, itemId, slot as EquipSlot);
   }

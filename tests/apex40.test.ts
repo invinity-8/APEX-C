@@ -44,13 +44,13 @@ describe('together', () => {
     st().tokens[A].inventory = [plain('Spear', 'sp')]; st().tokens[A].equipment = { slots: { main1: 'sp' }, activeSet: 1, resting: false, restingKeep: [] };
     const go = await ob(a, { action: 'start', tokenId: A, tier: 1, party: true }); expect(go.status, JSON.stringify(go.body)).toBe(200); const scene = (go.body as { run: { sceneId: string } }).run.sceneId, run = () => Object.values(st().obelisk!.runs!)[0];
     expect((await repo.sceneRuntime.assignment(cid, user(b).userId))!.scene_id).toBe(scene); await ob(a, { action: 'ready' }); expect(run().phase).toBe('ready'); await ob(b, { action: 'ready' }); expect(run().phase).toBe('count'); run().goAt = 0; await ob(b, { action: 'tick' }); expect(run().phase).toBeUndefined();
-    // the spear is thrown and a potion drunk: both come back
+    // the spear is thrown and comes back; the potion that was drunk does not (APEX 4.4)
     const { throwItem } = await import('../src/game/groundItems'); throwItem(st(), scene, A, 'sp', { x: 0, y: 0 }, () => 'g1', false); run().used = { [A]: [plain('Potion of Healing', 'po')] }; expect(st().tokens[A].inventory).toHaveLength(0);
     for (const e of enemiesOf(st(), scene)) { e.hp = 0; e.defeated = true; }
     const won = await ob(b, { action: 'tick' }); expect(won.body).toMatchObject({ outcome: 'victory', won: true }); expect((await ob(a, { action: 'tick' })).body).toMatchObject({ won: true }); for (const id of [A, B]) expect(st().obelisk!.records[id]).toMatchObject({ unlocked: 2, best: 1, clears: 1 });
     // one leaves, the other stays a while
     await ob(b, { action: 'withdraw' }); expect(run().tokenIds).toEqual([A]); expect((await repo.sceneRuntime.assignment(cid, user(b).userId))!.scene_id).toBe(st().downtime!.group!.sceneId);
-    await ob(a, { action: 'withdraw' }); expect(st().obelisk!.runs).toEqual({}); expect(st().tokens[A].equipment!.slots.main1).toBe('sp'); expect(st().tokens[A].inventory.some((i) => i.name === 'Potion of Healing')).toBe(true); expect(await hp(A)).toBe(20);
+    await ob(a, { action: 'withdraw' }); expect(st().obelisk!.runs).toEqual({}); expect(st().tokens[A].equipment!.slots.main1).toBe('sp'); expect(st().tokens[A].inventory.some((i) => i.name === 'Potion of Healing')).toBe(false); expect(await hp(A)).toBe(20);
   });
   it('the GM grants a rest whatever initiative is open, and raises the dead from anywhere', async () => {
     const fake = { id: 'x', status: 'active', round: 1, turnIndex: 0, turnSerial: 1, version: 1, participants: [{ id: `pc-${A}`, tokenId: A, name: 'A', initiative: 1, bonus: 0, visible: true }] } as never; st().sceneEncounters = { 'gone-scene': fake };
