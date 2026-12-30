@@ -100,9 +100,9 @@ const d20 = () => (crypto.getRandomValues(new Uint32Array(1))[0] % 20) + 1;
 /** Trials in the Obelisk have their own rewards. */
 const obeliskScene = (s: GameState, sceneId: string) => Object.values(s.obelisk?.runs ?? {}).some((r) => r.sceneId === sceneId);
 /** APEX 3.6 – a creature that has just come onto the map puts on what it owns. Mutates the state. */
-function dress(st: GameState, sceneId: string, id: string, seed: number) {
+function dress(st: GameState, sceneId: string, id: string, seed: number, rich = false) {
   const e = enemiesOf(st, sceneId).find((x) => x.id === id), b = e && statBlock(st, e.templateId); if (!e || !b || e.side === 'ally' || obeliskScene(st, sceneId)) return;
-  dressEnemy(e, rollEnemyGear(b, id, seed, st.day, gearRules(st)));
+  dressEnemy(e, rollEnemyGear(b, id, seed, st.day, rich ? Math.max(1, gearRules(st)) : gearRules(st), rich));
 }
 const seed32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -285,9 +285,9 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
   }
   if (v.op !== 'apply' || !Array.isArray(v.entries)) return { status: 400, body: { error: 'Invalid encounter.' } };
   // APEX 2.9: entries may be quest characters – on the party's side (placed next to the party) and with a name
-  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string; /** APEX 3.8 – where it stands (the places of “What happens”) */ at?: { x: number; y: number }; up?: number };
-  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown; at?: { x?: unknown; y?: unknown }; up?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
-    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}), ...(typeof e.at?.x === 'number' && typeof e.at.y === 'number' && Number.isFinite(e.at.x) && Number.isFinite(e.at.y) ? { at: { x: e.at.x, y: e.at.y } } : {}), ...(Number.isInteger(e.up) && (e.up as number) > 0 ? { up: Math.min(8, e.up as number) } : {}) })).slice(0, 24);
+  type Item = { templateId: string; side: 'enemy' | 'ally'; name?: string; /** APEX 3.8 – where it stands (the places of “What happens”) */ at?: { x: number; y: number }; up?: number; /** APEX 4.6 – somebody of rank: better things, more of them */ rich?: boolean; /** waits unseen */ hide?: boolean };
+  const items: Item[] = (v.entries as unknown[]).map((e) => e as { templateId?: unknown; side?: unknown; name?: unknown; at?: { x?: unknown; y?: unknown }; up?: unknown; rich?: unknown; hide?: unknown }).filter((e) => typeof e?.templateId === 'string' && !!statBlock(ctx.state!, e.templateId))
+    .map((e) => ({ templateId: e.templateId as string, side: e.side === 'ally' ? 'ally' as const : 'enemy' as const, ...(typeof e.name === 'string' && e.name.trim() ? { name: e.name.trim().slice(0, 60) } : {}), ...(e.rich === true ? { rich: true } : {}), ...(e.hide === true ? { hide: true } : {}), ...(typeof e.at?.x === 'number' && typeof e.at.y === 'number' && Number.isFinite(e.at.x) && Number.isFinite(e.at.y) ? { at: { x: e.at.x, y: e.at.y } } : {}), ...(Number.isInteger(e.up) && (e.up as number) > 0 ? { up: Math.min(8, e.up as number) } : {}) })).slice(0, 24);
   const foes = items.filter((x) => x.side === 'enemy'), friends = items.filter((x) => x.side === 'ally');
   if (!items.length) return { status: 422, body: { error: 'Nothing to place.' } };
   const pcs = await ctx.pcs!(scene.id, map);
@@ -312,10 +312,10 @@ async function encounterRequest(user: AuthUser, repo: Repo, scene: Scene, v: Rec
       const r = addEnemy(st, scene.id, newId, item.templateId, item.at, item.name, d20(), item.side, sceneTone(map.palette));
       if (!r.ok) return r;
       st = r.state;
-      dress(st, scene.id, newId, seed32()); if (item.at.alt) setAltitude(st, scene.id, npcActor(newId), item.at.alt, undefined, item.at.alt);
+      dress(st, scene.id, newId, seed32(), item.rich); if (item.at.alt) setAltitude(st, scene.id, npcActor(newId), item.at.alt, undefined, item.at.alt);
       const e = enemiesOf(st, scene.id).find((x) => x.id === newId)!;
       names.push(item.side === 'ally' ? `${e.name} (with the party)` : e.name);
-      if (item.at.hidden) addEffect(st, scene.id, npcActor(newId), hiddenEffect(die(20) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));
+      if (item.at.hidden || item.hide) addEffect(st, scene.id, npcActor(newId), hiddenEffect((item.hide ? Math.max(10, die(20)) : die(20)) + npcStealth(e), () => `fx-${crypto.randomUUID().slice(0, 8)}`));
     }
     const text = `Encounter (${SITUATIONS.find((x) => x.id === situation)!.label.toLowerCase()}): ${names.join(', ')}.`;
     logCombat(st, scene.id, text);
@@ -2578,7 +2578,12 @@ async function aiRequest(user: AuthUser, repo: Repo, scene: Scene, v: Record<str
   const enc = activeEncounter(state, sceneId);
   if (!enc) return idle('no initiative');
   const actor = activeActors(enc).find((a) => a.startsWith('npc-') && aiControls(state, sceneId, enemiesOf(state, sceneId).find((e) => npcActor(e.id) === a)));
-  if (!actor) return idle('no AI creature is on turn');
+  // APEX 4.6 – the turn stands at somebody who has fled or fallen: nobody would ever end it
+  if (!actor) {
+    const gone = activeActors(enc).find((a) => { const e = a.startsWith('npc-') ? enemiesOf(state, sceneId).find((x) => npcActor(x.id) === a) : null; return e !== null && (!e || !!e.defeated); });
+    if (gone && !activeActors(enc).some((a) => a.startsWith('pc-'))) { const r = await call({ action: 'endTurn', encounterId: enc.id, turnSerial: enc.turnSerial ?? 0 }); return { ...r, body: { ...(r.body as object), ai: { actor: gone, step: 'end', why: 'gone', done: true } } }; }
+    return idle('no AI creature is on turn');
+  }
   const npc = enemiesOf(state, sceneId).find((e) => npcActor(e.id) === actor)!;
   if (pausedMoveOf(state, sceneId, { kind: 'npc', id: npc.id })) return idle('waiting for an opportunity attack', true);
   // the last enemy gave up or fled: the fight is over, there is no turn left to end

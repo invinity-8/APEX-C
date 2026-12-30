@@ -34,9 +34,9 @@ const PIECES: Array<{ cats: BaseItem['category'][]; weight: number }> = [{ cats:
 const between = (rng: Rng, a: number, b: number) => a + Math.floor(rng() * (b - a + 1)), one = <T>(rng: Rng, l: T[]): T => l[Math.floor(rng() * l.length) % l.length];
 
 /** What a creature wears (pure; seeded by the server). `generous` 0 = nothing, 1 = as intended, 2 = more. */
-export function rollEnemyGear(b: StatBlock, id: string, seed: number, day: number, generous = 1): WornByEnemy[] {
-  if (!generous || !carriesGear(b)) return [];
-  const rng = seededRng(seed), cls = gearClass(b), t = TABLE[cls], ilvl = Math.max(1, Math.min(30, Math.round(1 + crOf(b.cr) * 1.8) + between(rng, 0, 2))), out: WornByEnemy[] = [], source = { kind: 'loot' as const, label: `Worn by ${b.name}`, day };
+export function rollEnemyGear(b: StatBlock, id: string, seed: number, day: number, generous = 1, /** APEX 4.6 – somebody of rank: a weapon and at least three good pieces */ rich = false): WornByEnemy[] {
+  if (!generous || !(rich || carriesGear(b))) return [];
+  const rng = seededRng(seed), own = gearClass(b), cls: Encounter = rich && own !== 'boss' ? 'elite' : own, t = rich ? { ...TABLE[cls], pieces: [3, 5] as [number, number], rarity: [0, 72, 28] as [number, number, number] } : TABLE[cls], ilvl = Math.max(1, Math.min(30, Math.round(1 + crOf(b.cr) * 1.8) + between(rng, 0, 2))), out: WornByEnemy[] = [], source = { kind: 'loot' as const, label: `Worn by ${b.name}`, day };
   const make = (base: BaseItem) => {
     const [n, m, r] = t.rarity, rarity = canRollMods(base) ? weightedPick<DraftRarity>(rng, [{ value: 'normal', weight: n }, { value: 'magic', weight: m * generous }, { value: 'rare', weight: r * generous }])! : 'normal';
     const item = createItem(base, { id: `${id}-g${out.length + 1}`, rarity, itemLevel: ilvl, rng, identified: rarity === 'normal', quantity: 1, source }); if (item.identified === false) item.name = base.name;
@@ -44,7 +44,7 @@ export function rollEnemyGear(b: StatBlock, id: string, seed: number, day: numbe
   };
   // the weapon it fights with, by the name of its attacks
   const arms = b.attacks.map((a) => BASE_ITEMS.find((x) => x.category === 'weapon' && (a.name.toLowerCase() === x.name.toLowerCase() || a.name.toLowerCase().includes(x.name.toLowerCase())))).filter((x): x is BaseItem => !!x);
-  if (arms.length && rng() < (cls === 'minion' ? 0.55 : 0.9)) make(one(rng, arms));
+  if (arms.length && rng() < (rich ? 1 : cls === 'minion' ? 0.55 : 0.9)) make(one(rng, arms));
   const pool = PIECES.map((x) => ({ ...x })), n = between(rng, ...t.pieces);
   for (let i = 0; i < n && pool.length; i++) { const p = weightedPick(rng, pool.map((x) => ({ value: x, weight: x.weight })))!; pool.splice(pool.indexOf(p), 1); const l = BASE_ITEMS.filter((x) => p.cats.includes(x.category) && (x.dropLevel ?? 1) <= ilvl && !(p.cats[0] === 'armor' && crOf(b.cr) < 1 && (x.price ?? 0) > 100)); if (l.length) make(one(rng, l)); }
   const legends = rng() < t.unique * generous ? droppableUniques(ilvl) : []; if (legends.length) { const u = uniqueItem(`${id}-u`, one(rng, legends).id, day, source); if (u) out.push({ item: u }); }

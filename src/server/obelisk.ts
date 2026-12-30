@@ -10,6 +10,7 @@
  * opens the next tier (or a guardian's gate) and drops loot; a death throws the climb back to the last safe point and
  * tells hero and GM what happened. Leaving works only at the extraction obelisk on the map.
  */
+import { addToInventory } from '../game/items/loot.js';
 import { restsNow } from './downtime.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
@@ -19,14 +20,18 @@ import { newHexScene } from '../campaign/hexScene.js';
 import { sceneTemplate } from '../campaign/templates.js';
 import { livingMap } from '../game/living.js';
 import { bestiary } from '../game/bestiary.js';
-import { enemiesOf } from '../game/sceneCombat.js';
+import { enemiesOf, parseBonus, parseDamage, type SceneEnemy } from '../game/sceneCombat.js';
+import { muster, plainHero, type HeroRead, type MusterEntry } from '../game/muster.js';
+import { attacksPerAction, spellSlots } from '../game/sceneActions.js';
+import { combatAttacks, targetAc } from '../game/effectiveStats.js';
+import { decodeTiles, heightLookup } from '../campaign/hexScene.js';
 import { groundItems, takeGroundItem } from '../game/groundItems.js';
 import { sheetLevel } from '../game/progression.js';
 import { gearOf, parseStoredSheet } from './sceneLocal.js';
 import { sceneContext } from './sceneRuntime.js';
 import { battleFigures, placeArrivals, rememberCurrentVision, sceneTurnRequest, startFight } from './sceneTurns.js';
 import { effectsOf, addEffect, hiddenEffect, removeEffect } from '../game/combatEffects.js';
-import { hpBonusOf } from '../game/gearSheet.js';
+import { hpBonusOf, shieldMax } from '../game/gearSheet.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { crown, dueTricks, guardianOf, helper, type Trick } from '../game/obeliskBosses.js';
 import { witness } from '../game/chronicle.js';
@@ -45,7 +50,7 @@ import { recoverAmmo } from '../game/ammunition.js';
 import { equipItem, type EquipSlot } from '../game/equipment.js';
 import { npcPassivePerception, pcStealth } from '../game/perception.js';
 import {
-  afterClear, afterDeath, clampTier, clockText, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, obeliskLiving, tierPlan,
+  afterClear, afterDeath, clampTier, clockText, fightOutcome, freshSheet, keysFound, MAX_ALERTS, MAX_KEYSTONES, OBELISK_MAX, obeliskLog, obeliskLoot, obeliskOf, tierPlan,
   inviteFor, MAX_PARTY, partyOf, rankTime, recordOf, restoreLost, runOf, safeFloor, tierLevel, type ObeliskInvite, type ObeliskMember, type ObeliskRecord, type ObeliskRun, type ObeliskState, type SheetSnap, emptyRecord,
 } from '../game/obelisk.js';
 
@@ -165,6 +170,27 @@ async function status(user: AuthUser, repo: Repo): Promise<SceneResult> {
   return { status: 200, body: { userId: user.id, together: here !== null, friends: here ?? [], invites: inviteFor(s, user.id), keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: await restsNow(repo, user.campaignId, user.id, s), characters, run: run ? publicRun(run, s) : null, max: OBELISK_MAX, board: ob.board ?? [] } };
 }
 
+/** APEX 4.6 – a hero as the Obelisk sees them: with everything they wear. */
+function readHero(sheet: ReturnType<typeof parseStoredSheet>, token: Token, rules: ReturnType<typeof itemRulesOf>): HeroRead {
+  const level = sheetLevel(sheet) ?? 1, blows = attacksPerAction(sheet), p = plainHero(level), dice = (d: string) => { const x = parseDamage(d); return x ? (x.count * (x.sides + 1)) / 2 + x.mod : 0; };
+  const best = combatAttacks(sheet, token, rules, false).map((a) => ({ hit: parseBonus(a.bonus) ?? 0, dmg: dice(a.damage) })).sort((a, b) => b.dmg - a.dmg)[0], sword = best ? best.dmg * blows * 1.25 : 0; // smites, surges, a second hand
+  const magic = spellSlots(sheet).length >= 1 ? p.dpr * 0.9 : 0;
+  return { level, ac: targetAc(sheet, token, rules), hp: (sheet.hitPoints?.max ?? p.hp) + hpBonusOf(sheet, token, rules) + shieldMax(sheet, token, rules), hit: best && sword >= magic ? best.hit : p.hit, dpr: Math.round(Math.max(sword, magic, 4)), attacks: sword >= magic ? blows : 1 };
+}
+/** Sharper steel against heroes in good armour. */
+const steel = (e: SceneEnemy, n: number): SceneEnemy => (n ? { ...e, ...(e.attacks ? { attacks: e.attacks.map((a) => ({ ...a, bonus: a.bonus + n })) } : {}), attack: { ...e.attack, bonus: e.attack.bonus + n } } : e);
+/** A guardian who knows how strong the heroes are: he lasts longer, and his blows find their way. */
+function answer(e: SceneEnemy, heroes: HeroRead[], tier: number): SceneEnemy {
+  const p = plainHero(tierLevel(tier)), dealt = heroes.reduce((n, h) => n + h.dpr, 0) / p.dpr, k = Math.max(1, Math.min(3.5, dealt)), ac = heroes.reduce((n, h) => n + h.ac, 0) / heroes.length, hp = Math.round(e.maxHp * k);
+  return steel({ ...e, hp, maxHp: hp }, Math.max(0, Math.min(6, Math.round(ac - 12 - e.attack.bonus))));
+}
+/** Where an archer waits: high up or beside cover, 40 to 80 ft from the arrival, apart from each other. */
+function nestsFor(map: SceneMap, n: number): Array<{ x: number; y: number }> {
+  const spawn = map.nodes.find((x) => x.kind === 'spawn'); if (!n || !spawn || !map.hex) return []; const c = hexAt(map, spawn), tiles = decodeTiles(map.hex), high = heightLookup(map), sight = sightRules(map), out: ReturnType<typeof parseKey>[] = [];
+  const list = [...hexReach(map, spawn, 5000).keys()].map(parseKey).filter((h) => { const d = distance(h, c); return d >= 8 && d <= 16 && passable(map, h); }).map((h) => ({ h, v: high(hexKey(h)) * 1.5 + Math.min(3, neighbors(h).filter((x) => tiles.get(hexKey(x))?.blocksSight).length) + (sight.line(h, c) ? 1 : 0) + (rand32() % 100) / 80 })).sort((a, b) => b.v - a.v);
+  for (const { h } of list) { if (out.length >= n) break; if (out.every((o) => distance(o, h) >= 6)) out.push(h); }
+  return out.map((h) => hexCentre(map, h));
+}
 const COUNT_MS = 3800;
 /** A place for a band that is not right in front of the arrival: at least 45 ft away. */
 function apart(map: SceneMap, spot: { x: number; y: number; up?: number }): { x: number; y: number; up?: number } {
@@ -234,25 +260,31 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
 
   // ---- the fight: proposal → scene → enemies → AI
   const seed = rand32();
-  const guard = boss ? guardianOf(tier) : null, found = obeliskLiving(tier, tokens.length, seed, bestiary({ ...state, party: { level: tierPlan(tier).partyLevel } }));
-  const proposal = guard ? { name: `${guard.name}, ${guard.title}`, entries: [{ templateId: guard.template, spot: -1 }] } : { name: found.name, entries: found.entries };
+  const guard = boss ? guardianOf(tier) : null, 
+    heroes = tokens.map((id, i) => readHero(sheets[i], state.tokens[id], itemRulesOf(state))), blocks = bestiary({ ...state, party: { level: tierPlan(tier).partyLevel } }), found = muster(tier, heroes, seed, blocks);
+  // APEX 4.6 – the later guardians have people of rank at their side
+  const court: MusterEntry[] = guard ? found.entries.filter((e) => e.as).slice(0, (tier >= 12 ? 2 : tier >= 8 ? 1 : 0) + (tokens.length > 1 ? 1 : 0)) : [];
+  const proposal: { name: string; entries: MusterEntry[] } = guard ? { name: `${guard.name}, ${guard.title}`, entries: [{ templateId: guard.template, name: guard.name, cr: '1', xp: 0, role: 'leader', spot: -1 }, ...court.map((e) => ({ ...e, spot: -1 }))] } : { name: found.name, entries: found.entries };
   const name = `Obelisk · ${guard ? `Guardian ${tier / 4}` : `Tier ${tier}`} · ${token.name}`.slice(0, 120);
   const created = await repo.sceneCatalog.create(user.campaignId, { category: 'battle', name });
   const base = sceneTemplate('hex-battle', 'battle', seed) ?? emptyMap('battle');
-  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0), { map, extract } = withExit(live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 13, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
+  const live = guard ? null : livingMap(base, found, (seed ^ 0x5bd1e995) >>> 0), { map, extract } = withExit(live?.map ?? newHexScene(base, guard?.land ?? 'stonecircle', 16, (seed ^ 0x5bd1e995) >>> 0, 'battle'), seed);
   const scene = await repo.sceneCatalog.update(user.campaignId, created.id, created.revision, { metadata: map, is_draft: false, published_metadata: map, published_revision: 1 });
   if (!scene) return err(409, 'The trial could not be prepared. Please try again.');
   const sceneId = scene.id;
   const scrap = async () => { const s2 = await repo.sceneCatalog!.get(user.campaignId, sceneId); if (s2) await repo.sceneCatalog!.update(user.campaignId, sceneId, s2.revision, { archived: true }).catch(() => null); };
-  const spots = live?.spots.map((x) => apart(map, x)) ?? [];
-  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e) => ({ templateId: e.templateId, side: 'enemy', ...(spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
+  const spots = live?.spots.map((x) => apart(map, x)) ?? [], nests = nestsFor(map, proposal.entries.filter((e) => e.hide).length); let nest = 0;
+  const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e) => ({ templateId: e.templateId, side: 'enemy', ...(e.as ? { name: e.as.name, rich: true } : {}), ...(e.hide ? { hide: true } : {}), ...(e.hide && nests[nest] ? { at: nests[nest++] } : spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
   if (placed.status !== 200) { await scrap(); return err(409, (placed.body as { error?: string }).error ?? 'The enemies could not be placed.'); }
   await sceneTurnRequest(gm, 'POST', { sceneId, action: 'ai', on: true }, repo);
   // a lone foe fights until it falls; a band may lose its nerve and run for the extraction obelisk. Guardians are crowned.
   let bossId: string | undefined;
   await update(repo, user.campaignId, gm.id, (s) => {
     const list = s.sceneEnemies?.[sceneId] ?? [];
-    s.sceneEnemies = { ...(s.sceneEnemies ?? {}), [sceneId]: guard ? list.map((e, n) => { if (n) return e; bossId = e.id; return crown(e, guard, tier); }) : list.length < 2 ? list.map((e) => ({ ...e, fearless: true })) : list };
+    s.sceneEnemies = { ...(s.sceneEnemies ?? {}), [sceneId]: list.map((e, n) => {
+      if (guard && !n) { bossId = e.id; return answer(crown(e, guard, tier), heroes, tier); }
+      const as = proposal.entries.find((x) => x.as?.name === e.name)?.as; return steel({ ...e, ...(as ? { elite: true, ...(as.role === 'sniper' ? { temper: 'cunning' as const } : {}) } : {}), ...(as && as === proposal.entries[0].as || list.length < 2 ? { fearless: true } : {}) }, as ? found.edge.named : found.edge.troop);
+    }) };
   });
 
   // ---- the run (and the keystone) before the player moves: a failed move takes it back
@@ -423,6 +455,8 @@ async function finish(gm: AuthUser, repo: Repo, run: ObeliskRun, how: How, moveB
       const loot: string[] = [], items: Item[] = [], r = afterClear(recordOf({ obelisk: ob }, m.tokenId), run.tier, boss), keys = keysFound(r, rolls[n], boss);
       r.keystones = Math.min(MAX_KEYSTONES, r.keystones + keys);
       for (const id of m.tokenIds) if (s.tokens[id]) { loot.push(...obeliskLoot(own(id), run.tier, (seed + nth * 0x85ebca6b) >>> 0, day, `${run.id}${nth}`, boss, items)); nth++; }
+      // APEX 4.6 – what somebody of rank wore: one good piece of it is taken along
+      if (!n) { const worn = enemiesOf(s, run.sceneId).filter((e) => e.elite && e.defeated && e.gear?.length).flatMap((e) => e.gear!.map((g) => ({ g, e }))).filter(({ g }) => g.item.rarity !== 'normal'), x = worn[seed % Math.max(1, worn.length)]; if (x && !addToInventory(own(m.tokenId), structuredClone(x.g.item))) { items.push(x.g.item); loot.push(`${x.g.item.name} (from ${x.e.name})`); } }
       const last: ObeliskResult = { run: run.id, outcome: 'victory', tier: run.tier, at, ms, ...(boss ? { boss: run.boss!.name } : {}), party: party.length, ...(party.length === 1 ? rankTime(ob, { tokenId: m.tokenId, name: s.tokens[m.tokenId]?.name ?? 'A hero', tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : party.length === 2 ? rankTime(ob, { party: 2, tokenId: party.map((x) => x.tokenId).sort().join('+'), name: party.map((x) => s.tokens[x.tokenId]?.name ?? 'A hero').join(' & '), tier: run.tier, ...(boss ? { boss: true } : {}), ms, at }) : {}), keys, loot, items: items.map(redactItem), floor: r.floor, unlocked: r.unlocked, ...(r.gate ? { gate: r.gate } : {}) };
       ob.records[m.tokenId] = { ...r, last } as RecordWithLast; allLoot.push(...loot);
     }
