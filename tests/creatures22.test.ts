@@ -72,7 +72,7 @@ describe('figure kit 2.2: hair, beards, wings, mounts', () => {
     // saved looks from 2.1 (no mount) stay valid
     const { mount: _m, ...old } = DEFAULT_LOOK; void _m;
     expect(parseLook(old)?.mount).toBe('none');
-  });
+  }, 90000); // about 170 whole figures; strands of hair (4.4) take their time while the suite runs in parallel
 });
 
 describe('APEX 2.3: women and men, three builds each', async () => {

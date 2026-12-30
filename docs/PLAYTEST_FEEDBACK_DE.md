@@ -2,6 +2,24 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.3 (Stand in 4.4)
+
+| Beobachtung | Stand |
+|---|---|
+| Funde stehen nur klein oben | Bilder steigen über dem Helden auf |
+| Item-Beschreibung zu weit weg, Tier und Affixe unsichtbar | direkt neben dem Item, Alt erklärt alles |
+| Endurance bei den Resistenzen, Ampullen | gebaut |
+| Brutal Critical, Relentless Endurance, Racial Feats | wirken, alle Völker durchgesehen |
+| Custom Background, Custom Lineage, Variant Human, Feats | wählbar und umgesetzt |
+| Tieflinge zu menschlich, Drachenblütige verkrüppelt, Atem unklar | neue Köpfe, zehn Ahnen mit Farbe und Atem |
+| Haare und Gesichter | beide neu gebaut |
+| Tränke kommen nach dem Tod im Obelisk zurück | sie bleiben verbraucht |
+| Händler baut bei jedem Beitritt neu auf; mehrere zugleich | sitzt; bis zu vier zugleich |
+| Accounts anlegen, archivieren, reaktivieren | gebaut |
+| Group Hideout: Straße, Zäune, Portale, Klassendeko | gebaut |
+| Mehr Abwechslung bei Goodies, Dietriche, Rezeptübersicht | zehn neue Arten, Rezept und Übersicht |
+| Bücher vollständig? öffentlich sichtbar? | eingebunden; Lücken in der Roadmap; öffentliches Lesen wird mit der Migration geschlossen |
+
 ## Rückmeldung zu 4.2 (Stand in 4.3)
 
 | Beobachtung | Stand |

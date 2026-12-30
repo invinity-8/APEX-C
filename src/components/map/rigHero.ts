@@ -146,7 +146,12 @@ function sew(look: FigureLook): Pattern {
       for (let k = 0; k < 3; k++) { const A = verts[t[k]], B = verts[t[(k + 1) % 3]], x = s[k], y = s[(k + 1) % 3]; if (x > 0) poly.push(A); if (x > 0 !== y > 0) { const c = between(A, B, x / (x - y)); poly.push(c); cut.push(c); } }
       for (let k = 1; k < poly.length - 1; k++) for (const v of [poly[0], poly[k], poly[k + 1]]) push(a, v, lift(v));
       // the edge folds in to the body: cloth has a thickness
-      if (cut.length === 2) { const [c, d] = cut, hc = lift(c), hd = lift(d); for (const [v, h] of [[c, hc], [d, hd], [c, 0], [d, hd], [d, 0], [c, 0]] as Array<[V, number]>) push(a, v, h); if (m.side !== THREE.DoubleSide) for (const [v, h] of [[d, hd], [c, hc], [c, 0], [d, hd], [c, 0], [d, 0]] as Array<[V, number]>) push(a, v, h); }
+      if (cut.length === 2) {
+        const [c, d] = cut, hc = lift(c), hd = lift(d), at = (v: V, h: number) => v.p.clone().addScaledVector(v.n, h), n = at(d, hd).sub(at(c, hc)).cross(at(d, 0).sub(at(c, hc))).normalize();
+        // the narrow side of the cloth has normals of its own (with those of the body it glittered)
+        const side = (list: Array<[V, number]>, k: number) => { for (const [v, h] of list) { push(a, v, h); const q = a.nor.length - 3; a.nor[q] = n.x * k; a.nor[q + 1] = n.y * k; a.nor[q + 2] = n.z * k; } };
+        side([[c, hc], [d, hd], [c, 0], [d, hd], [d, 0], [c, 0]], 1); if (m.side !== THREE.DoubleSide) side([[d, hd], [c, hc], [c, 0], [d, hd], [c, 0], [d, 0]], -1);
+      }
     }
   };
   /** Any object fixed to one bone, given in the bind pose's space. */

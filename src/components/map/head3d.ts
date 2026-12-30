@@ -31,7 +31,7 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   let px = x * f.w * lerp(1, f.jaw, low * (0.55 + 0.45 * ss(-0.3, 0.6, z)));
   // a skull is no egg: the crown is flatter, the sides rise steeply before they turn over
   let py = y * f.h * (y > 0 ? 1.03 - 0.115 * y * y : 1 + 0.045 * y * y);
-  px *= 1 + 0.075 * ss(0.15, 0.7, y) * (1 - ss(0.75, 1, y));
+  px *= 1 + 0.045 * ss(0.15, 0.7, y) * (1 - ss(0.75, 1, y));
   let pz = z * f.d * (z < 0 ? 1.05 : 1);
   // the lower back of the head runs into the neck; the temples are a little flatter
   if (z < 0.25) pz *= lerp(1, 0.8, low * ss(0.25, -0.6, z));
@@ -57,7 +57,7 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   d -= 0.018 * g(x, y, 0, -0.6, 0.14, 0.045) * face;
   d += f.chin * g(x, y, 0, -0.78, 0.16, 0.09) * face;
   // the lower face draws in from the cheekbone to the chin; under the ear the jaw turns, it does not bulge
-  d -= (0.1 + (0.8 - Math.min(0.8, f.jaw)) * 0.25) * g(side, y, 0.8, -0.6, 0.3, 0.34) * (1 - 0.6 * ss(0.2, -0.5, z)); d -= 0.05 * g(side, y, 0.5, -0.74, 0.2, 0.2) * face;
+  d -= 0.05 * g(side, y, 0.8, -0.6, 0.3, 0.34) * (1 - 0.6 * ss(0.2, -0.5, z)); d -= 0.025 * g(side, y, 0.5, -0.74, 0.2, 0.2) * face;
   // the philtrum
   d += 0.012 * g(x, y, 0, -0.36, 0.03, 0.035) * face;
   return out.set(px * (1 + d), py * (1 + d), pz * (1 + d));

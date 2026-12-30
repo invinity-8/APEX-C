@@ -26,7 +26,7 @@ function draw(o: FaceArt, c: CanvasRenderingContext2D, S: number) {
   const blood = odd ? mixHex(o.skin, '#5a4a2a', 0.5) : demon ? tone(o.skin, 0.72) : mixHex(o.skin, lum > 0.45 ? '#d2503c' : '#8a2c1c', 0.5), shade = mixHex(tone(o.skin, 0.62), odd ? '#2c3420' : demon ? tone(o.skin, 0.3) : '#8a3a1c', 0.3), light = mixHex(o.skin, '#ffe9c8', 0.34);
   c.fillStyle = o.skin; c.fillRect(0, 0, S, S);
   // planes of the face: light on brow, bridge, cheekbones and chin; shade under the bones, along the jaw, in the sockets
-  soft(0, 0.46, 0.42, 0.22, light, 0.3); soft(0, -0.06, 0.05, 0.2, light, 0.34); soft(0, -0.72, 0.13, 0.08, light, 0.24); both(0.46, -0.1, 0.15, 0.075, light, 0.32); both(0.74, -0.34, 0.2, 0.3, shade, 0.17); both(0.5, -0.46, 0.13, 0.17, shade, 0.07); both(0.78, 0.3, 0.16, 0.24, shade, 0.2); soft(0, -0.98, 0.7, 0.2, shade, 0.42);
+  soft(0, 0.46, 0.42, 0.22, light, 0.3); soft(0, -0.06, 0.05, 0.2, light, 0.34); soft(0, -0.72, 0.13, 0.08, light, 0.24); both(0.46, -0.1, 0.15, 0.075, light, 0.32); both(0.74, -0.34, 0.2, 0.3, shade, 0.17); both(0.5, -0.46, 0.13, 0.17, shade, 0.07); both(0.78, 0.3, 0.16, 0.24, shade, 0.2); soft(0, -0.98, 0.7, 0.2, shade, 0.26);
   both(EYE.x - 0.1, EYE.y + 0.075, 0.13, 0.08, shade, 0.34); both(EYE.x + 0.02, EYE.y + 0.02, 0.25, 0.15, shade, 0.2 + o.bags * 0.12); both(0.12, -0.13, 0.045, 0.15, shade, 0.11); soft(0, -0.605, 0.15, 0.045, shade, 0.34); soft(0, -0.355, 0.03, 0.05, shade, 0.16);
   if (!o.zombie) { both(0.47, -0.2, 0.2, 0.15, blood, 0.2 + o.rosy * 0.26); soft(0, -0.245, 0.12, 0.1, blood, 0.3 + o.rosy * 0.2); soft(0, -0.76, 0.14, 0.09, blood, 0.12); both(0.93, 0, 0.12, 0.3, blood, 0.35); both(EYE.x, EYE.y - 0.09, 0.14, 0.035, blood, 0.2 + o.bags * 0.2); }
   // pores: skin is never one colour
@@ -49,7 +49,7 @@ function draw(o: FaceArt, c: CanvasRenderingContext2D, S: number) {
 type Map2 = (v: number) => number;
 function mouth(o: FaceArt, c: CanvasRenderingContext2D, S: number, X: Map2, Y: Map2, soft: (x: number, y: number, rx: number, ry: number, col: string, a: number) => void, shade: string, lum: number, odd: boolean) {
   const L = o.lips, y0 = -0.445, mid = (u: number) => y0 + L.curve * (Math.abs(u) ** 1.7 - 0.32) + (L.lean ? L.lean * 0.03 * u : 0), gap = (u: number) => L.gap * Math.max(0, 1 - u * u) ** 0.75, tp = (u: number) => 1 - Math.abs(u) ** 2.2, K = 26;
-  const base = o.lipstick ?? (odd ? mixHex(o.skin, '#4a2a24', 0.42) : o.kind === 'tiefling' ? tone(o.skin, 0.62) : mixHex(o.skin, lum > 0.45 ? '#c03c3c' : '#8a3230', o.fem ? 0.6 : 0.36)), upc = tone(base, 0.82), hi = mixHex(base, '#ffe4d8', 0.45);
+  const base = o.lipstick ?? (odd ? mixHex(o.skin, '#4a2a24', 0.42) : o.kind === 'tiefling' ? tone(o.skin, 0.62) : mixHex(o.skin, lum > 0.45 ? '#c03c3c' : '#8a3230', o.fem ? 0.7 : 0.45)), upc = tone(base, 0.82), hi = mixHex(base, '#ffe4d8', 0.45);
   const line = (f: (u: number) => number, back = false) => { for (let i = 0; i <= K; i++) { const u = ((back ? K - i : i) / K) * 2 - 1; c.lineTo(X(u * L.w), Y(f(u))); } }, bow = (u: number) => tp(u) * (0.78 + 0.36 * Math.exp(-(((Math.abs(u) - 0.27) / 0.2) ** 2)) - 0.2 * Math.exp(-((u / 0.11) ** 2))), full = (u: number) => tp(u) ** 0.8;
   const top = (u: number) => mid(u) + gap(u) * 0.55, low = (u: number) => mid(u) - gap(u) * 0.45;
   // a breath of colour round the lips, so that they grow out of the skin
@@ -112,7 +112,7 @@ export function faceMaterial(o: FaceArt): THREE.MeshStandardMaterial | null {
   const map = pic(N, (c) => draw(o, c, N), true), rough = pic(R, (c) => shine(o, c, R), false); if (!map || !rough) return null;
   // light that has gone through skin comes back warm: the shaded side is never grey
   const glow = o.eyes === 'glowing' ? pic(128, (c) => { c.fillStyle = '#000'; c.fillRect(0, 0, 128, 128); for (const s of [-1, 1]) { const x = (s * (EYE.x + o.eye.dx) * 0.5 + 0.5) * 128, y = (0.5 - (EYE.y + o.eye.dy) * 0.5) * 128, g = c.createRadialGradient(x, y, 0, x, y, 11); g.addColorStop(0, '#fff'); g.addColorStop(0.6, o.iris); g.addColorStop(1, '#000'); c.fillStyle = g; c.fillRect(x - 12, y - 6, 24, 12); } }, true) : null;
-  m = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0, ...(glow ? { emissiveMap: glow, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.7 } : { emissive: new THREE.Color(mixHex(o.skin, '#ff5a32', 0.45)), emissiveIntensity: o.zombie ? 0 : 0.08 }) });
+  m = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0, ...(glow ? { emissiveMap: glow, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.7 } : { emissive: new THREE.Color(o.skin).lerp(new THREE.Color('#ff5a32'), 0.3).multiplyScalar(0.25 + new THREE.Color(o.skin).g), emissiveIntensity: o.zombie ? 0 : 0.09 }) });
   cache.set(key, m); if (cache.size > KEEP) { const [k, old] = cache.entries().next().value as [string, THREE.MeshStandardMaterial]; cache.delete(k); old.map?.dispose(); old.roughnessMap?.dispose(); old.emissiveMap?.dispose(); old.dispose(); }
   return m;
 }

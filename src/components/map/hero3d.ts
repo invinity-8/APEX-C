@@ -109,21 +109,11 @@ function headShell(surf: ((x: number, y: number, z: number) => THREE.Vector3) | 
 
 /** APEX 2.11 – a hood that frames the face: a cloth shell with an oval opening (forehead to chin), not an open wedge. */
 function hoodGeometry(R: number): THREE.BufferGeometry {
-  const src = new THREE.SphereGeometry(1, 44, 28, 0, Math.PI * 2, 0, Math.PI * 0.72).toNonIndexed();
-  const pos = src.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
-  const open = (p: THREE.Vector3) => p.z > 0.2 && p.y < 0.42 - 0.55 * p.x * p.x && Math.abs(p.x) < 0.66;
-  const out: number[] = [];
-  for (let i = 0; i < pos.count; i += 3) {
-    c.set(0, 0, 0);
-    for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(pos, i + k));
-    if (open(c.divideScalar(3).normalize())) continue;
-    for (let k = 0; k < 3; k++) { v.fromBufferAttribute(pos, i + k); out.push(v.x * R, v.y * R, v.z * R); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
-  const m = mergeVertices(g, 1e-5);
-  m.computeVertexNormals();
-  return m;
+  // APEX 4.4 – cloth, not a ball: from a rim that stands before the face over the head into a soft point that sinks at the back; folds run from the rim
+  const N = 30, K = 15, pos: number[] = [], idx: number[] = [], ring = (t: number) => { const s = Math.sin(Math.min(1, t * 1.35) * Math.PI / 2), back = Math.max(0, (t - 0.45) / 0.55); return { z: 0.86 - t * 2.05, w: (0.74 + 0.24 * s) * Math.sqrt(Math.max(0.0, 1 - back ** 2.1)), h: (1.02 + 0.12 * s) * Math.sqrt(Math.max(0.0, 1 - back ** 2.4)), y: 0.02 - back * back * 0.16 }; };
+  for (const inner of [0, 1]) for (let j = 0; j <= K; j++) { const t = j / K, q = ring(t); for (let i = 0; i <= N; i++) { const a = -2.36 + (i / N) * 4.72, up = Math.cos(a), x = Math.sin(a), fold = 0.022 * Math.sin(i * 1.7 + t * 5) * (1 - t) + 0.014 * Math.sin(i * 3.1 - t * 9), k = (1 - inner * 0.05) * (1 + fold), peak = up > 0 ? 0.12 * up ** 6 * (1 - t * 0.5) : 0; pos.push(x * q.w * k * R * (up < -0.2 ? 1 + 0.12 * (up + 0.2) : 1), (q.y + (up * q.h + peak) * k * (up < 0 ? 1.12 : 1)) * R, (q.z + (up < 0 ? 0.16 * up * (1 - t) : 0.07 * up * (1 - t))) * R); } }
+  const W = N + 1, off = (K + 1) * W; for (let j = 0; j < K; j++) for (let i = 0; i < N; i++) { const a = j * W + i, b = a + W; idx.push(a, b, a + 1, a + 1, b, b + 1); idx.push(off + a, off + a + 1, off + b, off + a + 1, off + b + 1, off + b); } for (let i = 0; i < N; i++) idx.push(i, i + 1, off + i, i + 1, off + i + 1, off + i);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
 /** APEX 3.2 – what the moving figure (rigHero.ts) takes from here: head, things in the hands, materials and proportions. */
@@ -383,7 +373,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const NOSE = ({ roman: { hook: 0.045, out: 1.15 }, upturned: { up: 1, out: 0.85 }, bulbous: { bulb: 1, wide: 1.2 }, flat: { out: 0.55, wide: 1.4 } } as Record<string, { hook?: number; out?: number; up?: number; bulb?: number; wide?: number }>)[look.nose] ?? {};
   const F: FaceShape | null = a.snout || bone ? null : {
     w: 0.712 * (1 + G.wide * 0.075) * hs[0] * (brute ? 1.08 : kind === 'dwarf' ? 1.05 : 1), h: 1.035 * hs[1] * (brute ? 0.9 : 1) * (1 + G.tall * 0.07), d: 0.97 * hs[2],
-    jaw: (look.face === 'strongjaw' || look.face === 'heroic' ? 0.88 : look.face === 'delicate' ? 0.6 : look.face === 'softjaw' ? 0.7 : look.face === 'gaunt' ? 0.66 : fem ? 0.68 : 0.78) * (brute ? 1.3 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.14),
+    jaw: (look.face === 'strongjaw' || look.face === 'heroic' ? 0.92 : look.face === 'delicate' ? 0.66 : look.face === 'softjaw' ? 0.74 : look.face === 'gaunt' ? 0.7 : fem ? 0.73 : 0.83) * (brute ? 1.3 : kind === 'elf' ? 0.92 : kind === 'dwarf' ? 1.06 : 1) * (1 + G.jaw * 0.14),
     brow: G.brow * 0.018 + (fem ? 0.025 : 0.055) + (brute ? 0.06 : kind === 'dwarf' || kind === 'goblin' ? 0.03 : 0) + (look.brows === 'bushy' ? 0.01 : 0),
     cheek: (kind === 'elf' || look.face === 'gaunt' ? 0.05 : 0.03) + G.cheek * 0.03,
     nose: look.nose === 'none' ? 0.02 : (fem ? 0.12 : 0.16) * (look.nose === 'broad' ? 1.1 : look.nose === 'long' ? 1.3 : ['small', 'button', 'snub'].includes(look.nose) ? 0.7 : 1) * (kind === 'goblin' ? 1.6 : kind === 'dwarf' ? 1.25 : brute ? 0.7 : 1) * (1 + G.nose * 0.38) * (NOSE.out ?? 1),
@@ -400,7 +390,7 @@ function hero(look: FigureLook, opts: { mountScale?: number; parts?: boolean } =
   const art: FaceArt | null = F ? (() => { const E = eyeOf(look.eyes, G, fem), L = lipsOf(look, G, fem, brute), st = look.brows, small = kind === 'goblin' ? 1.25 : kind === 'gnome' || kind === 'halfling' ? 1.1 : brute ? 0.86 : 1;
     return { skin: skinC, hair: look.hairColor, iris: look.eyeColor === '#141210' ? (kind === 'tiefling' ? '#f0b040' : G.iris) : look.eyeColor, fem, kind, zombie, old, rosy: look.extra === 'blush' ? 1.4 : G.rosy, stubble: look.beard === 'stubble' || look.face === 'stubbled' ? 1.25 : shaven ? 0.12 + G.stubble * 0.5 : 0, freckles: look.extra === 'freckles' || look.face === 'freckled' ? 1 : G.freckles > 0.86 && !brute ? 0.6 : 0, bags: zombie ? 1.5 : G.bags,
       eye: { size: E.size * small, open: E.open, tilt: E.tilt, lid: E.lid, dx: G.eyeSet * 0.018, dy: G.eyeUp * 0.012 }, eyes: look.eyes, brow: { style: st, lift: (st === 'raised' ? 0.045 : 0) + G.browUp * 0.018, tilt: st === 'angry' || st === 'sharp' || look.face === 'scowl' ? 0.06 : st === 'worried' ? -0.05 : look.eyes === 'angry' ? 0.03 : 0.005, thick: (st === 'bushy' ? 0.062 : st === 'thick' || st === 'unibrow' ? 0.05 : st === 'thin' ? 0.024 : fem ? 0.032 : 0.041) * (1 + G.browT * 0.22), arch: (st === 'arched' || st === 'rounded' ? 0.05 : st === 'straight' ? -0.03 : 0) + G.browArch * 0.014 + (fem ? 0.016 : 0) },
-      lips: { w: L.w * 0.86, up: L.up * 0.82, low: L.low * 0.84, curve: L.curve, gap: L.gap, teeth: L.teeth, lean: L.lean }, lipstick: look.face === 'lipstick' ? ['#8a1c30', '#b02a40', '#6a1c44', '#b8503c'][Math.min(3, Math.floor(G.tint * 4))] : null, liner: look.face === 'eyeliner', nose: F.noseW, seed: faceOf(look), mark: look.face, extra: look.extra }; })() : null, painted = art && faceMaterial(art);
+      lips: { w: L.w * 1.02, up: L.up * 0.95, low: L.low * 0.98, curve: L.curve, gap: L.gap, teeth: L.teeth, lean: L.lean }, lipstick: look.face === 'lipstick' ? ['#8a1c30', '#b02a40', '#6a1c44', '#b8503c'][Math.min(3, Math.floor(G.tint * 4))] : null, liner: look.face === 'eyeliner', nose: F.noseW, seed: faceOf(look), mark: look.face, extra: look.extra }; })() : null, painted = art && faceMaterial(art);
   if (F) part(head, headGeometry(F, hr), painted ?? skinM);
   else {
     if (!a.snout) blob(head, [hr * 0.9 * hs[0], hr * 1.02 * hs[1], hr * 1.0 * hs[2]], skinM, [0, hr * 0.06, -hr * 0.04], undefined, 1.4);

@@ -32,12 +32,14 @@ export function hairMaterial(color: string): THREE.MeshStandardMaterial {
   m = new THREE.MeshStandardMaterial({ color: c.clone().multiplyScalar(1.22), vertexColors: true, roughness: 0.5, metalness: 0, side: THREE.DoubleSide, emissive: c.clone().multiplyScalar(0.05 + l * 0.05), ...(map ? { map, bumpMap: map, bumpScale: 0.9 } : {}) }); mats.set(color, m); return m;
 }
 
+/** A curve through the points in n even steps (the quick way: hundreds of strands per head). */
+function smooth(p: V[], n: number): V[] { const out: V[] = [], L = p.length - 1; for (let i = 0; i <= n; i++) { const x = (i / n) * L, k = Math.min(L - 1, Math.floor(x)), t = x - k, a = p[Math.max(0, k - 1)], b = p[k], c = p[k + 1], d = p[Math.min(L, k + 2)], q = (e: number, f: number, g: number, h: number) => 0.5 * (2 * f + (g - e) * t + (2 * e - 5 * f + 4 * g - h) * t * t + (3 * f - e - 3 * g + h) * t * t * t); out.push(V(q(a.x, b.x, c.x, d.x), q(a.y, b.y, c.y, d.y), q(a.z, b.z, c.z, d.z))); } return out; }
 // ---------------------------------------------------------------- strands into one mesh
 class Sheaf {
   pos: number[] = []; col: number[] = []; uv: number[] = []; idx: number[] = [];
   /** A strand along `pts`: `w` half width, `flat` thickness ÷ width, `tip` how early it narrows (small = early), light = colour factor. */
   strand(raw: V[], w: number, o: { flat?: number; tip?: number; light?: number; root?: number; round?: boolean; blunt?: boolean; centre?: V } = {}) {
-    if (raw.length < 3) return; const pts = raw.length < 13 ? new THREE.CatmullRomCurve3(raw).getPoints(Math.round(raw.length * 1.35)) : raw, n = pts.length, S = o.round ? 6 : 6, last = V(0, 0, 0), base = this.pos.length / 3, flat = o.flat ?? 0.28, tip = o.tip ?? 2.2, light = o.light ?? 1, T = V(0, 0, 0), N = V(0, 0, 0), B = V(0, 0, 0), p = V(0, 0, 0), c = o.centre; let run = 0;
+    if (raw.length < 3) return; const pts = raw.length < 13 ? smooth(raw, Math.round(raw.length * 1.35)) : raw, n = pts.length, S = o.round ? 6 : 6, last = V(0, 0, 0), base = this.pos.length / 3, flat = o.flat ?? 0.28, tip = o.tip ?? 2.2, light = o.light ?? 1, T = V(0, 0, 0), N = V(0, 0, 0), B = V(0, 0, 0), p = V(0, 0, 0), c = o.centre; let run = 0;
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1); T.copy(pts[Math.min(n - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize(); if (i) run += pts[i].distanceTo(pts[i - 1]);
       N.copy(pts[i]); if (c) N.sub(c); N.normalize(); N.addScaledVector(T, -N.dot(T)); if (i) N.addScaledVector(last, 0.55); N.addScaledVector(T, -N.dot(T)); if (N.lengthSq() < 1e-4) N.set(0.1, 0.4, -1).addScaledVector(T, -(T.x * 0.1 + T.y * 0.4 - T.z)); N.normalize(); last.copy(N); B.crossVectors(T, N);
@@ -113,7 +115,7 @@ function grow(g: Grown, d: V, cut: Cut, o: { len: number; flow: V; lift: number;
   return out;
 }
 /** Finer steps on a path. */
-const fine = (pts: V[], n: number) => new THREE.CatmullRomCurve3(pts).getPoints(n);
+const fine = smooth;
 
 /** A plait along a path: three strands that cross over each other. */
 function plait(s: Sheaf, path: V[], r: number, light = 1, n = 44, turns = 1) {
