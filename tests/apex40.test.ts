@@ -50,7 +50,7 @@ describe('together', () => {
     const won = await ob(b, { action: 'tick' }); expect(won.body).toMatchObject({ outcome: 'victory', won: true }); expect((await ob(a, { action: 'tick' })).body).toMatchObject({ won: true }); for (const id of [A, B]) expect(st().obelisk!.records[id]).toMatchObject({ unlocked: 2, best: 1, clears: 1 });
     // one leaves, the other stays a while
     await ob(b, { action: 'withdraw' }); expect(run().tokenIds).toEqual([A]); expect((await repo.sceneRuntime.assignment(cid, user(b).userId))!.scene_id).toBe(st().downtime!.group!.sceneId);
-    await ob(a, { action: 'withdraw' }); expect(st().obelisk!.runs).toEqual({}); expect(st().tokens[A].equipment!.slots.main1).toBe('sp'); expect(st().tokens[A].inventory.some((i) => i.name === 'Potion of Healing')).toBe(false); expect(await hp(A)).toBe(20);
+    await ob(a, { action: 'withdraw' }); expect(st().obelisk!.runs).toEqual({}); expect(st().tokens[A].equipment!.slots.main1).toBe('sp'); expect(st().tokens[A].inventory.some((i) => i.id === 'po')).toBe(false); expect(await hp(A)).toBe(20);
   });
   it('the GM grants a rest whatever initiative is open, and raises the dead from anywhere', async () => {
     const fake = { id: 'x', status: 'active', round: 1, turnIndex: 0, turnSerial: 1, version: 1, participants: [{ id: `pc-${A}`, tokenId: A, name: 'A', initiative: 1, bonus: 0, visible: true }] } as never; st().sceneEncounters = { 'gone-scene': fake };

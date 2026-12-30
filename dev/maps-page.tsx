@@ -24,7 +24,7 @@ export function show(preset: string, radius: number, seed: number, quality: stri
   const [kind, id] = preset.split(':'), [name, roof] = (id ?? '').split('+'); localStorage.setItem('apex.3d.roofs', roof ? 'on' : kind === 'house' ? 'off' : 'auto');
   // “leycircle@hell” – a situation in a land; “forest>air” – a layout moved to another land
   const [sit, land] = preset.split('@'), [lay, to] = preset.split('>');
-  let data = preset.includes('#') ? generateBattleScene('meadow', 6, 1) : land ? buildSituation(sit, land, radius, seed)!.hex : to ? rebiome(generateBattleScene(lay as HexPreset, radius, seed), to, seed) : generateBattleScene((kind === 'house' ? 'meadow' : preset) as HexPreset, radius, seed);
+  let data = preset.includes('#') ? generateBattleScene('forest', 6, 1) : land ? buildSituation(sit, land, radius, seed)!.hex : to ? rebiome(generateBattleScene(lay as HexPreset, radius, seed), to, seed) : generateBattleScene((kind === 'house' ? 'meadow' : preset) as HexPreset, radius, seed);
   if (kind === 'house') { data = paintHexes({ ...data, heights: undefined, fine: undefined }, hexesInRange(ORIGIN, radius).map(hexKey), 'grass'); data = placeStructure(data, structure(name)!, '0,0', 0, seed).hex; }
   // “group#fighter-forest,druid-swamp” is written with “+”: group#fighter-forest+druid-swamp – the shared hideout with these neighbours; “home#druid-forest” – one's own
   const home = /^(group|home)#(.*)$/.exec(preset); let ready: ReturnType<typeof hexSceneMap> | null = null;

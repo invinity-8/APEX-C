@@ -12,7 +12,7 @@ export const LOOKS = 3, SHEET_COLS = 24;
 const tall = (id: string) => { const b = baseItem(id); return !!b?.equip && heightOf({ kind: 'misc', equip: b.equip } as Item) === 2; };
 /** Bases first (three looks each), then the uniques (one picture each). */
 /** Not on the sheets: things that came after the last rendering (APEX 4.1); itemArt.ts draws them. */
-const DRAWN = /^srd-(potion-of-(greater|superior|supreme)|alchemist|acid|holy-water|arrow$|crossbow-bolt|sling-bullet|blowgun-needle|mess-kit|tinder|tinker)|^apex-(fire-arrow|frost-bolt|climbing-rope|wand$|rune-rod|crystal-orb)|^orb-(scrap|resin|herb|ember)$/;
+const DRAWN = /^srd-(potion-of-(greater|superior|supreme)|alchemist|acid|holy-water|arrow$|crossbow-bolt|sling-bullet|blowgun-needle|mess-kit|tinder|tinker)|^apex-(lockpick$|fire-arrow|frost-bolt|climbing-rope|wand$|rune-rod|crystal-orb)|^orb-(scrap|resin|herb|ember)$/;
 const list = (t: boolean) => [...BASE_ITEMS.filter((b) => !DRAWN.test(b.id) && tall(b.id) === t).flatMap((b) => Array.from({ length: LOOKS }, (_, q) => `${b.id}#${q}`)), ...UNIQUES.filter((u) => tall(u.baseId) === t).map((u) => u.id)];
 export const TALL = list(true), SMALL = list(false);
 const AT = new Map<string, { sheet: 'tall' | 'small'; i: number }>([...TALL.map((id, i) => [id, { sheet: 'tall' as const, i }] as const), ...SMALL.map((id, i) => [id, { sheet: 'small' as const, i }] as const)]);

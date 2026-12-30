@@ -80,9 +80,9 @@ describe('again', () => {
   });
 });
 
-it('downtime counts only for those who are really there', () => {
+it('downtime counts only for those who are really there (4.4: also as a guest in somebody’s hideout)', () => {
   const dt = { active: true, campSceneId: 'camp', hideouts: { u: { sceneId: 'hut' } } } as never;
-  expect([downtimePlace(dt, 'u', 'hut'), downtimePlace(dt, 'v', 'hut'), downtimePlace(dt, 'u', 'camp'), downtimePlace(dt, 'u', 'battle'), downtimePlace(dt, 'u', null)]).toEqual(['home', 'away', 'camp', 'away', 'away']);
+  expect([downtimePlace(dt, 'u', 'hut'), downtimePlace(dt, 'v', 'hut'), downtimePlace(dt, 'u', 'camp'), downtimePlace(dt, 'u', 'battle'), downtimePlace(dt, 'u', null)]).toEqual(['home', 'home', 'camp', 'away', 'away']);
 });
 
 it('APEX 3.5: music is only what the person adds; files follow the mood they are meant for', async () => {
