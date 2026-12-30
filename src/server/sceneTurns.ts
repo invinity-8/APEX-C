@@ -66,6 +66,7 @@ import type { ReadiedAction } from '../game/ready.js';
 import { STOREY_FT, ceilingOver, cutAt, floorKey, floorUnder, stairsAt, stairsBetween, storeyAt, storeysOf } from '../campaign/storeys.js';
 import { findBuildings } from '../campaign/rooms.js';
 import { sceneVision, sightRules } from '../campaign/hexVision.js';
+import { feetBetween, groundFt, inReach } from '../campaign/aim.js';
 import { sensesFromText } from '../game/senses.js';
 import { distance, hexKey, type Axial, parseKey } from '../game/hex.js';
 import { applyDamage, applyHealing, classLevel, revert, setTempHp, transform } from '../game/abilities.js';
@@ -86,7 +87,7 @@ import { withMageArmor } from '../game/spells.js';
 import { hitDecision, hitOffers, mayDo, saveDecision, saveOffers, settleOpen, waitFor, waitSaves, type MadeSave } from './hitReactions.js';
 import { creaturePersonality, isLeader, leaderBonus, rally, rollMorale, surrenders, type MoraleSituation, type Personality } from '../game/morale.js';
 import { WEATHERS, WEATHER_FX, type WeatherFx, changeWorldTime, clockText, dayOf, parseWorldTimeChange } from '../game/worldTime.js';
-import { flightCost, altitudeOf, distance3d, fallDice, npcSpeeds, pendingFalls, setAltitude, MAX_ALTITUDE_FT } from '../game/altitude.js';
+import { flightCost, altitudeOf, fallDice, npcSpeeds, pendingFalls, setAltitude, MAX_ALTITUDE_FT } from '../game/altitude.js';
 import { npcPassivePerception, npcPerception, npcStealth, pcAbilityMod, pcAcrobatics, pcAthletics, pcPerception, pcStealth } from '../game/perception.js';
 import { spellCount, spellEffectOf, spellHealing } from '../game/spellEffects.js';
 import type { SceneMap } from '../campaign/maps.js';
@@ -840,14 +841,7 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
 }
 
 export const die = (sides: number) => (crypto.getRandomValues(new Uint32Array(1))[0] % Math.max(1, sides)) + 1;
-export const inReach = (map: SceneMap, from: { x: number; y: number; z?: number }, to: { x: number; y: number; z?: number }, reachFt: number, rangeFt?: number) => {
-  const d = feetBetween(map)(from, to);
-  const sight = sightRules(map);
-  const ground = groundFt(map);
-  // flying creatures look from (and are seen at) their altitude
-  const eye = { a: ((from.z ?? ground(from)) - ground(from)) / 5, b: ((to.z ?? ground(to)) - ground(to)) / 5 };
-  return { ok: d <= (rangeFt ?? reachFt) && sight.line(hexAt(map, from), hexAt(map, to), eye), distanceFt: d };
-};
+export { feetBetween, groundFt, inReach };
 
 // ---------------------------------------------------------------- combat actions (APEX 1.1)
 
@@ -917,10 +911,6 @@ export const pointOn = (map: SceneMap, me: { x: number; y: number; z?: number } 
 
 /** Cover of `to` against `from` with everybody else standing around (APEX 3.1). */
 export const coverFor = (map: SceneMap, figures: Figure[], from: Figure | null, to: Figure): Cover => (from ? coverBetween(map, from, to, figures.filter((f) => f !== from && f !== to && !f.down)) : NO_COVER);
-/** Ground height in feet under a point (5-ft levels). */
-export const groundFt = (map: SceneMap) => { const h = heightLookup(map); return (p: { x: number; y: number }) => h(hexKeyAt(map, p)) * 5; };
-/** Feet between two points – 3D when they carry a height `z` (the larger of horizontal and vertical, APEX 1.9). */
-export const feetBetween = (map: SceneMap) => { const ground = groundFt(map); return (a: { x: number; y: number; z?: number }, b: { x: number; y: number; z?: number }) => distance3d(distance(hexAt(map, a), hexAt(map, b)) * 5, a.z ?? ground(a), b.z ?? ground(b)); };
 
 /** Visual feedback of one attack roll (APEX 1.6). */
 /** APEX 3.9 – a Sneak Attack or a Smite is called by its name when it lands. */

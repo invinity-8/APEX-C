@@ -21,6 +21,7 @@ import { jumpPlan } from '../campaign/jumping';
 import { damageRange } from '../game/potions';
 import { attackChoices, edgeText, previewEdge, sameStandard, sneakView, type AttackChoice, type Standard } from './attackChoice';
 import type { Item } from '../game/types';
+import { aimProblem } from '../campaign/aim';
 import { coverBetween } from '../campaign/cover';
 import { distance, hexKey, hexesInRange, parseKey } from '../game/hex';
 import { parseRangeFt } from '../game/sceneCombat';
@@ -127,7 +128,19 @@ export function moveMenu(steps: Array<{ x: number; y: number; cost: number }>, c
   return items.filter(Boolean);
 }
 
-export function pcInteraction(i: PcInteractionInput): SceneInteraction {
+/** APEX 4.6 – asked before anything is sent: a shot or a spell that cannot reach or see its target never starts. */
+export function shotProblem(snap: SceneSnapshot, tokenId: string, attacks: SheetAttack[], sheet: CharacterSheet | null, input: Record<string, unknown>): string | null {
+  const map = snap.scene?.map; if (!map?.hex || (input.action !== 'strike' && input.action !== 'cast')) return null;
+  const me = snap.motion?.tokens.find((t) => t.tokenId === tokenId) ?? snap.figures?.find((f) => f.kind === 'pc' && f.tokenId === tokenId); if (!me) return null;
+  const alt = (snap.movement?.tokenId === tokenId ? snap.movement : snap.pcMovement?.[tokenId])?.alt ?? 0, targets = ((input.targets as unknown[] | undefined) ?? (input.target ? [input.target] : [])) as Parameters<typeof aimProblem>[2];
+  let what: string, range: number | null;
+  if (input.action === 'strike') { const by = input.attacker as { tokenId?: string } | undefined, a = attacks[Number(input.attackIndex)]; if (!a || by?.tokenId !== tokenId) return null; const r = parseRangeFt(`${a.range} ${a.notes}`); what = a.name.replace(' (equipped)', ''); range = r.longRangeFt ?? r.rangeFt ?? null; }
+  else { const s = sheet?.spells.find((x) => x.id === input.spellId); if (!s || input.tokenId !== tokenId) return null; what = s.name; range = spellRangeFt(s.range); if (sheet?.abilities.some((x) => /spell sniper|distant spell/i.test(x.name))) return null; }
+  return range === null ? null : aimProblem(map, { x: me.x, y: me.y, alt }, targets, (snap.figures ?? []) as never, tokenId, what, range);
+}
+
+export function pcInteraction(given: PcInteractionInput): SceneInteraction {
+  const i: PcInteractionInput = { ...given, act: (input) => { const no = shotProblem(given.snapshot, given.tokenId, given.attacks, given.sheet, input); if (no) { given.notify(no); return Promise.resolve(false); } return given.act(input); } };
   const map = i.snapshot.scene?.map;
   const pos = i.snapshot.motion?.tokens.find((t) => t.tokenId === i.tokenId) ?? i.snapshot.figures?.find((f) => f.kind === 'pc' && f.tokenId === i.tokenId) ?? i.snapshot.spawn ?? null;
   if (!map?.hex || !pos) return {};
@@ -266,6 +279,8 @@ export function pcInteraction(i: PcInteractionInput): SceneInteraction {
     const lying = !readySpell && !figAt(_k) ? itemAt(_k) : undefined;
     if (lying && feet(_k) <= 5) { void pickUp(lying.id); return; }
     if (lying && i.canMove) { void i.move(p.x, p.y).then((arrived) => { if (arrived) void pickUp(lying.id); }); return; }
+    // a spell in the hand and nobody there (or nobody one can see): the click was meant for a target, not for the feet
+    if (readySpell) { i.notify(`Nobody you can see stands there. ${readySpell.name} stays ready – Esc puts it away.`); return; }
     // the aim height counts for flyers – and for walkers where there is something to climb (or to come down from)
     if (i.canMove) void i.move(p.x, p.y, mv?.fly || climbFt(tileAt(_k)?.id) || here.alt ? (p as { alt?: number }).alt : undefined);
   };

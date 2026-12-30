@@ -62,7 +62,7 @@ export interface ChoiceInput {
 export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
   const map = i.snapshot.scene?.map;
   if (!map?.hex) return [];
-  const actor = `pc-${i.tokenId}`, sight = sightRules(map);
+  const actor = `pc-${i.tokenId}`, sight = sightRules(map), myAlt = (i.snapshot.movement?.tokenId === i.tokenId ? i.snapshot.movement : i.snapshot.pcMovement?.[i.tokenId])?.alt ?? 0;
   const others = (i.snapshot.figures ?? []).filter((o) => o !== f && o.condition !== 'down' && !(o.kind === 'pc' && o.tokenId === i.tokenId)).map((o) => ({ x: o.x, y: o.y, z: o.alt ?? 0, name: o.name }));
   const judge = (from: { x: number; y: number }, melee: boolean, rangeFt: number | undefined, heavy: boolean) => {
     const e = previewEdge(i.snapshot, { actor, ...from, party: true }, f, { melee, rangeFt, heavy });
@@ -73,7 +73,7 @@ export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
   const list: AttackChoice[] = [];
   const add = (key: string, what: Standard, icon: string, name: string, bonus: number, avg: number, r: { reachFt: number; rangeFt?: number; longRangeFt?: number }, heavy = false, hurt = '') => {
     const far = distance(hexAt(map, i.pos), hexAt(map, f)) * 5, max = r.longRangeFt ?? r.rangeFt ?? r.reachFt;
-    const seen = far <= 5 || sight.line(hexAt(map, i.pos), hexAt(map, f));
+    const seen = far <= 5 || sight.line(hexAt(map, i.pos), hexAt(map, f), { a: myAlt / 5, b: (f.alt ?? 0) / 5 });
     let walk: AttackChoice['walk'], ok = far <= max && seen, why = ok ? undefined : far > max ? `${far} ft away` : 'no line of sight';
     if (!ok && !r.rangeFt) { const w = i.approach(r.reachFt); if (w) { walk = w; ok = true; why = undefined; } else why = 'too far to walk up'; }
     const j = judge(walk ?? i.pos, !r.rangeFt, r.rangeFt, heavy);

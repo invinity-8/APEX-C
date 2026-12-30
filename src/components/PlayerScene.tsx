@@ -24,7 +24,7 @@ import { combatAttacks } from '../game/effectiveStats';
 import { PlayerCombat, type ReadyAction } from './PlayerCombat';
 import { BattleLayout } from './BattleLayout';
 import type { SceneInteraction } from './SceneSurface';
-import { altFor, dashOptions, pcInteraction } from './pcInteraction';
+import { altFor, dashOptions, pcInteraction, shotProblem } from './pcInteraction';
 import { activeActors, blockOf, pcActor, withShillelagh, withSrdSpells, budgetOf, interactionsLeft } from '../game/sceneActions';
 import type { CharacterSheet, SheetAttack } from '../game/sheet';
 import { useEffect, useRef, useState } from 'react';
@@ -176,6 +176,7 @@ export function PlayerScene({ game, open, openWindow }: { game: GameApi; open: (
     if (me && input.action === 'strike' && myDetails) { const pile = ammoPile(me.id, myDetails.inventory); if (pile) input = { ...input, ammo: pile }; }
     if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('power-')) input = { action: 'feature', tokenId: input.tokenId, feature: `power:${input.spellId.slice(6)}`, ...((input.targets as unknown[] | undefined)?.[0] ? { target: (input.targets as unknown[])[0] } : {}), ...(input.point ? { point: input.point } : {}) };
     if (input.action === 'cast' && typeof input.spellId === 'string' && input.spellId.startsWith('item-')) input = { ...input, itemId: input.spellId.slice(5) };
+    const no = me && category === 'battle' ? shotProblem(scene, me.id, attacksNow, mySheet, input) : null; if (no) { setMessage(no); return false; }
     const key = JSON.stringify(input);
     if (pendingRef.current) return later(key, () => self.current!.sceneAction(input));
     running.current = key;
