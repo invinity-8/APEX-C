@@ -2,6 +2,24 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.5 (Stand in 4.6)
+
+| Beobachtung | Stand |
+|---|---|
+| Der GM sieht nicht, wer welches Rezept kennt; Rezepte teilen | Übersicht je Held; teilen mit einem Helden oder der Gruppe |
+| „Figur Tracing“ | als mitlaufende Kamera verstanden und gebaut (Schalter „follow“); Bedeutung offen |
+| Nach dem HP-Wurf noch Durchschnitt wählbar | gesperrt, auch nach dem Schließen des Fensters |
+| Rückspringen bei Fernangriffen und Zaubern ohne Sichtlinie | wird vor dem Senden geprüft und gesagt |
+| Altes Amulett greift mit −1 an | Schmuck und Kleidung sind keine Waffen mehr |
+| Gegenstände verwandeln sich, verschwinden, erscheinen doppelt | Ursache: gleiche Kennung nach Gruppen-Runs; behoben, der Bestand repariert sich beim Laden |
+| Gleicher Klang für Treffer und Fehlschlag | eigene Klänge für Treffer, Fehlschlag und bestandene Rettung |
+| Schlafen und Ausloggen im Hideout, Nacht im Zeitraffer | gebaut, mit langer Rast am Morgen |
+| Jeder Abgleich überträgt alles (~11 kB) | nur noch Unterschiede; ein Weg zur Datenbank statt drei |
+| Firefox läuft in Zeitüberschreitungen | Anfragen warten nicht mehr aufeinander, zweiter Versuch nach 5 s; im echten Firefox prüfen |
+| Obelisk zu leicht | misst sich an den Helden: Gruppen, Leute mit Namen und Klasse, Schützen, Druiden, Ausrüstung, größere Karten |
+| 3D zuerst | Standard |
+| Revelation zu teuer am Runentisch | 3 Fragmente und 1 Harz |
+
 ## Rückmeldung zu 4.4 (Stand in 4.5)
 
 | Beobachtung | Stand |

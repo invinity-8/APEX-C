@@ -1492,7 +1492,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       if (followRef.current.on) {
         const me = t.tokens.children.find((x) => x.userData.tokenId === followRef.current.id), f = trail.current;
         if (me) {
-          if (f.id === followRef.current.id && Math.hypot(me.position.x - f.x, me.position.z - f.z) > 0.004) f.run = true;
+          if (f.id !== followRef.current.id || Math.hypot(me.position.x - f.x, me.position.z - f.z) > 0.004) f.run = true; // also on arrival: the figure comes into view
           f.id = followRef.current.id; f.x = me.position.x; f.z = me.position.z;
           if (drag.current || keys.current.size) f.run = false;
           if (f.run) { const dx = f.x - c.tx, dz = f.z - c.tz; c.tx += dx * 0.09; c.tz += dz * 0.09; dirty.current = true; if (Math.hypot(dx, dz) < 0.05) f.run = false; }

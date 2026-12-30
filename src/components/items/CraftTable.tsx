@@ -39,7 +39,7 @@ export function CraftTable({ token, friends = [], run, onClose }: { /** who can 
   const runes = turns.map((t) => RUNES[((t % 8) + 8) % 8].id), book = bookOf(token), known = RECIPES.filter((r) => book.known[r.id] !== undefined);
   const hit = recipeOf(runes), recipe = hit && book.known[hit.id] !== undefined ? hit : null, empty = book.empty.includes(runeKey(runes)), shards = haveOrbs(token, 'fragment');
   const turnTo = (r: Recipe) => { setSaid(null); setTurns(turns.map((t, i) => { const now = ((t % 8) + 8) % 8, want = RUNES.findIndex((x) => x.id === r.runes[i]); let d = want - now; if (d > 4) d -= 8; if (d < -4) d += 8; return t + d; })); };
-  const send = async (c: Command) => { if (busy) return; setBusy(true); try { const r = await run(c); setSaid({ ok: r.ok, text: r.message ?? r.error ?? '' }); if (r.ok) setFlash((n) => n + 1); } finally { setBusy(false); } };
+  const send = async (c: Command) => { if (busy) return; setBusy(true); try { const r = await run(c); setSaid({ ok: r.ok, text: r.message ?? r.error ?? (r.ok && c.type === 'craftShare' ? 'Shared. It stands in their recipe book now.' : '') }); if (r.ok) setFlash((n) => n + 1); } finally { setBusy(false); } };
   const price = (cost: Partial<Record<Mat, number>>) => <span className="craft-price">{(Object.keys(cost) as Mat[]).map((m) => { const have = haveOrbs(token, m); return <span key={m} data-lack={have < cost[m]! || undefined} title={`${CURRENCIES[m].plural}: ${have} of ${cost[m]}`}><ItemIcon item={orbItem(m, 1, m)} bare size={20} />{cost[m]}</span>; })}</span>;
   const made = recipe ? book.known[recipe.id] : 0;
   return (

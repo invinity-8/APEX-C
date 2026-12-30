@@ -1732,3 +1732,17 @@ Keine Datenbankmigration.
 **Handel.** Im Rucksack „Trade with …“ öffnet den Tisch für zwei (`src/game/trade.ts`, `TradeWindow.tsx`): beide legen Dinge und Gold hin, beide stimmen zu, dann wechselt alles auf einmal. Ein angeklicktes Ding zeigt „Send to …“ direkt über dem Rucksack. Beides geht nicht im Kampf und nicht im Obelisk.
 
 **Außerdem.** Der GM sieht unter Character auch Helden, die gerade nicht gespielt werden („Not in play now“), und kann sie bearbeiten. Händler bleiben in ihrem Lager und erscheinen nicht mehr auf der nächsten Karte.
+
+## APEX 4.6 – Ein stärkerer Obelisk, Schlaf, sichere Gegenstände
+
+**Gegenstände.** In Gruppen-Runs bekamen mehrere Helden verschiedene Dinge mit derselben Kennung. Nach einem Handel lagen zwei davon in einem Rucksack, und die App verwechselte sie. Jetzt trägt jedes Ding eine eigene Kennung (`src/game/itemIds.ts`); doppelte im Bestand bekommen beim Laden eine neue, Angelegtes bleibt angelegt. Schmuck und Kleidung tauchen nicht mehr als Angriff auf.
+
+**Tempo.** Der Server merkt sich die letzte Antwort je Gerät und schickt nur, was anders ist (`src/server/viewDelta.ts`, `src/state/delta.ts`). Alles für eine Ansicht kommt in einem Weg aus der Datenbank (`apex_warm`), Züge lesen den Spielstand dort nur noch einmal (`apex_write_scene_motion_v3`), Speichern packt schneller. Fehlen die neuen Funktionen, nimmt der Server die alten Wege. Anfragen laufen am Browser-Cache vorbei, damit Firefox sie nicht hintereinander stellt.
+
+**Obelisk.** `src/game/muster.ts` stellt den Kampf nach den Helden zusammen, die wirklich hineingehen: Rüstung, Trefferpunkte und Schaden je Runde samt Ausrüstung. In der Menge stehen Leute mit Namen und Klasse: Paladine mit Divine Smite, Schützen, die versteckt an Deckung und auf Höhen warten, Druiden, Zauberer, Priester und ein Anführer. Sie tragen Waffe und gute Stücke; eines davon nimmt der Sieger mit. Gegen schwere Rüstung haben sie besseren Stahl. Mehr Helden treffen auf mehr Gegner, die Karten sind größer (Radius 22 bis 24). Wächter halten länger und haben ab Stufe 8 Gefolge. Flieht ein Gegner durch den Ausgang, bleibt der Zug nicht mehr stehen.
+
+**Schlafen.** Bett oder Zelt im Hideout oder Lager anklicken: Der Held legt sich hin (`src/server/sleep.ts`). „Sign out“ zu Hause legt ihn von selbst ins Bett; wer keines hat, bekommt einen Schlafplatz. Ab 18 Uhr können alle, die online sind, zustimmen. Dann vergeht die Nacht ×12 bis 6 Uhr, danach wirkt die lange Rast. Der GM stellt ×6, ×12 oder ×60 ein, holt den Morgen sofort oder hält die Nacht an. Steht jemand auf, endet sie ohne Rast. Danach läuft die Zeit in Echtzeit.
+
+**Kampf.** Ein Schuss oder Zauber ohne Sichtlinie oder über die Reichweite hinaus startet gar nicht erst; die App sagt, warum (`src/campaign/aim.ts`, dieselbe Regel wie auf dem Server). Treffer, Fehlschlag und bestandene Rettung klingen verschieden, je nach Klinge, Wucht, Bogen, Biss und Zauber. Die Kamera läuft mit der eigenen Figur („follow“ an der Karte).
+
+**Rezepte und Stufen.** Der GM sieht je Held, was er entdeckt hat. Am Runentisch teilt man ein Rezept oder das ganze Buch mit einem Helden oder der Gruppe. Ein Seal of Revelation kostet dort 3 Fragmente und 1 Harz. Wer den Trefferwürfel geworfen hat, kann nicht mehr den Durchschnitt nehmen. Karten öffnen in 3D.
