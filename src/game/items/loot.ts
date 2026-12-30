@@ -21,7 +21,7 @@ import { baseItem, type BaseItem } from './bases.js';
 import { addOrbs, applyOrb, haveOrbs, orbProblem, spendOrbs, storeOrbs, type NewOrb } from './orbs.js';
 import { balanceOf, CURRENCIES, currencyLabel, MAX_CURRENCY, type CurrencyId } from './currency.js';
 import { addableMods, addMods, canRollMods, clampItemLevel, generatedName, rollMods, seededRng, weightedPick } from './generate.js';
-import { craft, tryRunes, type RuneId } from './crafting.js';
+import { craft, tryRunes, type RuneId, bookOf, recipeName, teach } from './crafting.js';
 import { artifactDef } from './artifacts.js';
 import { uniqueDef } from './uniques.js';
 import { addLog } from '../log.js';
@@ -53,6 +53,7 @@ export type LootCommand =
   /** APEX 3.6 – one of the newer orbs (orbs.ts) on an item; everything into the case; some back out of it. */
   | { type: 'itemOrb'; tokenId: string; itemId: string; rev: number; orb: NewOrb; seed?: number }
   | { type: 'orbsStore'; tokenId: string }
+  | { type: 'craftShare'; tokenId: string; /** a recipe or 'all' */ recipe: string; /** a hero or 'party' */ to: string }
   | { type: 'craftTry'; tokenId: string; runes: [RuneId, RuneId, RuneId] }
   | { type: 'craftMake'; tokenId: string; recipe: string; times: number; key: string }
   | { type: 'orbsTake'; tokenId: string; orb: CurrencyId; amount: number; key: string }
@@ -72,7 +73,7 @@ export type DraftOp =
   | { kind: 'add'; entry: LootDraftEntry };
 
 export const LOOT_GM_COMMANDS = new Set<LootCommand['type']>(['arsenalGenerate', 'arsenalGive', 'arsenalDiscard', 'gmGrantCurrency', 'gmRevokeItem', 'gmSetItemLock', 'arsenalGenerateUnique', 'gmTimeTwist', 'gmRechargeItem', 'lootDraftCreate', 'lootDraftEdit', 'lootDraftApprove', 'lootDraftDiscard']);
-export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemOrb', 'craftTry', 'craftMake', 'orbsStore', 'orbsTake', 'itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
+export const LOOT_PLAYER_COMMANDS = new Set<LootCommand['type']>(['itemOrb', 'craftShare', 'craftTry', 'craftMake', 'orbsStore', 'orbsTake', 'itemIdentify', 'itemReroll', 'itemSalvage', 'itemSalvageAll', 'combineFragments', 'itemAugment', 'itemAscend', 'transmuteFragments', 'itemActivate']);
 export const LOOT_COMMANDS = new Set<string>([...LOOT_GM_COMMANDS, ...LOOT_PLAYER_COMMANDS]);
 /** Commands that need a server-provided random seed. */
 export const SEEDED_COMMANDS = new Set<string>(['itemOrb', 'arsenalGenerate', 'lootDraftCreate', 'lootDraftApprove', 'itemReroll', 'itemAugment', 'itemAscend', 'transmuteFragments']);
@@ -571,6 +572,13 @@ export function executeLoot(prev: GameState, actor: Actor, cmd: LootCommand): Re
       addHistory(state, item, `${CURRENCIES[cmd.orb].name}: ${what}`);
       audit(state, { by: byName(prev, actor), action: 'reroll', tokenId: t.id, itemId: item.id, itemName: item.name, detail: `${CURRENCIES[cmd.orb].name}: ${what}` });
       return { ok: true, state, message: `${item.name}: ${what}.` };
+    }
+    case 'craftShare': {
+      const from = prev.tokens[cmd.tokenId]; if (!from) return fail(prev, 'Unknown character.'); if (cmd.recipe !== 'all' && bookOf(from).known[cmd.recipe] === undefined) return fail(prev, 'This recipe is not in your book.');
+      const ids = Object.values(prev.tokens).filter((x) => x.kind === 'player' && x.id !== from.id && (cmd.to === 'party' || x.id === cmd.to)).map((x) => x.id); if (!ids.length) return fail(prev, 'Nobody is there to share it with.');
+      const state: GameState = { ...prev, tokens: { ...prev.tokens } }, said: string[] = [];
+      for (const id of ids) { const to = structuredClone(prev.tokens[id]), n = teach(from, to, cmd.recipe); if (!n.length) continue; state.tokens[id] = to; said.push(`${to.name} (${n.length > 1 ? `${n.length} recipes` : recipeName(n[0])})`); }
+      return said.length ? { ok: true, state, message: `Shared with ${said.join(', ')}.` } : { ok: true, state: prev, message: ids.length > 1 ? 'Everybody knows this already.' : `${prev.tokens[ids[0]].name} knows this already.` };
     }
     case 'craftTry':
     case 'craftMake': {

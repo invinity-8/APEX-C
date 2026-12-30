@@ -34,7 +34,7 @@ function Wheel({ n, turn, onTurn }: { n: number; turn: number; onTurn: (to: numb
   );
 }
 
-export function CraftTable({ token, run, onClose }: { token: Pick<Token, 'id' | 'currency' | 'inventory' | 'craft'>; run: (c: Command) => Promise<{ ok: boolean; message?: string; error?: string }>; onClose: () => void }) {
+export function CraftTable({ token, friends = [], run, onClose }: { /** who can be shown a recipe */ friends?: Array<{ tokenId: string; name: string }>; token: Pick<Token, 'id' | 'currency' | 'inventory' | 'craft'>; run: (c: Command) => Promise<{ ok: boolean; message?: string; error?: string }>; onClose: () => void }) {
   const [turns, setTurns] = useState([0, 0, 0]), [busy, setBusy] = useState(false), [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null), [flash, setFlash] = useState(0);
   const runes = turns.map((t) => RUNES[((t % 8) + 8) % 8].id), book = bookOf(token), known = RECIPES.filter((r) => book.known[r.id] !== undefined);
   const hit = recipeOf(runes), recipe = hit && book.known[hit.id] !== undefined ? hit : null, empty = book.empty.includes(runeKey(runes)), shards = haveOrbs(token, 'fragment');
@@ -56,6 +56,7 @@ export function CraftTable({ token, run, onClose }: { token: Pick<Token, 'id' | 
           </div>
         </section>
         <section className="craft-do" aria-live="polite">
+          {recipe && friends.length > 0 && <ShareRecipe key={recipe.id} name={recipeName(recipe)} friends={friends} busy={busy} send={(to) => void send({ type: 'craftShare', tokenId: token.id, recipe: recipe.id, to })} />}
           {recipe ? <>
             <p><b className="text-gold-200">{recipeName(recipe)}</b> · level {levelOf(made)}{levelOf(made) < LEVELS.length ? <small> · {LEVELS[levelOf(made)] - made} more until it gets cheaper</small> : <small> · as cheap as it gets</small>}</p>
             <div className="flex flex-wrap justify-center gap-2">{[1, 10, 20].map((n) => { const cost = costOf(recipe, made, n), lack = missing(token, cost); return <button key={n} type="button" className="btn btn-gold flex items-center gap-2 px-3 py-1" disabled={busy || lack.length > 0} title={lack.length ? `Not enough: ${lack.map((m) => CURRENCIES[m].plural).join(', ')}` : undefined} onClick={() => void send({ type: 'craftMake', tokenId: token.id, recipe: recipe.id, times: n, key: newEntryId('itm') })} data-testid={`craft-${n}`}>Make {n}{price(cost)}</button>; })}</div>
@@ -65,9 +66,15 @@ export function CraftTable({ token, run, onClose }: { token: Pick<Token, 'id' | 
         </section>
         <aside className="craft-book" aria-label="Recipe book"><h4>Recipe book <small>{known.length} of {RECIPES.length} · {book.empty.length} empty of {COMBINATIONS}</small></h4>
           {!known.length && <p className="craft-hint">Nothing in it yet. Turn the wheels and try. The order of the runes does not matter. What you find is written down here.</p>}
+          {known.length > 1 && friends.length > 0 && <ShareRecipe name={`all ${known.length} recipes`} friends={friends} busy={busy} send={(to) => void send({ type: 'craftShare', tokenId: token.id, recipe: 'all', to })} />}
           <ul>{known.map((r) => <li key={r.id}><button type="button" aria-pressed={recipe?.id === r.id} onClick={() => turnTo(r)} data-recipe={r.id}><ItemIcon item={picture(r)} bare size={32} /><span><b>{recipeName(r)}</b><small>{r.runes.map((x, i) => <Rune key={i} id={x} size={14} />)} level {levelOf(book.known[r.id])}</small></span></button></li>)}</ul>
         </aside>
       </div>
     </div>
   );
+}
+
+/** APEX 4.6 – what one has found, one may show: to a friend or to the whole party. */
+function ShareRecipe({ name, friends, busy, send }: { name: string; friends: Array<{ tokenId: string; name: string }>; busy: boolean; send: (to: string) => void }) {
+  return <div className="craft-share" role="group" aria-label={`Share ${name}`} data-testid="craft-share"><span>Share {name} with</span><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => send('party')}>the party</button>{friends.map((f) => <button key={f.tokenId} type="button" className="btn btn-ghost" disabled={busy} onClick={() => send(f.tokenId)}>{f.name}</button>)}</div>;
 }

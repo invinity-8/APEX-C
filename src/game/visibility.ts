@@ -270,6 +270,8 @@ export interface ViewModel {
   /** APEX 4.5 – the trade this hero stands in; the other heroes one can trade with or send things to */
   trade?: import('./trade.js').TradeView;
   friends?: Array<{ tokenId: string; name: string }>;
+  /** APEX 4.6 – hit dice thrown for the next level: what has been thrown counts */
+  hpRolls?: Record<string, { level: number; roll: number }>;
   /** APEX 4.5 – GM: heroes that rest (written, but not in play), with their player's profile key */
   resting?: Array<TokenView & { owner: string }>;
   /** Scene-local announcements only. */
@@ -367,6 +369,7 @@ export function buildGmView(state: GameState): ViewModel {
     hexes,
     hexByKey: Object.fromEntries(hexes.map((h) => [h.key, h])),
     tokens: Object.values(state.tokens).map((t) => tokenView(t, true)),
+    ...(state.heroes?.hp ? { hpRolls: state.heroes.hp } : {}),
     resting: Object.values(state.heroes?.bench ?? {}).map((b) => ({ ...tokenView(b.token, true), owner: b.owner })),
     ...(state.uiTheme ? { uiTheme: state.uiTheme } : {}),
     teams: Object.values(state.teams).map((team) => ({
@@ -513,6 +516,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
   return {
     ...(state.uiTheme ? { uiTheme: state.uiTheme } : {}),
     role: 'player',
+    ...(state.heroes?.hp?.[viewerId] ? { hpRolls: { [viewerId]: state.heroes.hp[viewerId] } } : {}),
     ...(trade ? { trade } : {}), friends: Object.values(state.tokens).filter((t) => t.kind === 'player' && t.id !== viewerId).map((t) => ({ tokenId: t.id, name: t.name })),
     worldId: state.world?.id ?? null,
     worldName: state.world?.name ?? null,

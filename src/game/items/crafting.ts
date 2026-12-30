@@ -54,7 +54,7 @@ export const RECIPES: Recipe[] = [
   R('rations', 'root root root', { base: 'srd-rations-1-day', n: 3 }, 'Supplies', { fragment: 1, herb: 2 }),
   R('healers-kit', 'blood root veil', { base: 'srd-healer-s-kit', n: 1 }, 'Supplies', { fragment: 2, herb: 4, resin: 1 }),
   R('lockpick', 'iron thorn veil', { base: 'apex-lockpick', n: 3 }, 'Supplies', { fragment: 1, scrap: 2 }),
-  R('seal', 'star veil veil', { orb: 'seal', n: 1 }, 'Orbs & seals', { fragment: 6, resin: 2 }),
+  R('seal', 'star veil veil', { orb: 'seal', n: 1 }, 'Orbs & seals', { fragment: 3, resin: 1 }),
   R('renewal', 'star star veil', { orb: 'orb', n: 1 }, 'Orbs & seals', { fragment: 14, ember: 1 }),
   R('cleansing', 'frost star veil', { orb: 'cleansing', n: 1 }, 'Orbs & seals', { fragment: 20, herb: 4 }),
   R('upheaval', 'ash star thorn', { orb: 'upheaval', n: 1 }, 'Orbs & seals', { fragment: 26, ember: 4 }),
@@ -108,6 +108,12 @@ export function craft(t: Token, id: string, times: number, key: string): { ok: f
   if (base?.ammo && t.ammoOut) t.ammoOut = t.ammoOut.filter((x) => x !== base.ammo);
   t.craft = { ...book, known: { ...book.known, [id]: made + times } };
   const up = levelOf(made + times) > levelOf(made); return { ok: true, message: `Made ${n > 1 ? `${n} × ` : ''}${name}.${up ? ` The recipe is level ${levelOf(made + times)} now and costs less.` : ''}` };
+}
+
+/** APEX 4.6 – a recipe (or the whole book) is shown to a friend: it stands in their book, too, at level 1. Mutates `to`. Returns what was new. */
+export function teach(from: Pick<Token, 'craft'>, to: Token, id: string): Recipe[] {
+  const mine = bookOf(from), book = bookOf(to), fresh = RECIPES.filter((r) => (id === 'all' || r.id === id) && mine.known[r.id] !== undefined && book.known[r.id] === undefined);
+  if (fresh.length) to.craft = { ...book, known: { ...book.known, ...Object.fromEntries(fresh.map((r) => [r.id, 0])) } }; return fresh;
 }
 
 /** What a thing on the map leaves behind when it is broken, felled, searched or put out. */

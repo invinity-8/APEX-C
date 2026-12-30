@@ -518,7 +518,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
       {building && data && (
         <Suspense fallback={null}>
           {building === 'new' ? <HeroMaker data={data} token={token} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'import-replace')} />
-            : building === 'level' ? <LevelUp data={data} token={token} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'import-levelup')} />
+            : building === 'level' ? <LevelUp hpRoll={game.view.hpRolls?.[token.id]} data={data} token={token} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'import-levelup')} />
               : <SpellsFromBook data={data} onClose={() => setBuilding(null)} onSave={async (s) => save(s, data.version, 'edit')} />}
         </Suspense>
       )}

@@ -88,6 +88,8 @@ const memoWatch = memoLast((m: Parameters<typeof stealthWatch>[0], f: Parameters
 /** Who camps here: which trade, the how-manieth visit, since when. */
 export interface MerchantHere { id?: string; kind?: string; visit?: number; since?: number }
 const NOBODY: MerchantHere[] = [], NOWHERE: string[] = [];
+/** APEX 4.6 – 3D first; whoever turns it off keeps 2D (a new key: older settings were the old default, not a choice). */
+const VIEW_KEY = 'apex.map.3d';
 export function SceneSurface({ merchantHere = NOBODY, graves = NOWHERE, cutOpen, snapshot: real, tokenId, name = 'You', color = '#8bb5dc', tokenLabels, onDestination, tokenViews = [], reachBudget = null, gm = false, onFigureClick, targets, selectedId = null, interaction = {}, compact = false, turnIds, fight = null }: { /** APEX 4.1 – the shop is open: the merchant camps in the group hideout */ merchantHere?: MerchantHere[]; /** hexes with the chests of the fallen */ graves?: string[]; /** APEX 3.8 – houses cut open on purpose (GM) */ cutOpen?: boolean; snapshot: SceneSnapshot; tokenId?: string; name?: string; color?: string; tokenLabels?: Array<{ tokenId: string; name: string; color: string }>; onDestination?: (x: number, y: number) => void; tokenViews?: TokenView[]; /** Remaining movement (feet/miles) – shows the gold reach area on hex scenes. */ reachBudget?: number | null; gm?: boolean; /** Click on another character or an enemy (id: token id or enemy id). */ onFigureClick?: (id: string) => void; /** Highlighted figure ids (attack mode). */ targets?: string[]; /** GM: the selected figure (token or NPC id). */ selectedId?: string | null; /** APEX 1.2 right-click, previews, camera focus. */ interaction?: SceneInteraction; /** APEX 1.9: inside the battle layout – the map only, no title. */ compact?: boolean; /** APEX 2.12 – who is on turn (token or enemy ids). */ turnIds?: string[]; /** APEX 3.0 – the running initiative (how long last-seen figures stay). */ fight?: { id: string; round: number; participants: Array<{ id: string }> } | null }) {
   // APEX 3.1 – what the creatures did plays one after the other (positions and wounds follow the picture)
   const stage = useStage(real, { ...Object.fromEntries(tokenViews.map((t) => [`pc-${t.id}`, t.name])), ...(tokenId && !gm ? { [`pc-${tokenId}`]: name } : {}) });
@@ -98,7 +100,7 @@ export function SceneSurface({ merchantHere = NOBODY, graves = NOWHERE, cutOpen,
   const lastSeen = useLastSeen(gm ? null : snapshot, fight);
   const [info, setInfo] = useState<string | null>(null);
   // APEX 1.8: 2D or 3D battle map (remembered per device)
-  const [view3d, setView3dState] = useState(() => { try { return localStorage.getItem('apex.map.view3d') === '1'; } catch { return false; } });
+  const [view3d, setView3dState] = useState(() => { try { return localStorage.getItem(VIEW_KEY) !== '0'; } catch { return true; } });
   // APEX 1.9: aim height (Shift + mouse wheel) – where a flyer moves to, where a sphere's centre lies
   const [aimAlt, setAimAlt] = useState(0);
   // APEX 2.5 – campaign time (ticks locally while it runs), weather and season for the 3D world
@@ -177,7 +179,7 @@ export function SceneSurface({ merchantHere = NOBODY, graves = NOWHERE, cutOpen,
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', off); return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', off); };
   }, []);
   const ping = (k: string) => { if (snapshot.scene) void api.sceneTurn({ action: 'ping', sceneId: snapshot.scene.id, hex: k }).catch(() => undefined); };
-  const setView3d = (on: boolean) => { setView3dState(on); try { localStorage.setItem('apex.map.view3d', on ? '1' : '0'); } catch { /* private mode */ } };
+  const setView3d = (on: boolean) => { setView3dState(on); try { localStorage.setItem(VIEW_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
   const id = snapshot.scene?.map.playerBackgroundAsset;
   useEffect(() => { let live = true; setUrl(null); if (id) api.mapImage(id).then(r => { if (live) setUrl(r.url); }).catch(() => undefined); return () => { live = false; }; }, [id]);
   if (snapshot.kind !== 'scene' || !snapshot.scene) return <p>{snapshot.kind === 'arena' ? 'Legacy Arena' : 'Character Sanctuary'}</p>;

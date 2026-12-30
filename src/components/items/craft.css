@@ -56,3 +56,7 @@
 .recipes-mats { display: grid; gap: .3rem; margin-top: .4rem; }
 .recipes-mats li { display: flex; gap: .5rem; align-items: center; }
 .recipes-mats small { display: block; }
+
+.craft-share { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; margin: 4px 0; font-size: 12px; color: #cbbd9c; } .craft-share .btn { padding: 2px 9px; font-size: 12px; } .craft-book .craft-share { justify-content: flex-start; }
+.recipes-books { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; margin: 6px 0; } .recipes-books button { position: relative; width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 6px; text-align: left; padding: 5px 8px 7px; border: 1px solid #4a3c25; border-radius: 8px; background: #1a1510; font-size: 12px; } .recipes-books button[aria-pressed='true'] { border-color: #ecd59a; } .recipes-books i { position: absolute; left: 0; bottom: 0; height: 3px; background: #9ec45a; border-radius: 0 3px 3px 0; } .recipes-books small { grid-column: 1 / -1; color: #a99d86; }
+.recipes-who { display: flex; flex-wrap: wrap; gap: 3px 5px; } .recipes-who em { font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 99px; border: 1px solid #3a3023; color: #7d725f; } .recipes-who em[data-has] { color: #d8efbd; border-color: #6f8f45; background: #9ec45a1f; }

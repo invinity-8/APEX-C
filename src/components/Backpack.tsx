@@ -256,7 +256,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         </section>
       )}
       {props && <ItemEquipEditor item={props} isGm={isGm} onClose={() => setProps(null)} onSave={async (equipment, gmLocked) => (await run({ type: 'setItemEquip', tokenId: token.id, itemId: props.id, rev: props.rev ?? 0, equip: equipment, ...(isGm ? { gmLocked } : {}) })).ok && setProps(null)} />}
-      {craft && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="Rune table" onClick={() => setCraft(false)}><div onClick={(e) => e.stopPropagation()}><CraftTable token={{ id: token.id, currency: d.currency, inventory: items, craft: d.craft }} run={run} onClose={() => setCraft(false)} /></div></div>}
+      {craft && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="Rune table" onClick={() => setCraft(false)}><div onClick={(e) => e.stopPropagation()}><CraftTable friends={game.view.friends} token={{ id: token.id, currency: d.currency, inventory: items, craft: d.craft }} run={run} onClose={() => setCraft(false)} /></div></div>}
       {numbers && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="All bonuses" onClick={() => setNumbers(false)}><div className="panel max-w-2xl p-3 text-xs" onClick={(e) => e.stopPropagation()}><div className="mb-2 flex justify-between"><b className="font-display text-lg text-gold-200">Where the numbers come from</b><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setNumbers(false)}>✕</button></div>
         <DerivedPanel derived={derived} eq={eq} items={byId} run={run} tokenId={token.id} onConfig={isGm ? (c) => void run({ type: 'setEquipConfig', tokenId: token.id, ...c }) : undefined} /></div></div>}
       {children}
