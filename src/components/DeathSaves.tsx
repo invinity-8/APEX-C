@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { Dying } from '../game/dying';
+import { api } from '../online/api';
 import { inReach, type HelpOption } from './helpFallen';
 import { activeActors } from '../game/sceneActions';
 import type { SceneEncounter } from '../game/types';
@@ -41,7 +42,7 @@ export function DeathSaves({ dying, name, tokenId, encounter, pending, act, endT
   if (awake) return <div className="death-stage is-awake" role="status" data-testid="death-awake"><div><h2>{name} opens the eyes</h2><p>You are awake again. Stand up (half your movement) and fight on.</p></div></div>;
   const x = shown ?? was.current; if (!x || (!dying && !rolling)) return null;
   const last = x.last?.d ? x.last : undefined, up = encounter?.participants.find((p) => activeActors(encounter).includes(p.id));
-  if (x.dead) return <div className="death-stage is-dead" role="alertdialog" aria-label="Dead" data-testid="death-stage"><div><span className="death-skull" aria-hidden>☠</span><h2>{name} is dead</h2><p>{x.last?.text}</p><p>Only magic that raises the dead – or the Game Master – can bring {name} back. You can go on watching the fight.</p><Pips x={x} /></div></div>;
+  if (x.dead) return <div className="death-stage is-dead" role="alertdialog" aria-label="Dead" data-testid="death-stage"><div><span className="death-skull" aria-hidden>☠</span><h2>{name} is dead</h2><p>{x.last?.text}</p><p>Only magic that raises the dead, a white quill – or the Game Master – can bring {name} back. You can go on watching the fight.</p><Pips x={x} /><WhiteQuill tokenId={tokenId} name={name} /></div></div>;
   if (x.stable) return <div className="death-stage is-stable" role="status" data-testid="death-stage"><div><h2>{name} is stable</h2><p>No more death saves. You sleep at 0 hit points until somebody heals you; your turns pass by themselves.</p><Pips x={x} /></div></div>;
   // not my turn: a narrow strip, the fight stays in view
   if (!mine) return <div className={`death-stage is-waiting${x.last ? '' : ' is-fresh'}`} role="status" data-testid="death-stage"><div>
@@ -58,12 +59,19 @@ export function DeathSaves({ dying, name, tokenId, encounter, pending, act, endT
   </div></div>;
 }
 
+/** APEX 4.3 – whoever holds a white quill can strike out this death. */
+function WhiteQuill({ tokenId, name }: { tokenId: string; name: string }) {
+  const [n, setN] = useState(0), [busy, setBusy] = useState(false), [said, setSaid] = useState(''); useEffect(() => { let live = true; void api.heroes().then((s) => live && setN(s.quills?.white ?? 0)).catch(() => undefined); return () => { live = false; }; }, []); if (!n) return null;
+  return <p><button type="button" className="btn btn-gold px-4 py-1.5" disabled={busy} data-testid="use-white" onClick={() => { setBusy(true); void api.heroesAction({ action: 'unwrite', tokenId }).then((r) => setSaid(r.message ?? ''), (e) => { setSaid(e instanceof Error ? e.message : String(e)); setBusy(false); }); }}>🪶 Use a white quill: {name} lives</button>{said && <small className="block">{said}</small>}</p>;
+}
+
 /** For the others: who lies there, how it stands, and everything they can do from where they stand. */
 export function FallenFriends({ dying, names, help, canAct, act, gm = false, mine }: { dying: Record<string, Dying>; names: (id: string) => string; /** what the viewer's hero could do, and how far off the friend lies */ help?: (id: string) => { feet: number; list: HelpOption[] } | null; canAct: boolean; act: (input: Record<string, unknown>) => void; gm?: boolean; mine?: string }) {
   const list = Object.entries(dying).filter(([id]) => id !== mine); if (!list.length) return null;
   return <ul className="fallen-list" aria-label="Fallen heroes" data-testid="fallen-list">{list.map(([id, x]) => { const h = gm || x.dead ? null : help?.(id), can = h?.list.filter((o) => inReach(o, h.feet)) ?? []; return <li key={id} data-dead={x.dead || undefined}>
     <b>{x.dead ? '☠' : x.stable ? '💤' : '💔'} {names(id)}</b><Pips x={x} /><small>{x.dead ? 'dead' : x.stable ? 'stable' : 'dying'}{h ? ` · ${h.feet} ft away` : ''}</small>
     {can.map((o) => <button key={o.key} type="button" className="btn btn-ghost px-2 py-0.5" disabled={!canAct} title={o.note} onClick={() => act(o.input)} data-testid={`help-${o.key}`}>{o.icon} {o.label}</button>)}
+    {!gm && x.dead && <WhiteQuill tokenId={id} name={names(id)} />}
     {h && can.length < h.list.length && <small>Right-click {names(id)} on the map to walk over and help.</small>}
     {gm && <button type="button" className="btn btn-ghost px-2 py-0.5" title="Back with 1 hit point" onClick={() => act({ action: 'raise', target: id })}>{x.dead ? 'Return to life' : 'Wake with 1 HP'}</button>}
   </li>; })}</ul>;

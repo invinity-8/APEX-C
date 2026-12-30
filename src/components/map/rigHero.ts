@@ -18,7 +18,7 @@ import { blob, claw, mixHex, skin, tone, tube } from './kit3d';
 
 /** Units of the map per metre of the rig: a person of 1.8 m is as tall as the figures were. */
 const UNIT = 1.1;
-type Acc = { pos: number[]; nor: number[]; uv: number[]; ji: number[]; jw: number[] };
+type Acc = { pos: number[]; nor: number[]; uv: number[]; ji: number[]; jw: number[]; col?: number[] };
 type V = { p: THREE.Vector3; n: THREE.Vector3; j: number[]; w: number[]; arm: number; leg: number; y: number };
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const seg = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) => { const d = b.clone().sub(a); return p.clone().sub(a).dot(d) / d.lengthSq(); };
@@ -132,8 +132,8 @@ function sew(look: FigureLook): Pattern {
 
   // ---------------------------------------------------------------- collecting geometry per material
   const accs = new Map<THREE.Material, Acc>();
-  const acc = (m: THREE.Material) => { let a = accs.get(m); if (!a) { a = { pos: [], nor: [], uv: [], ji: [], jw: [] }; accs.set(m, a); } return a; };
-  const push = (a: Acc, v: V, up: number) => { a.pos.push(v.p.x + v.n.x * up, v.p.y + v.n.y * up, v.p.z + v.n.z * up); a.nor.push(v.n.x, v.n.y, v.n.z); a.uv.push(v.p.x * 2, v.p.y * 2); a.ji.push(...v.j); a.jw.push(...v.w); };
+  const acc = (m: THREE.Material) => { let a = accs.get(m); if (!a) { a = { pos: [], nor: [], uv: [], ji: [], jw: [], ...((m as THREE.MeshStandardMaterial).vertexColors ? { col: [] } : {}) }; accs.set(m, a); } return a; };
+  const push = (a: Acc, v: V, up: number) => { a.pos.push(v.p.x + v.n.x * up, v.p.y + v.n.y * up, v.p.z + v.n.z * up); a.nor.push(v.n.x, v.n.y, v.n.z); a.uv.push(v.p.x * 2, v.p.y * 2); a.ji.push(...v.j); a.jw.push(...v.w); a.col?.push(1, 1, 1); };
   const between = (a: V, b: V, t: number): V => { const m = new Map<number, number>(); a.j.forEach((j, i) => m.set(j, (m.get(j) ?? 0) + a.w[i] * (1 - t))); b.j.forEach((j, i) => m.set(j, (m.get(j) ?? 0) + b.w[i] * t)); const top = [...m].sort((x, y) => y[1] - x[1]).slice(0, 4), s = top.reduce((q, x) => q + x[1], 0); while (top.length < 4) top.push([0, 0]); return { p: a.p.clone().lerp(b.p, t), n: a.n.clone().lerp(b.n, t).normalize(), j: top.map((x) => x[0]), w: top.map((x) => x[1] / s), arm: a.arm + (b.arm - a.arm) * t, leg: a.leg + (b.leg - a.leg) * t, y: a.y + (b.y - a.y) * t }; };
   /** The part of the body where `keep` > 0, cut exactly there, pushed out by `up`; the cut edge gets a rolled rim. */
   const layer = (m: THREE.Material, up: number | ((v: V) => number), keep: (v: V) => number) => {
@@ -152,7 +152,7 @@ function sew(look: FigureLook): Pattern {
   /** Any object fixed to one bone, given in the bind pose's space. */
   const fix = (o: THREE.Object3D, bone: BoneName) => {
     o.updateMatrixWorld(true); const b = boneIndex(bone), v = new THREE.Vector3(), nm = new THREE.Matrix3();
-    o.traverse((x) => { const m = x as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; if (!g.attributes.normal) g.computeVertexNormals(); const a = acc(m.material), P = g.attributes.position, N = g.attributes.normal; nm.getNormalMatrix(m.matrixWorld); const flip = m.matrixWorld.determinant() < 0, order = flip ? [0, 2, 1] : [0, 1, 2]; for (let i = 0; i < P.count; i += 3) for (const k of order) { v.fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld); a.pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i + k).applyMatrix3(nm).normalize(); a.nor.push(v.x, v.y, v.z); a.uv.push(0, 0); a.ji.push(b, 0, 0, 0); a.jw.push(1, 0, 0, 0); } m.geometry.dispose(); });
+    o.traverse((x) => { const m = x as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; if (!g.attributes.normal) g.computeVertexNormals(); const a = acc(m.material), P = g.attributes.position, N = g.attributes.normal, paints = !!a.col, K = g.attributes.color; nm.getNormalMatrix(m.matrixWorld); const flip = m.matrixWorld.determinant() < 0, order = flip ? [0, 2, 1] : [0, 1, 2]; for (let i = 0; i < P.count; i += 3) for (const k of order) { v.fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld); a.pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i + k).applyMatrix3(nm).normalize(); a.nor.push(v.x, v.y, v.z); a.uv.push(0, 0); if (paints) { if (K) a.col!.push(K.getX(i + k), K.getY(i + k), K.getZ(i + k)); else a.col!.push(1, 1, 1); } a.ji.push(b, 0, 0, 0); a.jw.push(1, 0, 0, 0); } m.geometry.dispose(); });
   };
 
   /** Six cuts of a breastplate: smooth, ridged, banded, muscled, quilted with plates, with a crest – half plates with bare hips. */
@@ -293,7 +293,7 @@ function sew(look: FigureLook): Pattern {
   const meshes: Pattern['meshes'] = [];
   for (const [m, a] of accs) {
     if (!a.pos.length) continue;
-    meshes.push([slimSkinned(a.pos, a.nor, a.uv, a.ji, a.jw), m]);
+    meshes.push([slimSkinned(a.pos, a.nor, a.uv, a.ji, a.jw, a.col), m]);
   }
   const scale = anc.s * (1 + (shp.height ?? 0) * 0.16) * UNIT, headUp = H.hr * hs * 0.78;
   return { meshes, bind, inverse: bind.map((m) => m.clone().invert()), scale, headUp, pelvis0: pelvis.y, hold: src.hold, height: (headBone.y + headUp + H.hatH) * scale };

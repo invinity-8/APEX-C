@@ -11,7 +11,7 @@ import type { HexView, TokenView, ViewModel } from '../../game/visibility';
 import { fmt } from '../../game/text';
 import type { MapNode, SceneMap } from '../../campaign/maps';
 import { CHECK_ICON, modeFor, riskOf } from '../../campaign/climbing';
-import { decodeTiles, hexAt, hexMovementCost, pathChecks, sceneElevation, tileLookup, tileSetOf } from '../../campaign/hexScene';
+import { turnsOf, decodeTiles, hexAt, hexMovementCost, pathChecks, sceneElevation, tileLookup, tileSetOf } from '../../campaign/hexScene';
 import type { TerrainType } from '../../game/terrain';
 import { paintBattleChunk, paintRegionChunk } from './battlePainter';
 import { gradientMap, paletteKey } from '../../campaign/palette';
@@ -158,14 +158,14 @@ export function HexSceneMap({ onPing, turnIds, ghosts = [], items = [], goodies,
   const fogOf = (f: string): HexView['fog'] => (f === 'v' ? 'visible' : f === '.' && gm ? 'unexplored' : 'explored');
   const { hexes, byKey, defs } = useMemo(() => {
     const out: HexView[] = [];
-    const tiles = map.hex ? decodeTiles(map.hex) : new Map();
+    const tiles = map.hex ? decodeTiles(map.hex) : new Map(), turns = turnsOf(map.hex);
     if (map.hex) {
       hexesInRange(ORIGIN, map.hex.radius).forEach((h, i) => {
         const t = tiles.get(hexKey(h));
         const f = fog ? fog[i] : 'v';
         if (!t || f === '.' || f === undefined) return;
         const view: HexView = battle
-          ? { key: hexKey(h), q: h.q, r: h.r, terrain: null, tile: t.id, fog: fogOf(f), zone: 'safe' }
+          ? { key: hexKey(h), q: h.q, r: h.r, terrain: null, tile: t.id, fog: fogOf(f), zone: 'safe', ...(turns.has(hexKey(h)) ? { turn: turns.get(hexKey(h)) } : {}) }
           : t.id in TERRAIN
             ? { key: hexKey(h), q: h.q, r: h.r, terrain: t.id as TerrainType, fog: fogOf(f), zone: 'safe', elevation: sceneElevation(h, t.id as TerrainType) }
             : { key: hexKey(h), q: h.q, r: h.r, terrain: null, tile: t.id, fog: fogOf(f), zone: 'safe' };
@@ -511,7 +511,7 @@ export function HexSceneMap({ onPing, turnIds, ghosts = [], items = [], goodies,
             {[...items.reduce((m, it) => { const k = hexKey(hexAt(map, it)); return m.set(k, [...(m.get(k) ?? []), it]); }, new Map<HexKey, typeof items>())].map(([k, list]) => { const c = center(parseKey(k)), mine = list.some((i) => i.mine); return (
               <g key={`it-${k}`} transform={`translate(${c.x},${c.y})`} pointerEvents="none" data-testid="ground-item">
                 <circle r={HEX_SIZE * 0.42} fill="rgba(20,15,9,.35)" stroke={mine ? '#f3dc9a' : '#cfd6dc'} strokeWidth={1.6} strokeDasharray="4 3" />
-                <g transform="rotate(-40)"><line x1={-13} x2={10} stroke="#000" strokeOpacity={0.6} strokeWidth={5} strokeLinecap="round" /><line x1={-13} x2={10} stroke="#b0824c" strokeWidth={2.6} strokeLinecap="round" /><polygon points="9,-4 18,0 9,4" fill="#e4e9ed" stroke="#000" strokeWidth={0.8} /></g>
+                {list.some((i) => /^(black|white) quill$/i.test(i.name)) ? <><circle r={HEX_SIZE * 0.5} fill={/^white/i.test(list[0].name) ? '#eaf4ff' : '#0a0612'} opacity={0.75} /><text textAnchor="middle" dy={8} fontSize={26}>🪶</text></> : <g transform="rotate(-40)"><line x1={-13} x2={10} stroke="#000" strokeOpacity={0.6} strokeWidth={5} strokeLinecap="round" /><line x1={-13} x2={10} stroke="#b0824c" strokeWidth={2.6} strokeLinecap="round" /><polygon points="9,-4 18,0 9,4" fill="#e4e9ed" stroke="#000" strokeWidth={0.8} /></g>}
                 <text y={HEX_SIZE * 0.72} textAnchor="middle" fontSize={8.5} fill="#f3e4bd" stroke="#000" strokeWidth={2.5} paintOrder="stroke">{list[0].name}{list.length > 1 ? ` +${list.length - 1}` : ''}</text>
               </g>); })}
             {ghosts.map(({ token: g, ago }) => { const c = center(hexAt(map, g)); return (

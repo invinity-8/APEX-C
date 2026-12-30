@@ -1,62 +1,40 @@
 /** Brand elements shared by the game UI and the login screens. */
+import { useId } from 'react';
+import { BEAK, blade, BREAST, BROW, COVERTS, CREST, EYE, HEAD, JAW, LEG, NECK, PLATE, PRIMARIES, SHOULDER, SHOULDER_EDGE, TAIL, TAIL_MID, TALONS } from './eagle';
 
 /**
- * APEX 2.13 – the emblem: a three-headed imperial eagle (aquila) – wings of layered blade feathers spread wide, a shield
- * for a body, a fanned tail, two heads in profile and a crowned head in the middle, a rune glowing on the breast.
- * Monumental and imperial; it takes the campaign's main colour (CSS variables).
+ * APEX 4.3 – the emblem: a heavy two-headed war eagle (eagle.ts) in the campaign's main colour. `loading`: a light runs along
+ * the blades of the wings and the rune in the breast beats – the sign that something is under way.
  */
-const WING: Array<[number, number]> = [[3, 9], [2, 17], [3, 25], [6, 32], [10, 38], [15, 43]];
-export function ApexEmblem({ className = '' }: { className?: string }) {
-  const feather = (tip: [number, number], i: number, side: 1 | -1) => {
-    const sx = (x: number) => (side > 0 ? x : 64 - x);
-    const root: [number, number] = [26.5 + i * 0.35, 26 + i * 2.3];
-    const back: [number, number] = [root[0] - 2.2, root[1] + 3.6];
-    return <polygon key={`${side}${i}`} points={`${sx(root[0])},${root[1]} ${sx(tip[0])},${tip[1]} ${sx(back[0] + (tip[0] - back[0]) * 0.18)},${back[1] + (tip[1] - back[1]) * 0.18 + 2.4} ${sx(back[0])},${back[1]}`}
-      fill={i % 2 ? 'url(#aq-d)' : 'url(#aq-g)'} stroke="#0b0a0e" strokeWidth={0.7} strokeLinejoin="round" />;
-  };
+export function ApexEmblem({ className = '', loading = false }: { className?: string; loading?: boolean }) {
+  const id = useId().replace(/:/g, ''), g = `url(#${id}g)`, d = `url(#${id}d)`, h = `url(#${id}h)`, line = { stroke: '#0b0a0e', strokeLinejoin: 'round' as const };
+  const half = (
+    <g>
+      {PRIMARIES.map(([a, b, w], i) => <path key={i} d={blade(a, b, w)} fill={i % 2 ? d : g} strokeWidth={2} {...line} className={loading ? 'eagle-blade' : undefined} style={loading ? { animationDelay: `${i * 0.11}s` } : undefined} />)}
+      {TAIL.map(([a, b, w], i) => <path key={`t${i}`} d={blade(a, b, w, 0.05)} fill={i ? g : d} strokeWidth={2} {...line} />)}
+      {COVERTS.map(([a, b, w], i) => <path key={`c${i}`} d={blade(a, b, w)} fill={i % 2 ? g : h} strokeWidth={1.8} {...line} />)}
+      <path d={LEG} fill={d} strokeWidth={2} {...line} />{TALONS.map((t) => <path key={t} d={t} fill={h} strokeWidth={1.4} {...line} />)}
+      <path d={SHOULDER} fill={g} strokeWidth={2.4} {...line} /><path d={SHOULDER_EDGE} fill="none" stroke="#fff4cf" strokeOpacity={0.55} strokeWidth={1.8} strokeLinecap="round" />
+      {[[55, 72], [58, 84], [70, 90]].map(([x, y]) => <circle key={x} cx={x} cy={y} r={2} fill="#1a140c" />)}
+      {CREST.map(([a, b, w], i) => <path key={`k${i}`} d={blade(a, b, w, 0.05)} fill={i % 2 ? g : d} strokeWidth={1.6} {...line} />)}
+      <path d={NECK} fill={d} strokeWidth={2.2} {...line} /><path d="M99 52 L84 46 M100 61 L83 56 M100 70 L82 67 M100 79 L83 78" stroke="#0b0a0e" strokeWidth={1.7} fill="none" />
+      <path d={JAW} fill={d} strokeWidth={1.6} {...line} /><path d={HEAD} fill={g} strokeWidth={2.4} {...line} /><path d={BEAK} fill={h} strokeWidth={1.8} {...line} /><path d={BROW} fill={h} strokeWidth={1.2} {...line} />
+      <path d={EYE} fill="#8fe6ff" stroke="#0b0a0e" strokeWidth={1} className={loading ? 'eagle-eye' : undefined} />
+    </g>
+  );
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+    <svg viewBox="-8 -4 216 206" className={className} aria-hidden="true">
       <defs>
-        <linearGradient id="aq-g" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style={{ stopColor: 'var(--color-gold-200)' }} /><stop offset="1" style={{ stopColor: 'var(--color-gold-500)' }} />
-        </linearGradient>
-        <linearGradient id="aq-d" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style={{ stopColor: 'var(--color-gold-400)' }} /><stop offset="1" style={{ stopColor: 'var(--color-gold-700)' }} />
-        </linearGradient>
-        <radialGradient id="aq-r" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#d8f6ff" /><stop offset=".5" stopColor="#7fd6ff" stopOpacity=".85" /><stop offset="1" stopColor="#7fd6ff" stopOpacity="0" /></radialGradient>
+        <linearGradient id={`${id}g`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" style={{ stopColor: 'var(--color-gold-200)' }} /><stop offset="1" style={{ stopColor: 'var(--color-gold-500)' }} /></linearGradient>
+        <linearGradient id={`${id}d`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" style={{ stopColor: 'var(--color-gold-500)' }} /><stop offset="1" style={{ stopColor: 'var(--color-gold-700)' }} /></linearGradient>
+        <linearGradient id={`${id}h`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff3cc" /><stop offset="1" style={{ stopColor: 'var(--color-gold-400)' }} /></linearGradient>
+        <radialGradient id={`${id}r`}><stop offset="0" stopColor="#eafcff" /><stop offset=".35" stopColor="#7fd6ff" stopOpacity=".9" /><stop offset="1" stopColor="#2f7fe0" stopOpacity="0" /></radialGradient>
       </defs>
-      {/* wings: layered blade feathers */}
-      {WING.map((t, i) => feather(t, i, -1))}
-      {WING.map((t, i) => feather(t, i, 1))}
-      {/* tail */}
-      <polygon points="29,47 32,62 35,47" fill="url(#aq-g)" stroke="#0b0a0e" strokeWidth={0.7} strokeLinejoin="round" />
-      <polygon points="28.5,46 24,59 30.5,49" fill="url(#aq-d)" stroke="#0b0a0e" strokeWidth={0.7} strokeLinejoin="round" />
-      <polygon points="35.5,46 40,59 33.5,49" fill="url(#aq-d)" stroke="#0b0a0e" strokeWidth={0.7} strokeLinejoin="round" />
-      {/* necks */}
-      <path d="M29 28 L21 18.5 M35 28 L43 18.5 M32 26 L32 14" stroke="#0b0a0e" strokeWidth={4.6} strokeLinecap="round" />
-      <path d="M29 28 L21 18.5 M35 28 L43 18.5 M32 26 L32 14" stroke="url(#aq-g)" strokeWidth={3} strokeLinecap="round" />
-      {/* the shield body */}
-      <polygon points="26,25 38,25 39.5,38 32,49 24.5,38" fill="url(#aq-g)" stroke="#0b0a0e" strokeWidth={1} strokeLinejoin="round" />
-      <polygon points="28,28 36,28 36.8,37 32,44.5 27.2,37" fill="#14110d" />
-      <circle cx="32" cy="35" r="5" fill="url(#aq-r)" className="obelisk-rune" />
-      <path d="M32 31.5 L34 35 L32 38.5 L30 35 Z" fill="#eafcff" />
-      {/* heads: left and right in profile, the crowned one in the middle */}
-      {([-1, 1] as const).map((d) => {
-        // an angular eagle head in profile: brow, hooked beak, a hard slit of an eye
-        const P: Array<[number, number]> = [[23, 17.4], [22.8, 14.4], [19.8, 12.9], [16.6, 13.6], [14, 14.9], [12.2, 17.4], [13.4, 17.6], [15.4, 16.8], [16.8, 18.2], [20.4, 19.6]];
-        const sx = (x: number) => (d < 0 ? x : 64 - x);
-        return (
-          <g key={d}>
-            <polygon points={P.map(([x, y]) => `${sx(x)},${y}`).join(' ')} fill="url(#aq-g)" stroke="#0b0a0e" strokeWidth={0.8} strokeLinejoin="round" />
-            <path d={`M${sx(14.2)} 15.1 L${sx(16.4)} 16.6`} stroke="#0b0a0e" strokeWidth={0.6} />
-            <path d={`M${sx(16.9)} 15.1 L${sx(19.4)} 15.7`} stroke="#0b0a0e" strokeWidth={0.9} strokeLinecap="round" />
-          </g>
-        );
-      })}
-      <polygon points="28.8,9.6 32,7.6 35.2,9.6 35.2,12.6 33.5,14.2 32,17.4 30.5,14.2 28.8,12.6" fill="url(#aq-g)" stroke="#0b0a0e" strokeWidth={0.8} strokeLinejoin="round" />
-      <path d="M29.6 10.7 L31.2 11.6 M34.4 10.7 L32.8 11.6" stroke="#0b0a0e" strokeWidth={0.9} strokeLinecap="round" />
-      <path d="M31.2 13.6 L32 16.2 L32.8 13.6" fill="url(#aq-d)" stroke="#0b0a0e" strokeWidth={0.5} />
-      <path d="M28.8 7.6 L29.8 3.9 L31 6.6 L32 3 L33 6.6 L34.2 3.9 L35.2 7.6 Z" fill="url(#aq-g)" stroke="#0b0a0e" strokeWidth={0.6} strokeLinejoin="round" />
+      {half}<g transform="translate(200 0) scale(-1 1)">{half}</g>
+      <path d={blade(TAIL_MID[0], TAIL_MID[1], TAIL_MID[2], 0)} fill={g} strokeWidth={2} {...line} />
+      <path d={BREAST} fill={g} strokeWidth={2.6} {...line} /><path d={PLATE} fill="#15110d" stroke="#0b0a0e" strokeWidth={1.4} />
+      <circle cx={100} cy={111} r={25} fill={`url(#${id}r)`} className={loading ? 'eagle-rune' : 'obelisk-rune'} />
+      <path d="M100 91 L108 109 L100 131 L92 109Z M100 100 L96 109 L100 120 L104 109Z" fillRule="evenodd" fill="#eafcff" /><path d="M86 103 L92 109 L86 116 M114 103 L108 109 L114 116" stroke="#bdeeff" strokeWidth={2.4} fill="none" strokeLinecap="round" />
     </svg>
   );
 }

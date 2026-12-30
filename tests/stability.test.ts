@@ -30,10 +30,10 @@ async function login(profile: string, password: string) {
   return r.cookies![0].split(';')[0];
 }
 /** Repository calls (≈ Supabase round trips) made by one request. */
-async function budget(fn: () => Promise<{ status: number }>) {
+async function budget(fn: () => Promise<{ status: number }>, status = 200) {
   const before = repo.calls;
   const r = await fn();
-  expect(r.status).toBe(200);
+  expect(r.status).toBe(status);
   return repo.calls - before;
 }
 
@@ -45,7 +45,7 @@ beforeEach(async () => {
   repo.states.set(CID, { state: createDemoState({ radius: 10, seed: 3 }), version: 1 });
   await activate(repo, CID, 'gm', 'gm-secret-pass');
   await activate(repo, CID, 'hannah', 'hannah-pass-1');
-  await call('GET', 'profiles'); // warm the schema-version cache like a running instance
+  await call('POST', 'login', { username: 'nobody', password: 'x' }); // warm the schema-version cache like a running instance
 });
 
 describe('Database round-trip budget per request', () => {
@@ -80,8 +80,8 @@ describe('Database round-trip budget per request', () => {
     expect(loaded).toBe(0);
   });
 
-  it('public profile list = 2 round trips regardless of the number of profiles', async () => {
-    expect(await budget(() => call('GET', 'profiles'))).toBeLessThanOrEqual(2);
+  it('a name nobody has costs three round trips: names, tries, the note of the try', async () => {
+    expect(await budget(() => call('POST', 'login', { username: 'nobody', password: 'x' }), 401)).toBeLessThanOrEqual(3);
   });
 
   it('presence comes from the session (no extra member writes per request)', async () => {

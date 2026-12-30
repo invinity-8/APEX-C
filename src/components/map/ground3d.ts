@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { MapGhost } from './HexSceneMap';
 import { buildFigure, std } from './world3d';
+import { buildQuill, type QuillThing } from './quill3d';
 
 export interface GroundThing { id: string; name: string; x: number; y: number; mine?: boolean }
 
@@ -9,6 +10,9 @@ export class GroundLayer {
   readonly group = new THREE.Group();
   private grey = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, transparent: true, opacity: 0.42, roughness: 1, depthWrite: false });
   private own: Array<{ dispose(): void }> = [];
+  private quills: QuillThing[] = [];
+  /** Moves what hovers; true when something has to be drawn again. */
+  step(ms: number): boolean { for (const q of this.quills) q.step(ms); return this.quills.length > 0; }
 
   show(ghosts: Array<{ ghost: MapGhost; at: THREE.Vector3 }>, items: Array<{ item: GroundThing; at: THREE.Vector3 }>, tone?: string) {
     this.clear();
@@ -23,6 +27,7 @@ export class GroundLayer {
     }
     const stacked = new Map<string, number>();
     for (const { item, at } of items) {
+      if (/^(black|white) quill$/i.test(item.name)) { const q = buildQuill(/^white/i.test(item.name) ? 'white' : 'black'); q.group.position.copy(at); this.group.add(q.group); this.quills.push(q); this.own.push(q); continue; }
       const key = `${at.x.toFixed(1)},${at.z.toFixed(1)}`, n = stacked.get(key) ?? 0; stacked.set(key, n + 1);
       const g = new THREE.Group(); g.position.copy(at); g.position.y += 0.08; g.rotation.y = 0.6 + n * 0.8;
       const long = /spear|javelin|trident|pike|staff/i.test(item.name) ? 1.7 : 0.8;
@@ -42,6 +47,6 @@ export class GroundLayer {
     this.own.push(map, mat);
     const s = new THREE.Sprite(mat); s.scale.set(0.8, 0.8, 1); return s;
   }
-  private clear() { this.group.clear(); for (const o of this.own) o.dispose(); this.own = []; }
+  private clear() { this.group.clear(); this.quills = []; for (const o of this.own) o.dispose(); this.own = []; }
   dispose() { this.clear(); this.grey.dispose(); this.group.removeFromParent(); }
 }

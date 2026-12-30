@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoState } from '../src/data/demo';
-import { PROFILES } from '../src/data/profiles';
+import { PROFILES } from './profiles';
 import { applyRoster, needsRosterUpdate } from '../src/game/roster';
 import { buildPlayerView } from '../src/game/visibility';
 

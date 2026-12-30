@@ -1,0 +1,57 @@
+/**
+ * APEX 4.3 – after the gate: the heroes of a player. One stands in the light, the others wait; the fallen are grey and lead to the
+ * Hall of Heroes. A black quill writes a new one; without a quill one may try things out, and nothing of it stays.
+ */
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { ApexEmblem, Spinner } from '../components/brand';
+import { QuillBurn, QuillIcon } from '../components/Quills';
+import { rollStats, type Quill } from '../game/heroes';
+import type { FigureLook } from '../game/figure';
+import { DEFAULT_LOOK } from '../game/figure';
+import { emptySheet } from '../game/sheet';
+import { api, type HallEntry, type HeroCard, type HeroesStatus } from '../online/api';
+import { playPassage } from '../components/Vortex';
+import { SwirlField } from './Portal';
+
+const FigurePreview = lazy(() => import('../components/FigurePreview')), HeroMaker = lazy(() => import('../components/LevelUp').then((m) => ({ default: m.HeroMaker }))), Hall = lazy(() => import('../components/HallOfHeroes').then((m) => ({ default: m.HallOfHeroes })));
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)), d6 = () => 1 + Math.floor(Math.random() * 6);
+
+/** A small picture of a hero, head and shoulders. */
+export function HeroFace({ look, name, color, grey = false, size = 84 }: { look: FigureLook | null | undefined; name: string; color: string; grey?: boolean; size?: number }) {
+  const [url, setUrl] = useState<string | null>(null), key = JSON.stringify(look);
+  useEffect(() => { let live = true; void import('../components/map/figureSnapshot').then(async ({ figurePortrait, portraitsReady }) => { await portraitsReady(); const u = await figurePortrait({ tokenId: name, x: 0, y: 0, name, color, enemy: { icon: '?', condition: 'healthy', build: 'humanoid', look: look ?? DEFAULT_LOOK } } as never, undefined, size * 2); if (live) setUrl(u); }).catch(() => undefined); return () => { live = false; }; }, [key, name, color, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <span className={`hero-face${grey ? ' is-grey' : ''}`} style={{ width: size, height: size, ['--c' as string]: color }}>{url ? <img src={url} alt="" /> : <b>{name.slice(0, 2).toUpperCase()}</b>}</span>;
+}
+
+export function HeroSelect({ name, onPlay, signOut }: { name: string; onPlay: (tokenId: string) => void; signOut: () => void }) {
+  const [s, setS] = useState<HeroesStatus | null>(null), [error, setError] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [burn, setBurn] = useState(false), [rolls, setRolls] = useState<number[][] | null>(null), [trial, setTrial] = useState<number[][] | null>(null), [hall, setHall] = useState<string | null>(null), [send, setSend] = useState<Quill | null>(null), [said, setSaid] = useState('');
+  const load = useCallback(async () => { try { setS(await api.heroes()); setError(''); } catch (e) { setError(msg(e)); } }, []); useEffect(() => { void load(); }, [load]);
+  if (!s) return <main className="hero-select"><SwirlField /><div className="hero-loading">{error ? <><p role="alert">{error}</p><button type="button" className="btn btn-gold" onClick={() => void load()}>Try again</button><button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button></> : <ApexEmblem loading className="h-32 w-32" />}</div></main>;
+  if (hall !== null) return <Suspense fallback={<main className="hero-select" />}><Hall start={hall || undefined} onClose={() => { setHall(null); void load(); }} /></Suspense>;
+  const dead = s.hall.filter((f) => f.mine), shown: HeroCard | HallEntry | undefined = s.heroes.find((h) => h.tokenId === pick) ?? dead.find((f) => f.id === pick) ?? s.heroes.find((h) => h.active) ?? s.heroes[0] ?? dead[0], gone = !!shown && !('tokenId' in shown), q = s.quills ?? { black: 0, white: 0, spent: 0 }, slots = Math.max(3, q.spent + q.black);
+  const act = async (input: Record<string, unknown>) => { setBusy(true); setSaid(''); try { const r = await api.heroesAction(input); return r; } catch (e) { setSaid(msg(e)); return null; } finally { setBusy(false); } };
+  const start = async () => { if (!shown) return; if (gone) { setHall((shown as HallEntry).id); return; } const id = (shown as HeroCard).tokenId; if (!(await act({ action: 'choose', tokenId: id }))) return; const at = Date.now(); playPassage('gate', () => Date.now() - at > 2600); setTimeout(() => onPlay(id), 1100); };
+  const begin = async () => { const r = await act({ action: 'begin' }); if (!r?.rolls) return; setAsk(false); setBurn(true); setRolls(r.rolls); void load(); };
+  const canWrite = q.black > 0 || !!s.draft, full = s.heroes.length >= s.max;
+  return <main className="hero-select" data-testid="hero-select"><SwirlField grey={gone ? 1 : 0} />
+    <header><ApexEmblem className="h-11 w-11" /><b className="apex-wordmark font-display">APEX</b><span>{name}</span><button type="button" className="btn btn-ghost" onClick={() => setHall('')} data-testid="to-hall">🕯 Hall of Heroes</button><button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button></header>
+    <section className="hero-stage">
+      {shown ? <div className={`hero-figure${gone ? ' is-gone' : ''}`}><Suspense fallback={<div style={{ width: 340, height: 391 }} />}><FigurePreview key={('tokenId' in shown ? shown.tokenId : shown.id)} big look={shown.look ?? DEFAULT_LOOK} size={340} ring={shown.color} /></Suspense></div> : <div className="hero-none"><p>No hero yet. A black quill writes the first one.</p></div>}
+      <div className="hero-words">{shown && <><h1>{shown.name}</h1><p>{shown.line || (shown.level ? `Level ${shown.level}` : shown.title)}</p>{gone ? <p className="hero-epitaph">{(shown as HallEntry).epitaph || `Fell on day ${(shown as HallEntry).day}${(shown as HallEntry).by ? `, slain by ${(shown as HallEntry).by}` : ''}.`}</p> : (shown as HeroCard).fallen ? <p className="text-amber-200">{(shown as HeroCard).fallen === 'dead' ? '☠ Lies dead and waits for a decision.' : '💔 Is down and fights for life.'}</p> : null}
+        <button type="button" className="btn btn-gold hero-play" disabled={busy} onClick={() => void start()} data-testid="hero-play">{busy ? <Spinner /> : null}{gone ? 'Visit in the hall' : 'Play'}</button></>}{(said || error) && <p role="alert" className="text-amber-200">{said || error}</p>}</div>
+    </section>
+    <section className="hero-row" aria-label="Your heroes">
+      {s.heroes.map((h) => <button key={h.tokenId} type="button" aria-pressed={shown === h} onClick={() => setPick(h.tokenId)} onDoubleClick={() => { setPick(h.tokenId); void start(); }} data-testid={`hero-${h.tokenId}`}><HeroFace look={h.look} name={h.name} color={h.color} /><b>{h.name}</b><small>{h.level ? `Level ${h.level}` : 'no sheet yet'}{h.active ? ' · in play' : ''}</small></button>)}
+      {dead.map((h) => <button key={h.id} type="button" className="is-gone" aria-pressed={shown === h} onClick={() => setPick(h.id)}><HeroFace look={h.look} name={h.name} color={h.color} grey /><b>{h.name}</b><small>† day {h.day}</small></button>)}
+      <button type="button" className="hero-plus" disabled={busy} onClick={() => (s.draft ? setRolls(s.draft.rolls) : setAsk(true))} data-testid="hero-new"><i aria-hidden>+</i><b>{s.draft ? 'Finish your hero' : 'New hero'}</b><small>{s.draft ? 'the dice have fallen' : full ? 'three are enough' : canWrite ? 'one black quill' : 'try things out'}</small></button>
+    </section>
+    <footer className="quill-row" aria-label="Your quills" data-testid="quills"><span title="Each black quill writes one hero. Found ones are very rare.">{Array.from({ length: slots }, (_, i) => <QuillIcon key={i} kind="black" state={i < q.spent ? 'spent' : i < q.spent + q.black ? 'held' : 'empty'} size={58} />)}</span>{q.white > 0 && <span title="A white quill strikes out one death">{Array.from({ length: q.white }, (_, i) => <QuillIcon key={i} kind="white" size={58} />)}</span>}
+      <small>{q.black} black quill{q.black === 1 ? '' : 's'}{q.white ? ` · ${q.white} white` : ''}{q.spent ? ` · ${q.spent} spent` : ''}</small>{(['black', 'white'] as const).filter((k) => q[k] > 0 && s.party.length > 1).map((k) => <button key={k} type="button" className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => setSend(send === k ? null : k)}>Send a {k} one …</button>)}
+      {send && s.party.filter((p) => p.key !== s.me.key).map((p) => <button key={p.key} type="button" className="btn btn-gold px-2 py-0.5 text-xs" disabled={busy} onClick={() => void act({ action: 'give', kind: send, to: p.key }).then((r) => { if (r) { setSaid(r.message ?? ''); setSend(null); void load(); } })}>to {p.name}</button>)}</footer>
+    {ask && <div className="quill-ask" role="dialog" aria-modal="true" aria-label="A new hero"><div><QuillIcon kind="black" state={canWrite ? 'held' : 'empty'} size={110} /><h2>Spend a quill?</h2><p>{full ? 'You lead three heroes already.' : canWrite ? 'It writes a new hero, level 1. Four dice for every score, the lowest does not count, one throw.' : 'You hold no black quill. You can still try things out – nothing of it is kept.'}</p>
+      <span><button type="button" className="btn btn-gold px-4 py-2" disabled={busy || !canWrite || full} onClick={() => void begin()} data-testid="quill-spend">Spend the quill</button><button type="button" className="btn btn-ghost px-3 py-2" onClick={() => { setAsk(false); setTrial(rollStats(d6)); }} data-testid="quill-trial">Just try things out</button><button type="button" className="btn btn-ghost px-3 py-2" onClick={() => setAsk(false)}>Not now</button></span>{said && <p role="alert" className="text-amber-200">{said}</p>}</div></div>}
+    {burn && <QuillBurn done={() => setBurn(false)} />}
+    {rolls && !burn && <Suspense fallback={null}><HeroMaker data={{ sheet: emptySheet() }} token={{ name: '' }} onClose={() => { setRolls(null); void load(); }} quill={{ rolls, made: async (r) => { try { const x = await api.heroesAction({ action: 'finish', ...r }); setRolls(null); setPick(x.tokenId ?? null); setSaid(x.message ?? ''); await load(); return null; } catch (e) { return msg(e); } } }} /></Suspense>}
+    {trial && <Suspense fallback={null}><HeroMaker data={{ sheet: emptySheet() }} token={{ name: '' }} onClose={() => setTrial(null)} quill={{ rolls: trial, trial: true, again: () => setTrial(rollStats(d6)) }} /></Suspense>}
+  </main>;
+}

@@ -16,11 +16,12 @@ interface Props {
   /** The Arena clock (phase, shrinking, Begin Night/Day) is shown only while the Arena is on the table. */
   arenaClock?: boolean;
   notify: (msg: string, kind?: 'error' | 'info') => void;
+  onChangeHero?: () => void;
   /** Current UI area (for feedback reports). */
   area?: string;
 }
 
-export function Header({ game, onAdvancePhase, notify, area = 'Map', arenaClock = true }: Props) {
+export function Header({ game, onAdvancePhase, notify, onChangeHero, area = 'Map', arenaClock = true }: Props) {
   const { view, gmState, demo, online } = game;
   const fileRef = useRef<HTMLInputElement>(null);
   const [pwOpen, setPwOpen] = useState(false);
@@ -126,6 +127,7 @@ export function Header({ game, onAdvancePhase, notify, area = 'Map', arenaClock 
         {online && (
           <div className="flex items-center gap-2 rounded-xl border border-ink-600 bg-ink-850 px-2 py-1">
             <ConnectionDot state={online.connection} realtime={online.realtimeLive} lastSync={online.lastSync} onClick={online.refresh} />
+            {onChangeHero && <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={onChangeHero} title="Back to your heroes and quills" data-testid="change-hero">🪶 Heroes</button>}
             <span className="chip text-marble-300">{isGm ? '👁 Game Master' : '🛡 Player'}</span>
             {!isGm && online.characters.length > 1 && (
               <select

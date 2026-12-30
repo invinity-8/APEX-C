@@ -3,7 +3,7 @@
  * their hero, the GM for NPCs and enemy stat blocks. Left: live 3D preview (drag to turn). Right: tabs with every
  * part (◀ ▶ to flip through, or pick directly), colour swatches, presets and a dice button.
  */
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { HistoryButtons, useEditHistory } from '../state/editHistory';
 import {
   BODY_TYPES_3D, CIVIL_PARTS, civil, SHAPE_KEYS, SHAPE_LABELS, CLOTH_COLOURS, COLOUR_LABELS, DEFAULT_LOOK, EYE_COLOURS, FIGURE_PARTS, FIGURE_PRESETS, HAIR_COLOURS, lookFromPreset, METAL_COLOURS, PART_LABELS, partLabel, randomLook, SKIN_TONES,
@@ -25,11 +25,12 @@ const TABS: Array<{ id: string; label: string; parts: FigurePartKey[]; colours: 
 const HERO_TABS: typeof TABS = [...TABS.slice(0, 3), { id: 'clothes', label: 'Clothes', parts: ['hat', 'torso', 'belt', 'legs', 'boots', 'cloak', 'back'], colours: ['primary', 'secondary', 'leather'] }, TABS[5]];
 const SWATCHES: Record<FigureColourKey, readonly string[]> = { skin: SKIN_TONES, hairColor: HAIR_COLOURS, primary: CLOTH_COLOURS, secondary: CLOTH_COLOURS, leather: ['#6b4a2b', '#4a3220', '#8a6a45', '#3a2a1a', '#2a2a2a', '#a07850', '#5a2a1a'], metal: METAL_COLOURS, eyeColor: EYE_COLOURS };
 
-export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false, title = '3D figure', ring }: {
+export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false, title = '3D figure', ring, onLook }: {
+  /** APEX 4.3 – part of a larger form: every change is told at once, no buttons of its own */ onLook?: (look: FigureLook) => void;
   value: FigureLook | null | undefined; onSave: (look: FigureLook | null) => void | Promise<void>; onCancel?: () => void; gm?: boolean; busy?: boolean; title?: string; ring?: string;
 }) {
   const [look, putLook] = useState<FigureLook>(() => ({ ...DEFAULT_LOOK, ...(value ?? {}) }));
-  const history = useEditHistory(look, putLook);
+  const history = useEditHistory(look, putLook), tell = useRef(onLook); tell.current = onLook; useEffect(() => { tell.current?.(look); }, [look]);
   const setLook = (next: FigureLook | ((l: FigureLook) => FigureLook)) => { history.track(look); putLook(next); };
   const [tab, setTab] = useState(TABS[0].id);
   const [group, setGroup] = useState<'hero' | 'npc' | 'monster'>('hero');
@@ -134,7 +135,7 @@ export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5" hidden={!!onLook}>
         <button type="button" className="btn btn-gold px-3 py-1" disabled={busy || !dirty} onClick={() => void onSave(look)} data-testid="figure-save">Save figure</button>
         {value && <button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} onClick={() => void onSave(null)} title="Back to the automatic look (or the portrait standee)">Remove figure</button>}
         {onCancel && <button type="button" className="btn btn-ghost px-2 py-1" onClick={onCancel}>Close</button>}

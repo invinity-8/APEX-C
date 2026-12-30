@@ -18,15 +18,6 @@ export interface SessionInfo {
   syncTopic: string;
 }
 
-/** Public profile status for "Who are you?" – no account data. */
-export interface PublicProfile {
-  key: string;
-  /** Can sign in: activated by the GM AND a password is set. */
-  active: boolean;
-  /** Only for the GM profile: no password yet → first-time setup with a setup code. */
-  needsSetup?: boolean;
-}
-
 export interface CharacterRef {
   id: string;
   name: string;

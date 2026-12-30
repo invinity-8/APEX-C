@@ -127,6 +127,8 @@ export interface HexView {
   edges?: number;
   /** Battle scenes: 5-ft tile id (src/campaign/hexScene.ts); painted by the battle painter. */
   tile?: string;
+  /** APEX 4.3 – how far the thing on it is turned (radians, as in 3D) */
+  turn?: number;
 }
 
 export interface TokenDetails {
@@ -226,6 +228,9 @@ export interface ViewModel {
   /** APEX 4.0 – the player's trial and invitations to one (server/obelisk.ts) */
   trial?: { run?: { id: string; phase: 'ready' | 'count' | null; ready: string[]; won: boolean; size: number }; invites?: import('./obelisk.js').ObeliskInvite[] };
   /** APEX 3.9 – resting together */
+  /** APEX 4.3 – quills nobody owns yet, and chests of the fallen in the group hideout. */
+  found?: Array<{ id: string; kind: 'black' | 'white'; by: string }>;
+  graves?: Array<{ id: string; name: string; hex?: string }>;
   rest?: import('./rest.js').RestState;
   party?: { level: number; rise: Record<string, number>; respec: Record<string, number>; asks: Record<string, 'level' | 'respec'>; cheer?: { at: number; tokens: string[]; level: number } };
   /** APEX 2.13 – the campaign's colours and fonts, chosen by the GM for everybody. */
@@ -377,6 +382,7 @@ export function buildGmView(state: GameState): ViewModel {
     merchant: state.merchant ? structuredClone(state.merchant) : null,
     party: partyView(state),
     ...(state.rest ? { rest: state.rest } : {}),
+    ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
     sceneAnnouncements: structuredClone(state.sceneAnnouncements ?? []),
     sceneEncounter: null,
   };
@@ -518,6 +524,7 @@ export function buildPlayerView(state: GameState, viewerId: string, sceneId?: st
     merchant: merchantView(state, redactItem),
     party: partyView(state),
     ...(state.rest ? { rest: state.rest } : {}),
+    ...(state.heroes?.found?.length ? { found: state.heroes.found } : {}), ...(state.heroes?.graves?.length ? { graves: state.heroes.graves.map((g) => ({ id: g.id, name: g.name, ...(g.hex ? { hex: g.hex } : {}) })) } : {}),
     sceneAnnouncements: sceneId ? (state.sceneAnnouncements ?? []).filter(a => a.sceneId === sceneId).slice(-20).map(a => ({ ...a })) : [],
     sceneEncounter: visibleEncounter,
   };

@@ -5,7 +5,7 @@
  */
 import { beginAction, endAction, sceneActionLabel } from '../state/actionFeed';
 import type { CharacterSheet } from '../game/sheet';
-import type { AdminOverview, CampaignPayload, PublicProfile, SessionInfo, SheetPayload, UnchangedPayload, PartyVital } from '../server/protocol';
+import type { AdminOverview, CampaignPayload, SessionInfo, SheetPayload, UnchangedPayload, PartyVital } from '../server/protocol';
 
 export class ApiError extends Error {
   constructor(
@@ -131,6 +131,9 @@ export const api = {
   /** APEX 3.9 – resting: the heroes as they stand; vote, grant, give back. */
   rest: () => request<RestStatus>('GET', 'rest'),
   restAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string }>('POST', 'rest', {}, input),
+  /** APEX 4.3 – the heroes of a player, quills, the Hall of Heroes. */
+  heroes: () => request<HeroesStatus>('GET', 'heroes'),
+  heroesAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string; rolls?: number[][]; tokenId?: string; roll?: number }>('POST', 'heroes', {}, input, { timeoutMs: 45_000 }),
   downtime: () => request<DowntimeStatus>('GET', 'downtime'),
   downtimeAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string }>('POST', 'downtime', {}, input, { timeoutMs: 45_000 }),
   obeliskAction: (input: Record<string, unknown>) => request<ObeliskReply>('POST', 'obelisk', {}, input, { timeoutMs: 30_000 }),
@@ -161,8 +164,7 @@ export const api = {
   scenePreview: (id: string) => request<{ scene: import('../server/scenes').SceneDefinition }>('GET', 'scenes', { id }),
   kenneyPreview: (sceneId: string) => request<{ assets: { ground: string; tree: string; bush: string }; expiresIn: number }>('GET', 'kenney-preview', { sceneId }),
   sceneCreate: (name: string, category: import('../server/scenes').SceneCategory, template?: string) => request<{ scene: import('../server/scenes').SceneDefinition }>('POST', 'scenes', {}, { name, category, template }),
-  profiles: () => request<{ profiles: PublicProfile[] }>('GET', 'profiles'),
-  login: (profile: string, password: string) => request<{ ok: true; profile: string }>('POST', 'login', {}, { profile, password }),
+  login: (username: string, password: string) => request<{ ok: true; profile: string }>('POST', 'login', {}, { username, password }),
   setup: (code: string, password: string) => request<{ ok: true; profile: string }>('POST', 'setup', {}, { code, password }),
   logout: () => request<{ ok: true }>('POST', 'logout', {}, {}),
   changePassword: (current: string, next: string) => request<{ ok: true }>('POST', 'password', {}, { current, next }),
@@ -200,6 +202,13 @@ export interface ObeliskCharacter { tokenId: string; name: string; level: number
 export interface ObeliskRunInfo { id: string; tokenId: string; tokenIds: string[]; tier: number; sceneId: string; startedAt: string; name: string; boss?: string; extract?: { x: number; y: number }; phase?: 'ready' | 'count'; goIn?: number; won?: boolean; party?: Array<{ userId: string; name: string; ready: boolean }> }
 export interface ObeliskStatus { userId?: string; /** at the Obelisk of the group hideout: friends who stand here, too */ together?: boolean; friends?: Array<{ userId: string; name: string; tokenId: string }>; invites?: import('../game/obelisk').ObeliskInvite[]; board?: import('../game/obelisk').ObeliskTime[]; keystonesRequired: boolean; anytime?: boolean; downtime?: boolean; characters: ObeliskCharacter[]; run?: ObeliskRunInfo | null; runs?: ObeliskRunInfo[]; alerts?: import('../game/obelisk').ObeliskAlert[]; log?: Array<{ at: string; text: string }>; max?: number }
 export interface ObeliskReply extends Partial<Omit<import('../server/obelisk').ObeliskResult, 'outcome' | 'tier' | 'loot' | 'run' | 'party'>> { ok?: boolean; message?: string; run?: ObeliskRunInfo | null; outcome?: import('../server/obelisk').ObeliskResult['outcome']; tier?: number; loot?: string[]; /** the foes are beaten, the party may stay */ won?: boolean; left?: boolean; beat?: string; ai?: { idle: boolean; wait: boolean; step?: string; done: boolean } }
+export interface HeroCard { tokenId: string; name: string; title: string; color: string; active: boolean; level: number | null; line: string; look: import('../game/figure').FigureLook | null; fallen?: 'dead' | 'dying' }
+export type HallEntry = Omit<import('../game/heroes').FallenHero, 'token'> & { mine: boolean };
+export interface HeroesStatus {
+  role: 'gm' | 'player'; me: { key: string; name: string }; heroes: HeroCard[]; quills: import('../game/heroes').Quills | null; draft: { rolls: number[][]; at: string } | null; max: number;
+  party: Array<{ key: string; name: string; quills: import('../game/heroes').Quills; heroes: Array<{ id: string; name: string; fallen: 'dead' | 'dying' | null; rests?: boolean }> }>;
+  hall: HallEntry[]; graves: import('../game/heroes').Grave[]; found: Array<{ id: string; kind: 'black' | 'white'; by: string }>;
+}
 export interface RestStatus { /** GM: a fight is running where heroes stand */ fight?: boolean; heroes: Array<{ fallen?: 'dead' | 'dying'; tokenId: string; name: string; hp: { current: number; max: number } | null; slots: Array<{ level: number; current: number; max: number }>; hitDice: { die: number; total: number; left: number } }> }
 export interface PartyLevelStatus { level: number; heroes: Array<{ tokenId: string; name: string; level: number | null; allowed: number | null; ask: { kind: 'level' | 'respec'; note?: string; at: number } | null; respec: number | null }> }
 export interface GroupHome { open: boolean; here: boolean; plot: number | null; plots: Array<{ name: string; there: boolean } | null>; map?: unknown }

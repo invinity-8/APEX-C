@@ -1,33 +1,32 @@
 /**
- * Sign-in screens: "Enter the Arena" with profile + password, and the one-time
- * Game Master setup (setup code + new password). No email, no codes by mail.
+ * APEX 4.3 – sign-in: a name and a password, nothing else. A stranger sees no names, no roles and no characters, and learns
+ * from the answer only that it did not fit. The one-time Game Master setup (setup code + new password) hides behind a small link.
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApexEmblem, Spinner } from '../components/brand';
-import type { ProfileConfig } from '../data/profiles';
-import { Portrait } from '../entry/Portrait';
+import { SwirlField } from '../entry/Portal';
+import '../entry/entry.css';
 import { api, ApiError } from './api';
 
 export { ApexEmblem, Spinner };
 
-export function AuthShell({ children, subtitle }: { children: ReactNode; subtitle?: string }) {
+export function AuthShell({ children, subtitle, wide = false }: { children: ReactNode; subtitle?: string; wide?: boolean }) {
   return (
-    <main className="auth-bg flex min-h-full items-center justify-center px-4 py-10">
-      <div className="w-full max-w-[400px]">
-        <div className="mb-7 flex flex-col items-center text-center">
-          <ApexEmblem className="h-20 w-20 drop-shadow-[0_0_24px_rgba(192,155,88,.45)]" />
-          <h1 className="mt-3 font-display text-4xl font-black tracking-[0.35em] text-gold-300">APEX</h1>
-          <p className="mt-1 text-[11px] uppercase tracking-[0.3em] text-marble-500">Rome meets magic</p>
-          {subtitle && <p className="mt-4 text-sm text-marble-300">{subtitle}</p>}
+    <main className="relative flex min-h-full items-center justify-center overflow-hidden px-4 py-10">
+      <SwirlField />
+      <div className={`relative w-full ${wide ? 'max-w-2xl' : 'max-w-[23rem]'}`}>
+        <div className="mb-6 flex flex-col items-center text-center">
+          <ApexEmblem className="h-24 w-24 drop-shadow-[0_0_26px_rgba(127,214,255,.4)]" />
+          <h1 className="mt-2 pl-[0.35em] font-display text-4xl font-black tracking-[0.35em] text-gold-300">APEX</h1>
+          {subtitle && <p className="mt-3 text-sm text-marble-300">{subtitle}</p>}
         </div>
-        <div className="panel p-6">{children}</div>
-        <p className="mt-6 text-center text-[11px] text-marble-500">A private campaign. Access by invitation of the Game Master.</p>
+        <div className="login-card">{children}</div>
       </div>
     </main>
   );
 }
 
-function PasswordField(props: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; autoFocus?: boolean; name?: string }) {
+function PasswordField(props: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; name?: string }) {
   const id = useId();
   const [show, setShow] = useState(false);
   return (
@@ -43,9 +42,8 @@ function PasswordField(props: { label: string; value: string; onChange: (v: stri
           value={props.value}
           onChange={(e) => props.onChange(e.target.value)}
           autoComplete={props.autoComplete}
-          autoFocus={props.autoFocus}
           required
-          className="w-full rounded-lg border border-ink-500 bg-ink-900 px-3 py-2.5 pr-16 text-sm text-marble-50 placeholder:text-marble-500 focus:border-gold-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400/40"
+          className="login-field pr-16"
         />
         <button
           type="button"
@@ -76,147 +74,36 @@ export function Message({ kind, children }: { kind: 'error' | 'info'; children: 
 /** Formats a wait time for humans ("45 s", "12 min"). */
 const waitText = (s: number) => (s >= 90 ? `${Math.ceil(s / 60)} min` : `${s} s`);
 
-/**
- * Profile + password sign-in. The password is checked by the APEX server (Argon2id); on success
- * the server sets an HttpOnly session cookie and onSignedIn() opens the campaign.
- */
-export function LoginPage({
-  profile,
-  needsSetup,
-  onBack,
-  onSignedIn,
-}: {
-  profile: ProfileConfig;
-  needsSetup: boolean;
-  onBack: () => void;
-  onSignedIn: () => void;
-}) {
-  const [mode, setMode] = useState<'login' | 'setup'>(needsSetup ? 'setup' : 'login');
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [repeat, setRepeat] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [wait, setWait] = useState(0);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => headingRef.current?.focus(), [mode]);
-  useEffect(() => {
-    if (wait <= 0) return;
-    const id = setTimeout(() => setWait((w) => w - 1), 1000);
-    return () => clearTimeout(id);
-  }, [wait]);
-
-  const fail = (e: unknown) => {
-    const err = e instanceof ApiError ? e : new ApiError(0, String(e));
-    setError(err.message);
-    if (err.code === 'rate_limited') setWait(err.retryAfter ?? 60);
-    if (err.code === 'needs_setup') setMode('setup');
+/** The password is checked by the APEX server (Argon2id); on success it sets an HttpOnly session cookie. */
+export function LoginPage({ onBack, onSignedIn }: { onBack: () => void; onSignedIn: () => void }) {
+  const [mode, setMode] = useState<'login' | 'setup'>('login'), [name, setName] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState(''), [next, setNext] = useState(''), [repeat, setRepeat] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [wait, setWait] = useState(0), nameId = useId(), first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (mode === 'login') first.current?.focus(); setError(null); }, [mode]);
+  useEffect(() => { if (wait <= 0) return; const id = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(id); }, [wait]);
+  const send = async (e: FormEvent, go: () => Promise<unknown>) => {
+    e.preventDefault(); if (busy || wait > 0) return; setBusy(true); setError(null);
+    try { await go(); onSignedIn(); } catch (x) { const err = x instanceof ApiError ? x : new ApiError(0, String(x)); setError(err.message); if (err.code === 'rate_limited') setWait(err.retryAfter ?? 60); setPassword(''); } finally { setBusy(false); }
   };
-
-  const signIn = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy || wait > 0 || !password) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.login(profile.key, password);
-      setPassword('');
-      onSignedIn();
-    } catch (err) {
-      fail(err);
-      setPassword('');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setup = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy || wait > 0) return;
-    if (newPassword !== repeat) return setError('The two passwords do not match.');
-    setBusy(true);
-    setError(null);
-    try {
-      await api.setup(code, newPassword);
-      onSignedIn();
-    } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const note = error && <Message kind="error">{error}{wait > 0 && <span className="block pt-1 tabular-nums">You can try again in {waitText(wait)}.</span>}</Message>;
   return (
     <AuthShell>
       {mode === 'login' ? (
-        <form onSubmit={signIn} className="space-y-4" aria-busy={busy}>
-          <ProfileHeader profile={profile} />
-          <h2 ref={headingRef} tabIndex={-1} className="font-display text-lg font-bold text-marble-50 focus:outline-none">
-            Welcome back, {profile.name}
-          </h2>
-          {/* Hidden username helps password managers store the profile with the password. */}
-          <input type="text" name="username" autoComplete="username" value={profile.key} readOnly hidden />
-          <PasswordField label="Password" name="password" value={password} onChange={setPassword} autoComplete="current-password" autoFocus />
-          {error && (
-            <Message kind="error">
-              {error}
-              {wait > 0 && <span className="block pt-1 tabular-nums">You can try again in {waitText(wait)}.</span>}
-            </Message>
-          )}
-          <button type="submit" className="btn btn-gold w-full py-2.5 text-sm" disabled={busy || wait > 0 || !password}>
-            {busy ? <Spinner /> : null}
-            {busy ? 'Opening the gates…' : 'Enter the Arena'}
-          </button>
-          <p className="text-[11px] leading-relaxed text-marble-500">
-            Forgot your password? Ask your Game Master – they can set a new one for you.
-            {profile.role === 'gm' && (
-              <>
-                {' '}
-                Game Master:{' '}
-                <button type="button" className="text-gold-300 underline-offset-2 hover:underline" onClick={() => setMode('setup')}>
-                  use a setup code
-                </button>
-                .
-              </>
-            )}
-          </p>
-          <button type="button" className="block w-full text-center text-xs text-gold-300 underline-offset-2 hover:underline" onClick={onBack}>
-            Not {profile.name}? Choose another profile
-          </button>
+        <form className="space-y-4" aria-busy={busy} data-testid="login" onSubmit={(e) => void send(e, () => api.login(name.trim(), password))}>
+          <div><label htmlFor={nameId} className="mb-1 block text-xs font-medium text-marble-300">Name</label><input ref={first} id={nameId} name="username" className="login-field" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} required value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <PasswordField label="Password" name="password" value={password} onChange={setPassword} autoComplete="current-password" />
+          {note}
+          <button type="submit" className="btn btn-gold w-full py-2.5 text-sm" disabled={busy || wait > 0 || !password || !name.trim()}>{busy ? <Spinner /> : null}{busy ? 'One moment …' : 'Enter'}</button>
+          <div className="flex justify-between text-[11px] text-marble-500"><button type="button" className="hover:text-gold-200" onClick={onBack}>← Back</button><button type="button" className="hover:text-gold-200" onClick={() => setMode('setup')}>Setup code</button></div>
         </form>
       ) : (
-        <form onSubmit={setup} className="space-y-4" aria-busy={busy}>
-          <ProfileHeader profile={profile} />
-          <h2 ref={headingRef} tabIndex={-1} className="font-display text-lg font-bold text-marble-50 focus:outline-none">
-            First-time setup
-          </h2>
-          <p className="text-xs leading-relaxed text-marble-300">
-            Enter the one-time setup code and choose your Game Master password. The code is created in the Supabase SQL editor with{' '}
-            <code className="text-gold-200">select apex_private.create_gm_setup_code();</code> and works only once.
-          </p>
+        <form className="space-y-4" aria-busy={busy} onSubmit={(e) => { if (next !== repeat) { e.preventDefault(); setError('The two passwords do not match.'); return; } void send(e, () => api.setup(code, next)); }}>
+          <p className="text-xs leading-relaxed text-marble-300">Enter the one-time setup code and choose a new password.</p>
           <SetupCodeField value={code} onChange={setCode} />
-          <input type="text" name="username" autoComplete="username" value={profile.key} readOnly hidden />
-          <PasswordField label="New Game Master password (at least 8 characters)" value={newPassword} onChange={setNewPassword} autoComplete="new-password" />
+          <PasswordField label="New password (at least 8 characters)" value={next} onChange={setNext} autoComplete="new-password" />
           <PasswordField label="Repeat the password" value={repeat} onChange={setRepeat} autoComplete="new-password" />
-          {error && (
-            <Message kind="error">
-              {error}
-              {wait > 0 && <span className="block pt-1 tabular-nums">You can try again in {waitText(wait)}.</span>}
-            </Message>
-          )}
-          <button type="submit" className="btn btn-gold w-full py-2.5 text-sm" disabled={busy || wait > 0 || !code || !newPassword}>
-            {busy ? <Spinner /> : null} Set password and enter
-          </button>
-          <div className="flex justify-between text-xs">
-            <button type="button" className="text-gold-300 underline-offset-2 hover:underline" onClick={() => setMode('login')}>
-              ← I already have a password
-            </button>
-            <button type="button" className="text-gold-300 underline-offset-2 hover:underline" onClick={onBack}>
-              Other profile
-            </button>
-          </div>
+          {note}
+          <button type="submit" className="btn btn-gold w-full py-2.5 text-sm" disabled={busy || wait > 0 || !code || !next}>{busy ? <Spinner /> : null} Set password and enter</button>
+          <button type="button" className="text-[11px] text-marble-500 hover:text-gold-200" onClick={() => setMode('login')}>← Name and password</button>
         </form>
       )}
     </AuthShell>
@@ -244,25 +131,12 @@ function SetupCodeField({ value, onChange }: { value: string; onChange: (v: stri
   );
 }
 
-function ProfileHeader({ profile }: { profile: ProfileConfig }) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl border border-gold-700/40 bg-ink-900/60 p-2">
-      <Portrait profile={profile} size={48} />
-      <div className="leading-tight">
-        <div className="font-display text-sm font-bold text-marble-50">{profile.name}</div>
-        <div className="text-xs text-gold-200">{profile.role === 'gm' ? 'Game Master · all characters' : `plays ${profile.character}`}</div>
-      </div>
-    </div>
-  );
-}
-
 export function Splash({ text }: { text: string }) {
   return (
-    <main className="auth-bg flex min-h-full flex-col items-center justify-center gap-4" aria-busy="true">
-      <ApexEmblem className="h-16 w-16 animate-pulse drop-shadow-[0_0_20px_rgba(192,155,88,.4)]" />
-      <p className="flex items-center gap-2 text-sm text-marble-300" role="status">
-        <Spinner /> {text}
-      </p>
+    <main className="relative flex min-h-full flex-col items-center justify-center gap-4 overflow-hidden" aria-busy="true">
+      <SwirlField />
+      <ApexEmblem loading className="relative h-36 w-36 drop-shadow-[0_0_30px_rgba(127,214,255,.45)]" />
+      <p className="relative font-display text-sm tracking-[0.18em] text-marble-200" role="status">{text}</p>
     </main>
   );
 }

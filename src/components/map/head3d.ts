@@ -6,6 +6,7 @@
  * jaw has an edge. `faceAt` returns a point on the same surface, so eyes, brows and the mouth sit exactly on it.
  */
 import * as THREE from 'three';
+import { paintHead, type Paint } from './mouth3d';
 
 export interface FaceShape {
   /** cranium width / height / depth (head radii) */
@@ -16,6 +17,8 @@ export interface FaceShape {
   /** nose: how far it stands out, how wide, how long, a hook in the bridge, a crooked tip */
   nose: number; noseW: number; noseLen: number; hook: number; crook: number;
   lips: number; chin: number; gaunt: number; chubby: number;
+  /** APEX 4.3 – a cleft in the chin, how deep the eyes lie, how steep the nose turns up, how round its tip is */
+  cleft?: number; deep?: number; upturn?: number; bulb?: number;
 }
 
 const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -36,9 +39,11 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
   px *= 1 - 0.06 * g(x, y, Math.sign(x) * 0.85, 0.35, 0.25, 0.3) * ss(-0.2, 0.4, z);
   let d = 0;
   d += f.brow * g(x, y, 0, 0.2, 0.52, 0.075) * face;
-  d -= 0.07 * (g(x, y, 0.31, 0.035, 0.13, 0.085) + g(x, y, -0.31, 0.035, 0.13, 0.085)) * face;
+  d -= (0.07 + (f.deep ?? 0) * 0.03) * (g(x, y, 0.31, 0.035, 0.13, 0.085) + g(x, y, -0.31, 0.035, 0.13, 0.085)) * face;
   const nx = x - f.crook * ss(-0.05, -0.3, y);
   d += f.nose * (0.75 * g(nx, y, 0, -0.05 - f.noseLen * 0.05, 0.065 * f.noseW, 0.15 * f.noseLen) + g(nx, y, 0, -0.24 - f.noseLen * 0.03, 0.08 * f.noseW, 0.065)) * face;
+  d += (f.bulb ?? 0) * 0.05 * g(nx, y, 0, -0.25, 0.1, 0.085) * face; d += (f.upturn ?? 0) * (0.05 * g(nx, y, 0, -0.19, 0.06, 0.05) - 0.03 * g(nx, y, 0, -0.08, 0.06, 0.06)) * face;
+  d -= (f.cleft ?? 0) * 0.02 * g(x, y, 0, -0.78, 0.028, 0.07) * face;
   d += f.hook * g(nx, y, 0, -0.08, 0.06, 0.06) * face;
   d += 0.03 * f.noseW * (g(nx, y, 0.085 * f.noseW, -0.28, 0.045, 0.04) + g(nx, y, -0.085 * f.noseW, -0.28, 0.045, 0.04)) * face;
   d += f.cheek * (g(x, y, 0.47, -0.08, 0.16, 0.11) + g(x, y, -0.47, -0.08, 0.16, 0.11)) * face;
@@ -57,17 +62,18 @@ export function faceAt(f: FaceShape, x: number, y: number, z: number, out = new 
 }
 
 /** The head mesh (radius `hr`). */
-export function headGeometry(f: FaceShape, hr: number): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 56, 40);
+export function headGeometry(f: FaceShape, hr: number, paint?: Paint): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 60, 44);
   geo.rotateX(Math.PI / 2); // the pole looks forward: the face gets the densest vertices
   const pos = geo.attributes.position;
   const v = new THREE.Vector3(), p = new THREE.Vector3();
+  const dirs = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).normalize();
+    v.fromBufferAttribute(pos, i).normalize(); dirs.set([v.x, v.y, v.z], i * 3);
     faceAt(f, v.x, v.y, v.z, p).multiplyScalar(hr);
     pos.setXYZ(i, p.x, p.y, p.z);
   }
-  geo.computeVertexNormals();
+  geo.computeVertexNormals(); if (paint) paintHead(geo, dirs, paint, f);
   return geo;
 }
 

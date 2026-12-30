@@ -27,6 +27,7 @@ import { visibleFrom, type Fog } from './game/visibility';
 import type { GameApi } from './state/gameApi';
 import { dismissAction, beginAction, commandLabel, endAction, noteError, noteInfo } from './state/actionFeed';
 import { ActionFeed } from './components/ActionFeed';
+import { FoundQuills } from './components/Quills';
 import { phaseName } from './game/text';
 import { GmHandOut, GmHideouts } from './components/GmTable';
 import { PlayersPanel } from './components/PlayersPanel';
@@ -38,7 +39,7 @@ import { useGameDirector } from './components/CampaignMapDirector';
 import { MapStage } from './components/map/MapStage';
 import { PlayerJournal } from './components/PlayerJournal';
 import { PlayerScene } from './components/PlayerScene';
-import { Vortex } from './components/Vortex';
+import { useScenePassage, Vortex } from './components/Vortex';
 import { ObeliskAlerts, ObeliskGm, ObeliskPanel, ObeliskRunner, useObelisk } from './components/Obelisk';
 import { JournalScreen } from './components/JournalScreen';
 import { PlayerWindows, type PlayerWindow } from './components/PlayerWindows';
@@ -50,9 +51,10 @@ const ArsenalPanel = lazy(() => import('./components/ArsenalPanel').then((m) => 
 const EnemyLibrary = lazy(() => import('./components/EnemyLibrary').then((m) => ({ default: m.EnemyLibrary })));
 const SceneDirector = lazy(() => import('./components/SceneDirector').then((m) => ({ default: m.SceneDirector })));
 const RulesScreen = lazy(() => import('./components/RulesScreen').then((m) => ({ default: m.RulesScreen })));
+const HallOfHeroes = lazy(() => import('./components/HallOfHeroes').then((m) => ({ default: m.HallOfHeroes })));
 const CharacterPanel = lazy(() => import('./components/CharacterPanel').then((m) => ({ default: m.CharacterPanel })));
 
-type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk' | 'rules';
+type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' | 'journal' | 'merchant' | 'arsenal' | 'feedback' | 'obelisk' | 'rules' | 'hall';
 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
@@ -60,7 +62,7 @@ type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' 
 const QUIET = new Set(['gmGrantCurrency', 'setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'craftTry', 'craftMake', 'setFigureGear']);
 const FOLEY: Partial<Record<string, Sfx>> = { equipItem: 'equip', unequipSlot: 'equip', setWeaponSet: 'equip', setWeaponGrip: 'equip', setFigureGear: 'equip', invMoveItem: 'drop', invRemoveItem: 'drop', invSplitStack: 'drop', invMergeStack: 'drop', merchantBuy: 'coins', merchantSell: 'coins', lootRollChoose: 'coins', lootRollClaimExpired: 'coins' };
 
-export default function App({ game }: { game: GameApi }) {
+export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.3 – back to the choice of heroes (players) */ onChangeHero?: () => void }) {
   const { view, gmState, dispatch } = game;
   const state = gmState;
   const isGm = view.role === 'gm' && !!gmState;
@@ -265,6 +267,7 @@ export default function App({ game }: { game: GameApi }) {
   // (Character, Inventory, Arsenal, Feedback, Merchant) are not duplicated as widgets.
   // Game: scene selection, player locations and scene tools are ordinary widgets (GM online).
   const director = useGameDirector({ game, enabled: isGm && !!game.online, run, active: screen === 'map' || screen === 'enemies', openLibrary: () => setScreen('enemies'), openScenes: () => setScreen('scenes') });
+  useScenePassage(isGm ? director.shownId : game.scene ? game.scene.scene?.id ?? game.scene.kind : null, screen === 'map');
   // Arena tools only appear while the Arena is on the table; their placement is kept meanwhile.
   const arenaOff = isGm ? director.enabled && !director.arenaShown : !!game.scene && game.scene.kind !== 'arena';
   const widgets: WidgetDef[] = [];
@@ -272,7 +275,7 @@ export default function App({ game }: { game: GameApi }) {
     const partyFocus = selectedToken?.kind === 'player' ? selectedToken : (playerTokens[0] ?? null);
     widgets.push(
       ...director.widgets.filter((w) => w.id !== 'game-players'),
-      { id: 'gm-handout', title: 'Loot, merchant, currency', icon: '🎁', badge: state.arsenal?.staged.length, render: () => <GmHandOut state={state} run={run} /> },
+      { id: 'gm-handout', title: 'Loot, merchant, currency', icon: '🎁', badge: state.arsenal?.staged.length, render: () => <GmHandOut state={state} run={run} sceneId={director.live?.id} /> },
       ...(game.online ? [{ id: 'gm-hideouts', title: 'Hideouts', icon: '🏠', render: () => <GmHideouts state={state} watch={(id) => { director.watch(id); setScreen('map'); }} notify={notify} /> }] : []),
       { id: 'gm-control', title: 'Arena & Rules', icon: '⚜', inactive: arenaOff, render: () => <ArenaTab state={state} run={run} showPartyFog={showPartyFog} setShowPartyFog={setShowPartyFog} onRegenerate={regenerate} worldManaged={!!game.online} /> },
       {
@@ -430,7 +433,7 @@ export default function App({ game }: { game: GameApi }) {
     ...(isGm && game.online ? [{ id: 'scenes' as View, label: '🧭 Scenes' }] : []),
     ...(isGm && state ? [{ id: 'enemies' as View, label: '🐉 Enemy Library' }] : []),
     { id: 'character', label: '📜 Character' },
-    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }, { id: 'rules' as View, label: '📚 Rules' }] : []),
+    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }, { id: 'rules' as View, label: '📚 Rules' }, { id: 'hall' as View, label: '🕯 Hall of Heroes' }] : []),
     ...(game.online ? [{ id: 'obelisk' as View, label: isGm && state?.obelisk?.alerts?.length ? `🏕 Downtime · ☠ ${state.obelisk.alerts.length}` : '🏕 Downtime' }] : []),
     ...(!isGm && view.merchant ? [{ id: 'merchant' as View, label: '🏛 Merchant' }] : []),
     ...(isGm && state ? [{ id: 'arsenal' as View, label: '⚔ Arsenal' }] : []),
@@ -474,13 +477,15 @@ export default function App({ game }: { game: GameApi }) {
       <AnnouncementOverlay announcements={view.announcements} scope={announceScope} serverTime={view.serverTime} />
       {!isGm && <LootRollDock rolls={view.lootRolls ?? []} viewerId={view.viewerId} serverTime={view.serverTime} run={run} />}
       {isGm && state && <GmEventModal state={state} run={run} />}
-      {!isGm && <Vortex />}
+      {game.mode !== 'online' && <Vortex />}
       {isGm && game.online && <FallenAlert game={game} />}
       {isGm && state && game.online && <ObeliskAlerts state={state} notify={notify} openTab={openObelisk} />}
       {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} trial={view.trial} sceneId={game.scene?.scene?.id} toMap={() => { setPlayerWindow(null); setScreen('map'); }} />}
       {!isGm && myToken && <PlayerWindows game={game} me={myToken} run={run} open={playerWindow} setOpen={setPlayerWindow} obelisk={obelisk} toMap={() => setScreen('map')} />}
       {!isGm && <DropWatcher tokenId={myToken?.id} inventory={myToken?.details?.inventory} stash={myToken?.details?.stash} hold={resultOpen} />}
+      {game.online && <FoundQuills game={game} />}
       <Header
+        onChangeHero={onChangeHero}
         game={game}
         notify={notify}
         area={screen === 'map' ? 'Map' : screen === 'scenes' ? 'Scenes' : screen === 'enemies' ? 'Enemy Library' : screen === 'character' ? 'Character' : screen === 'spells' ? 'Spells' : screen === 'inventory' ? 'Inventory' : screen === 'journal' ? 'Journal' : screen === 'arsenal' ? 'Arsenal' : screen === 'obelisk' ? 'Obelisk' : 'Feedback'}
@@ -529,6 +534,8 @@ export default function App({ game }: { game: GameApi }) {
             )
           ) : screen === 'rules' && game.online ? (
             <RulesScreen isGm={isGm} />
+          ) : screen === 'hall' && game.online ? (
+            <HallOfHeroes inside />
           ) : screen === 'journal' && game.online ? (
             <JournalScreen token={isGm ? sheetToken : myToken} run={run} day={view.day} notes={<PlayerJournal sceneReference={game.scene?.scene ? { id: game.scene.scene.id, name: game.scene.scene.name } : undefined} />} />
           ) : screen === 'feedback' && isGm && game.online ? (

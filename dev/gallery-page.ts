@@ -40,7 +40,8 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
   } else if (what === 'heads') {
     // faces close up: “heads <out> villager,noble 8” – eight faces per figure
     const R = await import('../src/components/map/figureRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); });
-    for (const id of ids.length ? ids : ['villager']) for (let i = 0; i < (columns || 8); i++) { const p = FIGURE_PRESETS.find((x) => x.id === id)!, look = { ...lookFromPreset(p, i * 31 + 5), faceNo: i * 7 + 1, hat: 'none' as const }; void F; const f = buildLowPoly(look), g = new THREE.Group(); g.add(f.group); f.group.updateMatrixWorld(true); const h = new THREE.Vector3(); (f.head ?? f.group).getWorldPosition(h); f.group.position.set(-h.x, 1 - h.y, -h.z); g.userData.h = 0.62; g.userData.close = true; items.push({ name: `${id} ${i * 7 + 1}`, obj: g }); }
+    const mouths = ids.filter((x) => x.startsWith('m:')).map((x) => x.slice(2)); ids = ids.filter((x) => !x.startsWith('m:'));
+    for (const id of ids.length ? ids : ['villager']) for (let i = 0; i < (columns || 8); i++) { const p = FIGURE_PRESETS.find((x) => x.id === id)!, look = { ...lookFromPreset(p, i * 31 + 5), faceNo: i * 7 + 1, hat: 'none' as const, ...((id2) => (id2 ? { mouth: id2 as never } : {}))(mouths[i % mouths.length]) }; void F; const f = buildLowPoly(look), g = new THREE.Group(); g.add(f.group); f.group.updateMatrixWorld(true); const h = new THREE.Vector3(); (f.head ?? f.group).getWorldPosition(h); f.group.position.set(-h.x, 1 - h.y, -h.z); g.userData.h = 0.62; g.userData.close = true; items.push({ name: `${id} ${i * 7 + 1}`, obj: g }); }
   } else if (what === 'creatures') {
     const C = await import('../src/components/map/creatures3d'), B = await import('../src/components/map/beastRig'), S = await import('../src/components/map/species3d'); await new Promise<void>((ok) => { B.loadBeasts(ok); });
     const [move, at] = (ids.find((x) => x.startsWith('@')) ?? '').slice(1).split(':'); ids = ids.filter((x) => !x.startsWith('@'));
@@ -82,7 +83,7 @@ export async function sheet(what: string, ids: string[], columns = 0): Promise<s
     if (it.obj) s.add(it.obj);
     const box = new THREE.Box3().setFromObject(it.obj!), h = it.obj!.userData.h ?? Math.max(what === 'tiles' ? 1.6 : 2, box.max.y);
     const cam = new THREE.PerspectiveCamera(28, cw / ch, 0.1, 100); const d = Math.max(step * 1.7, h * 2.6) * (what === 'tiles' ? 1 : 0.92);
-    cam.position.set(d * 0.25, h * 0.5 + d * (what === 'tiles' ? 0.55 : 0.2), d * 0.9); cam.lookAt(0, h * 0.46, 0); if (it.obj?.userData.close) { cam.position.set(0.35, 1.05, 1.25); cam.lookAt(0, 1.0, 0); }
+    cam.position.set(d * 0.25, h * 0.5 + d * (what === 'tiles' ? 0.55 : 0.2), d * 0.9); cam.lookAt(0, h * 0.46, 0); if (it.obj?.userData.close) { cam.position.set(0.17, 0.96, 0.98); cam.lookAt(0, 1.0, 0); }
     const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch;
     r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(s, cam);
   }
@@ -128,4 +129,13 @@ export async function spells(names: string[], times: number[], classes = false):
     times.forEach((ms, i) => { F.fireTime.value = ms / 1000; const cam = new THREE.PerspectiveCamera(classes ? 24 : 34, cw / ch, 0.1, 100); if (classes) { cam.position.set(-2.4 + i, 2.7, 6.2); cam.lookAt(-4.9, 1.1, 0); } else { cam.position.set(-1.6, 5.6, 11.4); cam.lookAt(-0.9, 0.9, 0); } S.CAMERA.copy(cam.position); (stage?.stage ?? hold!).step(ms); const x = i * cw, y = H - (row + 1) * ch; r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(s, cam); });
   });
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d')!; c.drawImage(r.domElement, 0, 0); c.font = '13px sans-serif'; c.fillStyle = '#fff'; names.forEach((n, i) => times.forEach((t, k) => c.fillText(k ? `${t}` : `${n} ${t}`, k * cw + 5, i * ch + 15))); return cv.toDataURL('image/png');
+}
+
+/** APEX 4.3 – first looks of new heroes (“Half-Orc:barbarian”), the face and the whole figure side by side. */
+export async function folk(list: string[]): Promise<string> {
+  const R = await import('../src/components/map/figureRig'), B = await import('../src/components/map/beastRig'), F = await import('../src/game/figure'); await new Promise<void>((ok) => { R.loadRig(ok); }); await new Promise<void>((ok) => { B.loadBeasts(ok); });
+  const cols = 6, cw = 250, ch = 300, rows = Math.ceil(list.length / cols), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(cols * cw, rows * ch * 2); r.toneMapping = THREE.ACESFilmicToneMapping; r.setScissorTest(true);
+  list.forEach((n, i) => { const [people, cls] = n.split(':'), f = buildLowPoly(F.lookFor(people, cls ?? 'fighter', i * 7 + 3)), s = new THREE.Scene(); s.background = new THREE.Color(0x3a4250); s.add(new THREE.HemisphereLight(0xe8efff, 0x6a6258, 1.6), f.group); const sun = new THREE.DirectionalLight(0xffeccb, 2.4); sun.position.set(-2, 4, 5); s.add(sun); f.group.updateMatrixWorld(true); const h = new THREE.Vector3(); (f.head ?? f.group).getWorldPosition(h);
+    for (const near of [1, 0]) { const cam = new THREE.PerspectiveCamera(28, cw / ch, 0.05, 60); if (near) { cam.position.set(h.x + 0.2, h.y + 0.04, h.z + 1.25); cam.lookAt(h.x, h.y - 0.02, h.z); } else { cam.position.set(1.4, f.height * 0.75, 5.6); cam.lookAt(0, f.height * 0.48, 0); } const x = (i % cols) * cw, y = rows * ch * 2 - (Math.floor(i / cols) * 2 + (near ? 1 : 2)) * ch; r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(s, cam); } });
+  const cv = document.createElement('canvas'); cv.width = cols * cw; cv.height = rows * ch * 2; const c = cv.getContext('2d')!; c.drawImage(r.domElement, 0, 0); c.font = '14px sans-serif'; c.fillStyle = '#fff'; list.forEach((n, i) => c.fillText(n, (i % cols) * cw + 6, Math.floor(i / cols) * ch * 2 + 16)); return cv.toDataURL('image/png');
 }

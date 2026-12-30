@@ -116,6 +116,8 @@ export interface GameDirector {
   live?: LiveScene | null;
   /** APEX 3.4 – show another scene here (a trial in the Obelisk). */
   watch: (sceneId: string) => void;
+  /** APEX 4.3 – the scene on the table right now (its picture has arrived). */
+  shownId?: string | null;
 }
 export interface LiveScene {
   id: string; name: string; busy: boolean; notice: string; error: string;
@@ -1122,5 +1124,5 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
     placeGroup: (groupId, x, y, side) => sceneTurn({ action: 'encounter', op: 'placeGroup', groupId, x, y, side, storey }),
     remove: (id) => sceneTurn({ action: 'enemyRemove', id }),
   } : null;
-  return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap, live, watch: (id: string) => dispatch({ type: 'select', id }) };
+  return { enabled: true, arenaShown: shown === ARENA_ID, zoomable: shown !== ARENA_ID && !shownScene?.map.hex, widgets: [scenesWidget, playersWidget, toolsWidget], renderMap, live, shownId: snapshot ? shown : null, watch: (id: string) => dispatch({ type: 'select', id }) };
 }

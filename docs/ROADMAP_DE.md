@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.2
+# Roadmap ab APEX 4.3
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.2 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.3 (vor allem anderen)
+
+- 4.3 am Tisch prüfen: Anmelden mit Vornamen, Heldenwahl nach dem ersten Start (alle vier sehen genau ihren Helden), Häufigkeit der Federn (`QUILL_CHANCE` in `src/game/heroes.ts`), ein echter Tod bis zur Kiste im Group Hideout, ein Level-Up mit zweiter Klasse, neue Szenarien mit euren Gegnergruppen, Tempo der Gesichter auf dem schwachen Rechner.
+- Noch offen aus 4.3: Hexenmeister mit zweiter Klasse teilen sich die Liste der Zauberplätze (Hinweis steht im Fenster); die Halle zeigt die Gestalt zum Zeitpunkt des Todes, sie lässt sich nicht nachträglich ändern.
 
 - 4.2 am Tisch prüfen: Tempo der Zauber (`spellStyle.ts`: Ausholen, Flug), Preise und Gold der Händler (`traders.ts`: `purseFor`, `ART_PRICE`), Werte der Subklassen-Kräfte (`subclassPowers.ts`) und der Buchzauber (`bookSpells.ts`, `bookEffects.ts`) gegen eure Bücher.
 - Noch offen aus 4.2: **die Bücher selbst.** In der Datenbank liegen nur die Namen von 61 Subklassen. Zeilen in `dnd_spells` und `dnd_magic_items` mit `data.source` (`XGtE`, `TCoE`, `VGtM`, `EGtW`) werden sofort gelesen und gehen den eingebauten Zahlen vor. Magische Items der Bücher stehen nur im Nachschlagewerk, noch ohne Wirkung. Beschworene Wesen führt der GM. Völker der Bücher bringen Werte, aber ihre Merkmale noch nicht als Regeln.
@@ -18,7 +21,7 @@ Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTE
 - Noch offen aus 3.8: Fähigkeiten hoher Klassenstufen der Gegner (nur die im Kampf wichtigsten sind gebaut).
 
 - 3.7 am Tisch prüfen: Preise der Uniques (`src/game/items/uniques.ts`), Zauberangebot beim Aufstieg, Kampf über zwei Etagen, Bildrate auf Karten mit Radius 22.
-- Noch offen aus 3.7: mehrere Klassen beim Aufstieg, gedrehte Objekte in der 2D-Ansicht, eigene Drehung je Etage (bisher gilt sie für das Feld), Brände in oberen Etagen, 136 SRD-Zauber ohne eigene Wirkung.
+- Noch offen aus 3.7: eigene Drehung je Etage (bisher gilt sie für das Feld), Brände in oberen Etagen, 136 SRD-Zauber ohne eigene Wirkung.
 
 - 3.6 am Spieltisch einstellen: Stärke und Bruchchance der Gegnerausrüstung (`src/game/items/enemyGear.ts`), Fundchancen und Haltbarkeit (`src/game/things.ts`), Spannen der Modifikatoren (`src/game/items/modifiers.ts`).
 - Lebendige Karte, nächster Schritt: NPCs zünden und werfen selbst um, Brände in 2D animieren.

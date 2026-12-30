@@ -69,7 +69,6 @@ import type {
   CampaignPayload,
   CharacterRef,
   PlayerPayload,
-  PublicProfile,
   SessionInfo,
   SheetPayload,
   PartyVital,
@@ -93,6 +92,7 @@ import { travelRequest } from './sceneTravel.js';
 import { sanctuaryRequest } from './sanctuary.js';
 import { obeliskRequest, update, trialView } from './obelisk.js';
 import { normaliseTheme } from '../ui/theme.js';
+import { heroesRequest } from './heroes.js';
 import { downtimeRequest } from './downtime.js';
 import { journalImageRequest } from './journalImages.js';
 import { kenneyPreviewRequest } from './kenneyPreview.js';
@@ -242,7 +242,6 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     await requireCompatibleSchema(repo);
 
     // ---- public operations (no session yet)
-    if (req.method === 'GET' && req.op === 'profiles') return ok(await profileStatus(repo));
     if (req.method === 'POST' && req.op === 'login') return await login(req, repo);
     if (req.method === 'POST' && req.op === 'setup') return await gmSetup(req, repo);
     if (req.method === 'POST' && req.op === 'logout') return await logout(req, repo);
@@ -262,6 +261,7 @@ export async function handleApi(req: ApiRequest, rawRepo: Repo): Promise<ApiResp
     if (req.op === 'obelisk') return await obeliskRequest(user, req.method, req.body, repo);
     if (req.op === 'party-level') return await partyLevelRequest(user, req.method, req.body, repo);
     if (req.op === 'rest') return await restRequest(user, req.method, req.body, repo);
+    if (req.op === 'heroes') return await heroesRequest(user, req.method, req.body, repo);
     if (req.op === 'downtime') return await downtimeRequest(user, req.method, req.body, repo);
     if (req.op === 'theme' && req.method === 'POST') {
       // APEX 2.13 – the GM sets the campaign's colours and fonts for everybody
@@ -415,26 +415,16 @@ export function resetSchemaCache() {
 
 // ---------------------------------------------------------------- profiles & sign-in
 
-/** Public: which profiles can currently sign in (no account data, no hashes). */
-async function profileStatus(repo: Repo): Promise<{ profiles: PublicProfile[] }> {
-  const [all, dates] = await Promise.all([repo.profiles(null), repo.credentialDates(null)]);
-  const out = new Map<string, PublicProfile>();
-  for (const p of all) {
-    const pwSet = !!dates[`${p.campaignId}:${p.key}`];
-    const prev = out.get(p.key);
-    const entry: PublicProfile = { key: p.key, active: (prev?.active ?? false) || (p.active && pwSet) };
-    if (p.role === 'gm' && !pwSet) entry.needsSetup = true;
-    out.set(p.key, entry);
-  }
-  return { profiles: [...out.values()] };
-}
-
-async function findProfile(repo: Repo, key: unknown, campaignId?: unknown): Promise<Profile> {
-  if (typeof key !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(key)) throw new HttpError(400, 'Please choose your profile.', 'bad_profile');
-  const matches = (await repo.profiles(null)).filter((p) => p.key === key && (typeof campaignId !== 'string' || p.campaignId === campaignId));
-  if (!matches.length) throw new HttpError(404, 'This profile does not exist.', 'bad_profile');
-  if (matches.length > 1) throw new HttpError(400, 'Please choose a campaign.', 'choose_campaign');
-  return matches[0];
+/** What the last few keystrokes of a name look like does not matter: “Jean”, “ jean ” and “JEAN” are the same person. */
+const nameKey = (v: unknown) => (typeof v === 'string' ? v.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() : '');
+/**
+ * APEX 4.3 – strangers learn nothing here: no list of profiles, and the same answer for a name that does not exist, one that
+ * is not activated and a wrong password. A name is the person's first name (or the profile key).
+ */
+async function findProfile(repo: Repo, username: unknown, campaignId?: unknown): Promise<Profile | null> {
+  const name = nameKey(username); if (!name || name.length > 64) return null;
+  const all = (await repo.profiles(null)).filter((p) => typeof campaignId !== 'string' || p.campaignId === campaignId), named = all.filter((p) => nameKey(p.displayName) === name), hits = named.length ? named : all.filter((p) => p.key === name);
+  return hits.length === 1 ? hits[0] : null;
 }
 
 const ipHashOf = (req: ApiRequest) => sha256Hex(`apex-ip:${req.ip ?? 'unknown'}`);
@@ -448,7 +438,7 @@ async function checkLoginRate(repo: Repo, profileKey: string, ipHash: string) {
     return Math.max(30, Math.ceil((oldest + LOGIN_LIMITS.windowMs - Date.now()) / 1000));
   };
   if (s.profileFailures >= LOGIN_LIMITS.perProfile) {
-    throw new HttpError(429, `Too many wrong passwords for this profile. Please wait ${Math.ceil(wait() / 60)} minutes and try again.`, 'rate_limited', wait());
+    throw new HttpError(429, `Too many attempts with this name. Please wait ${Math.ceil(wait() / 60)} minutes and try again.`, 'rate_limited', wait());
   }
   if (s.ipFailures >= LOGIN_LIMITS.perIp || s.globalFailures >= LOGIN_LIMITS.global) {
     throw new HttpError(429, 'Too many sign-in attempts. Please wait 15 minutes and try again.', 'rate_limited', 900);
@@ -478,31 +468,20 @@ async function ensureMember(repo: Repo, p: Profile) {
   if (!m || m.role !== p.role) await repo.upsertMember({ campaignId: p.campaignId, userId: p.userId, email: null, role: p.role });
 }
 
+const WRONG_LOGIN = 'This name and password do not open the gate.';
 async function login(req: ApiRequest, repo: Repo): Promise<ApiResponse> {
-  const body = isObj(req.body) ? req.body : {};
-  const p = await findProfile(repo, body.profile, body.campaignId);
+  const body = isObj(req.body) ? req.body : {}, username = body.username ?? body.profile;
   const password = typeof body.password === 'string' ? body.password : '';
-  if (!password) throw new HttpError(400, 'Please enter your password.', 'bad_password');
+  if (!nameKey(username) || !password) throw new HttpError(400, 'Please enter your name and your password.', 'bad_login');
   if (password.length > 1000) throw new HttpError(400, 'This password is too long.', 'bad_password');
-  const ipHash = await ipHashOf(req);
-  await checkLoginRate(repo, p.key, ipHash);
-
-  const cred = await repo.credential(p.campaignId, p.key);
-  if (!cred || !p.active) {
-    await dummyVerify(password);
-    throw new HttpError(
-      403,
-      p.role === 'gm' && !cred
-        ? 'The Game Master password has not been set up yet. Use “First-time setup” with your setup code.'
-        : 'This profile has not been activated by the Game Master yet.',
-      p.role === 'gm' && !cred ? 'needs_setup' : 'profile_locked',
-    );
-  }
-  if (!(await verifyPassword(password, cred.passwordHash))) {
-    await repo.recordLoginAttempt(p.key, ipHash, false);
-    throw new HttpError(401, 'Wrong password. Please try again.', 'wrong_password');
-  }
-  await repo.recordLoginAttempt(p.key, ipHash, true);
+  const p = await findProfile(repo, username, body.campaignId), ipHash = await ipHashOf(req);
+  // unknown names are counted, too – under a name of their own, so that the answer is the same after many tries
+  const key = p?.key ?? `?${(await sha256Hex(`apex-name:${nameKey(username)}`)).slice(0, 24)}`;
+  await checkLoginRate(repo, key, ipHash);
+  const cred = p ? await repo.credential(p.campaignId, p.key) : null;
+  if (!p || !cred || !p.active) { await dummyVerify(password); await repo.recordLoginAttempt(key, ipHash, false); throw new HttpError(401, WRONG_LOGIN, 'wrong_login'); }
+  if (!(await verifyPassword(password, cred.passwordHash))) { await repo.recordLoginAttempt(key, ipHash, false); throw new HttpError(401, WRONG_LOGIN, 'wrong_login'); }
+  await repo.recordLoginAttempt(key, ipHash, true);
   const cookie = await startSession(repo, p, req);
   return ok({ ok: true, profile: p.key }, [cookie]);
 }

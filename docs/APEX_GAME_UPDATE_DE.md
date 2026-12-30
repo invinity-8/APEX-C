@@ -1672,3 +1672,27 @@ Antwort auf den ersten offiziellen Playtest: [PLAYTEST_FEEDBACK_DE.md](PLAYTEST_
 **Grafik.** Feuer (`fire3d.ts`), Pflaster und Kiesel (`stones3d.ts`), abgerundete Händler mit eigenen Tieren (`trader3d.ts`). Die Kampfleiste bricht auf schmalen Bildschirmen sauber um.
 
 Keine Datenbankmigration.
+
+## APEX 4.3 – Portal, schwarze Federn, Hall of Heroes
+
+**Eingang.** Die Seite heißt nur noch „APEX“, ohne Beschreibung, und bittet Suchmaschinen, sie nicht aufzunehmen (`noindex`). Davor steht ein altes, halbrundes blaues Portal (`src/entry/`). Dahinter fragt sie nach Benutzername und Kennwort. Benutzername ist der Vorname der Person (Groß- und Kleinschreibung egal), das Kennwort bleibt wie bisher. Die Seite verrät keine Namen; falscher Name und falsches Kennwort sehen gleich aus.
+
+**Helden wählen.** Nach dem Anmelden wählen Spieler ihren Helden (Knopf „Heroes“ im Kopf führt zurück). Wer nicht gespielt wird, steht mit Ausrüstung und Bogen auf der Bank (`state.heroes.bench`) und zählt nicht zur Gruppe. Höchstens drei lebende Helden je Person. Der GM wählt nicht.
+
+**Schwarze Federn.** Ein neuer Held kostet eine schwarze Feder. Jeder hat drei Plätze: eine ist verbraucht, eine liegt bereit. Die Werte würfelt der Server (4d6, niedrigster weg, kein zweiter Versuch), der Held beginnt auf Stufe 1. Ohne Feder lässt sich ein Held zum Ausprobieren bauen und beliebig neu würfeln, aber nicht speichern.
+
+**Weiße Federn** streichen einen Tod, danach steht der Held mit halben Trefferpunkten wieder auf. Niemand hat bisher eine.
+
+**Fundorte.** Nach einem gewonnenen Kampf außerhalb des Obelisken liegt mit 1,1 % eine schwarze, mit 0,25 % eine weiße Feder dort, wo der letzte Gegner fiel, mit Lichtstrahl bis zum Himmel. Wer sie aufhebt, entscheidet mit der Gruppe, wem sie gehört. Später lässt sie sich weitergeben. Der GM gibt, nimmt und legt Federn im Game-Tab unter „Loot, Merchant, Currency → Quills“. Zahlen: `QUILL_CHANCE` in `src/game/heroes.ts`.
+
+**Tod.** Ist ein Held endgültig tot, wählt der GM „Revive“ oder „Send to the Hall of Heroes“. Dann erscheint im Group Hideout eine Kiste mit Ausrüstung und Geld, aus der sich alle bedienen können.
+
+**Hall of Heroes.** Eigener Tab: ein halbes Amphitheater mit Nischen, darin die Gefallenen als graue Rauchgestalten. Taten und Grabspruch schreibt die Person, der der Held gehörte (oder der GM), alle anderen lesen.
+
+**Level-Up.** Schritt für Schritt: Klasse (auch eine zweite), Trefferpunkte, Pfad, Attribute oder Feat, Zauber (auch tauschen), am Ende die Liste „vorher → nachher“. Höhere Constitution zählt jetzt für alle früheren Stufen; ein Wert, der auf dem Bogen fehlte, geht nicht mehr verloren.
+
+**Aussehen.** Lippen und Münder modelliert, bemalte Gesichter (Sommersprossen, Falten, Narben, Bartschatten), mehr Nasen, Münder, Kinnformen; 120 fertige Gesichter. Eigener zweiköpfiger Adler als Zeichen und beim Laden, fünf Übergänge zwischen Szenen.
+
+**Karten.** 16 neue Objekte (`tiles43.ts`, `props43.ts`: altes Portal, Heldennische, Leuchtfeuer, Belagerungsturm, Pilzhaus …), zehn Biome (Mist fen, Lavender hills, Ironwood, Drowned city, Storm coast, Ember grove, Bone waste, Frozen mirror, Dreamscape, The torn edge) und zehn Szenarien (`situations.ts`). Gedrehte Objekte stehen auch in der 2D-Ansicht gedreht. „Undo“ kann keine Feder verdoppeln.
+
+Keine Datenbankmigration.
