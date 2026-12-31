@@ -17,7 +17,7 @@ import { activeEncounter } from '../game/sceneTurns.js';
 import type { AuthUser, Repo } from './repo.js';
 import { sheetOf } from './sceneLocal.js';
 import type { SceneResult } from './scenes.js';
-import { battleFigures, concentrationCheck, damagePc, die, inReach, mutate, type Ctx, type Scene } from './sceneTurns.js';
+import { battleFigures, concentrationCheck, damagePc, die, inReach, mutate, retortOf, type Ctx, type Scene } from './sceneTurns.js';
 
 const fail = (status: number, error: string): SceneResult => ({ status, body: { error } });
 const uid = (p: string) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
@@ -129,6 +129,8 @@ async function settle(user: AuthUser, repo: Repo, ctx: Ctx, sceneId: string, hit
   return mutate(user, repo, (s) => {
     const st = structuredClone(s); if (broken) endConcentration(st, sceneId, actor);
     pushFx(st, sceneId, [{ kind: landed ? (hit.crit ? 'crit' : 'hit') : 'miss', from: by, to: actor, ...(landed ? { amount: hit.damage } : {}), element: 'physical' } as SceneFx]);
+    const back = !landed && hit.melee && hit.attacker.kind === 'npc' ? retortOf(ctx, { kind: 'pc', tokenId: hit.target.id }) : 0;
+    if (back) { const w = updateEnemy(st, sceneId, hit.attacker.id, { hpDelta: -back }); if (w.ok) { Object.assign(st, w.state); text = `${hit.attacker.name} takes ${back} damage from ${hit.target.name}’s retort.`; } }
     if (text) logCombat(st, sceneId, text);
     return { ok: true, state: st, message: [said, text].filter(Boolean).join(' ') || 'Missed.' };
   });

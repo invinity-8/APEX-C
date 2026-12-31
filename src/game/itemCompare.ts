@@ -29,7 +29,7 @@ export function averageDamage(text: string | undefined): number | null {
   return found ? total : null;
 }
 
-const POWER_WEIGHT: Record<ModPower, number> = { endurance: 0.35, swift: 0.3, mana: 0.3, climb: 6, darkvision: 0.1, regenLow: 5, shieldRegen: 4, lifeOnHit: 5, lifeOnKill: 0.8, spellDamage: 3, ward: 6, critGuard: 0.7, healPlus: 1, firstStrike: 0.8, executioner: 1.2, startTemp: 0.8, focus: 2 };
+const POWER_WEIGHT: Record<ModPower, number> = { hitMelee: 6, hitRanged: 6, retort: 1, endurance: 0.35, swift: 0.3, mana: 0.3, climb: 6, darkvision: 0.1, regenLow: 5, shieldRegen: 4, lifeOnHit: 5, lifeOnKill: 0.8, spellDamage: 3, ward: 6, critGuard: 0.7, healPlus: 1, firstStrike: 0.8, executioner: 1.2, startTemp: 0.8, focus: 2 };
 const WEIGHT = { ac: 10, toHit: 6, damage: 2, resistancePct: 0.3, maxHp: 1, initiative: 3, speedFt: 0.6, save: 4, skill: 1.5, ability: 5, spellAttack: 6, spellDc: 8, thorns: 1 };
 
 export function compareItem(sheet: CharacterSheet, token: Pick<Token, 'inventory' | 'equipment' | 'armorWornAt'>, itemId: string, rules?: ItemRules): Comparison | { reason: string } {

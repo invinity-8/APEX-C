@@ -30,7 +30,7 @@ const COINS = /gold|silver|copper|electrum|platinum|\bgp\b|\bsp\b|coins?|ammunit
 const pactOnly = (s: CharacterSheet) => !!classLevel(s, 'warlock') && !['bard', 'cleric', 'druid', 'sorcerer', 'wizard', 'paladin', 'ranger', 'artificer'].some((c) => classLevel(s, c));
 
 export function shortRest(sheet: CharacterSheet, spent: number, want: number | null, roll: (die: number) => number, extraMax = 0, /** Periapt of Wound Closure */ twice = 1): { sheet: CharacterSheet; spent: number; text: string } {
-  const next = structuredClone(sheet), hd = hitDice(sheet, spent), con = conMod(sheet), back: string[] = []; let used = 0, healed = 0;
+  const next = structuredClone(sheet); delete next.beastHp; const hd = hitDice(sheet, spent), con = conMod(sheet), back: string[] = []; let used = 0, healed = 0;
   if (next.hitPoints) {
     const max = next.hitPoints.max + extraMax, average = (hd.die + 1) / 2 + con, limit = want === null ? hd.left : Math.min(hd.left, Math.max(0, want));
     // left to itself a hero does not waste a die on a scratch
@@ -44,6 +44,7 @@ export function shortRest(sheet: CharacterSheet, spent: number, want: number | n
 
 export function longRest(sheet: CharacterSheet, spent: number, extraMax = 0): { sheet: CharacterSheet; spent: number; text: string } {
   const next = structuredClone(sheet), healed = next.hitPoints ? Math.max(0, next.hitPoints.max + extraMax - next.hitPoints.current) : 0, total = hitDice(sheet).total, dice = Math.min(spent, Math.max(1, Math.floor(total / 2)));
+  delete next.beastHp;
   next.spellEffects = next.spellEffects.filter((e) => e.kind !== 'mageArmor'); // APEX 4.5 – Mage Armor lasts until here
   if (next.hitPoints) next.hitPoints = { ...next.hitPoints, current: next.hitPoints.max + extraMax, temp: 0 };
   let refilled = 0; for (const r of next.resources) if (r.max !== null && !COINS.test(r.name) && r.current !== r.max && (r.current < r.max || SLOT_RE.test(r.name.trim()))) { r.current = r.max; refilled++; }

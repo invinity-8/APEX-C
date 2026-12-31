@@ -19,7 +19,7 @@ import { createPortal } from 'react-dom';
 import type { SceneSnapshot } from '../server/sceneRuntime';
 import type { SceneEncounter } from '../game/types';
 import type { CharacterSheet, OrbSource, SheetAttack } from '../game/sheet';
-import { STANDARD_ACTIONS, budgetOf, interactionsLeft, characterLevel, ordinal, pcActor, planSpell, spellSlots } from '../game/sceneActions';
+import { STANDARD_ACTIONS, actionSpent, budgetOf, interactionsLeft, characterLevel, ordinal, pcActor, planSpell, spellSlots } from '../game/sceneActions';
 import { parseRangeFt } from '../game/sceneCombat';
 import { damageRange, useOf } from '../game/potions';
 import { hexAt } from '../campaign/hexScene';
@@ -146,9 +146,9 @@ export function PlayerCombat(given: Props) {
   const turnLive = !!encounter && p.myTurn;
   // APEX 3.0 – with Cunning Action (and the like) Dash, Disengage and Hide take the bonus action by themselves once the action is spent
   const cunning = !!sheet?.abilities.some((x) => /cunning action|step of the wind|nimble escape/i.test(x.name));
-  const viaBonus = (id: string) => !!encounter && cunning && !b.bonus && ['dash', 'disengage', 'hide'].includes(id) && (bonus || (!!b.action && !hastedNow));
+  const viaBonus = (id: string) => !!encounter && cunning && !b.bonus && ['dash', 'disengage', 'hide'].includes(id) && (bonus || (actionSpent(b) && !hastedNow));
   const standard = (id: string) => p.act({ action: 'standard', actor: { kind: 'pc', tokenId }, act: id, viaBonus: viaBonus(id) });
-  const spentFor = (id: string) => (viaBonus(id) ? false : !!b.action && !(hastedNow && ['dash', 'disengage', 'hide', 'useObject'].includes(id)));
+  const spentFor = (id: string) => (viaBonus(id) ? false : actionSpent(b) && !(hastedNow && ['dash', 'disengage', 'hide', 'useObject'].includes(id)));
   const hideNow = () => p.act({ action: 'hide', actor: { kind: 'pc', tokenId }, ...(hidden ? { off: true } : encounter ? { viaBonus: viaBonus('hide') } : {}) });
   // things on the ground within reach
   // APEX 3.1 – Ready: what can be prepared; an attack or a harmful spell needs its target when it goes off
@@ -206,10 +206,10 @@ export function PlayerCombat(given: Props) {
       const noSlot = !sp.id.startsWith('item-') && sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0) && !manaSlots(p.token).some((x) => x.level === sp.level && !x.used) && !(sheet && innateLeft(sheet, sp.name));
       return { icon: supportive(sp) ? '✚' : '✦', label: sp.name, title: `${sp.name} · ${sp.level ? `${ordinal(sp.level)} level` : 'cantrip'} · ${sp.range}${spellHurt(sp.id, sp.level)}`, cost: /bonus/i.test(sp.castingTime) ? 'bonus' : /reaction/i.test(sp.castingTime) ? undefined : 'action', level: sp.level, on: p.ready?.kind === 'spell' && p.ready.spellId === sp.id, disabled: noSlot || !canAct, tone: supportive(sp) ? 'support' : 'spell' };
     }
-    if (q.k === 'act' && q.id === 'ready') return { icon: '⏳', label: 'Ready …', cost: 'action', on: readyOpen, disabled: !encounter || !p.myTurn || !!b.action, title: 'Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later' };
+    if (q.k === 'act' && q.id === 'ready') return { icon: '⏳', label: 'Ready …', cost: 'action', on: readyOpen, disabled: !encounter || !p.myTurn || actionSpent(b), title: 'Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later' };
     if (q.k === 'act' && q.id === 'torch') return p.torch ? { icon: p.torch.on ? '🔥' : '🕯', label: p.torch.on ? 'Put out light' : 'Light a torch', on: p.torch.on, disabled: p.pending, title: 'A torch: bright light for 20 ft, dim light for another 20 ft – and everyone sees you' } : null;
     if (q.k === 'act' && q.id === 'bonusOther') return { icon: '✧', label: 'Bonus used', cost: 'bonus', disabled: !encounter || !p.myTurn || !!b.bonus, title: 'Mark your bonus action as used for something the app does not know' };
-    if (q.k === 'act' && (q.id === 'shovePush' || q.id === 'shoveProne')) { const mode = q.id === 'shovePush' ? 'push' : 'prone'; return { icon: mode === 'push' ? '🫸' : '🦵', label: mode === 'push' ? 'Shove' : 'Knock down', cost: 'action', on: p.ready?.kind === 'shove' && p.ready.mode === mode, disabled: !canAct || !!beast || (!!encounter && !!b.action && !b.attackAction), title: `Your Athletics against their Athletics or Acrobatics; ${mode === 'push' ? '5 ft away from you' : 'they fall prone'}. Takes the place of one attack.\nClick, then right-click an enemy.` }; }
+    if (q.k === 'act' && (q.id === 'shovePush' || q.id === 'shoveProne')) { const mode = q.id === 'shovePush' ? 'push' : 'prone'; return { icon: mode === 'push' ? '🫸' : '🦵', label: mode === 'push' ? 'Shove' : 'Knock down', cost: 'action', on: p.ready?.kind === 'shove' && p.ready.mode === mode, disabled: !canAct || !!beast || (!!encounter && actionSpent(b) && !b.attackAction), title: `Your Athletics against their Athletics or Acrobatics; ${mode === 'push' ? '5 ft away from you' : 'they fall prone'}. Takes the place of one attack.\nClick, then right-click an enemy.` }; }
     if (q.k === 'act' && q.id === 'jump') return { icon: '🤸', label: 'Jump', on: p.ready?.kind === 'jump', disabled: !canAct, title: 'Leap over a gap, water or a low wall: as far as your Strength in feet (at least 10). Costs that much movement; far or dangerous jumps need Athletics.\nClick, then right-click where you want to land.' };
     if (q.k === 'act' && q.id === 'useObject') return { icon: '🧪', label: 'Use item', cost: 'action', on: itemsOpen || p.ready?.kind === 'item', badge: usable.length || undefined, disabled: !canAct, title: usable.length ? `Potions, flasks and kits: ${usable.map((x) => x.i.name).join(', ')}` : 'Nothing in your pack can be used up.' };
     if (q.k === 'act') {
@@ -242,7 +242,7 @@ export function PlayerCombat(given: Props) {
     p.act({ action: 'feature', tokenId, feature: f.id });
   };
   const barDrawer = useDrawer();
-  const costGone = (cost?: 'action' | 'bonus') => turnLive && (cost === 'action' ? !!b.action && !hastedNow : cost === 'bonus' ? !!b.bonus : false);
+  const costGone = (cost?: 'action' | 'bonus') => turnLive && (cost === 'action' ? actionSpent(b) && !hastedNow : cost === 'bonus' ? !!b.bonus : false);
   const toButton = (q: QuickItem, extra: Partial<BarButton> = {}): BarButton[] => { const v = quickView(q); if (!v) return []; const spent = costGone(v.cost) && !v.on; return [{ key: `${q.k}:${q.id}`, icon: v.icon, label: v.label, title: v.title, cost: v.cost, on: v.on, badge: v.badge, tone: v.tone, ...(v.level !== undefined ? { level: v.level ? ROMAN[v.level] : '∞' } : {}), spent, disabled: v.disabled && !spent, run: () => useQuick(q), ...extra }]; };
   const casts = beast ? [] : castsOf(p.token);
   const bar: BarButton[] = [
@@ -275,7 +275,7 @@ export function PlayerCombat(given: Props) {
     }
   }, [reactions, p.reactionPrefs, p.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const [prefsOpen, setPrefsOpen] = useState(false);
-  const knowsSpell = (re: RegExp) => !!sheet?.spells.some((x) => re.test(x.name.trim())), hasReaction = (k: ReactionKind) => (k === 'shield' ? knowsSpell(/^shield(\s*\(|$)/i) : k === 'barbs' || k === 'barbsSave' ? knowsSpell(/^silvery barbs/i) : k === 'counter' ? knowsSpell(/^counterspell/i) : k === 'uncanny' ? !!sheet?.abilities.some((a) => /^uncanny dodge/i.test(a.name.trim())) : true);
+  const knowsSpell = (re: RegExp) => !!sheet?.spells.some((x) => re.test(x.name.trim())), hasReaction = (k: ReactionKind) => (k === 'smite' ? canSmite : k === 'shield' ? knowsSpell(/^shield(\s*\(|$)/i) : k === 'barbs' || k === 'barbsSave' ? knowsSpell(/^silvery barbs/i) : k === 'counter' ? knowsSpell(/^counterspell/i) : k === 'uncanny' ? !!sheet?.abilities.some((a) => /^uncanny dodge/i.test(a.name.trim())) : true);
   const prefsNode = p.onReactionPref && <button type="button" className="cb-react" aria-expanded={prefsOpen} title="When do you want to be asked for Shield, Silvery Barbs, opportunity attacks …?" onClick={() => setPrefsOpen(!prefsOpen)} data-testid="reaction-settings">⚙ Reactions</button>;
   // what is used by itself is not asked for – unless the answer did not come through
   const asking = reactions.filter((r) => Date.now() - (answered.current.get(r.id) ?? 0) > 5000);
@@ -298,7 +298,7 @@ export function PlayerCombat(given: Props) {
               : <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={p.pending} onClick={() => p.act({ action: 'release', actor: { kind: 'pc', tokenId } })}>Do it now</button>}
         </div>
       )}
-      <ReactionAsk offers={asking} busy={p.pending} act={p.act} melee={melee} readyMove={readied?.kind === 'move' ? { picking: p.picking, pick: p.pickSpot } : undefined} openSettings={p.onReactionPref ? () => setPrefsOpen(true) : undefined} />
+      <ReactionAsk slots={sheet ? spellSlots(sheet).filter((x) => x.current > 0) : []} offers={asking} busy={p.pending} act={p.act} melee={melee} readyMove={readied?.kind === 'move' ? { picking: p.picking, pick: p.pickSpot } : undefined} openSettings={p.onReactionPref ? () => setPrefsOpen(true) : undefined} />
       {prefsOpen && p.onReactionPref && <ReactionSettings prefs={p.reactionPrefs} has={hasReaction} change={p.onReactionPref} close={() => setPrefsOpen(false)} />}
       {readySpellNow && p.ready?.kind === 'spell' && (() => {
         const sp = readySpellNow;
@@ -367,7 +367,7 @@ export function PlayerCombat(given: Props) {
           <div className="cb-row">
           {!down && <Stances list={stances} on={stance} magic={magicSpell && !beast ? { name: magicSpell.name, on: !!inHandSpell } : null} onPick={takeStance} onMagic={() => p.setReady(inHandSpell ? null : { kind: 'spell', ...magicOf! })} onSwap={beast ? undefined : p.swap?.run} swap={p.swap?.name} />}
           <FixedBar buttons={bar} tokenId={tokenId} />
-          {!beast && <div className="pockets"><PotionPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} spent={turnLive && !!b.bonus && !!b.action} disabled={!canAct || p.pending} drink={(i) => drink(i)} /><AmmoPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} ammoOut={p.token?.ammoOut} weapon={inHand ? inHand.name.replace(' (equipped)', '') : null} /></div>}
+          {!beast && <div className="pockets"><PotionPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} spent={turnLive && !!b.bonus && actionSpent(b)} disabled={!canAct || p.pending} drink={(i) => drink(i)} /><AmmoPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} ammoOut={p.token?.ammoOut} weapon={inHand ? inHand.name.replace(' (equipped)', '') : null} /></div>}
           </div>
         </div>
         <div className="cb-turn">
@@ -426,7 +426,7 @@ export function PlayerCombat(given: Props) {
         </div>
       )}
 
-      {readyOpen && encounter && p.myTurn && !b.action && (
+      {readyOpen && encounter && p.myTurn && !actionSpent(b) && (
         <ReadyPanel options={readyOptions} first={p.ready?.kind === 'attack' ? p.ready.index : 0} pending={p.pending} concentrating={me2?.concentration} slotFor={slotFor}
           foes={figures.filter((x) => x.kind === 'enemy' && x.side !== 'ally' && x.condition !== 'down').map((x) => ({ id: x.id, name: x.name, side: { kind: 'npc', id: x.id } }))}
           friends={friends.map((x) => ({ id: x.id, name: x.name, side: x.kind === 'pc' ? { kind: 'pc', tokenId: x.tokenId } : { kind: 'npc', id: x.id } }))}

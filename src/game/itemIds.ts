@@ -16,7 +16,7 @@ export const welcome = (t: Pack, item: Item): Item => { const id = freeId((x) =>
 
 /** Gives every second bearer of an id a new one. Slots keep the thing that fits them. Returns how many were changed. */
 export function uniqueItems(s: Pick<GameState, 'tokens' | 'heroes'>): number {
-  const all = new Map<string, number>(), owners = [...Object.values(s.tokens ?? {}), ...Object.values(s.heroes?.bench ?? {}).map((b) => b.token)].filter((t) => t.inventory);
+  const all = new Map<string, number>(), owners = [...Object.values(s.tokens ?? {}), ...Object.values(s.heroes?.bench ?? {}).map((b) => b.token), ...Object.values(s.heroes?.void ?? {}).map((b) => b.token)].filter((t) => t.inventory);
   for (const t of owners) for (const i of [...t.inventory, ...(t.stash ?? [])]) all.set(i.id, (all.get(i.id) ?? 0) + 1);
   if (![...all.values()].some((n) => n > 1)) return 0;
   const used = new Set<string>(); let changed = 0;

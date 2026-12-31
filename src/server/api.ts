@@ -395,7 +395,7 @@ export async function health(repo: Repo): Promise<HealthReport> {
     if (r.unknownMigrations.length) errors.push(`Database has migrations this deployment does not know: ${r.unknownMigrations.join(', ')}`);
     if ((d.schemaVersion ?? 0) < REQUIRED_SCHEMA_VERSION) errors.push(`Database schema version ${d.schemaVersion} is older than required ${REQUIRED_SCHEMA_VERSION}`);
     if (!d.campaignSeeded) errors.push('The main campaign is missing.');
-    if (d.profiles !== 5) errors.push(`Expected 5 profiles, found ${d.profiles}.`);
+    if (d.profiles < 5) errors.push(`Expected at least 5 profiles, found ${d.profiles}.`); // APEX 4.4 – the GM adds players
     if (!d.realtime) errors.push('The live-update broadcast trigger is not installed.');
   } catch (e) {
     errors.push(`database: ${(e as Error).message}`);

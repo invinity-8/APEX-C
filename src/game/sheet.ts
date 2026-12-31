@@ -159,6 +159,8 @@ export interface CharacterSheet {
   progression?: ProgressionEntry[];
   /** APEX 0.7: active Wild Shape form (beast HP kept separate from the character's HP). */
   wildShape?: { formId: string; formName: string; hp: number; maxHp: number; since: string };
+  /** APEX 4.7 – what a beast form still had left when its druid turned back: the same form comes back with it until a rest */
+  beastHp?: Record<string, number>;
 }
 
 /** One approved level-up or sheet update from a re-imported PDF (APEX 0.7). */
@@ -360,6 +362,8 @@ export function parseSheet(raw: unknown): SheetParse {
     }
   }
 
+  let beastHp: CharacterSheet['beastHp'];
+  if (isObj(raw.beastHp)) { const l = Object.entries(raw.beastHp).filter((x): x is [string, number] => ID_RE.test(x[0]) && typeof x[1] === 'number' && Number.isInteger(x[1]) && x[1] > 0 && x[1] < 2000).slice(0, 40); if (l.length) beastHp = Object.fromEntries(l); }
   let wildShape: CharacterSheet['wildShape'];
   if (raw.wildShape !== undefined && raw.wildShape !== null) {
     const w = raw.wildShape;
@@ -404,6 +408,7 @@ export function parseSheet(raw: unknown): SheetParse {
       source,
       ...(progression ? { progression } : {}),
       ...(wildShape ? { wildShape } : {}),
+      ...(beastHp ? { beastHp } : {}),
     },
   };
 }

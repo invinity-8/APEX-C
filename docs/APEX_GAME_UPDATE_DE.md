@@ -1746,3 +1746,21 @@ Keine Datenbankmigration.
 **Kampf.** Ein Schuss oder Zauber ohne Sichtlinie oder über die Reichweite hinaus startet gar nicht erst; die App sagt, warum (`src/campaign/aim.ts`, dieselbe Regel wie auf dem Server). Treffer, Fehlschlag und bestandene Rettung klingen verschieden, je nach Klinge, Wucht, Bogen, Biss und Zauber. Die Kamera läuft mit der eigenen Figur („follow“ an der Karte).
 
 **Rezepte und Stufen.** Der GM sieht je Held, was er entdeckt hat. Am Runentisch teilt man ein Rezept oder das ganze Buch mit einem Helden oder der Gruppe. Ein Seal of Revelation kostet dort 3 Fragmente und 1 Harz. Wer den Trefferwürfel geworfen hat, kann nicht mehr den Durchschnitt nehmen. Karten öffnen in 3D.
+
+## APEX 4.7 – Obelisk mit Anlauf, Smite, Abschied
+
+**Obelisk.** Die Schwierigkeit steigt in einer Linie (`wantedPressure` in `src/game/muster.ts`). Auf den ersten acht Stufen zählt der Held, der kommt, auch wenn er schwächer ist als die Stufe. Gute Ausrüstung beantworten die Gegner erst ab Stufe 5 und nie ganz (`answered`). Leute mit Namen gibt es ab Stufe 5, versteckte Schützen ab 12. Die ersten beiden Wächter sind sanfter und rufen nur einen Helfer je Held; Lair- und Legendary-Aktionen beginnen mit Stufe 12.
+
+**Kampf.** Action Surge vor der ersten Aktion gibt zwei Aktionen. Nach einem Nahkampftreffer fragt die App den Paladin nach einem Divine Smite und nach der Stufe des Zauberplatzes; ein kritischer Treffer verdoppelt die Würfel. Sentinel hält fest, wen der Gelegenheitsangriff trifft, wirkt trotz Disengage und erlaubt eine Antwort, wenn ein Gegner neben einem jemand anderen angreift.
+
+**Wege.** Karte, Vorschau und Server benutzen denselben Weg. Er führt um die Reichweite von Gegnern herum, wenn die Bewegung reicht; sonst steht eine Warnung am Mauszeiger.
+
+**Wild Shape.** Zurückverwandeln heilt weder Druide noch Tier. Dieselbe Gestalt kommt bis zur nächsten Rast mit denselben Wunden wieder; fällt sie auf 0, ist die nächste frisch.
+
+**Schlafen.** „Sleep until morning“ und „Wait until evening“ dauern rund 20 Sekunden, egal wie spät es ist. Wer schläft, während andere wach sind, wird allein ausgeruht wach, die Weltzeit bleibt dann stehen. Warten bringt keine Rast und braucht alle, die online sind.
+
+**Items.** Neue Mods: Trefferbonus im Nahkampf, Trefferbonus im Fernkampf (je höchstens +2) und Retort (Schaden für jeden, der im Nahkampf danebenschlägt). Attributsboni kommen früher und häufiger.
+
+**Abschied.** In der Heldenwahl „Say goodbye“, beim GM im Tab „Heroes“: „To the void“ nimmt einen Helden mit allem Besitz aus der Welt, er lässt sich zurückrufen. In die Hall of Heroes geht er lebend und bekommt eine Nische; sein Besitz kommt in eine Truhe im Group Hideout.
+
+**Tiere.** Rechtsklick auf Tiere der Landschaft: streicheln. Eines kommt mit und bleibt einen Moment.

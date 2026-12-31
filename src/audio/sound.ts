@@ -189,6 +189,7 @@ export function cuesOf(f: { id?: string; kind: string; element: string; ranged?:
   const label = f.label ?? '', magic = f.element !== 'physical' && f.element !== 'heal', el = f.element as Sfx, c = (s: Sfx, at = 0): Cue => ({ s, at });
   if (f.kind === 'hold') return label ? [c('charge')] : [];
   if (f.kind === 'spell') return [c(/gravit|void|dark star|pulse wave/i.test(label) ? 'void' : 'charge')];
+  if (f.kind === 'pet') return [c('buff')];
   if (f.kind === 'heal' || f.kind === 'buff') return [c(f.kind)];
   if (f.kind === 'debuff') return [c(magic ? el : 'necrotic')];
   if (f.kind === 'area') return [c(f.element === 'physical' ? 'thunder' : f.element === 'heal' ? 'heal' : el)];

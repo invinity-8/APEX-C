@@ -16,6 +16,8 @@ export interface SceneFx {
     | 'ping'
     /** APEX 4.2 – somebody casts: the whole show (gesture, flight, impact); the blows, marks and healing of the same cast carry its `cast` id and wait for it */
     | 'spell'
+    /** APEX 4.7 – an animal of the land is petted: it comes close, hearts rise (`label` = which) */
+    | 'pet'
     /** APEX 4.4 – something was found: the pictures rise over the hero */
     | 'loot'
     /** a spell is held ready in the hand (label '' = put away) */

@@ -539,6 +539,8 @@ export function deriveStats(sheet: CharacterSheet, token: Pick<Token, 'inventory
       toHit += wm.toHit;
       steps.push({ label: `Weapon modifiers${wm.toHitTotal > wm.toHit ? ` (capped at +${rules.toHitCap})` : ''}`, value: wm.toHit, op: '+' });
     }
+    // APEX 4.7 – worn things that steady the hand
+    const aim = bonuses.powers[props.includes('ranged') ? 'hitRanged' : 'hitMelee']?.value ?? 0; if (toHit !== null && aim) { toHit += aim; steps.push({ label: props.includes('ranged') ? 'Worn items (ranged)' : 'Worn items (melee)', value: aim, op: '+' }); }
     const isOff = w.slot === 'off1' || w.slot === 'off2';
     const other = worn.find((x) => x !== w && x.item.equip!.kind === 'weapon'), duel = feats.dueling && !other && !props.includes('ranged') && !props.includes('two-handed') && !gripsBoth(eq, w.slot, w.item) ? 2 : 0;
     const dmgMod = (m !== undefined && !(isOff && m > 0 && !feats.twoWeapon) ? m : 0) + (e.attackBonus ?? 0) + duel;

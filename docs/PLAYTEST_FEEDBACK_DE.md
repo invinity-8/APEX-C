@@ -2,6 +2,21 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.6 (Stand in 4.7)
+
+| Beobachtung | Stand |
+|---|---|
+| Action Surge gibt keine zweite Aktion, wenn man noch eine hat | zwei Aktionen, angezeigt und nutzbar |
+| Letztes Loot-Stück im Obelisk erscheint doppelt | behoben |
+| Ideen für Item-Mods | Trefferbonus Nahkampf und Fernkampf, Retort; Attributsboni gibt es häufiger |
+| Tiere streicheln | „Pet the …“ auf der Karte |
+| Bestätigter Weg wird intern geändert, Gelegenheitsangriff | die Figur geht genau den gezeigten Weg, er führt um Gegner herum, sonst wird gewarnt |
+| Wild Shape setzt die Lebenspunkte zurück | eine verwundete Gestalt bleibt bis zur Rast verwundet |
+| Paladin: kein Smite, keine Reaktion | Frage nach jedem Nahkampftreffer; Sentinel vollständig |
+| Schlafen und Warten dauert zu lange | rund 20 Sekunden, allein oder gemeinsam, zu jeder Uhrzeit |
+| Obelisk schon auf Stufe 1 viel zu schwer | neue Kurve ab Stufe 1 |
+| Charaktere loswerden | „Say goodbye“: Void oder Hall of Heroes, für Spieler und GM |
+
 ## Rückmeldung zu 4.5 (Stand in 4.6)
 
 | Beobachtung | Stand |

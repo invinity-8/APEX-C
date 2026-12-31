@@ -50,6 +50,8 @@ export interface UniquePowers {
   // APEX 3.6 – from rolled modifiers (items/modifiers.ts, ModPower)
   /** Hit points at the start of every own turn, only up to half. */
   regenLow?: number;
+  /** APEX 4.7 */
+  hitMelee?: number; hitRanged?: number; retort?: number;
   shieldRegen?: number;
   critGuard?: number;
   healPlus?: number;

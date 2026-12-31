@@ -20,9 +20,9 @@ export type SaveAbility = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 export type DamageKind = 'physical' | 'fire' | 'cold' | 'lightning' | 'poison' | 'necrotic' | 'radiant';
 export type Creature = 'beasts' | 'undead' | 'fiends' | 'constructs' | 'dragons' | 'giants' | 'elementals' | 'aberrations';
 /** APEX 3.6 – effects the fight applies by itself (gearSheet.ts → powersOf); each has a cap for all worn items together. */
-export type ModPower = 'regenLow' | 'shieldRegen' | 'lifeOnHit' | 'lifeOnKill' | 'spellDamage' | 'ward' | 'critGuard' | 'healPlus' | 'firstStrike' | 'executioner' | 'startTemp' | 'focus' | 'endurance' | 'swift' | 'mana' | 'climb' | 'darkvision';
-export const POWER_CAPS: Record<ModPower, number> = { endurance: 60, swift: 100, mana: 180, climb: 1, darkvision: 60, regenLow: 3, shieldRegen: 3, lifeOnHit: 2, lifeOnKill: 12, spellDamage: 4, ward: 2, critGuard: 8, healPlus: 6, firstStrike: 6, executioner: 5, startTemp: 12, focus: 3 };
-export const POWER_LABEL: Record<ModPower, string> = { endurance: 'Endurance', swift: 'Attack speed', mana: 'Mana', climb: 'Spider climb', darkvision: 'Darkvision (ft)', regenLow: 'Regeneration (below half HP)', shieldRegen: 'Energy Shield per turn', lifeOnHit: 'Life per hit', lifeOnKill: 'Life per kill', spellDamage: 'Spell damage', ward: 'Damage taken from blows', critGuard: 'Damage from critical hits', healPlus: 'Healing received', firstStrike: 'Damage in the first round', executioner: 'Damage below half HP', startTemp: 'Temporary HP per fight', focus: 'Concentration' };
+export type ModPower = 'regenLow' | 'shieldRegen' | 'lifeOnHit' | 'lifeOnKill' | 'spellDamage' | 'ward' | 'critGuard' | 'healPlus' | 'firstStrike' | 'executioner' | 'startTemp' | 'focus' | 'endurance' | 'swift' | 'mana' | 'climb' | 'darkvision' | /** APEX 4.7 */ 'hitMelee' | 'hitRanged' | 'retort';
+export const POWER_CAPS: Record<ModPower, number> = { hitMelee: 2, hitRanged: 2, retort: 10, endurance: 60, swift: 100, mana: 180, climb: 1, darkvision: 60, regenLow: 3, shieldRegen: 3, lifeOnHit: 2, lifeOnKill: 12, spellDamage: 4, ward: 2, critGuard: 8, healPlus: 6, firstStrike: 6, executioner: 5, startTemp: 12, focus: 3 };
+export const POWER_LABEL: Record<ModPower, string> = { hitMelee: 'To hit in melee', hitRanged: 'To hit at range', retort: 'Retort (after a miss)', endurance: 'Endurance', swift: 'Attack speed', mana: 'Mana', climb: 'Spider climb', darkvision: 'Darkvision (ft)', regenLow: 'Regeneration (below half HP)', shieldRegen: 'Energy Shield per turn', lifeOnHit: 'Life per hit', lifeOnKill: 'Life per kill', spellDamage: 'Spell damage', ward: 'Damage taken from blows', critGuard: 'Damage from critical hits', healPlus: 'Healing received', firstStrike: 'Damage in the first round', executioner: 'Damage below half HP', startTemp: 'Temporary HP per fight', focus: 'Concentration' };
 
 export type ModEffect =
   | { type: 'resistance'; element: Element }
@@ -278,9 +278,9 @@ export const MODIFIERS: ModDef[] = [
       name: `of ${label === 'Strength' ? 'Might' : label === 'Dexterity' ? 'Grace' : label === 'Constitution' ? 'Vigour' : label === 'Intelligence' ? 'Insight' : label === 'Wisdom' ? 'the Sage' : 'Majesty'}`,
       affix: 'suffix',
       family: 'attribute',
-      // APEX 1.0: attribute bonuses on every worn slot; +1 from item level 10, +2 from item level 24
+      // APEX 1.0: attribute bonuses on every worn slot; APEX 4.7: +1 from item level 4, +2 from item level 18, and more often
       tags: ['jewellery', 'belt', 'head', 'shoulders', 'hands', 'feet', 'cloak', 'armour'],
-      tiers: [t(1, 10, 1, 1, 60), t(2, 24, 2, 2, 15)],
+      tiers: [t(1, 4, 1, 1, 95), t(2, 18, 2, 2, 28)],
       effect: { type: 'ability', ability: a },
       text: `+{v} ${label}`,
       description: 'At most +2 per ability from all equipped items, and never above 20 through items. Raises the modifier used for AC, attacks and initiative.',
@@ -321,6 +321,10 @@ export const MODIFIERS: ModDef[] = [
     ['enduring', 'Enduring', 'prefix', 'endurance', ['armour', 'shield', 'shoulders', 'belt', 'feet', 'hands', 'head'], [t(1, 1, 4, 7, 260), t(2, 7, 8, 12, 200), t(3, 14, 13, 17, 130), t(4, 22, 18, 24, 60)], '+{v} Endurance', 'Less damage from bludgeoning, piercing and slashing blows: 2 points = 1 %. At most 60 points (30 %) from all items.'],
     ['swift', 'Swift', 'prefix', 'swift', ['hands', 'jewellery', 'weapon', 'cloak'], [t(1, 3, 8, 14, 190), t(2, 10, 15, 22, 130), t(3, 18, 23, 30, 70), t(4, 26, 31, 38, 28)], '+{v} Attack Speed', 'At 100 points from all worn items the first weapon attack of each of your turns is followed by a light extra blow: half the weapon dice, no modifiers. It never brings a second one.'],
     ['lucid', 'Lucid', 'prefix', 'mana', ['arcane', 'jewellery', 'head'], [t(1, 3, 8, 14, 170), t(2, 10, 15, 22, 120), t(3, 18, 23, 30, 60), t(4, 26, 31, 38, 25)], '+{v} Mana', '60 points = one extra 1st-level spell slot per long rest, 120 also a 2nd-level one, 180 also a 3rd-level one. Only for characters who cast with slots.'],
+    // APEX 4.7
+    ['duelling', 'Duellist’s', 'prefix', 'hitMelee', ['hands', 'jewellery', 'belt'], [t(1, 6, 1, 1, 130), t(2, 20, 2, 2, 28)], '+{v} to melee weapon attack rolls', 'With every melee weapon. At most +2 from all worn items.'],
+    ['marksman', 'Marksman’s', 'prefix', 'hitRanged', ['hands', 'jewellery', 'head', 'cloak'], [t(1, 6, 1, 1, 130), t(2, 20, 2, 2, 28)], '+{v} to ranged weapon attack rolls', 'With bows, crossbows and everything thrown from afar. At most +2 from all worn items.'],
+    ['retort', 'of Retort', 'suffix', 'retort', ['armour', 'shield', 'hands', 'shoulders', 'jewellery'], [t(1, 1, 1, 2, 240), t(2, 8, 3, 4, 160), t(3, 16, 5, 6, 80), t(4, 24, 7, 8, 32)], 'Retort: a melee attack that misses you costs the attacker {v} damage', 'Every miss within reach. At most 10 from all worn items.'],
     ['spider', 'of the Spider', 'suffix', 'climb', ['hands', 'feet'], [t(1, 12, 1, 1, 26)], 'Spider climb: you climb as fast as you walk', 'Walls, trees and cliffs need no check. Rare.'],
     ['owl', 'of the Owl', 'suffix', 'darkvision', ['head', 'jewellery'], [t(1, 6, 30, 30, 55), t(2, 18, 60, 60, 20)], '+{v} ft darkvision', 'Adds to darkvision you already have. At most 60 ft.'],
     ['leech', 'of the Leech', 'suffix', 'lifeOnHit', ['weapon'], [t(1, 14, 1, 1, 55), t(2, 26, 2, 2, 12)], 'Regain {v} hit points per hit with this weapon', 'At most 2 per hit.'],

@@ -14,7 +14,7 @@ export const GENERATABLE_RARITIES: Rarity[] = ['normal', 'magic', 'rare'];
 /** 6 (APEX 3.6): finer tiers, T1 = best; modifiers the fight applies by itself. */
 /** 4 (APEX 1.0): attribute bonuses on all worn slots (+1 at ilvl 10, +2 at ilvl 24), Hale tier 4, March tier 2. */
 /** 7 (APEX 4.1): endurance, attack speed, mana, spider climb, darkvision; resistances and skills are no longer most of what is rolled. */
-export const MODIFIER_VERSION = 7;
+export const MODIFIER_VERSION = 8;
 export const MAX_ITEM_LEVEL = 30;
 
 export interface AffixRule {

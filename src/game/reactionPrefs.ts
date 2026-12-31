@@ -4,7 +4,7 @@
  * I have a slot" and "ask only while I have more than one slot". The server leaves out the offers a character does
  * not want; the player's client answers "automatic" offers on its own.
  */
-export const REACTION_KINDS = ['shield', 'barbs', 'barbsSave', 'counter', 'uncanny', 'opportunity', 'ready'] as const;
+export const REACTION_KINDS = ['shield', 'barbs', 'barbsSave', 'counter', 'uncanny', 'smite', 'opportunity', 'ready'] as const;
 export type ReactionKind = (typeof REACTION_KINDS)[number];
 export const REACTION_MODES = ['ask', 'auto', 'never', 'askIfSlot', 'askIf2Slots'] as const;
 export type ReactionMode = (typeof REACTION_MODES)[number];
@@ -12,11 +12,11 @@ export type ReactionMode = (typeof REACTION_MODES)[number];
 export interface ReactionRule { mode: 'ask' | 'auto' | 'never'; turns?: boolean; keep?: boolean }
 export type ReactionPrefs = Partial<Record<ReactionKind, ReactionMode | ReactionRule>>;
 
-export const REACTION_LABEL: Record<ReactionKind, string> = { shield: 'Shield', barbs: 'Silvery Barbs – one of us is hit', barbsSave: 'Silvery Barbs – an enemy makes its save', counter: 'Counterspell', uncanny: 'Uncanny Dodge', opportunity: 'Opportunity attack', ready: 'Readied action' };
-export const REACTION_ICON: Record<ReactionKind, string> = { shield: '🛡', barbs: '✨', barbsSave: '✨', counter: '🚫', uncanny: '🤸', opportunity: '⚡', ready: '⏳' };
+export const REACTION_LABEL: Record<ReactionKind, string> = { shield: 'Shield', barbs: 'Silvery Barbs – one of us is hit', barbsSave: 'Silvery Barbs – an enemy makes its save', counter: 'Counterspell', uncanny: 'Uncanny Dodge', smite: 'Divine Smite – after a melee hit (no reaction needed)', opportunity: 'Opportunity attack', ready: 'Readied action' };
+export const REACTION_ICON: Record<ReactionKind, string> = { shield: '🛡', barbs: '✨', barbsSave: '✨', counter: '🚫', uncanny: '🤸', smite: '☀', opportunity: '⚡', ready: '⏳' };
 /** What “only when it is worth it” means for a reaction; undefined: there is nothing to weigh. */
 export const WORTH_LABEL: Partial<Record<ReactionKind, string>> = { shield: 'Only when it turns the hit into a miss', barbs: 'Only when the new roll will more likely miss', barbsSave: 'Only when the new roll will more likely fail' };
-const SPELLS: ReactionKind[] = ['shield', 'counter', 'barbs', 'barbsSave'];
+const SPELLS: ReactionKind[] = ['shield', 'counter', 'barbs', 'barbsSave', 'smite'];
 export const costsSlot = (k: ReactionKind) => SPELLS.includes(k);
 /** Which modes make sense for a reaction (slot conditions only for spells). */
 export const modesFor = (k: ReactionKind): ReactionMode[] => (costsSlot(k) ? [...REACTION_MODES] : k === 'ready' ? ['ask', 'auto'] : ['ask', 'auto', 'never']);

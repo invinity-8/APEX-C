@@ -113,6 +113,8 @@ interface Props {
   onTokenContext?: (tokenId: string) => void;
   /** Path preview while hovering: from this figure, gold within the budget (feet), red beyond. */
   pathFrom?: { x: number; y: number } | null;
+  /** the way the figure would take (else the cheapest) */
+  wayOf?: (end: { x: number; y: number }, mode: import('../../campaign/hexScene').MoveMode) => ReturnType<typeof hexMovementCost>;
   pathBudget?: number | null;
   /** APEX 2.5 – feet a Dash would add (orange part of the path). */
   pathDash?: number | null;
@@ -142,7 +144,7 @@ interface Props {
 const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
-export function HexSceneMap({ onPing, turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
+export function HexSceneMap({ wayOf, onPing, turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
   const { tokens, moving } = useAnimatedTokens(targetTokens, map, fx);
   const reducedMotion = usePrefersReducedMotion();
   // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
@@ -222,7 +224,7 @@ export function HexSceneMap({ onPing, turnIds, ghosts = [], items = [], goodies,
     if (!pathFrom || !hover || !map.hex || !known(hover)) return null;
     const c = center(parseKey(hover));
     const own = hexKey(hexAt(map, pathFrom)), up = modeFor(pathMode ?? {}, hover, byKey[hover]?.tile ?? undefined, aimAlt, { key: own, alt: targetTokens.find((t) => hexKey(hexAt(map, t)) === own && t.alt)?.alt ?? 0 });
-    const r0 = hexMovementCost(map, pathFrom, { x: c.x + ox, y: c.y + oy }, up.mode);
+    const r0 = wayOf?.({ x: c.x + ox, y: c.y + oy }, up.mode) ?? hexMovementCost(map, pathFrom, { x: c.x + ox, y: c.y + oy }, up.mode);
     if (!r0.ok || !r0.steps.length) return null;
     const r = { ...r0, cost: r0.cost + up.extraFt }, found = tileSetOf(map.hex) === 'battle' ? pathChecks(map, r.path, hexAt(map, pathFrom), up.mode) : [];
     const pts = [toWorld(pathFrom), ...r.steps.map((p) => toWorld(p))];

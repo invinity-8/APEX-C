@@ -14,6 +14,7 @@ export type StatRolls = number[][];
 export interface FallenHero {
   id: string; name: string; title: string; color: string; owner: string; player: string; /** “Level 3 Elf Wizard” */ line: string; level: number; look?: FigureLook;
   day: number; at: string; by?: string; where?: string; epitaph: string; /** in the player's own words, or gathered from the journal */ deeds: string[]; record: { fights: number; foes: number; finds: number; tier: number };
+  /** APEX 4.7 – went of their own will, alive */ retired?: boolean;
   /** to bring them back (GM) */ token: Token;
 }
 /** What a fallen hero left, in a chest on the common ground (`hex`: “q,r”). */
@@ -22,6 +23,7 @@ export interface HeroesState {
   quills?: Record<string, Quills>;
   /** paid for, not finished yet: the dice stay as they fell */ drafts?: Record<string, { rolls: StatRolls; at: string; individual?: boolean }>;
   /** heroes that rest: out of the world until their player takes them up again */ bench?: Record<string, { owner: string; token: Token }>;
+  /** APEX 4.7 – sent away by their player or the GM, with everything they own; they can be called back */ void?: Record<string, { owner: string; token: Token; at: string }>;
   hall?: FallenHero[]; graves?: Grave[];
   /** quills somebody picked up and nobody owns yet */ found?: Array<{ id: string; kind: Quill; by: string }>;
   /** hit dice rolled for the next level (once): token → level, die */ hp?: Record<string, { level: number; roll: number }>;
@@ -66,11 +68,18 @@ function lift(s: GameState, id: string): Token | null {
 /** The hero rests: out of the world with everything they own. */
 export function toBench(s: GameState, id: string, owner: string): boolean { const t = lift(s, id); if (!t) return false; const h = heroesOf(s); s.heroes = { ...h, bench: { ...(h.bench ?? {}), [id]: { owner, token: structuredClone(t) } } }; return true; }
 export function fromBench(s: GameState, id: string): boolean { const h = heroesOf(s), b = h.bench?.[id]; if (!b || s.tokens[id]) return false; s.tokens = { ...s.tokens, [id]: structuredClone(b.token) }; s.heroes = { ...h, bench: without(h.bench, id) }; return true; }
+/** APEX 4.7 – into the void: neither played nor counted, but not lost. `owner`: who may call them back. Mutates `s`. */
+export function toVoid(s: GameState, id: string, owner: string, at: string): Token | null {
+  const h0 = heroesOf(s), resting = h0.bench?.[id], t = resting ? resting.token : lift(s, id); if (!t) return null; const h = heroesOf(s);
+  s.heroes = { ...h, ...(resting ? { bench: without(h.bench, id) } : {}), void: { ...(h.void ?? {}), [id]: { owner: resting?.owner ?? owner, token: structuredClone(t), at } } }; return t;
+}
+/** Called back: the hero rests until somebody plays them. */
+export function fromVoid(s: GameState, id: string): string | null { const h = heroesOf(s), b = h.void?.[id]; if (!b || s.tokens[id] || h.bench?.[id]) return null; s.heroes = { ...h, void: without(h.void, id), bench: { ...(h.bench ?? {}), [id]: { owner: b.owner, token: structuredClone(b.token) } } }; return b.token.name; }
 /** The hero leaves the living: a place in the hall, the gear in a chest. Mutates `s`. */
-export function bury(s: GameState, id: string, o: { owner: string; player: string; line: string; level: number; look?: FigureLook; by?: string; where?: string; tier?: number; at: string; hex?: string }): FallenHero | null {
+export function bury(s: GameState, id: string, o: { owner: string; player: string; line: string; level: number; look?: FigureLook; by?: string; where?: string; tier?: number; at: string; hex?: string; retired?: boolean }): FallenHero | null {
   const t = lift(s, id); if (!t) return null; const h = { ...heroesOf(s) }, { deeds, record } = deedsOf(t.chronicle, o.tier), items = [...t.inventory, ...(t.stash ?? [])].map((i) => { const { container: _c, prevContainer: _p, ...rest } = structuredClone(i); void _c; void _p; return rest as Item; });
   const { stash: _s, itemRequests: _r, equipment: _e, containers: _k, ...rest } = structuredClone(t); void _s; void _r; void _e; void _k; const bare: Token = { ...rest, inventory: [], currency: {} };
-  const fallen: FallenHero = { id, name: t.name, title: t.title, color: t.color, owner: o.owner, player: o.player, line: o.line, level: o.level, ...(o.look ? { look: o.look } : {}), day: s.day, at: o.at, ...(o.by ? { by: o.by } : {}), ...(o.where ? { where: o.where } : {}), epitaph: '', deeds, record, token: bare };
+  const fallen: FallenHero = { id, name: t.name, title: t.title, color: t.color, owner: o.owner, player: o.player, line: o.line, level: o.level, ...(o.look ? { look: o.look } : {}), day: s.day, at: o.at, ...(o.retired ? { retired: true } : {}), ...(o.by ? { by: o.by } : {}), ...(o.where ? { where: o.where } : {}), epitaph: '', deeds, record, token: bare };
   h.hall = [...(h.hall ?? []).filter((x) => x.id !== id), fallen]; h.hp = without(h.hp, id);
   const purse = Object.fromEntries(Object.entries(t.currency ?? {}).filter(([, n]) => (n ?? 0) > 0)); if (items.length || Object.keys(purse).length) h.graves = [...(h.graves ?? []).filter((g) => g.id !== id), { id, name: t.name, ...(o.hex ? { hex: o.hex } : {}), items, currency: purse }];
   s.heroes = h; if (s.party) s.party = { ...s.party, allowed: without(s.party.allowed, id), asks: without(s.party.asks, id), respec: without(s.party.respec, id) };

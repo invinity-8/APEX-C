@@ -1,7 +1,7 @@
 /** APEX 3.0 – one plain sentence for "whose turn is it, what can I still do, how do I do it" (pure, tested). */
 import type { SceneEncounter } from '../game/types';
 import type { SheetAttack } from '../game/sheet';
-import { activeActors, budgetOf } from '../game/sceneActions';
+import { actionsLeft, activeActors, budgetOf } from '../game/sceneActions';
 import { parseRangeFt } from '../game/sceneCombat';
 
 /** Distinct symbols: one hand, two hands, thrown, ranged. */
@@ -22,8 +22,8 @@ export function combatStatus(i: { encounter: SceneEncounter | null; actor: strin
     return { tone: 'wait', text: `Waiting for ${names.length ? names.join(' and ') : 'the next turn'}`, nothingLeft: false };
   }
   const b = budgetOf(i.encounter, i.actor);
-  const left = [i.moveLeft > 0 ? `${Math.round(i.moveLeft)} ft` : '', b.action ? '' : 'action', b.bonus ? '' : 'bonus action'].filter(Boolean);
-  const nothingLeft = i.moveLeft < 5 && !!b.action;
+  const left = [i.moveLeft > 0 ? `${Math.round(i.moveLeft)} ft` : '', actionsLeft(b) ? actionsLeft(b) > 1 ? `${actionsLeft(b)} actions` : 'action' : '', b.bonus ? '' : 'bonus action'].filter(Boolean);
+  const nothingLeft = i.moveLeft < 5 && !actionsLeft(b);
   return { tone: nothingLeft ? 'done' : 'go', text: nothingLeft ? `Your turn – ${left.includes('bonus action') ? 'only a bonus action left' : 'nothing left'}: end your turn` : `Your turn – left: ${left.join(', ')}`, nothingLeft };
 }
 

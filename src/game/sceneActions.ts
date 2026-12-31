@@ -54,6 +54,10 @@ export interface TurnBudget {
   sneak?: boolean;
   /** Action Surge used this turn (one extra action). */
   surged?: boolean;
+  /** APEX 4.7 – actions in hand besides the usual one (Action Surge before the first is spent) */
+  extra?: number;
+  /** APEX 4.7 – an Attack action was finished this turn, whatever came after it (the off hand may follow) */
+  struck?: boolean;
   /** APEX 1.6 – the extra action of Haste was used (one weapon attack, Dash, Disengage, Hide or Use an Object). */
   hasted?: boolean;
   /** APEX 3.0 – the free object interaction of the turn (pick up or draw one thing). */
@@ -125,6 +129,15 @@ export const INTERACTIONS = 2;
 export const interactionsLeft = (b: Pick<TurnBudget, 'interacts' | 'interact'>) => Math.max(0, INTERACTIONS - (b.interacts ?? (b.interact ? 1 : 0)));
 /** One quick thing, if the turn still has one. */
 export function useInteraction(e: SceneEncounter, actor: string): boolean { const b = budgetOf(e, actor); if (!interactionsLeft(b)) return false; spend(e, actor, { interacts: (b.interacts ?? (b.interact ? 1 : 0)) + 1 }); return true; }
+/** APEX 4.7 – actions still to be spent; an Attack action with blows left counts as begun, not as one of these. */
+export const actionsLeft = (b: TurnBudget): number => (b.action ? 0 : 1) + (b.extra ?? 0);
+/** No action is left for anything but the blows of the Attack action that has begun. */
+export const actionSpent = (b: TurnBudget): boolean => actionsLeft(b) < 1;
+/** The next of several actions begins: a new Attack action has all its blows again. */
+const nextAction = { attackAction: false, attacks: 0, loaded: false };
+/** Action Surge: one more action. Before the first is spent there are two; afterwards the spent one is free again. */
+export function surge(e: SceneEncounter, actor: string) { const b = budgetOf(e, actor); spend(e, actor, b.action ? { action: false, ...nextAction, ...(b.attackAction ? { struck: true } : {}), surged: true } : { extra: (b.extra ?? 0) + 1, surged: true }); }
+
 export function useEconomy(e: SceneEncounter | null, actor: string, kind: 'action' | 'bonus' | 'attack' | 'reaction', opts: { gm: boolean; attacksAllowed?: number; /** Hasted and this use is allowed for the Haste action. */ haste?: boolean }): string | null {
   if (!e) return null; // no initiative: free play
   const active = isActiveActor(e, actor);
@@ -145,6 +158,7 @@ export function useEconomy(e: SceneEncounter | null, actor: string, kind: 'actio
     const allowed = Math.max(1, opts.attacksAllowed ?? 1);
     if (b.action) {
       const spent = !b.attackAction || (b.attacks ?? 0) >= allowed;
+      if (spent && b.extra) { spend(e, actor, { ...nextAction, attackAction: true, attacks: 1, extra: b.extra - 1, last: 'attack', ...(b.attackAction ? { struck: true } : {}) }); return null; }
       // Haste: one more weapon attack (only one, even with Extra Attack)
       if (spent && opts.haste && !b.hasted) { spend(e, actor, { hasted: true, last: 'attack (Haste)' }); return null; }
       if (!b.attackAction) return 'The action was already used this turn.';
@@ -153,6 +167,7 @@ export function useEconomy(e: SceneEncounter | null, actor: string, kind: 'actio
     spend(e, actor, { action: true, attackAction: b.action ? b.attackAction : true, attacks: (b.attackAction ? b.attacks ?? 0 : 0) + 1, last: 'attack' });
     return null;
   }
+  if (b.action && b.extra) { spend(e, actor, { extra: b.extra - 1, ...((b.attackAction && (b.attacks ?? 0) >= Math.max(1, opts.attacksAllowed ?? 1)) ? { struck: true } : {}) }); return null; }
   if (b.action) {
     if (opts.haste && !b.hasted) { spend(e, actor, { hasted: true }); return null; }
     return 'The action was already used this turn.';
@@ -185,7 +200,8 @@ export interface ReactionOffer {
   id: string;
   /** opportunity attack, Shield against a hit (pending hit id in `hitId`), or a readied action whose trigger happened. */
   /** APEX 3.8 – `counter`: an enemy casts, Counterspell could break it (pending cast in `hitId`). */
-  kind: 'opportunity' | 'shield' | 'ready' | 'counter' | /** APEX 4.5 – against a pending hit (`hitId`) or a save that was made */ 'barbs' | 'barbsSave' | 'uncanny';
+  kind: 'opportunity' | 'shield' | 'ready' | 'counter' | /** APEX 4.5 – against a pending hit (`hitId`) or a save that was made */ 'barbs' | 'barbsSave' | 'uncanny' | /** APEX 4.7 – a melee hit of a paladin: a slot turns it into a Divine Smite (costs no reaction) */ 'smite';
+  crit?: boolean;
   /** APEX 4.5 – the roll in question, whether the reaction would (likely) change it, the chance in percent, who is hit */
   roll?: { total: number; against: number };
   worth?: boolean;
@@ -237,12 +253,13 @@ export function opportunityOffers(mover: Figure, to: { x: number; y: number }, o
  * stops on the hex BEFORE that step (the attack happens as the mover leaves). `declined` = reactors that already
  * let this mover go during this move.
  */
-export function firstOpportunity(mover: Figure, points: Array<{ x: number; y: number }>, others: Figure[], dist: (a: { x: number; y: number }, b: { x: number; y: number }) => number, e: SceneEncounter | null, declined: string[] = []): { stop: number; reactors: Figure[] } | null {
+export function firstOpportunity(mover: Figure, points: Array<{ x: number; y: number }>, others: Figure[], dist: (a: { x: number; y: number }, b: { x: number; y: number }) => number, e: SceneEncounter | null, declined: string[] = [], /** APEX 4.7 – Sentinels: Disengage does not help against them */ sentinels: readonly string[] = []): { stop: number; reactors: Figure[] } | null {
   if (!e || e.status !== 'active') return null;
-  if (budgetOf(e, mover.kind === 'pc' ? pcActor(mover.id) : npcActor(mover.id)).disengage) return null;
+  const careful = !!budgetOf(e, mover.kind === 'pc' ? pcActor(mover.id) : npcActor(mover.id)).disengage;
+  if (careful && !sentinels.length) return null;
   const able = others.filter((o) => {
     const actor = o.kind === 'pc' ? pcActor(o.id) : npcActor(o.id);
-    return !o.down && o.side !== mover.side && e.participants.some((p) => p.id === actor) && !reactionUsed(e, actor) && !declined.includes(actor);
+    return !o.down && o.side !== mover.side && e.participants.some((p) => p.id === actor) && !reactionUsed(e, actor) && !declined.includes(actor) && (!careful || sentinels.includes(actor));
   });
   for (let i = 1; i < points.length; i++) {
     const reactors = able.filter((o) => dist(o, points[i - 1]) <= o.reachFt && dist(o, points[i]) > o.reachFt);
@@ -268,6 +285,8 @@ export interface PendingHit {
   d20?: number;
   plain?: number;
   always?: boolean;
+  /** APEX 4.7 – a melee blow: once it is turned into a miss, Retort answers */
+  melee?: boolean;
 }
 
 /** APEX 4.5 – an enemy made its save against a character's spell: what a failure would have done. */
@@ -276,7 +295,7 @@ export interface PendingSave { id: string; npcId: string; caster: string; spell:
 export type { ReadiedAction } from './ready.js';
 
 /** A move that waits for opportunity attacks; it continues when every offer of it is decided. */
-export interface PendingMove { id: string; mover: { kind: 'pc' | 'npc'; id: string }; to: { x: number; y: number }; declined: string[]; turnSerial: number }
+export interface PendingMove { id: string; mover: { kind: 'pc' | 'npc'; id: string }; to: { x: number; y: number }; declined: string[]; turnSerial: number; /** APEX 4.7 – the rest of the way the player chose */ way?: string[] }
 
 export const reactionsOf = (state: Pick<GameState, 'sceneReactions' | 'sceneEncounters'>, sceneId: string): ReactionOffer[] => {
   const serial = state.sceneEncounters?.[sceneId]?.turnSerial ?? 0;

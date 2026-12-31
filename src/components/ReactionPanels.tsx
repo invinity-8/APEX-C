@@ -11,6 +11,8 @@ import type { ReactionOffer } from '../game/sceneActions';
 const stage = () => document.fullscreenElement ?? document.body;
 
 interface AskProps {
+  /** slots left (Divine Smite asks which one) */
+  slots?: Array<{ level: number; current: number }>;
   offers: ReactionOffer[];
   busy: boolean;
   act: (input: Record<string, unknown>) => void;
@@ -19,7 +21,7 @@ interface AskProps {
   readyMove?: { picking?: boolean; pick?: (done: (to: { x: number; y: number }) => void) => void };
   openSettings?: () => void;
 }
-export function ReactionAsk({ offers, busy, act, melee, readyMove, openSettings }: AskProps) {
+export function ReactionAsk({ slots = [], offers, busy, act, melee, readyMove, openSettings }: AskProps) {
   const [weapon, setWeapon] = useState<number | null>(null), first = useRef<HTMLDivElement>(null), lead = offers[0]?.id;
   useEffect(() => { if (lead) first.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }); }, [lead]);
   if (!offers.length) return null;
@@ -39,6 +41,7 @@ export function ReactionAsk({ offers, busy, act, melee, readyMove, openSettings 
       {rest.map((r) => {
         if (r.kind === 'shield') return card(r, 'shield', 'shield-prompt', 'Shield', <><b>{r.target.name}</b> hits you{roll(r)}. +5 AC until your next turn – {r.worth === false ? 'this hit still lands, the next ones may not' : <b>this hit turns into a miss</b>}.</>, yes(r, 'Cast Shield'), 'Take the hit');
         if (r.kind === 'barbs') return card(r, 'barbs', 'barbs-prompt', 'Silvery Barbs', <><b>{r.target.name}</b> hits <b>{r.victim}</b>{roll(r)}. Make it roll again and keep the lower one{r.chance !== undefined && <> – <b>{r.chance}%</b> to miss</>}. {r.victim} gets advantage on the next attack.</>, yes(r, 'Cast Silvery Barbs'), 'Let it hit');
+        if (r.kind === 'smite') return card(r, 'ready', 'smite-prompt', 'Divine Smite', <>Your {r.what} hits <b>{r.target.name}</b>{r.crit ? <> – <b>critically, all smite dice count twice</b></> : ''}. Put a spell slot into the blow?</>, <>{slots.map((s) => <button key={s.level} type="button" className="btn btn-gold" disabled={busy} onClick={() => answer(r, true, { slot: s.level })} data-testid={`smite-${s.level}`}>Level {s.level} · {Math.min(5, 1 + s.level) * (r.crit ? 2 : 1)}d8<small> ({s.current} left)</small></button>)}</>, 'Keep it');
         if (r.kind === 'uncanny') return card(r, 'shield', 'uncanny-prompt', 'Uncanny Dodge', <><b>{r.target.name}</b> hits you{roll(r)}. Halve the damage?</>, yes(r, 'Halve it'), 'Take the hit');
         if (r.kind === 'counter') return card(r, 'barbs', 'counter-prompt', 'Counterspell', <><b>{r.target.name}</b> is casting <b>{r.what}</b>. Break it (a slot of level 3 or higher)?</>, yes(r, 'Counter it'), 'Let it happen');
         if (r.kind === 'ready') return r.to
@@ -48,7 +51,7 @@ export function ReactionAsk({ offers, busy, act, melee, readyMove, openSettings 
               ? <button type="button" className="btn btn-gold" disabled={busy || !readyMove.pick} onClick={() => readyMove.pick?.((to) => answer(r, true, { to }))}>{readyMove.picking ? 'Click a hex on the map …' : 'Choose where to go'}</button>
               : <button type="button" className="btn btn-gold" disabled={busy} onClick={() => answer(r, true)} data-testid="ready-yes">Do it: {r.what}</button>, 'Keep waiting');
         const with_ = weapon !== null && melee.some((m) => m.i === weapon) ? weapon : melee[0]?.i;
-        return card(r, 'attack', 'reaction-prompt', 'Opportunity attack', <><b>{r.target.name}</b> leaves the reach of <b>{r.reactor.name}</b>.</>, <>
+        return card(r, 'attack', 'reaction-prompt', r.what === 'sentinel' ? 'Sentinel' : 'Opportunity attack', r.what === 'sentinel' ? <><b>{r.target.name}</b> strikes at <b>{r.victim}</b> right beside you. Answer with your weapon?</> : <><b>{r.target.name}</b> leaves the reach of <b>{r.reactor.name}</b>.</>, <>
           {melee.length > 1 && <select aria-label="Opportunity attack with" value={with_} onChange={(e) => setWeapon(Number(e.target.value))}>{melee.map(({ a, i }) => <option key={i} value={i}>{a.name}</option>)}</select>}
           <button type="button" className="btn btn-gold" disabled={busy || with_ === undefined} onClick={() => answer(r, true, { attackIndex: with_ ?? 0 })}>Attack</button></>, 'Let them go');
       })}

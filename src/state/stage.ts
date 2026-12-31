@@ -29,7 +29,7 @@ export function beatsOf(fresh: SceneFx[]): Beat[] {
       continue;
     }
     // APEX 4.2 – a spell in the hand is no event of its own; a cast and everything it does are one beat
-    if (f.kind === 'hold') { const l = out.at(-1); if (l) l.fx.push(f); else out.push({ fx: [f], actor: f.from ?? '', dur: 0, pause: 0 }); continue; }
+    if (f.kind === 'hold' || f.kind === 'pet') { const l = out.at(-1); if (l) l.fx.push(f); else out.push({ fx: [f], actor: f.from ?? '', dur: 0, pause: 0 }); continue; }
     if (f.kind === 'spell') { out.push({ fx: [f], actor: f.from ?? '', dur: 900, pause: 120, wind: waitFor([f]), ...(f.cast ? { cast: f.cast } : {}) }); continue; }
     const mine = f.cast ? out.find((b) => b.cast === f.cast) : undefined; if (mine) { mine.fx.push(f); mine.dur = Math.min(2000, mine.dur + 160); continue; }
     const last = out.at(-1), actor = f.from ?? '';
@@ -141,7 +141,7 @@ function captionOf(b: Beat, name: (actor: string) => string | undefined, pending
   const who = name(b.actor), plate = (tone: Said['tone'], x: Partial<Said>, text: string): Said => ({ tone, text, ...x });
   if (b.move) { if (!who) return null; const verb = b.move.amount ? `moves ${Math.round(b.move.amount)} ft` : b.move.gone ? 'moves out of sight' : 'moves'; return plate('move', { who, verb }, `${who} ${verb}`); }
   const f = b.fx[0];
-  if (f.kind === 'hold') return null;
+  if (f.kind === 'hold' || f.kind === 'pet') return null;
   if (f.kind === 'spell') { const rest = b.fx.slice(1).filter((x) => x.kind !== 'hold'), l = f.spell?.name ?? 'a spell', to = [...new Set(f.spell?.targets ?? [])].filter((t) => t !== b.actor); if (!pending && rest.length) { const said = captionOf({ ...b, fx: rest }, name); if (said) return said; } return plate('act', { who: who ?? 'Something unseen', verb: `casts ${l}${to.length === 1 && name(to[0]) ? ' →' : ''}`, ...(to.length === 1 && name(to[0]) ? { target: name(to[0]) } : {}) }, `${who ?? 'Something unseen'} casts ${l}`); }
   if (f.kind === 'act') { if (!who) return null; const l = f.label ?? '', cast = /^✨ /.test(l); return plate('act', { who, verb: cast ? `casts ${l.slice(2).trim()}` : DOES.find(([re]) => re.test(l))?.[1] ?? l }, `${who}: ${l}`); }
   const by = who ?? 'Something unseen';

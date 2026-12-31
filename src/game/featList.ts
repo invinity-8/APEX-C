@@ -53,7 +53,7 @@ export const FEATS: FeatDef[] = [
   F('PHB', 'Resilient', 'app', 'Proficient in the saving throws of the raised score.', { raise: ABILITY_IDS, save: true }),
   F('PHB', 'Ritual Caster', 'part', 'Two rituals of level 1.', { needs: 'Intelligence or Wisdom 13', may: (s) => score(s, 'int') >= 13 || score(s, 'wis') >= 13, word: { label: 'Class', from: CASTERS.map((c) => c[0].toUpperCase() + c.slice(1)) }, learn: [{ n: 2, level: 1, classes: ['$word', 'ritual'] }] }),
   F('PHB', 'Savage Attacker', 'app', 'Once per turn the damage dice of a melee hit are rolled twice; the better counts.'),
-  F('PHB', 'Sentinel', 'app', 'Whoever your reaction hits stops where it stands.'),
+  F('PHB', 'Sentinel', 'app', 'Whoever your reaction hits stops where it stands. Disengage does not help against you, and you may answer an enemy next to you that strikes at somebody else.'),
   F('PHB', 'Sharpshooter', 'app', 'No disadvantage at long range, cover does not help; called shot −5/+10 (a button).'),
   F('PHB', 'Shield Master', 'part', 'A push with the shield as a bonus action after an attack.'),
   F('PHB', 'Skilled', 'app', 'Three more skills.', { skills: 3 }),

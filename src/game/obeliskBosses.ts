@@ -42,7 +42,7 @@ export function guardianNumbers(level: number, attacks = 1): { hp: number; ac: n
 export function crown(e: SceneEnemy, g: Guardian, tier: number): SceneEnemy {
   const n = guardianNumbers(tierLevel(tier), g.attacks ?? 1), src = e.attacks?.length ? e.attacks : [{ name: e.attack.name, kind: 'melee' as const, bonus: 0, damage: '', damageType: '', reachFt: e.attack.reachFt || 5 }];
   const attacks = src.map((a) => ({ ...a, bonus: n.toHit, damage: n.damage }));
-  return { ...e, name: g.name, legendarySaves: tier >= 24 ? 2 : 1, hp: n.hp, maxHp: n.hp, ac: n.ac, elite: true, fearless: true, multiattack: g.attacks ?? 1, attacks, attack: { ...e.attack, bonus: n.toHit, damage: n.damage }, init: Math.max(e.init, 2), ...(e.areas ? { areas: e.areas.map((a) => ({ ...a, damage: a.damage && a.damage !== '0' ? n.damage : a.damage, dc: Math.min(19, 10 + Math.round(tierLevel(tier) / 3)), uses: 1 })) } : {}) };
+  return { ...e, name: g.name, ...(tier >= 12 ? { legendarySaves: tier >= 24 ? 2 : 1 } : {}), hp: n.hp, maxHp: n.hp, ac: n.ac, elite: true, fearless: true, multiattack: g.attacks ?? 1, attacks, attack: { ...e.attack, bonus: n.toHit, damage: n.damage }, init: Math.max(e.init, 2), ...(e.areas ? { areas: e.areas.map((a) => ({ ...a, damage: a.damage && a.damage !== '0' ? n.damage : a.damage, dc: Math.min(19, 10 + Math.round(tierLevel(tier) / 3)), uses: 1 })) } : {}) };
 }
 /** Helpers are weak on purpose: two blows each. */
 export function helper(e: SceneEnemy, tier: number): SceneEnemy {
