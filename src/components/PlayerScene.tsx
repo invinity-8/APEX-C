@@ -6,7 +6,7 @@ import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
 import { decodeTiles, hexAt, hexCentre, tileLookup } from '../campaign/hexScene';
 import { distance, hexKey, parseKey, type HexKey } from '../game/hex';
-import { noteInfo } from '../state/actionFeed';
+import { noteDone, noteError } from '../state/actionFeed';
 import { GraveChest } from './Graves';
 import { blink } from '../state/blink';
 import { isBed } from '../game/sleep';
@@ -59,7 +59,7 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 �
   useEffect(() => { const id = scene?.scene?.id ?? null; if (id && lastScene.current && id !== lastScene.current) { setReady(null); setMoveMode(false); } lastScene.current = id; }, [scene?.scene?.id]);
   const [grave, setGrave] = useState<string | null>(null);
   const [moveMode, setMoveMode] = useState(false), [pending, setPending] = useState(false);
-  const setMessage = (text: string) => { if (text) noteInfo('', text); };
+  const setMessage = (text: string) => { if (text) noteError(text); };
   // APEX 3.0: the figure walks at once; the server's answer confirms the spot (or puts it back)
   const [walk, setWalk] = useState<{ x: number; y: number; from: number } | null>(null);
   const shownAt = scene?.motion?.tokens.find((t) => t.tokenId === me?.id)?.version ?? 0;
@@ -238,9 +238,9 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 �
   const homeMap = openWindow && category === 'battle' && !liveEncounter && !ready ? (scene.scene.map as SceneMap) : null;
   const shops = game.view.merchants ?? [], stalls = homeMap?.hex && shops.length && /^Group hideout/i.test(scene.scene.name) ? traderSpots(shops.length) : [], shopAt = (key: string) => shops[stalls.findIndex((s) => distance(parseKey(key as HexKey), s) <= 1)];
   const graveAt = (key: string) => (homeMap?.hex && /^Group hideout/i.test(scene.scene?.name ?? '') ? game.view.graves?.find((g) => g.hex === key) : undefined);
-  const gate = async (key: string) => { const group = /^Group hideout/i.test(scene.scene?.name ?? ''); try { const r = await api.downtimeAction(group ? { action: 'gate', portal: portalOf(key) } : { action: 'joinGroup' }); setMessage(r.message ?? ''); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
+  const gate = async (key: string) => { const group = /^Group hideout/i.test(scene.scene?.name ?? ''); try { const r = await api.downtimeAction(group ? { action: 'gate', portal: portalOf(key) } : { action: 'joinGroup' }); if (r.message) noteDone(); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
   const standsAt = (key: string): 'chest' | 'obelisk' | 'shop' | 'grave' | 'gate' | 'bed' | null => { if (graveAt(key)) return 'grave'; if (shopAt(key)) return 'shop'; const id = homeMap?.hex ? tileLookup(homeMap)(key)?.id : undefined; return id === 'crates' || id === 'chest' ? 'chest' : id === 'obelisk' ? 'obelisk' : id === GATE && /^(Group hideout|Hideout ·)/i.test(scene.scene?.name ?? '') ? 'gate' : isBed(id) && /^(Group hideout|Hideout ·|Camp ·)/i.test(scene.scene?.name ?? '') ? 'bed' : null; };
-  const lieDown = async (hex: string) => { if (!me) return; try { const r = await api.restAction({ action: 'sleep', tokenId: me.id, hex }); setMessage(r.message ?? ''); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
+  const lieDown = async (hex: string) => { if (!me) return; try { await api.restAction({ action: 'sleep', tokenId: me.id, hex }); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
   /** APEX 4.8 – first the figure goes there, then something happens: one stands beside what one uses. */
   const reachThing = async (k: string) => {
     const w = standsAt(k), at = scene.motion?.tokens.find((t) => t.tokenId === me?.id) ?? scene.spawn; if (!w || !me || !homeMap?.hex || !at) return;

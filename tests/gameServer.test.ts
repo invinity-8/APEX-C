@@ -26,6 +26,14 @@ describe('game server – saving', () => {
     b.kill();
   });
 
+  it('APEX 4.8: an old group hideout is laid out anew when the server opens; the map from before is kept', async () => {
+    const w = await liveWorld(), a = await w.boot(); await w.signIn(a, 'gm', 'hannah'); const gm = w.user('gm'), made = await w.ask(a, 'gm', 'downtime', { action: 'group' }); expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const old = (await a.repo.loadState(CID))!, { members: _m, ...g } = old.state.downtime!.group!; void _m; const sc = (await a.repo.sceneCatalog!.get(CID, g.sceneId))!, before = structuredClone(sc.published_metadata) as { gmNotes?: string }; before.gmNotes = 'the old one'; await a.repo.sceneCatalog!.update(CID, g.sceneId, sc.revision, { metadata: before as never, published_metadata: before as never });
+    expect(await a.repo.saveState(CID, { ...old.state, downtime: { ...old.state.downtime!, group: { ...g, biome: 'highland', v: 45, plots: [w.user('hannah').userId, null, null, null, null, null] } as never } }, (await a.repo.loadState(CID))!.version, gm.userId)).not.toBeNull(); expect(await a.stop()).toBe(true);
+    const b = await w.boot(), now = (await b.repo.loadState(CID))!.state.downtime!.group!; expect(now).toMatchObject({ v: 48, biome: 'highland', sceneId: g.sceneId, members: [w.user('hannah').userId] });
+    expect(((await b.repo.sceneCatalog!.get(CID, g.sceneId))!.published_metadata as { gmNotes?: string }).gmNotes).not.toBe('the old one'); const list = (await b.repo.sceneCatalog!.list(CID, 0, { archived: true })).filter((x) => x.name === 'Group hideout – before 4.8'); expect(list).toHaveLength(1); expect(((await b.repo.sceneCatalog!.get(CID, list[0].id))!.published_metadata as { gmNotes?: string }).gmNotes).toBe('the old one');
+    expect(await b.stop()).toBe(true); const c = await w.boot(); expect((await c.repo.sceneCatalog!.list(CID, 0, { archived: true })).filter((x) => x.name === 'Group hideout – before 4.8')).toHaveLength(1); await c.stop();
+  });
   it('a crash loses at most the last moments – and never half of an action', async () => {
     const w = await liveWorld(), a = await w.boot({ saveAfterMs: 1500 }); await w.signIn(a, 'gm', 'hannah'); await wait(20);
     const seen = (await w.ask(a, 'gm', 'command', { campaignId: CID, command: { type: 'setDay', day: 7 }, requestId: 'request-lost' })).body as CampaignPayload;

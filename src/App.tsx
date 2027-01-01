@@ -26,7 +26,7 @@ import { hexKey, type HexKey } from './game/hex';
 import { explainReach, viewFullReach, viewReach } from './game/viewRules';
 import { visibleFrom, type Fog } from './game/visibility';
 import type { GameApi } from './state/gameApi';
-import { dismissAction, beginAction, commandLabel, endAction, noteError, noteInfo } from './state/actionFeed';
+import { beginAction, commandLabel, endAction, noteDone, noteError, noteInfo } from './state/actionFeed';
 import { ActionFeed } from './components/ActionFeed';
 import { FoundQuills } from './components/Quills';
 import { phaseName } from './game/text';
@@ -61,7 +61,6 @@ type View = 'map' | 'scenes' | 'enemies' | 'character' | 'spells' | 'inventory' 
 
 /** APEX 2.10 – the sound of a successful command (gear, items, trade). */
 /** One sees that it happened – no message for it (APEX 4.1). */
-const QUIET = new Set(['gmGrantCurrency', 'setWeaponSet', 'setWeaponGrip', 'equipItem', 'unequipSlot', 'invMoveItem', 'invTidy', 'setReactionPref', 'setQuick', 'useQuick', 'craftTry', 'craftMake', 'craftShare', 'setFigureGear']);
 const FOLEY: Partial<Record<string, Sfx>> = { equipItem: 'equip', unequipSlot: 'equip', setWeaponSet: 'equip', setWeaponGrip: 'equip', setFigureGear: 'equip', invMoveItem: 'drop', invRemoveItem: 'drop', invSplitStack: 'drop', invMergeStack: 'drop', merchantBuy: 'coins', merchantSell: 'coins', lootRollChoose: 'coins', lootRollClaimExpired: 'coins' };
 
 export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.3 – back to the choice of heroes (players) */ onChangeHero?: () => void }) {
@@ -77,7 +76,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
   const [gmCharacter, setGmCharacter] = useState<string | null>(null);
   const mapRef = useRef<MapHandle>(null);
 
-  const notify = useCallback((text: string, kind: 'error' | 'info' = 'error') => (kind === 'error' ? noteError(text) : noteInfo('', text)), []);
+  const notify = useCallback((text: string, kind: 'error' | 'info' | 'done' = 'error') => (kind === 'error' ? noteError(text) : kind === 'done' ? noteDone() : noteInfo('', text)), []);
   // APEX 2.11 – the Obelisk: the player's status follows the game view (a trial changes the scene and the state)
   // APEX 3.0: only a change of scene (a trial begins or ends) or the open tab asks again – not every action of everybody
   const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : `${game.scene?.scene?.id ?? game.scene?.kind}|${JSON.stringify(view.trial ?? null)}`);
@@ -105,7 +104,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
       // APEX 3.0: shown the moment it is clicked, then confirmed (or refused) by the server
       const note = beginAction(commandLabel(cmd.type));
       const res = await dispatch(cmd);
-      if (res.ok && QUIET.has(cmd.type)) dismissAction(note); else endAction(note, res.ok, res.ok ? undefined : res.error ?? 'The action failed.');
+      endAction(note, res.ok, res.ok ? undefined : res.error ?? 'The action failed.');
       // APEX 2.10: a little Foley for what the hands do (recorded sounds, see audio/sound.ts)
       if (res.ok) { const sfx = FOLEY[cmd.type]; if (sfx) play(sfx); }
       return res;
@@ -160,7 +159,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
       }
       const why = explain(key);
       setSelectedHex(key);
-      if (why && !why.ok) notify(`${selectedToken.name} cannot go there: ${why.reason}.`, 'info');
+      if (why && !why.ok) notify(`${selectedToken.name} cannot go there: ${why.reason}.`);
       return;
     }
     setSelectedHex(key);
@@ -237,7 +236,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
       if (!res.ok) return notify(res.error ?? 'Could not generate the arena.');
       setSelectedTokenId(null);
       setSelectedHex(null);
-      notify(`New arena generated (radius ${radius}).`, 'info');
+      notify(`New arena generated (radius ${radius}).`, 'done');
     },
     [game, notify],
   );

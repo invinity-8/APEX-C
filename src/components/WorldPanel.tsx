@@ -17,7 +17,7 @@ import { Section } from './ui';
 interface Props {
   state: GameState;
   online: OnlineControls;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
   pending: boolean;
 }
 
@@ -59,7 +59,7 @@ export function WorldPanel({ state, online, notify, pending }: Props) {
     const r = await online.worldAction(action);
     setBusy(false);
     if (r.ok) {
-      notify(success, 'info');
+      notify(success, 'done');
       setDialog(null);
       void loadArchives();
     } else notify(r.error ?? 'The action failed.');

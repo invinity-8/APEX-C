@@ -132,7 +132,15 @@ async function setGroup(repo: Repo, by: AuthUser, map: SceneMap, biome: string, 
 async function renewGroup(repo: Repo, by: AuthUser, dt: DowntimeState): Promise<void> {
   const g = dt.group; if (!g || g.v === GROUP_V) return; let mine = false;
   await update(repo, by.campaignId, by.id, (s) => { const d = downtimeOf(s); mine = !!d.group && d.group.v !== GROUP_V; if (mine) s.downtime = { ...d, group: { ...d.group!, v: GROUP_V, last: undefined } }; });
+  // the map from before is kept in the archive (Scenes)
+  if (mine) { const old = parseMap((await repo.sceneCatalog!.get(by.campaignId, g.sceneId))?.published_metadata), id = old && (await createScene(repo, by.campaignId, 'Group hideout – before 4.8', old).catch(() => null)), sc = id ? await repo.sceneCatalog!.get(by.campaignId, id) : null; if (sc) await repo.sceneCatalog!.update(by.campaignId, sc.id, sc.revision, { archived: true }).catch(() => null); }
   if (mine && !(await setGroup(repo, by, newGroupHome(g.biome, rand32() % 100000, 'open', await portalNames(repo, by.campaignId, g.members)), g.biome, 'open').catch(() => false))) await update(repo, by.campaignId, by.id, (s) => { const d = downtimeOf(s); if (d.group) s.downtime = { ...d, group: { ...d.group, v: g.v } }; });
+}
+/** The game server asks this once when it opens: nobody has to look at the hideout first. */
+export async function renewOldGroup(repo: Repo, campaignId: string): Promise<boolean> {
+  const s = (await repo.loadState(campaignId))?.state, dt = s && downtimeOf(s); if (!dt?.group || dt.group.v === GROUP_V || !repo.sceneCatalog) return false;
+  const p = (await repo.profiles(campaignId)).find((x) => x.role === 'gm' && x.active); if (!p) return false;
+  await renewGroup(repo, { id: p.userId, campaignId, role: 'gm', profileKey: p.key, displayName: p.displayName, tokenIds: [] } as unknown as AuthUser, dt); return downtimeOf((await repo.loadState(campaignId))!.state).group?.v === GROUP_V;
 }
 const furnished = (map: SceneMap) => withBed(withChest(withObelisk(map)));
 /** Whoever comes home is alive again: the dead rise, the dying wake, with at least half of their hit points. */

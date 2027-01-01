@@ -18,7 +18,7 @@ import { CurrencyIcon } from './items/ItemUi';
 import { api, type HeroesStatus } from '../online/api';
 
 type Run = (c: Command) => Promise<DispatchResult>;
-type Notify = (text: string, kind?: 'error' | 'info') => void;
+type Notify = (text: string, kind?: 'error' | 'info' | 'done') => void;
 
 /** Everybody at once or one hero: pick a currency, an amount, done. */
 function QuickCurrency({ players, run }: { players: Token[]; run: Run }) {
@@ -64,7 +64,7 @@ export function GmHandOut({ state, run, sceneId }: { state: GameState; run: Run;
 /** To every hideout with one click – and the old maps out of the way. */
 export function GmHideouts({ state, watch, notify, shown }: { state: GameState; watch: (sceneId: string) => void; notify: Notify; shown?: string | null }) {
   const [busy, setBusy] = useState(false), [sure, setSure] = useState(false), dt = state.downtime, homes = Object.values(dt?.hideouts ?? {});
-  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input) as { message?: string; sceneId?: string }; if (r.message) notify(r.message, 'info'); if (r.sceneId) watch(r.sceneId); } catch (e) { notify(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); setSure(false); } };
+  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input) as { message?: string; sceneId?: string }; if (r.message) notify(r.message, /Not moved/.test(r.message) ? 'info' : 'done'); if (r.sceneId) watch(r.sceneId); } catch (e) { notify(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); setSure(false); } };
   const jump = (id: string, label: string, icon: string) => <button key={id} type="button" className={`btn justify-start px-2.5 py-1.5 text-left ${shown === id ? 'btn-active' : 'btn-ghost'}`} aria-current={shown === id ? 'true' : undefined} onClick={() => watch(id)}>{icon} {label}</button>;
   return (
     <div className="space-y-2 text-xs" data-testid="gm-hideouts">

@@ -72,6 +72,7 @@ describe('on the server', () => {
     // from before 4.8: whoever looks first renews it, once; the chest of a fallen hero keeps a place
     const { members: _m, ...old } = g(); void _m; repo.states.get(cid)!.state.heroes = { graves: [{ id: 'fallen', name: 'Old Tom', hex: '-9,2', items: [], currency: { gold: 3 } }] } as never;
     repo.states.get(cid)!.state.downtime = { ...st().downtime!, group: { ...old, plots: [members[0], null, members[1], null, null, null], v: 45, last: undefined } as never }; await Promise.all([down('hannah'), down('jean')]); const renewed = await terrain(); expect(g()).toMatchObject({ v: 48, members }); expect((g() as unknown as { plots?: unknown }).plots).toBeUndefined();
+    const kept = [...(repo as unknown as { scenes: Map<string, { name: string; archived: boolean }> }).scenes?.values?.() ?? []]; if (kept.length) expect(kept.filter((x) => x.name === 'Group hideout – before 4.8')).toMatchObject([{ archived: true }]);
     const t = decodeTiles((await mapOf(id)).hex!), hex = st().heroes!.graves![0].hex!; expect(hex).toBe(hexKey(GRAVE_SPOTS[0])); expect(t.get(hex as never)!.id).toBe('chest'); await down('hannah'); expect(await terrain()).toBe(renewed);
   });
   it('an item goes from pack to pack – not somebody else’s, not a bound one', async () => {

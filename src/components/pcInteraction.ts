@@ -292,13 +292,13 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     if (lying && feet(_k) <= 5) { void pickUp(lying.id); return; }
     if (lying && i.canMove) { void walk(p.x, p.y).then((arrived) => { if (arrived) void pickUp(lying.id); }); return; }
     // a spell in the hand and nobody there (or nobody one can see): the click was meant for a target, not for the feet
-    if (readySpell) { i.notify(`Nobody you can see stands there. ${readySpell.name} stays ready – Esc puts it away.`); return; }
+    if (readySpell) { i.notify('No target here'); return; }
     // the aim height counts for flyers – and for walkers where there is something to climb (or to come down from)
     if (i.canMove) void walk(p.x, p.y, mv?.fly || climbFt(tileAt(_k)?.id) || here.alt ? (p as { alt?: number }).alt : undefined);
   };
   return {
     moveMode, wayOf, wayKey: `${i.remaining}|${threats.map((t) => `${Math.round(t.x)},${Math.round(t.y)},${t.reachFt}`).join(';')}`,
-    walkTo: (x, y, alt) => { if (struckOn({ x, y, ...(alt !== undefined ? { alt } : {}) })) { i.notify('That way leaves an enemy’s reach. Right-click it again to decide.'); return Promise.resolve(false); } return walk(x, y, alt); },
+    walkTo: (x, y, alt) => { if (struckOn({ x, y, ...(alt !== undefined ? { alt } : {}) })) { i.notify('An enemy strikes on this way – right-click it again'); return Promise.resolve(false); } return walk(x, y, alt); },
     ...(i.sheet?.skills ? { stealth: { bonus: pcStealth(i.sheet), total: stealthOf({ effects: i.snapshot.self?.[i.tokenId]?.effects as never }) } } : {}),
     tokenMenu: (id) => {
       const f = figOf(id);
@@ -337,7 +337,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
       const f = figOf(id);
       const isMe = id === i.tokenId;
       if (!i.acting && i.ready) return;
-      if (jumping) { i.notify('Choose a free hex to land on.'); return; }
+      if (jumping) { i.notify('Land on a free hex'); return; }
       if (shoving) { if (f && f.kind === 'enemy' && f.side !== 'ally' && f.condition !== 'down') shoveNow(f); return; }
       if (flask) { if (f && !isMe) { void i.act({ action: 'useItem', tokenId: i.tokenId, itemId: flask.itemId, target: f.kind === 'pc' ? { kind: 'pc', tokenId: f.tokenId } : { kind: 'npc', id: f.id } }); i.setReady(null); } return; }
       // somebody lying on the ground is no target: the click means the hex (walk there, take the spear)
@@ -371,7 +371,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
       // other spells on a friend (yourself, a character, an allied NPC): only when the spell isn't harmful
       const friendly = isMe || (f && (f.kind === 'pc' || f.side === 'ally'));
       if (readySpell && i.ready?.kind === 'spell' && !readyArea && friendly) {
-        if (harmful(readySpell)) { i.notify(`${readySpell.name} harms its target – right-click an enemy.`); return; }
+        if (harmful(readySpell)) { i.notify('Only on enemies'); return; }
         const t = isMe ? { kind: 'pc', tokenId: i.tokenId } : f!.kind === 'pc' ? { kind: 'pc', tokenId: f!.tokenId } : { kind: 'npc', id: f!.id };
         void i.act({ action: 'cast', tokenId: i.tokenId, spellId: readySpell.id, slotLevel: i.ready.slotLevel, targets: [t] });
         i.setReady(null);
@@ -389,7 +389,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
         const strike = () => i.act({ action: 'strike', attacker: { kind: 'pc', tokenId: i.tokenId }, target: { kind: 'npc', id: f.id }, attackIndex, ...(offHandNow(i.attacks[attackIndex], budgetOf(i.encounter ?? null, `pc-${i.tokenId}`)) ? { bonus: true } : {}) });
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5;
         if (dist <= (atkRange.longRangeFt ?? atkRange.rangeFt ?? atkRange.reachFt)) { void strike(); return; }
-        if (atkRange.rangeFt) { i.notify(`${f.name} is ${dist} ft away – beyond ${readyAttack.name}'s range.`); return; }
+        if (atkRange.rangeFt) { i.notify(`Too far: ${dist} ft`); return; }
         const spot = i.canMove ? approachHex(map, pos, f, atkRange.reachFt, occupied(), i.remaining) : null;
         if (!spot) { i.notify(`${f.name} cannot be reached with the movement left this turn.`); return; }
         void walk(spot.x, spot.y).then((arrived) => { if (arrived) void strike(); });

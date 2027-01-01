@@ -13,7 +13,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function GroupHome({ game, toPortal }: { game: GameApi; /** walks to the portal of one's own hideout and through it */ toPortal?: () => void }) {
   const { status, load } = useDowntime(game.view), [busy, setBusy] = useState(false), [said, setSaid] = useState(''), [editing, setEditing] = useState<SceneMap | null>(null), [lands, setLands] = useState(false);
   const g = status?.group; if (!g?.open) return null;
-  const go = async (input: Record<string, unknown>) => { setBusy(true); setSaid(''); try { const r = await api.downtimeAction(input); setSaid(r.message ?? ''); game.online?.refresh(); await load(); } catch (e) { setSaid(msg(e)); } finally { setBusy(false); } };
+  const go = async (input: Record<string, unknown>) => { setBusy(true); setSaid(''); try { const r = await api.downtimeAction(input); if (!r.message) setSaid(''); game.online?.refresh(); await load(); } catch (e) { setSaid(msg(e)); } finally { setBusy(false); } };
   const there = g.members.filter((p) => p.there && !p.me).map((p) => p.name), guest = (status?.knocks ?? [])[0];
   return (
     <div className="group-home" data-testid="group-home">

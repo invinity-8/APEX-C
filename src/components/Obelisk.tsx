@@ -316,7 +316,7 @@ export function ObeliskRunner({ ob, refresh, onResult, trial, sceneId, toMap }: 
 // ---------------------------------------------------------------- GM
 
 /** A toast and a browser notification when a character falls in the Obelisk (while APEX is open). */
-export function ObeliskAlerts({ state, notify, openTab }: { state: GameState; notify: (text: string, kind?: 'error' | 'info') => void; openTab: () => void }) {
+export function ObeliskAlerts({ state, notify, openTab }: { state: GameState; notify: (text: string, kind?: 'error' | 'info' | 'done') => void; openTab: () => void }) {
   const alerts = state.obelisk?.alerts ?? [];
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -339,7 +339,7 @@ export function ObeliskAlerts({ state, notify, openTab }: { state: GameState; no
 }
 
 /** The GM's Obelisk tab. */
-export function ObeliskGm({ state, notify, watch }: { /** show the trial on the Game tab */ watch?: (sceneId: string) => void; state: GameState; notify: (text: string, kind?: 'error' | 'info') => void }) {
+export function ObeliskGm({ state, notify, watch }: { /** show the trial on the Game tab */ watch?: (sceneId: string) => void; state: GameState; notify: (text: string, kind?: 'error' | 'info' | 'done') => void }) {
   const ob = useObelisk(true, state.obelisk);
   const [busy, setBusy] = useState(false), [reset, setReset] = useState<string | null>(null);
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));

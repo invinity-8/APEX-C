@@ -2,6 +2,16 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.8 (Stand in 4.8.1)
+
+Getestet wird ab jetzt direkt auf www.4pex.online, Staging ist aus.
+
+| Beobachtung | Stand |
+|---|---|
+| Group Hideout sieht aus wie vorher | der Umbau hing an der Ansicht der Spieler, der GM sah die alte Karte; jetzt baut der Server beim Start um, die alte Karte liegt archiviert unter „Group hideout – before 4.8“ |
+| Meldungen mit Haken sind unnötig | weg: was geklappt hat, zeigt die Karte |
+| Pop-ups oben nur, wenn nötig, sonst sichtbare Zeichen | Kreuz am Mauszeiger, Ring für Gespeichertes, es leuchtet auf, was fehlt (Aktion, Bewegung, wer dran ist); oben stehen nur noch Verbindungsprobleme, lange Antworten und Ergebnisse, nach denen man gefragt hat (`src/state/actionFeed.ts`) |
+
 ## Rückmeldung zu 4.7 (Stand in 4.8)
 
 | Beobachtung | Stand |

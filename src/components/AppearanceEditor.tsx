@@ -21,7 +21,7 @@ interface Props {
   game: GameApi;
   token: TokenView;
   run: (cmd: Command) => Promise<DispatchResult>;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
 }
 
 export function AppearanceEditor({ game, token, run, notify }: Props) {
@@ -42,7 +42,7 @@ export function AppearanceEditor({ game, token, run, notify }: Props) {
     setSaving(true);
     const r = await run({ type: 'setAppearance', tokenId: token.id, title: title.trim() || token.title, color, accent, marker });
     setSaving(false);
-    if (r.ok) notify('Appearance saved – visible on the map and on character cards.', 'info');
+    if (r.ok) notify('Appearance saved – visible on the map and on character cards.', 'done');
   };
 
   // the person without what is worn: with the gear shown, `figure` is the dressed one
@@ -52,7 +52,7 @@ export function AppearanceEditor({ game, token, run, notify }: Props) {
     setFigureBusy(true);
     const r = await run({ type: 'setAppearance', tokenId: token.id, figure: look });
     setFigureBusy(false);
-    if (r.ok) notify(look ? '3D figure saved – it now stands on the 3D battle map.' : '3D figure removed.', 'info');
+    if (r.ok) notify(look ? '3D figure saved – it now stands on the 3D battle map.' : '3D figure removed.', 'done');
   };
 
   return (
@@ -156,7 +156,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
 }
 
 /** Upload → zoom & drag to position → export a square WebP/JPEG (the original never leaves the device). */
-function PortraitCropper({ game, token, notify }: { game: GameApi; token: TokenView; notify: (msg: string, kind?: 'error' | 'info') => void }) {
+function PortraitCropper({ game, token, notify }: { game: GameApi; token: TokenView; notify: (msg: string, kind?: 'error' | 'info' | 'done') => void }) {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const [off, setOff] = useState({ x: 0, y: 0 });
@@ -214,7 +214,7 @@ function PortraitCropper({ game, token, notify }: { game: GameApi; token: TokenV
     const r = await game.uploadPortrait(token.id, data);
     setBusy(false);
     if (r.ok) {
-      notify('Portrait saved.', 'info');
+      notify('Portrait saved.', 'done');
       setImg(null);
     } else notify(r.error ?? 'The portrait could not be saved.');
   };

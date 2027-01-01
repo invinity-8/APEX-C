@@ -375,7 +375,7 @@ export function PlayerCombat(given: Props) {
         <div className="cb-turn">
           {encounter ? <TurnTokens encounter={encounter} actor={actor} haste={!!me2?.effects.some((e) => e.key === 'haste')} attacks={attacksPerAction(sheet)} /> : <span className="cb-free">Free play</span>}
         {p.movement && !p.free && (
-          <span className="flex min-w-[11rem] flex-1 items-center gap-2" title={`${moveLeft} of ${p.movement.allowance} ft left${p.movement.dashed ? ' (Dash)' : ''}`}>
+          <span data-called-by="move" className="flex min-w-[11rem] flex-1 items-center gap-2" title={`${moveLeft} of ${p.movement.allowance} ft left${p.movement.dashed ? ' (Dash)' : ''}`}>
             <span aria-hidden className="text-base">👣</span>
             <span className="relative h-3 flex-1 overflow-hidden rounded-full border border-ink-600 bg-ink-800" role="meter" aria-label="Movement left" aria-valuemin={0} aria-valuemax={p.movement.allowance} aria-valuenow={moveLeft} data-testid="movement-bar">
               <span className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-gold-500 to-gold-200 transition-[width] duration-300" style={{ width: `${(moveLeft / moveTotal) * 100}%` }} />

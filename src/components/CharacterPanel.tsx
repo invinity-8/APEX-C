@@ -49,7 +49,7 @@ interface Props {
   token: TokenView;
   isGm: boolean;
   run: (cmd: Command) => Promise<DispatchResult>;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
   /** Open a specific tab (e.g. the top-level "Inventory" navigation). */
   initialTab?: Tab;
   /** The character is at camp or at home: the chest can be opened. */
@@ -165,8 +165,7 @@ export function CharacterPanel({ game, token, isGm, run, notify, initialTab, atH
       const r = await game.sheets.ability(token.id, { action: 'castMageArmor', spellId, expectedVersion: data.version });
       if (r.ok) {
         setData(r.sheet);
-        const effect = r.sheet.sheet.spellEffects.find((candidate) => candidate.kind === 'mageArmor');
-        notify(effect ? 'Mage Armor lasts until your next long rest.' : 'Mage Armor cast.', 'info');
+        notify('', 'done');
       } else {
         if (r.conflict) setData(r.conflict);
         notify(r.error);

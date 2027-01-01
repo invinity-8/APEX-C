@@ -35,7 +35,7 @@ export function CharacterHistory({
   isGm: boolean;
   sheet: SheetPayload | null;
   run: (cmd: Command) => Promise<DispatchResult>;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
   onSheet: (p: SheetPayload) => void;
 }) {
   const progression = [...(sheet?.sheet.progression ?? [])].reverse();
@@ -69,7 +69,7 @@ export function CharacterHistory({
   );
 }
 
-function Archive({ game, token, sheet, run, notify, onSheet }: { game: GameApi; token: TokenView; sheet: SheetPayload | null; run: (cmd: Command) => Promise<DispatchResult>; notify: (m: string, k?: 'error' | 'info') => void; onSheet: (p: SheetPayload) => void }) {
+function Archive({ game, token, sheet, run, notify, onSheet }: { game: GameApi; token: TokenView; sheet: SheetPayload | null; run: (cmd: Command) => Promise<DispatchResult>; notify: (m: string, k?: 'error' | 'info' | 'done') => void; onSheet: (p: SheetPayload) => void }) {
   const online = game.online!;
   const [list, setList] = useState<SheetBackupInfo[] | null>(null);
   const [name, setName] = useState('');
@@ -107,7 +107,7 @@ function Archive({ game, token, sheet, run, notify, onSheet }: { game: GameApi; 
       setList(r.snapshots);
       setName('');
       setNote('');
-      notify('Snapshot created.', 'info');
+      notify('Snapshot created.', 'done');
     }
   };
 
