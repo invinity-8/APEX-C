@@ -51,7 +51,7 @@ function ridgeTent(k: Kit3, colour: string, band: string): void {
   k.b('#3b3126', 1.3, 0.02, 1.45, 0, 0.02, 0, 0, 0, 0, CLOTHY); cloth(k, k.pick(DYES, 9), (u, v) => [-0.42 + u * 0.42, 0.09 + 0.05 * Math.sin(u * Math.PI) + 0.015 * Math.sin(v * 17), -0.6 + v * 1.0], 7, 10); k.s3('#8a7350', 0.17, 0.33, 0.15, -0.35, [1, 0.9, 0.8], CLOTHY, 2);
 }
 /** A round tent hanging from one mast: the roof curves like a rope between mast and eave, the wall falls in folds. */
-function bellTent(k: Kit3, a: string, b: string, R: number, H: number, eave: number, n: number, flag: string): void {
+export function bellTent(k: Kit3, a: string, b: string, R: number, H: number, eave: number, n: number, flag: string): void {
   const door = 0.36, roofR = R + 0.05, fold = (t: number, v: number) => 0.022 * Math.sin(t * n * 2) * v;
   const ang = (u: number) => u * TAU + Math.PI / 2;
   striped(k, a, b, n, (u, v) => { const t = ang(u), r = 0.05 + (roofR - 0.05) * v, y = eave + (H - eave) * Math.pow(1 - v, 1.55), hang = 0.045 * (1 - Math.cos((u * n * TAU) / 1)) * v * v; return [Math.cos(t) * r, y - hang, Math.sin(t) * r]; }, 4, 9);

@@ -1690,7 +1690,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
   const portalKey = JSON.stringify(p.map.nodes.filter((n) => n.id.startsWith('portal-')).map((n) => [hexKey(hexAt(p.map, n)), n.label]));
   useEffect(() => {
     const t = three.current; if (!t) return; const layer = new THREE.Group();
-    for (const [k, name] of JSON.parse(portalKey) as Array<[HexKey, string]>) { const w = toWorld(center(parseKey(k))), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(name, '#cfeaff', false), transparent: true, depthWrite: false })); sp.scale.set(3.6, 0.9, 1); sp.position.set(w.x, top(k) + 2.75, w.z); sp.renderOrder = 6; layer.add(sp); }
+    for (const [k, name] of JSON.parse(portalKey) as Array<[HexKey, string]>) { const w = toWorld(center(parseKey(k))), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(name, '#cfeaff', false), transparent: true, depthWrite: false })); sp.scale.set(5.2, 1.3, 1); sp.position.set(w.x, top(k) + 2.95, w.z); sp.renderOrder = 6; layer.add(sp); }
     t.scene.add(layer); redraw(); return () => { t.scene.remove(layer); layer.traverse((o) => { if ((o as THREE.Sprite).isSprite) { ((o as THREE.Sprite).material.map)?.dispose(); (o as THREE.Sprite).material.dispose(); } }); };
   }, [portalKey, height, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
