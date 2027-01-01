@@ -1,6 +1,6 @@
 # APEX – dauerhaft laufender Spielserver
 
-**Status: gebaut und lokal geprüft, in Produktion NICHT aktiv.** Produktion läuft unverändert über Vercel, bis der Besitzer die
+**Status: gebaut und lokal geprüft, in Produktion NICHT aktiv, auf Staging noch ohne Datenbank.** Produktion läuft unverändert über Vercel, bis der Besitzer die
 Migration und die Umschaltung ausdrücklich freigibt (siehe „Umschaltung“).
 
 ## Warum
@@ -96,7 +96,19 @@ sind nur die Schema-Version, der Asset-Katalog und die GM-Setup-Codes aus dem SQ
 Lasttest: GM und 8 Spieler, zwei Obelisk-Läufe nebeneinander, dazu ein Kampf mit 6 Helden. Echtes PostgreSQL, PostgREST und der gebaute
 Server als eigener Prozess; die Leitung zur Datenbank ist auf 25 ms verzögert, 1 % der Anfragen hängen 1,5 s.
 
-LASTTEST_ERGEBNIS
+Ergebnis vom 1. Januar 2027, 30 Minuten, auf einem Rechner mit 4 Kernen (Datenbank und Testgeräte liefen auf demselben Rechner):
+
+| | |
+|---|---|
+| Angenommene Aktionen | 8449 (von 10635 gesendeten; was die Regeln ablehnen, zählt nicht in die Zeiten) |
+| Timeouts, Serverfehler, Verbindungsabbrüche | 0 |
+| Antwortzeit | 50 % unter 56 ms, **95 % unter 147 ms**, 99 % unter 211 ms |
+| Änderung bei einem anderen Spieler sichtbar | 50 % unter 92 ms, 95 % unter 257 ms |
+| Obelisk-Läufe / Zugwechsel im Hauptkampf | 58 / 792, kein Stillstand |
+| Speichern | 1628 Pakete, 0 Fehler; älteste Änderung 2,7 s (bei einem der künstlichen 1,5-s-Hänger) |
+| Prozessor / Speicher | 57 % eines Kerns / höchstens 375 MB |
+
+Auf Railway ist noch nicht gemessen worden. Die Kerne dort können langsamer sein, deshalb gehört derselbe Test auf Staging, bevor umgeschaltet wird.
 
 ## Staging auf Railway
 
