@@ -29,7 +29,7 @@ Takt (Gegnerzüge, Obelisk) ────────▶ dieselbe Warteschlange  
 | HTTP, Website, `/healthz` | `src/server/live/http.ts` |
 | Einstellungen und Schutz vor der falschen Datenbank | `src/server/live/env.ts` |
 | Start | `server/main.ts` |
-| SQL | `supabase/pending/20270101120000_apex_game_server.sql` |
+| SQL | `supabase/migrations/20270101120000_apex_game_server.sql` |
 
 `handleApi()` und die Spielregeln sind unverändert; Vercel und der Spielserver benutzen denselben Code. Die Website erkennt an einer
 Markierung im Seitenkopf, wer sie ausgeliefert hat. Nur dann benutzt sie `/live` und überlässt den Takt dem Server.
@@ -143,13 +143,12 @@ Staging nutzt das Supabase-Projekt `nkldrlhezswernbpmkij`, Adresse <https://game
 
 ## Umschaltung der Produktion
 
-**Nur nach ausdrücklichem OK des Besitzers.** Alles in `supabase/migrations` wendet die Supabase-GitHub-Integration beim Merge nach `main`
-automatisch auf die Produktion an. Deshalb liegt die Migration in `supabase/pending`: Ein Merge dieses Branches ändert die Datenbank nicht.
+Freigegeben vom Besitzer am 1. Januar 2027. Die Migration liegt in `supabase/migrations` und wird beim Merge nach `main` angewendet. Sie ändert am
+laufenden Spiel nichts: Vercel bleibt der Schreiber, bis umgeschaltet wird. Sicherung vor der Umstellung: Schema `apex_backup_20270101` in der Produktionsdatenbank.
 
-Vorbereitung (ändert am laufenden Spiel nichts):
+Vorbereitung:
 
-1. Migration freigeben: Datei von `supabase/pending` nach `supabase/migrations` verschieben, mit einem Zeitstempel, der neuer als alle anderen ist,
-   und in `EXPECTED_MIGRATIONS` (`src/server/schema.ts`) eintragen. Nach dem Merge bleibt Vercel der Schreiber.
+1. Merge nach `main`.
 2. Produktionsdienst in Railway anlegen wie Staging, mit `APEX_ENV=production`, Branch `main` und den Produktionsschlüsseln. Er meldet
    `role: waiting` und antwortet auf Spielanfragen mit 503, bis umgeschaltet wird.
 3. `4pex.online` bei diesem Dienst als eigene Domain eintragen, die TTL des DNS-Eintrags vorher auf 60 s senken.

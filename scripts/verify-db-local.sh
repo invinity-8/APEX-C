@@ -25,8 +25,7 @@ sed 's/apex_write_scene_motion_v2/apex_write_scene_motion_v3/g' supabase/tests/s
 sed 's/apex_write_scene_motion_v2/apex_write_scene_motion_v3/g' supabase/tests/scene_turn_blocks_check.sql | $PSQL -q -v ON_ERROR_STOP=1 -d apex_test
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/fast_paths_check.sql
 
-# The game server (supabase/pending – not applied to production before the owner's OK), applied twice; afterwards the old ways still work
-for pass in 1 2; do for f in supabase/pending/*.sql; do [ -e "$f" ] || continue; $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < "$f" > /dev/null; done; done
+# The game server: lease, fencing, saving; afterwards the old ways still work
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/game_server_check.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/scene_runtime_check.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/fast_paths_check.sql

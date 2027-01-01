@@ -33,3 +33,4 @@
 20261230170000     apex_state_parts
 20261230184941     apex_owned_rules_edition_isolation_and_subclass_aliases
 20261230190000     apex_fast_paths
+20270101120000     apex_game_server

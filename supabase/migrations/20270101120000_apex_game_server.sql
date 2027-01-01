@@ -1,9 +1,6 @@
 -- ============================================================================
 -- APEX – persistent game server: one writer, a lease with a fencing token, saving in one transaction.
 --
--- NOT in supabase/migrations on purpose: everything in that folder is applied to PRODUCTION by the Supabase GitHub
--- integration as soon as it reaches main. This file is moved there only after the owner's explicit OK (docs/GAME_SERVER.md).
---
 -- Additive. After applying it nothing changes: the writer stays 'vercel' and every existing function works as before.
 --   apex_private.server_lease      one row: who may write (mode), the fencing token and when the lease ends
 --   apex_private.guard_writer()    trigger on every APEX table: in mode 'server' a write without the current token fails,
