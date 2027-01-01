@@ -75,6 +75,18 @@ export interface MapIntent { /** APEX 4.8 – the way there draws an attack */ d
 const cursorOf = (it: MapIntent) => it.cursor ?? (it.danger ? 'danger' : it.tone === 'bad' ? 'no' : it.tone === 'spell' ? 'spell' : it.tone === 'attack' ? (it.icon.includes('🏹') ? (/crossbow/i.test(it.label) ? 'crossbow' : 'bow') : it.icon.includes('🎯') ? 'throw' : it.icon.includes('👣') ? 'charge' : 'sword') : it.icon.includes('✋') ? 'hand' : it.icon.includes('✚') ? 'help' : it.tone === 'menu' ? 'hand' : 'walk');
 export interface MapMenuItem { tone?: 'danger'; icon: string; label: string; run: () => void; edge?: 'adv' | 'dis' | null; note?: string; disabled?: boolean; /** ★ standard attack: is it, and make it so */ star?: { on: boolean; toggle: () => void } }
 
+/**
+ * APEX 4.8 – who sheds light, and how: the Light cantrips and everybody who knows magic let a spark float beside them, creatures of
+ * light and fire glow themselves, the rest carry a torch.
+ */
+export function lightOf(f: { breed?: string; name?: string; kind?: string; build?: string }, effects?: Array<{ key: string; name: string }>): { light?: NonNullable<SceneToken['light']> } {
+  const fx = effects?.find((e) => e.key === 'light'), t = `${f.breed ?? ''} ${f.name ?? ''}`.toLowerCase();
+  if (fx) return { light: { kind: 'spark', color: /tinker/i.test(fx.name) ? '#8ad8ff' : /dancing/i.test(fx.name) ? '#ffe07a' : '#fff2c8' } }; if (f.kind !== 'enemy') return {};
+  if (/sprite|pixie|fairy|wisp|lantern|moth|firefly|celestial|angel|deva|unicorn|glow/.test(t)) return { light: { kind: 'body', color: '#ffeaa8' } }; if (/fire|flame|magma|ember|lava|efreet|salamander|hell/.test(t)) return { light: { kind: 'body', color: '#ff8a3a' } };
+  if (/necro|lich|ghost|spect|wraith|skelet|undead|cult/.test(t)) return { light: { kind: 'spark', color: '#8affc0' } }; if (/wizard|mage|sorcer|artificer|bard|arcan/.test(t)) return { light: { kind: 'spark', color: '#9ad0ff' } }; if (/warlock|witch|hag|drow/.test(t)) return { light: { kind: 'spark', color: '#c88aff' } }; if (/druid|shaman|fey|dryad|satyr/.test(t)) return { light: { kind: 'spark', color: '#b8ff8a' } }; if (/cleric|priest|acolyte|paladin/.test(t)) return { light: { kind: 'spark', color: '#ffe9a8' } };
+  return {};
+}
+
 /** APEX 2.6 – performance: the reach area and the sneak watch are recomputed only when their inputs change. */
 function memoLast<A extends unknown[], R>(key: (...a: A) => string, fn: (...a: A) => R): (...a: A) => R {
   let last: { k: string; r: R } | null = null;
@@ -205,10 +217,10 @@ export function SceneSurface({ merchantHere = NOBODY, cutOpen, snapshot: real, t
     // GM: figures carry every character and enemy; players: own token plus what they can see.
     const own = gm && figures.length ? [] : [...positions, ...waiting].filter(p => !figures.some(f => f.tokenId === p.tokenId)).map(p => {
       const marker = tokenLabels?.find(t => t.tokenId === p.tokenId);
-      return { tokenId: p.tokenId, x: p.x, y: p.y, name: marker?.name ?? (category === 'world' ? 'Party' : name), color: marker?.color ?? color, view: view(p.tokenId), torch: !gm && p.tokenId === tokenId && !!snapshot.torch } as SceneToken;
+      return { tokenId: p.tokenId, x: p.x, y: p.y, name: marker?.name ?? (category === 'world' ? 'Party' : name), color: marker?.color ?? color, view: view(p.tokenId), torch: !gm && p.tokenId === tokenId && !!snapshot.torch, ...lightOf({}, snapshot.self?.[p.tokenId]?.effects) } as SceneToken;
     });
     const figureToken = (f: (typeof figures)[number]): SceneToken => ({
-      tokenId: f.kind === 'pc' ? f.tokenId! : f.id, x: f.x, y: f.y, name: f.name, color: f.color, torch: f.torch,
+      tokenId: f.kind === 'pc' ? f.tokenId! : f.id, x: f.x, y: f.y, name: f.name, color: f.color, torch: f.torch, ...(f.torch ? lightOf(f, f.effects ?? (f.tokenId ? snapshot.self?.[f.tokenId]?.effects : undefined)) : {}),
       view: f.tokenId ? view(f.tokenId) : undefined,
       // APEX 2.12 – other characters' looks come with the figure (the viewer's own view may not hold their token)
       ...(f.kind === 'pc' && f.look ? { look: f.look } : {}),

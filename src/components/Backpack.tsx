@@ -4,6 +4,7 @@
  * done. The same page opens the chest (at camp and at home), the merchant's stall with prices, and the salvage table.
  */
 import { SendTo } from './GroupHome';
+import { Infusions, canInfuse } from './Infusions';
 import { QUICK_SLOTS, beddingOf, mealOf, potionSlots } from '../game/restKit';
 import { combatAttacks } from '../game/effectiveStats';
 import { gearSheet, powersOf } from '../game/gearSheet';
@@ -97,7 +98,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
   const eq = equipmentOf({ equipment: d?.equipment }), byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const wornIds = new Set(Object.values(eq.slots).filter(Boolean) as string[]);
   const [at, setAt] = useState(() => load(token.id));
-  const [craft, setCraft] = useState(false), [stall, setStall] = useState<string | undefined>(first?.id), merchant = merchants.find((m) => m.id === stall) ?? first;
+  const [infusing, setInfusing] = useState(false), [craft, setCraft] = useState(false), [stall, setStall] = useState<string | undefined>(first?.id), merchant = merchants.find((m) => m.id === stall) ?? first;
   const [pick, setPick] = useState<string | null>(null), [hover, setHover] = useState<Hover | null>(null), [q, setQ] = useState('');
   const [over, setOver] = useState<EquipSlot | null>(null), [dragId, setDragId] = useState<string | null>(null);
   const [said, setSaid] = useState(''), [ask, setAsk] = useState<Ask>(null), [numbers, setNumbers] = useState(false), [wish, setWish] = useState(false), [props, setProps] = useState<Item | null>(null);
@@ -230,6 +231,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
         {atHome && !isGm && tab('chest', '🧰 Chest', 'Your chest at camp and at home')}
         {merchants.length > 1 && !isGm ? merchants.map((m) => <span key={m.id ?? 'first'} onClickCapture={() => setStall(m.id)}>{tab('shop', `🏛 ${m.name}`, 'Buy and sell', m.id === merchant?.id)}</span>) : merchant && !isGm && tab('shop', `🏛 ${merchant.name}`, 'Buy and sell')}
         {!isGm && !!game.view.friends?.length && <span className="bag-trade" data-testid="bag-trade">🤝 Trade with {game.view.friends.map((f) => <button key={f.tokenId} type="button" className="btn btn-ghost px-2.5 py-1 text-xs" title={`Lay things and gold on the table with ${f.name}: both must agree`} onClick={() => void tell(run({ type: 'tradeOpen', tokenId: token.id, to: f.tokenId, tradeId: newEntryId('trade') }))}>{f.name}</button>)}</span>}
+        {!isGm && game.mode === 'online' && canInfuse(sheet) && <button type="button" className="btn btn-ghost px-2.5 py-1 text-xs" title="Artificer: put magic into plain things" onClick={() => setInfusing(true)} data-testid="bag-infuse">⚙ Infuse</button>}
         {tab('salvage', '⚒ Salvage', 'Break equipment up into Arcane Fragments')}
         <button type="button" className={`btn px-2.5 py-1 text-xs ${wish ? 'btn-active' : 'btn-ghost'}`} aria-pressed={wish} onClick={() => setWish(!wish)} data-testid="bag-wish">{isGm ? '＋ New thing' : '＋ Ask for a thing'}</button>
       </div>
@@ -266,6 +268,7 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       )}
       {props && <ItemEquipEditor item={props} isGm={isGm} onClose={() => setProps(null)} onSave={async (equipment, gmLocked) => (await run({ type: 'setItemEquip', tokenId: token.id, itemId: props.id, rev: props.rev ?? 0, equip: equipment, ...(isGm ? { gmLocked } : {}) })).ok && setProps(null)} />}
       {craft && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="Rune table" onClick={() => setCraft(false)}><div onClick={(e) => e.stopPropagation()}><CraftTable friends={game.view.friends} token={{ id: token.id, currency: d.currency, inventory: items, craft: d.craft }} run={run} onClose={() => setCraft(false)} /></div></div>}
+      {infusing && sheet && <Infusions tokenId={token.id} sheet={sheet} items={items} refresh={() => game.online?.refresh()} onClose={() => setInfusing(false)} />}
       {numbers && <div className="bag-overlay" role="dialog" aria-modal="true" aria-label="All bonuses" onClick={() => setNumbers(false)}><div className="panel max-w-2xl p-3 text-xs" onClick={(e) => e.stopPropagation()}><div className="mb-2 flex justify-between"><b className="font-display text-lg text-gold-200">Where the numbers come from</b><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => setNumbers(false)}>✕</button></div>
         <DerivedPanel derived={derived} eq={eq} items={byId} run={run} tokenId={token.id} onConfig={isGm ? (c) => void run({ type: 'setEquipConfig', tokenId: token.id, ...c }) : undefined} /></div></div>}
       {children}

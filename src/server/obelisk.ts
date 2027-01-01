@@ -11,6 +11,8 @@
  * tells hero and GM what happened. Leaving works only at the extraction obelisk on the map.
  */
 import { addToInventory } from '../game/items/loot.js';
+import { biomeDef, biomeOfMap } from '../campaign/biomes.js';
+import { clockOf } from '../game/sceneTurns.js';
 import { obeliskHex, restsNow, stepOut } from './downtime.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
@@ -283,6 +285,9 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const spots = live?.spots.map((x) => apart(map, x)) ?? [], nests = nestsFor(map, proposal.entries.filter((e) => e.hide).length); let nest = 0;
   const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e, i) => ({ templateId: e.templateId, side: 'enemy', ...(e.as ? { name: e.as.name, rich: true } : {}), ...(e.hide ? { hide: true } : {}), ...(den && i === 0 ? { at: den.at } : e.hide && nests[nest] ? { at: nests[nest++] } : spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
   if (placed.status !== 200) { await scrap(); return err(409, (placed.body as { error?: string }).error ?? 'The enemies could not be placed.'); }
+  // APEX 4.8 – not every trial lies in daylight: darkvision and light are worth something from the fourth tier on
+  const gloom = tier < 4 ? 0 : ((seed >>> 7) % 100) + (map.hex && biomeDef(biomeOfMap(map.hex) ?? undefined)?.family === 'Below' ? 45 : 0), lighting = gloom >= 88 ? 'dark' : gloom >= 62 ? 'dim' : null;
+  if (lighting) await update(repo, user.campaignId, gm.id, (s) => { s.sceneClocks = { ...(s.sceneClocks ?? {}), [sceneId]: { ...clockOf(s, sceneId), lighting, followTime: false } }; });
   await sceneTurnRequest(gm, 'POST', { sceneId, action: 'ai', on: true }, repo);
   // a lone foe fights until it falls; a band may lose its nerve and run for the extraction obelisk. Guardians are crowned.
   let bossId: string | undefined;
@@ -317,7 +322,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   }
   await placeArrivals(gm, repo, sceneId).catch(() => undefined);
   await rememberCurrentVision(gm, repo, sceneId).catch(() => undefined);
-  return { status: 200, body: { ok: true, run: publicRun(run, saved.state), message: `The Obelisk awakens: ${proposal.name}.${guard ? ` ${guard.hint}` : ''}` } };
+  return { status: 200, body: { ok: true, run: publicRun(run, saved.state), message: `The Obelisk awakens: ${proposal.name}.${guard ? ` ${guard.hint}` : ''}${lighting === 'dark' ? ' It is dark in there: light a torch, or trust your darkvision.' : ''}` } };
 }
 
 /** “I am ready.” When everybody is, the count of three begins. */

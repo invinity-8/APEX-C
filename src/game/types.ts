@@ -122,6 +122,8 @@ export interface Item {
   quest?: { image?: string; gmNotes?: string };
   /** APEX 0.7: currency bundle from an approved loot draft (Arsenal tray only – giving it credits the purse). */
   grant?: { currency: CurrencyId; amount: number };
+  /** APEX 4.8 – an artificer's magic in a plain thing (game/infusions.ts); `was`: what it is without it */
+  infusion?: { id: string; by: string; was?: { name: string; rarity?: Item['rarity']; description: string } };
   /** Bound items cannot be transferred or traded. */
   bound?: boolean;
   /** GM restriction (quest item …): players cannot salvage or delete it. */

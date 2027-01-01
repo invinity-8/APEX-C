@@ -204,6 +204,8 @@ export const concentrationDc = (damage: number) => Math.max(10, Math.floor(damag
 export interface AttackContext {
   /** A small creature swings a heavy weapon (APEX 3.1). */
   heavy?: boolean;
+  /** APEX 4.8 – anything else that makes this weapon awkward here, in words (a lance on foot) */
+  awkward?: string | null;
   attacker: string;
   target: string;
   melee: boolean;
@@ -234,6 +236,7 @@ export function attackMods(state: Pick<GameState, 'sceneEffects' | 'sceneEncount
   if (ctx.flanking) adv.push('flanking');
   if (ctx.longRange) dis.push('long range');
   if (ctx.heavy) dis.push('heavy weapon, small creature');
+  if (ctx.awkward) dis.push(ctx.awkward);
   if (!ctx.melee && ctx.hostileAdjacent) dis.push('ranged attack with a hostile within 5 ft');
   if (ctx.manual === 'adv') adv.push('GM / situational');
   if (ctx.manual === 'dis') dis.push('GM / situational');

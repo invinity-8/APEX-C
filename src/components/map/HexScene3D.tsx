@@ -950,7 +950,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
   useEffect(() => () => { sightRef.current?.dispose(); sightRef.current = null; }, []);
 
   // --- figures: upright markers with portrait / icon, name, life bar
-  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.prone, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.prone, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, tk.light?.color, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
   const arrivedAt = useRef({ place: '', at: 0 });
   const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
@@ -1029,13 +1029,17 @@ function Scene3D(given: Props & { onLost: () => void }) {
         t.tokens.add(g);
         // APEX 2.6 – a carried light (torch, lantern) in 3D too: a flame at the figure and a warm light around it
         if (tk.torch) {
-          const flame = flameCard(0.34, 0.6);
-          const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 5), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
-          stick.position.set(0.42, fig.height * 0.55, 0.15); flame.position.set(0.42, fig.height * 0.55 + 0.2, 0.15);
-          g.add(stick, flame);
+          const L = tk.light, flame = L ? new THREE.Group() : flameCard(0.34, 0.6);
+          if (!L) { const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 5), new THREE.MeshStandardMaterial({ color: 0x5a3a1a })); stick.position.set(0.42, fig.height * 0.55, 0.15); g.add(stick); flame.position.set(0.42, fig.height * 0.55 + 0.2, 0.15); }
+          else {
+            // APEX 4.8 – a floating spark (magic), or a shimmer round the whole body
+            const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTexture(), color: L.color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: L.kind === 'body' ? 0.5 : 0.95 })); halo.scale.setScalar(L.kind === 'body' ? fig.height * 1.5 : 0.62); flame.add(halo);
+            if (L.kind === 'spark') { const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.055, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(L.color).lerp(new THREE.Color('#ffffff'), 0.6) })); flame.add(core); flame.userData.baseY = fig.height + 0.12; flame.position.set(-0.4, fig.height + 0.12, 0.1); g.userData.spark = flame; } else flame.position.set(0, fig.height * 0.55, 0);
+          }
+          g.add(flame);
           {
             const night = p.phase === 'night' ? 1 : p.phase === 'dusk' ? 0.6 : 0.15;
-            const light = lampAt(0xffa64a, 0.6 + night * 2.6, 12, 1.6);
+            const light = lampAt(L ? new THREE.Color(L.color).getHex() : 0xffa64a, 0.6 + night * 2.6, 12, 1.6);
             light.position.copy(flame.position).add(new THREE.Vector3(0, 0.2, 0));
             g.add(light);
             g.userData.lit = light;
@@ -1046,6 +1050,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
         if (fig.wings) anim.current.wings.push(...fig.wings);
         if (g.userData.mark) anim.current.turnMarks.push(g.userData.mark as THREE.Object3D);
         if (g.userData.aura) anim.current.turnMarks.push(g.userData.aura as THREE.Object3D);
+        if (g.userData.spark) anim.current.turnMarks.push(g.userData.spark as THREE.Object3D);
         // APEX 3.8 – may rise: the golden arrow until the level is taken
         if (tk.rise && !g.userData.rise) { const { mark, ring } = riseMark(fig.height); g.add(mark, ring); g.userData.rise = mark; }
         if (g.userData.rise) anim.current.turnMarks.push(g.userData.rise as THREE.Object3D);
@@ -1888,6 +1893,8 @@ function lampStep(scene: THREE.Scene, count: number, places: THREE.Object3D[], s
     l.intensity = d.flicker ? d.intensity * (0.8 + 0.2 * Math.sin(sec * 11 + ph) * Math.sin(sec * 6.7 + ph * 1.7)) : d.intensity;
   });
 }
+let sparkMap: THREE.CanvasTexture | null = null;
+function sparkTexture(): THREE.CanvasTexture { if (sparkMap) return sparkMap; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.22, 'rgba(255,255,255,.75)'); r.addColorStop(0.55, 'rgba(255,255,255,.2)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); sparkMap = new THREE.CanvasTexture(c); return sparkMap; }
 /** APEX 4.8 – the red sword over the step that draws an attack. */
 let dangerMap: THREE.CanvasTexture | null = null;
 function dangerTexture(): THREE.CanvasTexture {

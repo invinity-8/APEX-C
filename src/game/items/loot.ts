@@ -104,14 +104,18 @@ const RARITY_WORD = { normal: 'common', magic: 'magic', rare: 'rare' } as const;
 export type Check = { ok: true } | { ok: false; reason: string };
 const no = (reason: string): Check => ({ ok: false, reason });
 const yes: Check = { ok: true };
+/** APEX 4.8 – an infusion is only lent: nothing is changed or broken up while it is in there. */
+const lent = (i: Item) => (i.infusion ? no('An artificer’s infusion is in it. End that first.') : null);
 
 export function canIdentify(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
+  { const l = lent(item); if (l) return l; }
   if (item.identified !== false) return no('This item is already identified.');
   if (haveOrbs(t, 'seal') < 1) return no('Requires 1 Seal of Revelation.');
   return yes;
 }
 
 export function canReroll(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
+  { const l = lent(item); if (l) return l; }
   if (!item.rarity || !item.baseId) return no('Only generated Magic or Rare items can be rerolled.');
   if (item.identified === false) return no('Cannot reroll an unidentified item – identify it first.');
   if (item.rarity !== 'magic' && item.rarity !== 'rare') return no(`${RARITY_LABEL[item.rarity]} items have no modifiers to reroll.`);
@@ -122,6 +126,7 @@ export function canReroll(t: Pick<Token, 'currency'> & { inventory?: Item[] }, i
 }
 
 export function canAugment(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
+  { const l = lent(item); if (l) return l; }
   if (!item.rarity || !item.baseId) return no('Only generated equipment can be augmented.');
   if (item.identified === false) return no('Identify this item first.');
   if (item.rarity === 'normal') return no('Normal items have no affix slots – use an Orb of Ascension first.');
@@ -135,6 +140,7 @@ export function canAugment(t: Pick<Token, 'currency'> & { inventory?: Item[] }, 
 }
 
 export function canAscend(t: Pick<Token, 'currency'> & { inventory?: Item[] }, item: Item): Check {
+  { const l = lent(item); if (l) return l; }
   if (!item.rarity || !item.baseId) return no('Only generated equipment can be ascended.');
   if (item.identified === false) return no('Identify this item first.');
   if (item.rarity === 'rare') return no('Rare is the highest rarity an Orb of Ascension can reach.');
@@ -159,6 +165,7 @@ export function canActivate(t: Pick<Token, 'equipment' | 'timeTwist'>, item: Ite
 }
 
 export function canSalvage(t: Pick<Token, 'equipment'>, item: Item, actor: Actor): Check {
+  { const l = lent(item); if (l) return l; }
   if (!item.rarity || !item.baseId) return no('Only generated equipment can be salvaged.');
   if (item.locked && actor.role !== 'gm') return no('The Game Master has restricted this item.');
   if (item.bound) return no('Bound items cannot be salvaged.');

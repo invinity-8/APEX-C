@@ -15,8 +15,10 @@ import { parseStoredSheet } from './sceneLocal.js';
 import { settleFallen, wakeAll } from './dying.js';
 import { endInitiative } from '../game/sceneTurns.js';
 import { update } from './obelisk.js';
-import { SLEEP_ACTIONS, sleepRequest } from './sleep.js';
+import { SLEEP_ACTIONS, restingPlace, sleepRequest } from './sleep.js';
 import { beddingOf, chooseKit, mealOf, restWords, sumRest, type RestBonus } from '../game/restKit.js';
+import { infuse, infusedBy, infusion, infusionProblem, infusionsAt, unfuse } from '../game/infusions.js';
+import { classLevel } from '../game/abilities.js';
 import { createItem } from '../game/items/instance.js';
 import { baseItem } from '../game/items/bases.js';
 import { addToInventory } from '../game/items/loot.js';
@@ -119,6 +121,20 @@ export async function restRequest(user: AuthUser, method: string, body: unknown,
       if (open && open.kind !== k && Object.keys(open.votes).some((x) => x !== id)) return `The party is voting on a ${REST_LABEL[open.kind]} right now.`;
       const votes = { ...(open?.kind === k ? open.votes : {}), [id]: dice }, need = heroes;
       s.rest = { ...q, vote: { kind: k, at: open?.kind === k ? open.at : Date.now(), by: open?.kind === k ? open.by : id, need, names: Object.fromEntries(need.map((x) => [x, state.tokens[x].name])), votes } }; const yes = need.filter((x) => x in votes).length; text = yes === need.length ? `Everybody is ready for a ${REST_LABEL[k]}.` : `${REST_LABEL[k]}: ${yes} of ${need.length} are ready.`;
+    });
+    return r.ok ? done(text) : err(409, r.error);
+  }
+  // ---- APEX 4.8: an artificer puts magic into plain things, or takes it back (game/infusions.ts)
+  if (v.action === 'infuse' || v.action === 'unfuse') {
+    const w = v as { tokenId?: unknown; itemId?: unknown; infusion?: unknown }, id = String(w.tokenId ?? ''), x = infusion(w.infusion); if (!gm && !user.tokenIds.includes(id)) return err(403, 'This is not your character.');
+    const lvl = classLevel((await load(id)).sheet, 'artificer') ?? 0, most = infusionsAt(lvl); if (!most) return err(409, 'Infusions come at artificer level 2.'); if (v.action === 'infuse' && !x) return err(400, 'Which infusion?');
+    if ((await fightsOf(state, repo, cid, [id])).on.length) return err(409, 'Not in the middle of a fight.');
+    const here = (await repo.sceneRuntime?.assignments(cid))?.find((a) => a.user_id === user.id)?.scene_id; if (!gm && !restingPlace(state, here)) return err(409, 'Infusing takes the quiet of a camp or a hideout.'); let text = '';
+    const r = await update(repo, cid, user.id, (s, _ob, own) => {
+      const all = infusedBy(s.tokens, id);
+      if (v.action === 'unfuse') { const at = Object.values(s.tokens).find((t) => [...t.inventory, ...(t.stash ?? [])].some((i) => i.id === w.itemId && i.infusion?.by === id)); if (!at) return 'There is no infusion of yours in it.'; const t = own(at.id), i = [...t.inventory, ...(t.stash ?? [])].find((y) => y.id === w.itemId && y.infusion?.by === id)!; unfuse(i); text = `The magic leaves ${i.name}.`; return; }
+      if (all.length >= most) return `You keep ${most} infusions at a time. End one first.`; if (all.some((i) => i.infusion!.id === x!.id)) return `${x!.name} is already in something else.`;
+      const i = own(id).inventory.find((y) => y.id === w.itemId); if (!i) return 'Item not found.'; const no = infusionProblem(x!, i, lvl); if (no) return no; const name = i.name; infuse(i, x!, id, lvl); text = `${x!.name} goes into ${name} (${all.length + 1} of ${most}).`;
     });
     return r.ok ? done(text) : err(409, r.error);
   }

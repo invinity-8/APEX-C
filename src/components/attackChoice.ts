@@ -16,7 +16,7 @@ import { damageRange } from '../game/potions';
 import { characterLevel, planSpell, spellRangeFt } from '../game/sceneActions';
 import { supportive } from '../game/spellEffects';
 import { classLevel } from '../game/abilities';
-import { heavyForSmall, weaponUse } from '../game/weaponRules';
+import { heavyForSmall, isMounted, lanceTrouble, weaponUse } from '../game/weaponRules';
 import { parseArea } from '../campaign/hexArea';
 
 type Fig = NonNullable<SceneSnapshot['figures']>[number];
@@ -34,7 +34,7 @@ export const sameStandard = (a: Standard | null | undefined, b: Standard | null 
 
 const actorOf = (f: Fig) => (f.kind === 'pc' ? `pc-${f.tokenId}` : `npc-${f.id}`);
 /** Advantage / disadvantage of one attack, from what everybody can see. */
-export function previewEdge(snap: SceneSnapshot, me: { actor: string; x: number; y: number; party: boolean }, f: Fig, o: { melee: boolean; rangeFt?: number; heavy?: boolean }): { edge: 'adv' | 'dis' | null; reasons: string[]; distanceFt: number } {
+export function previewEdge(snap: SceneSnapshot, me: { actor: string; x: number; y: number; party: boolean }, f: Fig, o: { melee: boolean; rangeFt?: number; heavy?: boolean; awkward?: string | null }): { edge: 'adv' | 'dis' | null; reasons: string[]; distanceFt: number } {
   const map = snap.scene!.map, at = (p: { x: number; y: number }) => hexAt(map, p), here = at(me), there = at(f);
   const figures = snap.figures ?? [];
   const effects: Record<string, never[]> = {};
@@ -45,7 +45,7 @@ export function previewEdge(snap: SceneSnapshot, me: { actor: string; x: number;
   const out = (x: Fig) => (x.effects ?? []).some((e) => e.mods?.incapacitated);
   const distanceFt = distance(here, there) * 5;
   const m = attackMods({ sceneEffects: { s: effects } } as never, 's', {
-    attacker: me.actor, target: actorOf(f), melee: o.melee, distanceFt, heavy: o.heavy,
+    attacker: me.actor, target: actorOf(f), melee: o.melee, distanceFt, heavy: o.heavy, awkward: o.awkward,
     longRange: !!o.rangeFt && distanceFt > o.rangeFt,
     hostileAdjacent: [...up, f].some((x) => party(x) !== me.party && !out(x) && distance(at(x), here) <= 1),
     flanking: o.melee && distanceFt <= 5 && up.some((x) => party(x) === me.party && !out(x) && flanks(here, there, at(x))),
@@ -64,19 +64,19 @@ export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
   if (!map?.hex) return [];
   const actor = `pc-${i.tokenId}`, sight = sightRules(map), myAlt = (i.snapshot.movement?.tokenId === i.tokenId ? i.snapshot.movement : i.snapshot.pcMovement?.[i.tokenId])?.alt ?? 0;
   const others = (i.snapshot.figures ?? []).filter((o) => o !== f && o.condition !== 'down' && !(o.kind === 'pc' && o.tokenId === i.tokenId)).map((o) => ({ x: o.x, y: o.y, z: o.alt ?? 0, name: o.name }));
-  const judge = (from: { x: number; y: number }, melee: boolean, rangeFt: number | undefined, heavy: boolean) => {
-    const e = previewEdge(i.snapshot, { actor, ...from, party: true }, f, { melee, rangeFt, heavy });
+  const judge = (from: { x: number; y: number }, melee: boolean, rangeFt: number | undefined, heavy: boolean, awkward: string | null = null) => {
+    const e = previewEdge(i.snapshot, { actor, ...from, party: true }, f, { melee, rangeFt, heavy, awkward });
     const c = coverBetween(map, from, { x: f.x, y: f.y, z: f.alt ?? 0 }, others);
     return { ...e, cover: c.ac, coverWhy: c.why };
   };
   const chance = (bonus: number, cover: number, edge: AttackChoice['edge']) => { const p = Math.max(0.05, Math.min(0.95, (21 + bonus - 14 - cover) / 20)); return edge === 'adv' ? 1 - (1 - p) ** 2 : edge === 'dis' ? p * p : p; };
   const list: AttackChoice[] = [];
-  const add = (key: string, what: Standard, icon: string, name: string, bonus: number, avg: number, r: { reachFt: number; rangeFt?: number; longRangeFt?: number }, heavy = false, hurt = '') => {
+  const add = (key: string, what: Standard, icon: string, name: string, bonus: number, avg: number, r: { reachFt: number; rangeFt?: number; longRangeFt?: number }, heavy = false, hurt = '', awkward: string | null = null) => {
     const far = distance(hexAt(map, i.pos), hexAt(map, f)) * 5, max = r.longRangeFt ?? r.rangeFt ?? r.reachFt;
     const seen = far <= 5 || sight.line(hexAt(map, i.pos), hexAt(map, f), { a: myAlt / 5, b: (f.alt ?? 0) / 5 });
     let walk: AttackChoice['walk'], ok = far <= max && seen, why = ok ? undefined : far > max ? `${far} ft away` : 'no line of sight';
     if (!ok && !r.rangeFt) { const w = i.approach(r.reachFt); if (w) { walk = w; ok = true; why = undefined; } else why = 'too far to walk up'; }
-    const j = judge(walk ?? i.pos, !r.rangeFt, r.rangeFt, heavy);
+    const j = judge(walk ?? i.pos, !r.rangeFt, r.rangeFt, heavy, awkward);
     list.push({ key, what, icon, name, ok, why, walk, edge: j.edge, reasons: j.reasons, cover: j.cover, coverWhy: j.coverWhy, hurt, score: (ok ? 100 : 0) + chance(bonus, j.cover, j.edge) * avg - (walk ? 0.5 : 0) });
   };
   i.attacks.forEach((a, index) => {
@@ -84,7 +84,7 @@ export function attackChoices(i: ChoiceInput, f: Fig): AttackChoice[] {
     const itemId = (a as { itemId?: string }).itemId;
     const heavy = !!i.token && heavyForSmall(weaponUse(i.token, itemId, a.name), i.sheet);
     const off = /-other$/.test(a.id); // the other weapon set: possible, but not what one means by "attack"
-    add(`a${index}`, { k: 'attack', i: index }, /\(throw\)/i.test(a.name) ? '🎯' : r.rangeFt ? '🏹' : '🗡️', a.name.replace(' (equipped)', ''), parseBonus(a.bonus) ?? 0, d ? (d.count * (d.sides + 1)) / 2 + d.mod - (off ? 3 : 0) : 1, r, heavy, damageRange(a.damage));
+    add(`a${index}`, { k: 'attack', i: index }, /\(throw\)/i.test(a.name) ? '🎯' : r.rangeFt ? '🏹' : '🗡️', a.name.replace(' (equipped)', ''), parseBonus(a.bonus) ?? 0, d ? (d.count * (d.sides + 1)) / 2 + d.mod - (off ? 3 : 0) : 1, r, heavy, damageRange(a.damage), lanceTrouble(i.token ? weaponUse(i.token, itemId, a.name) : null, isMounted(i.token as never), distance(hexAt(i.snapshot.scene!.map!, i.pos), hexAt(i.snapshot.scene!.map!, f)) * 5));
   });
   if (!i.sheet?.wildShape) for (const s of i.sheet?.spells ?? []) {
     if (s.level !== 0 || supportive(s) || parseArea(`${s.range} ${s.description}`) || !/spell attack|saving throw|\bdamage\b/i.test(s.description)) continue;

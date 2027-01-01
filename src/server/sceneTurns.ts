@@ -15,7 +15,7 @@ import { extendRequest } from './sceneExtend.js';
 import { remember, witness } from '../game/chronicle.js';
 import { coverBetween, NO_COVER, type Cover } from '../campaign/cover.js';
 import { ammoLeft, ammoOf, recoverAmmo, shoot, recoverable, ammoPiles } from '../game/ammunition.js';
-import { heavyForSmall, reachOf, weaponProblem, weaponUse } from '../game/weaponRules.js';
+import { heavyForSmall, isMounted, lanceTrouble, reachOf, weaponProblem, weaponUse } from '../game/weaponRules.js';
 import { combatAttacks, effectiveStats, targetAc, type AttackExtra } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
 import { dropRecord, keepRecord, revertOps, undoRecords } from '../game/undo.js';
@@ -1223,8 +1223,9 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   if (typeof strike === 'string') return { status: 422, body: { error: strike } };
   // APEX 3.1: Loading, Two-Weapon Fighting, Heavy and the ammunition in the pack
   const token = attacker.kind === 'pc' ? ctx.state.tokens[attacker.tokenId] : undefined;
-  const use = token ? weaponUse(token, strike.itemId, strike.name) : null;
-  const ammo = token && !sheet?.wildShape && strike.kind === 'ranged' ? ammoOf(strike.name) : null;
+  const use0 = token ? weaponUse(token, strike.itemId, strike.name) : null;
+  // APEX 4.8 – Repeating Shot: no ammunition, no loading
+  const repeats = token?.inventory.find((x) => x.id === strike.itemId)?.infusion?.id === 'repeating', ammo = token && !sheet?.wildShape && strike.kind === 'ranged' && !repeats ? ammoOf(strike.name) : null, use = use0 && repeats ? { ...use0, properties: use0.properties.filter((x) => x !== 'loading') } : use0;
   if (token) {
     const enc = activeEncounter(ctx.state, scene.id), eq = token.equipment;
     const problem = weaponProblem(use, econ, enc ? budgetOf(enc, actorOf(attacker)) : null, sheet, weaponUse(token, eq?.slots[eq.activeSet === 2 ? 'main2' : 'main1'], ''));
@@ -1244,7 +1245,7 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   const flanking = melee && reach.distanceFt <= 5 && figures.some((f) => f !== from && f !== to && !f.down && f.side === from.side && f.reachFt >= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id)) && flanks(hexAt(map, from), hexAt(map, to), hexAt(map, f)));
   const mods = attackMods(ctx.state, scene.id, {
     attacker: actorOf(attacker), target: actorOf(target), melee, distanceFt: reach.distanceFt, flanking,
-    longRange: !!strike.rangeFt && reach.distanceFt > strike.rangeFt && !born?.farShot, heavy: heavyForSmall(use, sheet),
+    longRange: !!strike.rangeFt && reach.distanceFt > strike.rangeFt && !born?.farShot, heavy: heavyForSmall(use, sheet), awkward: lanceTrouble(use, isMounted(token), reach.distanceFt),
     hostileAdjacent: !born?.closeShot && figures.some((f) => !f.down && f.side !== from.side && feetBetween(map)(f, from) <= 5 && !incapacitated(ctx.state!, scene.id, f.kind === 'pc' ? pcActor(f.id) : npcActor(f.id))),
     manual: adv === 'adv' || adv === 'dis' ? adv : undefined,
   });

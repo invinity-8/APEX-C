@@ -86,7 +86,7 @@ const WEAPONS: W[] = [
   ['Greataxe', 'martial melee', 30, '1d12', 'slashing', 7, ['heavy', 'two-handed']],
   ['Greatsword', 'martial melee', 50, '2d6', 'slashing', 6, ['heavy', 'two-handed']],
   ['Halberd', 'martial melee', 20, '1d10', 'slashing', 6, ['heavy', 'reach', 'two-handed']],
-  ['Lance', 'martial melee', 10, '1d12', 'piercing', 6, ['reach']],
+  ['Lance', 'martial melee', 10, '1d12', 'piercing', 6, ['reach', 'two-handed']],
   ['Longsword', 'martial melee', 15, '1d8', 'slashing', 3, ['versatile'], '1d10'],
   ['Maul', 'martial melee', 10, '2d6', 'bludgeoning', 10, ['heavy', 'two-handed']],
   ['Morningstar', 'martial melee', 15, '1d8', 'piercing', 4, []],

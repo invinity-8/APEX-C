@@ -148,6 +148,7 @@ export const CREATURE_LIST: Array<{ id: string; label: string; group: string }> 
   { id: 'ettin', label: 'Ettin (two-headed giant)', group: 'Monstrosities' },
   { id: 'pseudodragon', label: 'Pseudodragon', group: 'Dragons' },
   { id: 'armor', label: 'Animated armour', group: 'Constructs & plants' },
+  { id: 'cannon', label: 'Eldritch cannon', group: 'Constructs & plants' },
   { id: 'devil', label: 'Barbed devil', group: 'Fiends' },
   { id: 'imp', label: 'Imp', group: 'Fiends' },
   { id: 'quasit', label: 'Quasit', group: 'Fiends' },

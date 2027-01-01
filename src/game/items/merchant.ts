@@ -116,6 +116,7 @@ export function sellOffer(m: Merchant, t: Pick<Token, 'inventory' | 'equipment'>
   if (item.quest) return { refused: 'Quest items cannot be sold.' };
   if (item.locked) return { refused: 'The Game Master has restricted this item.' };
   if (item.bound) return { refused: 'Bound items cannot be sold.' };
+  if (item.infusion) return { refused: 'The magic in it is only lent. Nobody pays for that.' };
   if (slotOfItem(equipmentOf(t), item.id)) return { refused: 'Unequip it first.' };
   if (isBagOfHolding(item) && bagItemCount(t as Token, item)) return { refused: 'Empty the Bag of Holding first.' };
   const value = itemValue(item);

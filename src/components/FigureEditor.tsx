@@ -23,7 +23,7 @@ const TABS: Array<{ id: string; label: string; parts: FigurePartKey[]; colours: 
   { id: 'mount', label: 'Mount', parts: ['mount'], colours: [] },
 ];
 /** A player character's Appearance (APEX 3.8): the person and their clothes. Armour, helmets and weapons come from the equipment. */
-const HERO_TABS: typeof TABS = [...TABS.slice(0, 3), { id: 'clothes', label: 'Clothes', parts: ['hat', 'torso', 'belt', 'legs', 'boots', 'cloak', 'back'], colours: ['primary', 'secondary', 'leather'] }, TABS[5]];
+const HERO_TABS: typeof TABS = [...TABS.slice(0, 3), { id: 'clothes', label: 'Clothes', parts: ['hat', 'torso', 'belt', 'legs', 'boots', 'cloak', 'back'], colours: ['primary', 'secondary', 'leather'] }]; // mounts are given by the GM (4.8)
 const SWATCHES: Record<FigureColourKey, readonly string[]> = { skin: SKIN_TONES, hairColor: HAIR_COLOURS, primary: CLOTH_COLOURS, secondary: CLOTH_COLOURS, leather: ['#6b4a2b', '#4a3220', '#8a6a45', '#3a2a1a', '#2a2a2a', '#a07850', '#5a2a1a'], metal: METAL_COLOURS, eyeColor: EYE_COLOURS };
 
 export function FigureEditor({ value, onSave, onCancel, gm = false, busy = false, title = '3D figure', ring, onLook }: {
