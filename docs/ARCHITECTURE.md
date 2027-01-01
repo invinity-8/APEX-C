@@ -20,6 +20,9 @@ supabase-js Realtime ◀──────── "version N" on the secret campa
 CharacterPanel ── GET/POST ?op=sheet ▶  own character (GM: all) ─────────────▶ apex_character_sheets (+ backups)
 ```
 
+> **Prepared, not active in production:** a persistent game server that holds the campaign in memory, is the only writer and replaces
+> Supabase Realtime with its own WebSocket. Same `handleApi()`, same rules, another `Repo`. See [`GAME_SERVER.md`](GAME_SERVER.md).
+
 ## Principles
 
 1. **One rule engine.** `src/game/` is pure TypeScript without React. The demo runs it in the browser;
@@ -93,6 +96,8 @@ See also [`INCIDENT_2026-11-01.md`](INCIDENT_2026-11-01.md).
 | `src/sheetImport/*` | PDF extraction (browser) and field mapping |
 | `src/server/validate.ts` | Strict runtime validation of incoming commands |
 | `src/server/supabaseRepo.ts` | Database access with the secret key (server only) |
+| `src/server/live/*`, `server/main.ts` | Persistent game server: repo in memory, background saving, lease, clock, WebSocket (`GAME_SERVER.md`) |
+| `src/online/live.ts` | Browser side of the game server's WebSocket |
 | `src/server/protocol.ts` | Wire types shared with the client (types only) |
 | `src/online/*` | Login screens, Realtime client, API client, `useOnlineGame` |
 | `src/state/useGame.ts` | Local demo backend |

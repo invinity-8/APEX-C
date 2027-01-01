@@ -182,8 +182,14 @@ export async function visionFor(ctx: SceneViewContext, map: SceneMap, clock: Sce
     const s = sheetSenses(sheet, form);
     viewers.push({ at: p, darkvisionFt: s.darkvisionFt + (powersOf(ctx.state?.tokens[p.tokenId]).darkvision ?? 0), ...(s.blindFt ? { blindFt: s.blindFt } : {}), ...(altFt ? { altFt } : {}) });
   }
-  return sceneVision(map, clock, viewers, carried);
+  // everybody on a scene looks with the same eyes of the party: the same question is asked once per player and change
+  const key = JSON.stringify([map.width, map.height, map.hex, map.nodes.filter((n) => n.kind === 'light'), clock, viewers.map((v) => JSON.stringify({ ...v, at: [v.at.x, v.at.y] })).sort(), carried]);
+  let seen = SIGHT.get(key); if (seen) SIGHT.delete(key); else seen = sceneVision(map, clock, viewers, carried);
+  SIGHT.set(key, seen); if (SIGHT.size > 32) SIGHT.delete(SIGHT.keys().next().value!);
+  return new Set(seen);
 }
+/** The newest answers of visionFor, by everything they depend on. */
+const SIGHT = new Map<string, Set<HexKey>>();
 
 /** APEX 3.9 – whose eyes the party has: every character on the scene that is awake, plus the viewer's own. */
 export function partyEyes<T extends { tokenId: string; x: number; y: number }>(state: GameState, sceneId: string, pcs: PcPosition[], own: T[]): Array<{ tokenId: string; x: number; y: number }> {

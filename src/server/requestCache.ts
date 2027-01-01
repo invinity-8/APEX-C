@@ -9,6 +9,7 @@
  *  - every write that is not known to be harmless forgets everything.
  * The wrapper lives for ONE request – nothing is shared between requests or users.
  */
+import { copyOf as copy } from './fastCopy.js';
 import type { Repo, StoredState, WarmBundle } from './repo.js';
 
 const READS = new Set(['profiles', 'loadSheet', 'loadSheetVitals', 'loadSheetDetails', 'members', 'campaignsById']);
@@ -18,8 +19,6 @@ const RUNTIME_READS = new Set(['assignments', 'assignment', 'scene']);
 const MOTION_READS = new Set(['snapshot', 'localSnapshot']);
 
 const BUNDLED = /^(sceneRuntime\.(assignments|assignment|scene)|profiles|loadSheet|sceneMotion\.localSnapshot):/;
-
-const copy = <T>(v: T): T => (v && typeof v === 'object' ? structuredClone(v) : v);
 
 export interface CachedRepo { repo: Repo; /** Starts the reads every scene action needs, at the same time. */ warmScene(campaignId: string, userId: string, sceneId?: string): void }
 

@@ -375,6 +375,13 @@ export function decodeTiles(data: HexSceneData): Map<HexKey, TileDef> {
   });
   return out;
 }
+/** The newest maps, decoded: the same ground is asked for many times per action. Only for reading – nobody gets hold of the map itself. */
+const DECODED = new Map<string, Map<HexKey, TileDef>>();
+function tilesToRead(data: HexSceneData): ReadonlyMap<HexKey, TileDef> {
+  const key = `${tileSetOf(data)}:${data.radius}:${data.terrain}`; let t = DECODED.get(key);
+  if (t) DECODED.delete(key); else t = decodeTiles(data);
+  DECODED.set(key, t); if (DECODED.size > 48) DECODED.delete(DECODED.keys().next().value!); return t;
+}
 /** Region maps: hex → Arena terrain type. */
 export function decodeTerrain(data: HexSceneData): Map<HexKey, TileId> {
   return new Map([...decodeTiles(data)].map(([k, t]) => [k, t.id]));
@@ -1307,7 +1314,7 @@ function clampHex(h: Axial, radius: number): Axial {
 // ---------------------------------------------------------------- movement
 
 export function tileLookup(map: Pick<SceneMap, 'hex'>): (k: HexKey) => TileDef | undefined {
-  const t = map.hex ? decodeTiles(map.hex) : new Map<HexKey, TileDef>();
+  const t = map.hex ? tilesToRead(map.hex) : new Map<HexKey, TileDef>();
   return (k) => t.get(k);
 }
 export function terrainLookup(map: Pick<SceneMap, 'hex'>): (k: HexKey) => TileId | undefined {

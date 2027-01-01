@@ -14,6 +14,12 @@ export interface OnlineConfig {
   publishableKey: string;
 }
 
+/**
+ * This page was delivered by the APEX game server (it says so in the head of the page, src/server/live/http.ts). Then the live
+ * connection is its own WebSocket, the server moves the enemies, and nothing has to be configured in the browser.
+ */
+export const liveServer: boolean = typeof document !== 'undefined' && !!document.querySelector('meta[name="apex-live"]');
+
 export const onlineConfig: OnlineConfig | null =
   env.VITE_SUPABASE_URL && (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY)
     ? { url: env.VITE_SUPABASE_URL as string, publishableKey: (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY) as string }

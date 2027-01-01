@@ -37,10 +37,16 @@ export function findBuildings(tiles: Tiles): Building[] {
   }
   return out;
 }
+/** The houses of the newest maps, by what stands on them (`of`: a text that says all of it). */
+const HOUSES = new Map<string, readonly Building[]>();
+export function buildingsOf(of: string, tiles: () => Tiles): readonly Building[] {
+  let b = HOUSES.get(of); if (b) HOUSES.delete(of); else b = findBuildings(tiles());
+  HOUSES.set(of, b); if (HOUSES.size > 24) HOUSES.delete(HOUSES.keys().next().value!); return b;
+}
 /**
  * Roofs for a player: a house seen from outside shows its whole roof (its footprint, nothing of what is under it).
  * Houses the player knows completely need no help – their own map has them.
  */
-export function roofsSeen(tiles: Tiles, known: (k: HexKey) => boolean): Array<Array<[number, number, number]>> {
-  return findBuildings(tiles).filter((b) => b.roof && b.walls.some(known) && [...b.rooms.flat(), ...b.walls].some((k) => !known(k))).map((b) => [...b.rooms.flat().map((k): [number, number, number] => { const h = parseKey(k); return [h.q, h.r, 0]; }), ...b.walls.map((k): [number, number, number] => { const h = parseKey(k); return [h.q, h.r, 1]; })]);
+export function roofsSeen(tiles: Tiles, known: (k: HexKey) => boolean, houses: readonly Building[] = findBuildings(tiles)): Array<Array<[number, number, number]>> {
+  return houses.filter((b) => b.roof && b.walls.some(known) && [...b.rooms.flat(), ...b.walls].some((k) => !known(k))).map((b) => [...b.rooms.flat().map((k): [number, number, number] => { const h = parseKey(k); return [h.q, h.r, 0]; }), ...b.walls.map((k): [number, number, number] => { const h = parseKey(k); return [h.q, h.r, 1]; })]);
 }

@@ -385,8 +385,10 @@ export class SupabaseRepo implements Repo {
   };
   private db: SupabaseClient;
 
-  constructor(env: ServerEnv) {
-    const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: boundedFetch } };
+  /** `headers`: sent with every request (the game server's fencing token, which changes while it runs). */
+  constructor(env: ServerEnv, more: { headers?: () => Record<string, string> } = {}) {
+    const extra = more.headers, send: typeof fetch = extra ? (input, init) => { const headers = new Headers(init?.headers); for (const [k, v] of Object.entries(extra())) headers.set(k, v); return boundedFetch(input, { ...init, headers }); } : boundedFetch;
+    const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: send } };
     this.db = createClient(env.url, env.secretKey, opts);
   }
 

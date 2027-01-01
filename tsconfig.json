@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "api", "dev", "scripts", "vite.config.ts", "vite.mock.config.ts"]
+  "include": ["src", "tests", "api", "dev", "scripts", "server", "vite.config.ts", "vite.mock.config.ts", "vite.server.config.ts"]
 }

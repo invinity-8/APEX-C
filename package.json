@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:server": "vite build --config vite.server.config.ts",
+    "load": "vite build --config vite.server.config.ts --mode load --logLevel error && node .test-output/load.js",
+    "start": "node dist-server/main.js",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -22,7 +25,8 @@
     "pdfjs-dist": "^6.4.299",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "0.186.1"
+    "three": "0.186.1",
+    "ws": "^8.22.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -35,8 +39,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
-    "vitest": "^5.0.5",
-    "ws": "^8.22.1"
+    "vitest": "^5.0.5"
   },
   "engines": {
     "node": ">=20.19"

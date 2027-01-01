@@ -467,6 +467,12 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
           cannot be saved until the server is back.
         </div>
       )}
+      {isGm && game.online?.saveTrouble && (
+        <div role="alert" className="bg-blood-600/85 px-4 py-1.5 text-center text-[12px] font-medium text-white" data-testid="save-trouble">
+          Saving is failing{game.online.saveTrouble.since ? ` since ${new Date(game.online.saveTrouble.since).toLocaleTimeString('en-GB')}` : ''}{game.online.saveTrouble.reason ? ` – ${game.online.saveTrouble.reason}` : ''}. The game
+          goes on and the server keeps trying, but a server restart now would lose what happened since then.
+        </div>
+      )}
       {game.online?.connection === 'unknown' && (
         <div role="alert" className="bg-amber-500/25 px-4 py-1.5 text-center text-[12px] font-medium text-amber-100">
           Checking whether “{game.online.unknownAction}” was saved – please do not repeat it. New actions are paused until the server confirms.

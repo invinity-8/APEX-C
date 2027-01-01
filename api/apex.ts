@@ -71,6 +71,8 @@ async function handleInner(request: Request): Promise<Response> {
     if (url.searchParams.get('op') === 'health') return json(200, { serverConfigured: false, ...deploymentInfo() });
     return json(503, { error: 'Online mode is not configured on the server.', code: 'not_configured' });
   }
+  // After the move to the game server this deployment only says so. The database refuses its writes anyway (docs/GAME_SERVER.md).
+  if (process.env.APEX_RETIRED === '1' && !['health', 'version'].includes(url.searchParams.get('op') ?? '')) return json(503, { error: 'APEX has moved to its own game server. Please open the usual address again.', code: 'moved' });
   repo ??= new SupabaseRepo(env);
 
   let body: unknown = null;

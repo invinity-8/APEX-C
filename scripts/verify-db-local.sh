@@ -25,6 +25,11 @@ sed 's/apex_write_scene_motion_v2/apex_write_scene_motion_v3/g' supabase/tests/s
 sed 's/apex_write_scene_motion_v2/apex_write_scene_motion_v3/g' supabase/tests/scene_turn_blocks_check.sql | $PSQL -q -v ON_ERROR_STOP=1 -d apex_test
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/fast_paths_check.sql
 
+# The game server: lease, fencing, saving; afterwards the old ways still work
+$PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/game_server_check.sql
+$PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/scene_runtime_check.sql
+$PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/fast_paths_check.sql
+
 # Post-deploy checks (the same file the GitHub workflow runs against production).
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/post_deploy_checks.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d apex_test < supabase/tests/asset_pack_catalog_check.sql
