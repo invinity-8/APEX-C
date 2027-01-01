@@ -1,8 +1,11 @@
-# Roadmap ab APEX 4.7
+# Roadmap ab APEX 4.8
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 
-## AP 0 – Abnahme von 3.0 bis 4.7 (vor allem anderen)
+## AP 0 – Abnahme von 3.0 bis 4.8 (vor allem anderen)
+
+- 4.8 am Tisch prüfen: Obelisk ab Stufe 4, Bildrate im Group Hideout auf den schwachen Rechnern, Infusionen und Cannon im Kampf, dunkle Karten.
+- Offen aus 4.8: Reittiere als Gegenstände; ob Essen stärkere Belohnungen geben soll (Entscheidung steht aus).
 
 - 4.7 am Tisch prüfen: Schwierigkeit des Obelisken Stufe für Stufe mit den echten Helden (`wantedPressure` und `answered` in `src/game/muster.ts`), Divine Smite und Sentinel im echten Kampf, Schlafen mit mehreren Geräten.
 - Noch offen aus 4.7: Tiere als Begleiter mit eigenen Werten (heute kann man sie streicheln, sie laufen kurz mit).

@@ -711,7 +711,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       const own = turned.get(k), gate = own !== undefined && GATES.has(tile.id), hand = isWallish(tile.id) && !gate ? undefined : own, joined = hand === undefined || gate ? joinedProp(tile.id, look, k, rnd) : null, wild = !!roleOf(tile.id);
       if (joined?.userData.empty) continue;
       if (joined?.children.length) { if (gate) { const inner = joined.rotation.y ? joined : joined.children.find((c) => c.rotation.y) ?? joined; inner.rotation.y = hand!; } joined.position.set(w.x, top(k), w.z); props.add(joined); const crown = joined.getObjectByName('crown'); if (crown) crowns.set(k, crown); continue; }
-      const turn = hand ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
+      const turn = hand ?? (tile.id === 'oldgate' ? 0 : null) ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
       const prop = kitProp(tile.id, rnd, anim.current, surroundings(tile.id, look, k, turn)) ?? tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
       prop.position.set(w.x, top(k), w.z);
