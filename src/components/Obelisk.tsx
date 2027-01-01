@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type ObeliskReply, type ObeliskStatus } from '../online/api';
+import { liveServer } from '../online/config';
+import { onLive } from '../online/live';
 import { DANGER_LABEL, OBELISK_MAX, clockText, climbOf, climbSteps, dangerFor, emptyRecord, nextGate, slainOn, tierPlan, type Danger, type ObeliskAlert, type ObeliskTime } from '../game/obelisk';
 import type { GameState } from '../game/types';
 import { play } from '../audio/sound';
@@ -217,24 +219,34 @@ export function ObeliskRunner({ ob, refresh, onResult, trial, sceneId, toMap }: 
   useEffect(() => { if (trial?.run && trial.run.id !== runId) void ob.load(); }, [trial?.run?.id, runId]); // eslint-disable-line react-hooks/exhaustive-deps
   const wasRun = useRef<string | null>(null);
   useEffect(() => { if (runId) wasRun.current = runId; else if (wasRun.current && ob.status) { const id = wasRun.current; wasRun.current = null; void tell(id).catch(() => undefined); } }, [runId, ob.status, tell]);
+  /** What a beat of the trial brought; answers how long to wait for the next one (null: the trial is over). */
+  const hear = async (r: ObeliskReply): Promise<number | null> => {
+    if (!runId) return null; let wait = 1100;
+    if (r.beat !== undefined) { if (r.beat !== beat.current.text) beat.current = { text: r.beat, at: Date.now() }; } else beat.current = { text: '', at: 0 };
+    if (r.run?.phase === 'count' && r.run.goIn !== undefined) { setZero(Date.now() + r.run.goIn); wait = Math.max(150, r.run.goIn + 60); } else if (r.run?.phase === 'ready') wait = 900;
+    if (r.run?.won && !run?.won) { refresh(); await ob.load(); }
+    if (r.outcome || r.won) await tell(runId, r);
+    if (r.outcome && !r.run) { refresh(); await ob.load(); return null; }
+    if (r.run === null) { refresh(); await ob.load(); return null; }
+    if (r.run && r.run.phase !== run?.phase) { if (!r.run.phase) refresh(); await ob.load(); if (r.message && !r.run.phase) setNote(r.message); }
+    const acting = r.ai && !r.ai.idle && !r.ai.wait;
+    if (acting && !liveServer) refresh();
+    if (!r.run?.phase) wait = r.won ? 5000 : acting ? 650 : r.ai?.wait ? 1800 : 2400;
+    return wait;
+  };
+  const hearing = useRef(hear); hearing.current = hear;
+  // the game server keeps the beat itself and tells this device; a beat missed while the line was down shows in the view
+  useEffect(() => { if (!liveServer || !runId) return; return onLive('trial', (m) => { if (m.runId === runId) void hearing.current(m.reply as ObeliskReply).catch(() => undefined); }); }, [runId]);
+  useEffect(() => { if (liveServer && runId && !trial?.run) void ob.load(); }, [trial?.run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!runId) return;
+    if (liveServer || !runId) return;
     let live = true;
     let wait = 1100;
     const timer = window.setTimeout(async () => {
       try {
         const quiet = beat.current.at && Date.now() - beat.current.at > 15_000, r = await api.obeliskAction({ action: 'tick', ...(quiet ? { lead: true } : {}) });
         if (!live) return;
-        if (r.beat !== undefined) { if (r.beat !== beat.current.text) beat.current = { text: r.beat, at: Date.now() }; } else beat.current = { text: '', at: 0 };
-        if (r.run?.phase === 'count' && r.run.goIn !== undefined) { setZero(Date.now() + r.run.goIn); wait = Math.max(150, r.run.goIn + 60); } else if (r.run?.phase === 'ready') wait = 900;
-        if (r.run?.won && !run?.won) { refresh(); await ob.load(); }
-        if (r.outcome || r.won) await tell(runId, r);
-        if (r.outcome && !r.run) { refresh(); await ob.load(); return; }
-        if (r.run === null) { refresh(); await ob.load(); return; }
-        if (r.run && r.run.phase !== run?.phase) { if (!r.run.phase) refresh(); await ob.load(); if (r.message && !r.run.phase) setNote(r.message); }
-        const acting = r.ai && !r.ai.idle && !r.ai.wait;
-        if (acting) refresh();
-        if (!r.run?.phase) wait = r.won ? 5000 : acting ? 650 : r.ai?.wait ? 1800 : 2400;
+        const next = await hearing.current(r); if (next === null) return; wait = next;
       } catch { wait = 4000; }
       if (live) window.setTimeout(() => live && setTickNo((n) => n + 1), wait);
     }, 200);

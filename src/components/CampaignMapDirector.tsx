@@ -42,6 +42,8 @@ import type { TravelSnapshot } from '../server/sceneTravel';
 import type { Command } from '../game/commands';
 import type { WidgetDef } from '../workspace/Workspace';
 import { api, ApiError, setFocusSync, type SceneReply } from '../online/api';
+import { liveServer } from '../online/config';
+import { onLive } from '../online/live';
 import { share } from '../state/share';
 import {
   ARENA_ID,
@@ -519,8 +521,13 @@ export function useGameDirector({ game, enabled, run, active = true, openLibrary
   const [spotPick, setSpotPick] = useState<{ done: (to: { x: number; y: number }) => void } | null>(null);
   const [aiTick, setAiTick] = useState(0), [danger, setDanger] = useState<Danger | null>(null);
   const aiSceneId = shownScene?.id;
+  // The game server moves the enemies itself and only reports what the GM should know.
   useEffect(() => {
-    if (!aiSceneId || shown === ARENA_ID || (!aiActor && !aiReaction)) return;
+    if (!liveServer || !aiSceneId) return;
+    return onLive('ai', (m) => { if (m.sceneId !== aiSceneId) return; setDanger((m.danger as Danger | null) ?? null); if (m.message || m.morale) setNotice(`🤖 ${[m.morale ? `🎲 ${m.morale}` : '', m.message ?? ''].filter(Boolean).join(' · ')}`); });
+  }, [aiSceneId]);
+  useEffect(() => {
+    if (liveServer || !aiSceneId || shown === ARENA_ID || (!aiActor && !aiReaction)) return;
     let live = true;
     const timer = window.setTimeout(async () => {
       if (!live) return;

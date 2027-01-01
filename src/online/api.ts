@@ -45,6 +45,9 @@ export function twice<T>(ask: () => Promise<T>, signal?: AbortSignal, wait = SEC
 // ---- APEX 4.6: the server sends only what differs from the view this device holds (state/delta.ts)
 type Kind = 'view' | 'focus'; const held: Record<Kind, Map<string, unknown>> = { view: new Map(), focus: new Map() }; let latest: Record<Kind, string | undefined> = { view: undefined, focus: undefined };
 export const forgetHeld = () => { held.view.clear(); held.focus.clear(); latest = { view: undefined, focus: undefined }; };
+/** The id of this device's live connection (online/live.ts): the game server does not send it the view of its own action twice. */
+let liveId: string | null = null;
+export const setLiveId = (id: string | null) => { liveId = id; };
 export const holds = (kind: Kind) => latest[kind] ?? 'new';
 /** The whole view out of an answer; null: it builds on something this device no longer has. */
 export function unpack<T>(kind: Kind, r: unknown): T | null {
@@ -74,7 +77,7 @@ async function request<T>(
       cache: 'no-store',
       method,
       credentials: 'same-origin',
-      headers: { 'x-apex-csrf': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-apex-csrf': '1', ...(liveId && method === 'POST' ? { 'x-apex-live': liveId } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: ctrl.signal,
     }).then(async (r) => ({ r, text: await r.text() })); // the body belongs to the time limit, too

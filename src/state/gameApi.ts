@@ -71,6 +71,8 @@ export interface OnlineControls {
   clearWorldNotice: () => void;
   /** Human-readable reason of the last failed sync/save, if any. */
   syncError: string | null;
+  /** GM, game server only: saving to the database fails at the moment; the server keeps trying. */
+  saveTrouble: { since: string | null; reason: string | null } | null;
   version: number;
   lastSync: Date | null;
   refresh: () => void;

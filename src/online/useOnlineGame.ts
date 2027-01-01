@@ -20,7 +20,9 @@ import { buildGmView, type ViewModel } from '../game/visibility';
 import type { GmPayload, CampaignPayload, SheetPayload, UnchangedPayload } from '../server/protocol';
 import { withLookup, type Connection, type DispatchResult, type GameApi, type OnlineControls, type SheetApi, type SheetResult } from '../state/gameApi';
 import { share } from '../state/share';
-import { api, ApiError, newRequestId, setViewSync } from './api';
+import { api, ApiError, holds, newRequestId, setViewSync } from './api';
+import { liveServer } from './config';
+import { openLive, type Live, type SaveTrouble } from './live';
 import { supabase } from './supabase';
 
 const ACTIVE_KEY = 'apex.online.activeCharacter';
@@ -93,6 +95,7 @@ export function useOnlineGame(
   const [syncError, setSyncError] = useState<string | null>(null);
   const [pending, setPending] = useState<string[]>([]);
   const [unknownAction, setUnknownAction] = useState<{ label: string; requestId: string } | null>(null);
+  const [saveTrouble, setSaveTrouble] = useState<SaveTrouble | null>(null);
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const [activeCharacter, setActiveState] = useState<string | null>(() => {
     if (initialCharacter) return initialCharacter;
@@ -308,8 +311,27 @@ export function useOnlineGame(
     };
   }, [campaignId]);
 
+  // Game server: its own WebSocket sends this device's filtered view whenever something changed – nothing has to be fetched.
+  const live = useRef<Live | null>(null);
+  useEffect(() => {
+    if (!liveServer) return;
+    let sheets: ReturnType<typeof setTimeout> | null = null;
+    const l = openLive({
+      have: () => ({ as: activeRef.current ?? undefined, hexes: hexesRef.current?.sig, base: holds('view'), version: versionRef.current }),
+      onView: (p) => { if (mounted.current) accept(p); },
+      onSheet: () => { sheets ??= setTimeout(() => { sheets = null; setSheetRevision((r) => r + 1); }, 300); },
+      onState: (s) => { setRealtime(s); if (s === 'live') { markOk(); setSheetRevision((r) => r + 1); } else if (s === 'down') setSaveTrouble(null); },
+      onSaving: setSaveTrouble,
+      onSignedOut: () => setError(new ApiError(401, 'Your session has ended. Please sign in again.', 'unauthenticated')),
+    });
+    live.current = l;
+    return () => { live.current = null; if (sheets) clearTimeout(sheets); l.close(); };
+  }, [accept, campaignId, markOk]);
+  useEffect(() => { live.current?.have(); }, [activeCharacter]);
+
   // Realtime: version pings on the campaign's secret broadcast topic (handed out by the server).
   useEffect(() => {
+    if (liveServer) return;
     const client = supabase();
     let waiting: ReturnType<typeof setTimeout> | null = null, sheets: ReturnType<typeof setTimeout> | null = null;
     const follow = () => { if (waiting) return; const gap = Date.now() - lastSyncAt.current; waiting = setTimeout(() => { waiting = null; if (acting.current === 0 && pinged.current > versionRef.current) void refresh(); }, Math.max(60, PING_GAP_MS - gap)); };
@@ -527,6 +549,7 @@ export function useOnlineGame(
             realtimeLive: realtime === 'live',
             unknownAction: unknownAction?.label ?? null,
             syncError,
+            saveTrouble,
             worldNotice,
             clearWorldNotice: () => setWorldNotice(null),
             version: payload.version,
@@ -540,7 +563,7 @@ export function useOnlineGame(
             feedback: api.feedback,
           }
         : undefined,
-    [worldNotice, worldAction, payload, profileName, changePassword, campaignId, setActiveCharacter, connection, realtime, unknownAction, syncError, lastSync, refreshForce, signOut, adminRaw],
+    [worldNotice, worldAction, payload, profileName, changePassword, campaignId, setActiveCharacter, connection, realtime, unknownAction, syncError, saveTrouble, lastSync, refreshForce, signOut, adminRaw],
   );
 
   const gmState = payload?.role === 'gm' ? payload.state : null;
