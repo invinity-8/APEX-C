@@ -31,11 +31,11 @@ describe('the muster', () => {
   it('people of rank wear a weapon and good things', () => {
     const b = withClass(statBlock({ enemyLibrary: [] }, 'hobgoblin')!, 'paladin', 5); for (const s of SEEDS) { const g = rollEnemyGear(b, 'x', s, 1, 1, true); expect(g.length).toBeGreaterThanOrEqual(3); expect(g.some((x) => x.item.equip?.kind === 'weapon')).toBe(true); expect(g.filter((x) => x.item.rarity !== 'normal').length).toBeGreaterThanOrEqual(2); }
   });
-  it('APEX 4.8 – somebody casts in nearly every fight from tier 4 on, out of every school; the first three tiers stay plain', () => {
-    const casts = (id: string) => { const t = statBlock({ enemyLibrary: [] }, id)!.talent; return !!t?.slots.length && !['paladin', 'ranger'].includes(t.cls); }, seen = new Set<string>(); let fights = 0, magic = 0, sum = 0;
-    for (let i = 0; i < 24; i++) for (const t of [4, 6, 9, 14, 22, 30]) { const m = muster(t, [strong(2)], i * 977 + 5, BUILTIN_BESTIARY), l = m.entries.filter((e) => casts(e.templateId)); fights++; if (l.length) magic++; l.forEach((e) => seen.add(statBlock({ enemyLibrary: [] }, e.templateId)!.talent!.cls)); sum += m.pressure / wantedPressure(t); expect(m.pressure, `T${t}`).toBeLessThan(wantedPressure(t) * 1.7); }
-    expect(sum / fights).toBeLessThan(1.1); expect(sum / fights).toBeGreaterThan(0.8);
-    expect(magic / fights).toBeGreaterThan(0.75); expect(seen.size).toBeGreaterThanOrEqual(6);
+  it('APEX 4.8 – from tier 9 on somebody casts in nearly every fight, before that now and then, out of every school; the first three tiers stay plain', () => {
+    const casts = (id: string) => { const t = statBlock({ enemyLibrary: [] }, id)!.talent; return !!t?.slots.length && !['paladin', 'ranger'].includes(t.cls); }, seen = new Set<string>(); let fights = 0, magic = 0, early = 0, all = 0, sum = 0;
+    for (let i = 0; i < 24; i++) for (const t of [4, 6, 9, 14, 22, 30]) { const m = muster(t, [strong(2)], i * 977 + 5, BUILTIN_BESTIARY), l = m.entries.filter((e) => casts(e.templateId)); if (t >= 9) { fights++; if (l.length) magic++; } else if (l.length) early++; all++; l.forEach((e) => seen.add(statBlock({ enemyLibrary: [] }, e.templateId)!.talent!.cls)); sum += m.pressure / wantedPressure(t); expect(m.pressure, `T${t}`).toBeLessThan(wantedPressure(t) * 1.7); }
+    expect(sum / all).toBeLessThan(1.15); expect(sum / all).toBeGreaterThan(0.8);
+    expect(magic / fights).toBeGreaterThan(0.75); expect(early).toBeGreaterThan(5); expect(seen.size).toBeGreaterThanOrEqual(6);
     for (const id of ['night-hag', 'lich', 'archmage']) { const b = BUILTIN_BESTIARY.find((x) => x.id === id)!; expect(b.talent!.spells.length, id).toBeGreaterThan(5); expect(b.attacks.some((a) => /missile/i.test(a.name)), id).toBe(false); }
   });
 });

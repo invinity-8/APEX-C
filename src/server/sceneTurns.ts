@@ -55,7 +55,7 @@ import { useOf } from '../game/potions.js';
 import { spellKey } from '../game/spellBook.js';
 import { dressEnemy, gearRules, rollEnemyGear, shareSpoils } from '../game/items/enemyGear.js';
 import { blastThings, burnMeanwhile, burnOn, syncThings, thingRequest } from './sceneThings.js';
-import { hpBonusOf, hurtShield, powersOf, SWIFT_AT, castsOf, manaSlots, resisted, shieldMax, shieldOf } from '../game/gearSheet.js';
+import { hpBonusOf, hurtShield, powersOf, castsOf, luckChance, slungLevel, resisted, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { climbFt } from '../campaign/climbing.js';
 import { HAZARD_HARM, heightLookup, hexAt, hexCentre, hexMovementCost, passable, pathChecks, pathDrops, tileLookup, type MoveMode, decodeTiles, hexReach } from '../campaign/hexScene.js';
 import { continuePcMove, jumpPc, placePc } from './sceneMotion.js';
@@ -984,11 +984,28 @@ function turnStartNpcs(state: GameState, sceneId: string) {
   }
 }
 
+/** APEX 4.8 – the luck of a turn, rolled once per hero and turn: Attack Speed and Spellslinging from what is worn. */
+async function turnLuck(user: AuthUser, repo: Repo, sceneId: string) {
+  const ctx = await sceneContext(repo, user.campaignId), e = ctx.state ? activeEncounter(ctx.state, sceneId) : null; if (!ctx.state || !e) return;
+  for (const id of activeActors(e)) {
+    if (!id.startsWith('pc-') || budgetOf(e, id).luck) continue; const tokenId = id.slice(3), own = powersOf(ctx.state.tokens[tokenId]), fast = luckChance(own.swift ?? 0); let sling = luckChance(own.mana ?? 0);
+    if (sling && !spellSlots(await sheetOf(ctx, tokenId)).length) sling = 0; if (!fast && !sling) continue;
+    const quick = die(100) <= fast, slung = die(100) <= sling ? slungLevel(own.mana ?? 0) : 0;
+    await mutate(user, repo, (s) => {
+      const st = structuredClone(s), now = activeEncounter(st, sceneId); if (!now || (now.turnSerial ?? 0) !== (e.turnSerial ?? 0) || budgetOf(now, id).luck) return { ok: true, state: st };
+      spend(now, id, { luck: true, ...(quick ? { quick: true } : {}), ...(slung ? { slung } : {}) }); const who = st.tokens[tokenId]?.name ?? 'A hero';
+      if (quick) { logCombat(st, sceneId, `${who} is quick: one more weapon attack this turn (Attack Speed, ${fast} %).`); pushFx(st, sceneId, [{ kind: 'buff', from: id, to: id, label: 'One more attack!', element: 'physical' }]); }
+      if (slung) { logCombat(st, sceneId, `${who} feels the magic flow: one spell up to level ${slung} needs no slot this turn (Spellslinging, ${sling} %).`); pushFx(st, sceneId, [{ kind: 'buff', from: id, to: id, label: 'Spellslinging!', element: 'arcane' }]); }
+      return { ok: true, state: st };
+    });
+  }
+}
 /** …and characters on their sheets, once per new turn (after the turn changed). */
 async function turnStartSheets(user: AuthUser, repo: Repo, sceneId: string, previousSerial: number) {
   const ctx = await sceneContext(repo, user.campaignId);
   const e = ctx.state ? activeEncounter(ctx.state, sceneId) : null;
   if (!ctx.state || !e || (e.turnSerial ?? 0) === previousSerial) return;
+  await turnLuck(user, repo, sceneId);
   for (const id of activeActors(e)) {
     if (!id.startsWith('pc-')) continue;
     const t = effectsOf(ctx.state, sceneId, id).reduce((n, x) => Math.max(n, x.mods.tempHpTurn ?? 0), 0);
@@ -1193,6 +1210,7 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   if (!map?.hex || scene.category !== 'battle') return { status: 400, body: { error: 'Attacks happen on battle maps.' } };
   if (!controls(user, attacker)) return { status: 403, body: { error: 'This is not your character.' } };
   if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
+  if (attacker.kind === 'pc' && !asReaction) await turnLuck(user, repo, scene.id);
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
   if (!ctx.state) return { status: 409, body: { error: 'Campaign unavailable.' } };
   if (attacker.kind === 'pc' && target.kind === 'pc') return { status: 422, body: { error: 'Characters do not attack each other here – the GM resolves that by hand.' } };
@@ -1275,13 +1293,6 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   let stunned = false;
   if (r.hit && melee && monk?.talent?.stun && (monk.spent?.stun ?? 0) < Math.ceil(monk.talent.level / 3) && monk.spent?.stunSerial !== serialNow) { const sv = await rollSave(ctx, target, 'con'), dc = 8 + monk.talent.prof + 3; stunned = sv.total < dc; after += ` Stunning Strike: ${sv.text} vs DC ${dc} → ${stunned ? `${to.name} is stunned until ${from.name}’s next turn` : 'shaken off'}.`; }
   const stunTried = after.includes('Stunning Strike');
-  // APEX 4.1 – attack speed: one light extra blow per turn, half the dice and nothing else
-  const swift = attacker.kind === 'pc' && armed && econ !== 'reaction' && (powers.swift ?? 0) >= SWIFT_AT && !!activeEncounter(ctx.state, scene.id) && !budgetOf(activeEncounter(ctx.state, scene.id), actorOf(attacker)).swift; let quickHit = 0;
-  if (swift && strike.damage && !(foe && r.hit && (r.damage ?? 0) >= foe.hp + (foe.tempHp ?? 0))) {
-    const to20 = die(20), sum = to20 + strike.bonus, ac = foe ? effectiveAc(ctx.state, scene.id, npcActor(foe.id), foe.ac, foe.abilities ? Math.floor((foe.abilities.dex - 10) / 2) : 0) + (cover.ac ?? 0) : 99, hit = foe && to20 !== 1 && (to20 === 20 || sum >= ac);
-    if (hit) quickHit = Math.max(1, Math.floor(rollDice({ ...strike.damage, mod: 0 }).total / 2));
-    if (foe) after += ` Swift blow: d20 ${to20} = ${sum} vs AC ${ac} → ${hit ? `${quickHit} damage` : 'miss'}.`;
-  }
   // Divine Smite: the slot is spent only when the attack hits
   if (extras.smiteSlot && r.hit && attacker.kind === 'pc' && sheet) {
     const row = await repo.loadSheet(user.campaignId, attacker.tokenId);
@@ -1294,8 +1305,6 @@ export async function strikeRequest(user: AuthUser, repo: Repo, scene: Scene, at
   const done = await mutate(user, repo, (s) => {
     let st = r.apply(s);
     if (sting && attacker.kind === 'npc') { const w = updateEnemy(st, scene.id, attacker.id, { hpDelta: -sting }); if (w.ok) st = w.state; }
-    if (quickHit && target.kind === 'npc') { const w = updateEnemy(st, scene.id, target.id, { hpDelta: -quickHit }); if (w.ok) st = w.state; }
-    if (swift && st.sceneEncounters?.[scene.id]) spend(st.sceneEncounters[scene.id], actorOf(attacker), { swift: true });
     if (after) logCombat(st, scene.id, after.trim());
     if (stunTried && monk) { spendOn(st, scene.id, monk.id, 'stun'); const x = enemiesOf(st, scene.id).find((y) => y.id === monk.id); if (x) x.spent = { ...x.spent, stunSerial: serialNow }; if (stunned) { addEffect(st, scene.id, actorOf(target), { ...conditionEffect('stunned', { actor: npcActor(monk.id), name: monk.name }, () => `fx-${crypto.randomUUID().slice(0, 8)}`), untilStartOf: npcActor(monk.id) }); pushFx(st, scene.id, [{ kind: 'debuff', from: npcActor(monk.id), to: actorOf(target), label: 'Stunned!', element: 'arcane' }]); } }
     const err = useEconomy(st.sceneEncounters?.[scene.id]?.status === 'active' ? st.sceneEncounters[scene.id] : null, actorOf(attacker), econ, { gm: user.role === 'gm', attacksAllowed: allowed, haste: econ === 'attack' && hasted(st, scene.id, actorOf(attacker)) });
@@ -1469,6 +1478,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   if (!(await playerInScene(user, repo, scene.id))) return { status: 409, body: { error: 'You are not in this scene.' } };
   const map = parseMap(scene.published_metadata);
   if (!map?.hex) return { status: 400, body: { error: 'Spells are cast on hex maps.' } };
+  if (!held) await turnLuck(user, repo, scene.id);
   const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id };
   if (!ctx.state?.tokens[myId]) return { status: 404, body: { error: 'Character unavailable.' } };
   if (incapacitated(ctx.state, scene.id, casterActor)) return { status: 409, body: { error: 'Incapacitated creatures cannot cast spells.' } };
@@ -1487,8 +1497,8 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
   const powers = powersOf(ctx.state.tokens[myId]), fight = activeEncounter(ctx.state, scene.id)?.id;
   const gift = !held && !running && !!powers.freeSpell && !!fight && (v.slotLevel as number) > 0 && ctx.state.sceneUsed?.[scene.id]?.[`${myId}:freeSpell`] !== fight && spellSlots(sheet).some((x) => x.level === v.slotLevel);
   if (running) v = { ...v, slotLevel: running.value ?? v.slotLevel };
-  // worn mana: an extra slot per level, once per long rest – used when the own ones are gone
-  const mana = !held && !running && !inside && !gift && spellSlots(sheet).some((x) => x.level === v.slotLevel && x.current < 1) && manaSlots(ctx.state.tokens[myId]).some((x) => x.level === v.slotLevel && !x.used);
+  // APEX 4.8 – Spellslinging: this turn one spell up to this level needs no slot
+  const mana = !held && !running && !inside && !gift && (v.slotLevel as number) > 0 && spellSlots(sheet).length > 0 && (v.slotLevel as number) <= (budgetOf(activeEncounter(ctx.state, scene.id), casterActor).slung ?? 0);
   // APEX 4.4 – a spell of blood or a feat: once per rest without a slot, before any slot is touched
   const born = !held && !running && !inside && wanted && wanted.level > 0 && v.slotLevel === wanted.level ? innateLeft(sheet, wanted.name) : null;
   const free = !!held || !!running || gift || mana || !!inside || !!born;
@@ -1794,7 +1804,7 @@ export async function castRequest(user: AuthUser, repo: Repo, scene: Scene, v: R
     }
   }
   if (def?.repeat && !running) steps.push((st) => { addEffect(st, scene.id, casterActor, { id: `fx-${crypto.randomUUID().slice(0, 8)}`, name: `${plan.spell.name} – again without a slot`, key: `again-${spellKey(plan.spell.name)}`, mods: {}, value: plan.slotLevel, source, ...(conc ? {} : { turns: 10 }) }); return st; });
-  if (mana) steps.push((st) => { const t = st.tokens[myId]; t.manaUsed = [...(t.manaUsed ?? []), plan.slotLevel]; return st; });
+  if (mana) steps.push((st) => { const e = st.sceneEncounters?.[scene.id]; if (e?.status === 'active') spend(e, casterActor, { slung: 0 }); return st; });
   if (inside) steps.push((st) => { const i = st.tokens[myId].inventory.find((x) => x.id === wonder!.item.id); if (i) i.used = (i.used ?? 0) + 1; return st; });
   if (gift) steps.push((st) => { markUsed(st, scene.id, `${myId}:freeSpell`, fight!); return st; });
   const text = lines.join(' ');

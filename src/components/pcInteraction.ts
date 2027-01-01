@@ -197,11 +197,11 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     if (c.walk) void walk(c.walk.x, c.walk.y).then((arrived) => { if (arrived) void go(); });
     else void go();
   };
-  const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return actionSpent(b) && !b.attackAction && !b.hasted; };
+  const spent = (f: { id: string }) => { void f; const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`); return actionSpent(b) && !b.attackAction && !b.hasted && !b.quick; };
   /** The attack a right-click makes at once: the standard one while it reaches, or the only one there is. */
   const direct = (f: (typeof figures)[number]) => { const ok = choicesFor(f).filter((c) => c.ok); return ok.find((c) => sameStandard(c.what, i.standard)) ?? (ok.length === 1 && !i.fixed ? ok[0] : null); };
   /** APEX 4.1 – the main weapon has struck as often as it may: the next blow is the off hand's, with the bonus action. */
-  const handFor = (index: number) => { const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`), own = i.attacks[index]; if (!i.encounter || !b.attackAction || b.extra || b.bonus || (b.attacks ?? 0) < attacksPerAction(i.sheet) || !/^eq-main/.test(own?.id ?? '')) return index; const off = i.attacks.findIndex((a) => /^eq-off\d$/.test(a.id)); return off < 0 ? index : off; };
+  const handFor = (index: number) => { const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`), own = i.attacks[index]; if (!i.encounter || !b.attackAction || b.extra || b.quick || b.bonus || (b.attacks ?? 0) < attacksPerAction(i.sheet) || !/^eq-main/.test(own?.id ?? '')) return index; const off = i.attacks.findIndex((a) => /^eq-off\d$/.test(a.id)); return off < 0 ? index : off; };
   const whyNot = (f: (typeof figures)[number]) => { const c = choicesFor(f).find((x) => sameStandard(x.what, i.standard)); return c && !c.ok ? c.why ?? 'not possible from here' : ''; };
   // APEX 3.9 – what a Sneak Attack would do here, and whether the player lets it happen
   const sneakOf = (f: (typeof figures)[number], c: AttackChoice) => sneakView({ snapshot: i.snapshot, tokenId: i.tokenId, attacks: i.attacks, sheet: i.sheet, token: (i.token ?? null) as never, used: !!budgetOf(i.encounter ?? null, `pc-${i.tokenId}`).sneak }, f, c);

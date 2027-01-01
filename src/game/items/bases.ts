@@ -20,7 +20,7 @@ import type { ArmorType, ItemEquip, ItemKind, WeaponProperty } from '../equipmen
 import { pieceDefence, suitDefence, type PieceSlot } from './armour.js';
 
 export type BaseCategory = 'weapon' | 'armor' | 'shield' | 'ring' | 'amulet' | 'cloak' | 'head' | 'shoulders' | 'gloves' | 'boots' | 'belt' | 'focus' | 'gear' | 'consumable' | 'material' | 'quest' | 'currency';
-export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'shoulders' | 'hands' | 'feet' | 'belt' | 'cloak' | 'arcane';
+export type ModTag = 'weapon' | 'melee' | 'ranged' | 'armour' | 'shield' | 'jewellery' | 'clothing' | 'head' | 'shoulders' | 'hands' | 'bedding' | 'feet' | 'belt' | 'cloak' | 'arcane';
 
 export interface ItemSource {
   name: 'SRD 5.1' | 'APEX';
@@ -220,8 +220,20 @@ type I = [name: string, category: BaseCategory, subtype: string, weight: number,
 const OTHER: I[] = [
   ['Rope, Hempen (50 feet)', 'gear', 'adventuring gear', 10, 1, false, SRD, ''],
   ['Torch', 'gear', 'adventuring gear', 1, 0.01, true, SRD, ''],
-  ['Rations (1 day)', 'gear', 'adventuring gear', 2, 0.5, true, SRD, ''],
-  ['Bedroll', 'gear', 'adventuring gear', 7, 1, false, SRD, ''],
+  ['Rations (1 day)', 'gear', 'adventuring gear', 2, 0.5, true, SRD, 'A meal for one long rest.'],
+  ['Bedroll', 'gear', 'adventuring gear', 7, 1, false, SRD, 'Bedding for a long rest.'],
+  // APEX 4.8 – something to eat and something to lie on: what a long rest takes (game/restKit.ts)
+  ['Dried Fruit and Nuts', 'gear', 'food', 0.5, 2, true, APEX, 'A meal for one long rest. Light and sweet; one sleeps in no time.'],
+  ['Smoked Venison', 'gear', 'food', 1, 4, true, APEX, 'A meal for one long rest. Strong and salty; it stays with you till noon.'],
+  ['Hearty Stew', 'gear', 'food', 2, 6, true, APEX, 'A meal for one long rest. Warm, thick, and there is enough for seconds.'],
+  ['Honey Cakes', 'gear', 'food', 0.5, 9, true, APEX, 'A meal for one long rest. Sticky fingers and good dreams.'],
+  ['Elven Waybread', 'gear', 'food', 0.5, 16, true, APEX, 'A meal for one long rest. One bite is nearly too much.'],
+  ['Feast of the Road', 'gear', 'food', 3, 24, true, APEX, 'A meal for one long rest. Roast, bread, cheese and a small bottle.'],
+  ['Banquet of Heroes', 'gear', 'food', 4, 60, true, APEX, 'A meal for one long rest. Somebody must have cooked for days.'],
+  ['Wool Bedroll', 'gear', 'bedding', 6, 12, false, APEX, 'Bedding for a long rest. Thick wool, hardly scratchy.'],
+  ['Ranger Swag', 'gear', 'bedding', 7, 30, false, APEX, 'Bedding for a long rest. Waxed canvas that laughs at rain.'],
+  ['Down Sleeping Bag', 'gear', 'bedding', 4, 80, false, APEX, 'Bedding for a long rest. Goose down in Imperial linen.'],
+  ['Silken Camp Bed', 'gear', 'bedding', 12, 160, false, APEX, 'Bedding for a long rest. A folding bed for people who command others.'],
   ['Waterskin', 'gear', 'adventuring gear', 5, 0.2, false, SRD, ''],
   ['Crowbar', 'gear', 'adventuring gear', 5, 2, false, SRD, ''],
   ['Lantern, Hooded', 'gear', 'adventuring gear', 2, 5, false, SRD, ''],
@@ -260,6 +272,7 @@ const OTHER: I[] = [
   ['Quest Token', 'quest', 'quest', 0, undefined, false, APEX, 'A story object – rename it and describe it for your campaign.'],
 ];
 
+const BED_LEVEL: Record<string, number> = { 'Ranger Swag': 5, 'Down Sleeping Bag': 11, 'Silken Camp Bed': 17 };
 const AMMO: Record<string, Pick<BaseItem, 'ammo' | 'ammoDice'>> = { Arrow: { ammo: 'arrow' }, 'Crossbow Bolt': { ammo: 'bolt' }, 'Sling Bullet': { ammo: 'bullet' }, 'Blowgun Needle': { ammo: 'needle' }, 'Fire Arrow': { ammo: 'arrow', ammoDice: { dice: '1d4', type: 'fire' } }, 'Frost Bolt': { ammo: 'bolt', ammoDice: { dice: '1d4', type: 'cold' } } };
 const rating = (d: { kind: 'armour' | 'evasion' | 'es'; value: number }) => ({ [d.kind]: d.value }) as Partial<Record<'armour' | 'evasion' | 'es', number>>;
 
@@ -323,7 +336,8 @@ export const BASE_ITEMS: BaseItem[] = [
     subtype,
     price,
     stackable,
-    modTags: [],
+    modTags: subtype === 'bedding' ? ['bedding'] : [],
+    ...(BED_LEVEL[name] ? { dropLevel: BED_LEVEL[name] } : {}),
     ...(subtype === 'ammunition' ? AMMO[name] ?? {} : {}),
     description: description || undefined,
     source,

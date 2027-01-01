@@ -310,6 +310,8 @@ export function obeliskLoot(t: Token, tier: number, seed: number, day: number, r
   const got: string[] = [], mr = seededRng((seed ^ 0x51ed) >>> 0);
   // APEX 4.1 – materials for the rune table
   for (const [m, n] of [['ember', 1 + (boss ? 2 : 0)], ['scrap', 1 + Math.floor(mr() * 3)], ['herb', Math.floor(mr() * 3)]] as Array<[CurrencyId, number]>) if (n) { addOrbs(t, m, n, `${mark}-${m}`); got.push(currencyLabel(m, n)); const i = orbItem(m, n, `${mark}-${m}`); items.push({ ...i, grant: { currency: m, amount: n } }); }
+  // APEX 4.8 – whoever finds sealed things finds the means to open some of them
+  const sealed = entries.filter((e) => e.identified === false).length, seals = Math.ceil(sealed / 2) + (mr() < 0.35 ? 1 : 0); if (seals) { addOrbs(t, 'seal', seals, `${mark}-seal`); got.push(currencyLabel('seal', seals)); items.push({ ...orbItem('seal', seals, `${mark}-seal`), grant: { currency: 'seal', amount: seals } }); }
   entries.forEach((e, n) => {
     const item = draftItem(e, `${mark}-${n + 1}`, (seed + n * 0x9e3779b1) >>> 0, day);
     if (!item) return;

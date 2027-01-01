@@ -64,8 +64,10 @@ export interface TurnBudget {
   interact?: boolean;
   /** APEX 4.1 – quick things done this turn (pick up, open, hand over, change weapons or gear): two are free. */
   interacts?: number;
-  /** APEX 4.1 – the light extra blow of attack speed is used */
-  swift?: boolean;
+  /** APEX 4.8 – the luck of this turn is rolled: one more weapon attack (Attack Speed), a spell up to this level without a slot (Spellslinging) */
+  luck?: boolean;
+  quick?: boolean;
+  slung?: number;
   /** APEX 3.1 – a weapon with Loading was shot in this Attack action. */
   loaded?: boolean;
   /** APEX 3.0 – feet given back this turn (a move was taken back). */
@@ -158,6 +160,8 @@ export function useEconomy(e: SceneEncounter | null, actor: string, kind: 'actio
     const allowed = Math.max(1, opts.attacksAllowed ?? 1);
     if (b.action) {
       const spent = !b.attackAction || (b.attacks ?? 0) >= allowed;
+      // Attack Speed: one more blow, whatever the action was
+      if (spent && b.quick) { spend(e, actor, { quick: false, last: 'attack (Attack Speed)' }); return null; }
       if (spent && b.extra) { spend(e, actor, { ...nextAction, attackAction: true, attacks: 1, extra: b.extra - 1, last: 'attack', ...(b.attackAction ? { struck: true } : {}) }); return null; }
       // Haste: one more weapon attack (only one, even with Extra Attack)
       if (spent && opts.haste && !b.hasted) { spend(e, actor, { hasted: true, last: 'attack (Haste)' }); return null; }

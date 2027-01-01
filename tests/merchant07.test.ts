@@ -82,18 +82,19 @@ describe('GM merchant', () => {
     let s = shop();
     const magic = sword('ms', 'magic');
     s.tokens.sinna.inventory = [{ ...magic, container: 'backpack' }, { ...potion('mine', 4), container: 'backpack' }, { id: 'q', name: 'Signet', kind: 'misc', description: '', quantity: 1, quest: {}, locked: true, baseId: 'apex-quest-token' }];
-    expect(itemValue(magic)).toBe(45); // 15 gp × 3
+    expect(itemValue(magic)).toBe(15 + 20 + 4 * (magic.itemLevel ?? 1)); // the base and what magic adds
+    const of = (id: string, rarity: string, itemLevel = 1) => itemValue({ id, name: id, quantity: 1, baseId: id, rarity, itemLevel } as never)!; expect(of('srd-plate-armor', 'normal')).toBeLessThan(200); expect(of('srd-plate-armor', 'normal')).toBeGreaterThan(of('srd-half-plate', 'normal')); expect(of('srd-plate-armor', 'rare', 10)).toBeLessThan(of('srd-leather-armor', 'rare', 10) * 2.5);
     expect(sellOffer(s.merchant!, s.tokens.sinna, s.tokens.sinna.inventory[2])).toEqual({ refused: 'Quest items cannot be sold.' });
     expect(refuse(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'q', quantity: 1, rev: 0, merchantRev: rev(s) })).toMatch(/Quest/);
     s = run(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'ms', quantity: 1, rev: 0, merchantRev: rev(s) }, P);
-    expect(s.tokens.sinna.currency!.gold).toBe(222); // 45 × 50 % = 22
-    expect(s.merchant!.gold).toBe(78);
-    expect(s.merchant!.stock.some((x) => x.id === 'ms' && x.price === 45)).toBe(true);
+    expect(s.tokens.sinna.currency!.gold).toBe(227); // 55 × 50 % = 27
+    expect(s.merchant!.gold).toBe(73);
+    expect(s.merchant!.stock.some((x) => x.id === 'ms' && x.price === 55)).toBe(true);
     expect(s.tokens.sinna.inventory.some((i) => i.id === 'ms')).toBe(false);
-    // stack: sell 3 of 4 potions (3 × 50 × 50 % = 75 ≤ 78)
-    s = run(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 3, rev: 0, merchantRev: rev(s) }, P);
-    expect(s.tokens.sinna.inventory.find((i) => i.id === 'mine')!.quantity).toBe(1);
-    expect(s.merchant!.gold).toBe(3);
+    // stack: sell 2 of 4 potions (2 × 50 × 50 % = 50 ≤ 73)
+    s = run(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 2, rev: 0, merchantRev: rev(s) }, P);
+    expect(s.tokens.sinna.inventory.find((i) => i.id === 'mine')!.quantity).toBe(2);
+    expect(s.merchant!.gold).toBe(23);
     // now the merchant cannot pay for the last one (25 gold) – and the item revision changed anyway
     expect(refuse(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 1, rev: 1, merchantRev: rev(s) })).toMatch(/only has 3 gold/);
     expect(refuse(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 1, rev: 0, merchantRev: rev(s) })).toMatch(/changed in the meantime/);

@@ -142,9 +142,8 @@ export interface TokenDetails {
   sharesWithParty: boolean;
   /** Private: only the character's own player and the GM receive the inventory. */
   inventory: Item[];
-  /** APEX 4.1 – the recipe book, worn mana that is used up */
+  /** APEX 4.1 – the recipe book */
   craft?: Token['craft'];
-  manaUsed?: number[];
   itemRequests?: NarrativeItemRequest[];
   containers?: InventoryContainer[];
   /** APEX 0.5: private like the inventory (owner + GM only). */
@@ -174,6 +173,7 @@ export interface TokenDetails {
   ammoOut?: string[];
   weaponsAway?: string[];
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
+  quick?: import('./restKit.js').Quick;
   /** Effective server-computed arena allowance; never trusts client edits. */
   movementAllowance?: { maxMovePoints: number; remainingMovePoints: number; speedFt: number };
 }
@@ -309,12 +309,12 @@ const detailsOf = (t: Token, withInventory = true, redact = false): TokenDetails
   ...(withInventory && t.timeTwist ? { timeTwist: { ...t.timeTwist } } : {}),
   ...(withInventory && t.bodyType ? { bodyType: t.bodyType } : {}),
   ...(withInventory && t.sneaking ? { sneaking: true } : {}),
+  ...(withInventory && t.quick ? { quick: structuredClone(t.quick) } : {}),
   ...(withInventory && t.reactionPrefs ? { reactionPrefs: { ...t.reactionPrefs } } : {}),
   ...(withInventory && t.ammoOut?.length ? { ammoOut: [...t.ammoOut] } : {}),
   ...(withInventory && t.weaponsAway?.length ? { weaponsAway: [...t.weaponsAway] } : {}),
   ...(withInventory && showsGear(t) ? { figureGear: true, ...(t.figure ? { appearanceFigure: t.figure } : {}) } : {}),
   ...(withInventory && t.craft ? { craft: structuredClone(t.craft) } : {}),
-  ...(withInventory && t.manaUsed?.length ? { manaUsed: [...t.manaUsed] } : {}),
   ...(withInventory && t.stash?.length ? { stash: t.stash.map((i) => (redact ? redactItem({ ...i }) : structuredClone(i))) } : {}),
   ...(withInventory && t.chronicle?.length ? { chronicle: t.chronicle } : {}),
   ...(withInventory && t.chronicleVoice ? { chronicleVoice: t.chronicleVoice } : {}),
