@@ -19,7 +19,7 @@ const TRIAL = { first: 1100, ready: 1100, act: 850, wait: 2000, idle: 2600, won:
  * the heroes' block and everybody who is left in it has ended the turn. The answer is what the GM would click: decline, next turn.
  */
 export function untangle(s: GameState, sceneId: string): Record<string, unknown> | null {
-  const open = reactionsOf(s, sceneId).find((r) => r.reactor.kind === 'npc' && !(s.sceneEnemies?.[sceneId] ?? []).some((e) => e.id === r.reactor.id && !e.defeated));
+  const open = reactionsOf(s, sceneId).find((r) => (r.reactor.kind === 'npc' ? !(s.sceneEnemies?.[sceneId] ?? []).some((e) => e.id === r.reactor.id && !e.defeated) : !!s.sceneDying?.[sceneId]?.[r.reactor.id]));
   if (open) return { action: 'reaction', offerId: open.id, accept: false };
   const fight = s.sceneEncounters?.[sceneId];
   return fight?.status === 'active' && fight.participants[fight.turnIndex] && !activeActors(fight).length ? { action: 'endTurn', encounterId: fight.id, turnSerial: fight.turnSerial ?? 0 } : null;

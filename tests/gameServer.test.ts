@@ -26,6 +26,10 @@ describe('game server – saving', () => {
     b.kill();
   });
 
+  it('APEX 4.9: armour that was off is put on once when the server opens, later the choice counts', async () => {
+    const w = await liveWorld(), a = await w.boot(), s = (await a.repo.loadState(CID))!, off = (x: typeof s.state) => ({ ...x, tokens: { ...x.tokens, sinna: { ...x.tokens.sinna, equipment: { slots: {}, activeSet: 1 as const, resting: true, restingKeep: [] } } } }); const { armourRev: _a, ...old } = off(s.state); void _a; await a.repo.saveState(CID, old, s.version, w.user('gm').userId); await a.stop();
+    const b = await w.boot(), t = (await b.repo.loadState(CID))!; expect(t.state.tokens.sinna.equipment!.resting).toBe(false); await b.repo.saveState(CID, off(t.state), t.version, w.user('gm').userId); await b.stop(); const c = await w.boot(); expect((await c.repo.loadState(CID))!.state.tokens.sinna.equipment!.resting).toBe(true); await c.stop();
+  });
   it('APEX 4.8: an old group hideout is laid out anew when the server opens; the map from before is kept', async () => {
     const w = await liveWorld(), a = await w.boot(); await w.signIn(a, 'gm', 'hannah'); const gm = w.user('gm'), made = await w.ask(a, 'gm', 'downtime', { action: 'group' }); expect(made.status, JSON.stringify(made.body)).toBe(200);
     const old = (await a.repo.loadState(CID))!, { members: _m, ...g } = old.state.downtime!.group!; void _m; const sc = (await a.repo.sceneCatalog!.get(CID, g.sceneId))!, before = structuredClone(sc.published_metadata) as { gmNotes?: string }; before.gmNotes = 'the old one'; await a.repo.sceneCatalog!.update(CID, g.sceneId, sc.revision, { metadata: before as never, published_metadata: before as never });

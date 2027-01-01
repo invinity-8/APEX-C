@@ -1,11 +1,13 @@
 /** APEX 3.8 / 4.8 – the group hideout: one plan for every land, portals with names, shaping it together, sending things. */
+import { placePc } from '../src/server/sceneMotion';
+import { renewOldGroup } from '../src/server/downtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CLASS_THINGS, gateOf, withHomeGate } from '../src/campaign/homeStyle';
 import { faunaOf } from '../src/game/fauna';
-import { ARRIVE, ENTRANCE, FIXED, GATE, GRAVE_SPOTS, HOME_LANDS, MARKET, PORTALS, VARIANTS, mergeHome, newGroupHome, newHome, portalHex, portalStep, stamp } from '../src/campaign/groupHome';
-import { decodeTiles, hexAt, hexCentre, hexMovementCost, paintHexes, tileDef } from '../src/campaign/hexScene';
+import { ARRIVE, ENTRANCE, FIXED, GATE, RUNES, GRAVE_SPOTS, HOME_LANDS, MARKET, PORTALS, VARIANTS, mergeHome, newGroupHome, newHome, portalHex, portalStep, stamp } from '../src/campaign/groupHome';
+import { decodeTiles, hexAt, hexCentre, hexMovementCost, paintHexes, setHeights, tileDef } from '../src/campaign/hexScene';
 import { parseMap } from '../src/campaign/maps';
-import { ORIGIN, distance, hexKey } from '../src/game/hex';
+import { ORIGIN, distance, hexKey, hexesInRange, parseKey } from '../src/game/hex';
 import { createDemoState } from '../src/data/demo';
 import { handleApi, resetSchemaCache } from '../src/server/api';
 import { MemoryRepo } from './memoryRepo';
@@ -23,8 +25,8 @@ describe('the place', () => {
     for (const c of Object.values(CLASS_THINGS)) { for (const id of c.things) expect(tileDef('battle', id), id).toBeTruthy(); for (const a of c.animals ?? []) expect(faunaOf(a.species), a.species).toBeTruthy(); }
   });
   it('a name stands above every portal; what everybody needs comes back when it is painted over', () => {
-    const m = newGroupHome('forest', 3, 'grove', ['Hannah']); expect(m.nodes.find((n) => n.id === 'portal-0')).toMatchObject({ label: 'Hannah’s hideout' }); expect(stamp(m, ['Hannah'])).toBe(m);
-    const two = stamp(m, ['Hannah', 'Jean']); expect(two.nodes.filter((n) => n.id.startsWith('portal-')).map((n) => n.label)).toEqual(['Hannah’s hideout', 'Jean’s hideout']);
+    const m = newGroupHome('forest', 3, 'grove', ['Hannah']); expect(m.nodes.find((n) => n.id === 'portal-0')).toMatchObject({ label: 'Hannah' }); expect(stamp(m, ['Hannah'])).toBe(m);
+    const two = stamp(m, ['Hannah', 'Jean']); expect(two.nodes.filter((n) => n.id.startsWith('portal-')).map((n) => n.label)).toEqual(['Hannah', 'Jean']);
     const wrecked = { ...two, hex: paintHexes(two.hex!, [...FIXED], 'grass') }, t = decodeTiles(stamp(wrecked, ['Hannah', 'Jean']).hex!); expect(t.get(hexKey(ORIGIN))!.id).toBe('obelisk'); expect(t.get(hexKey(portalHex(1)))!.id).toBe(GATE);
     const home = withHomeGate(newHome('meadow', 'open', 4)); expect(gateOf(home)).toBeTruthy(); expect(home.nodes.find((n) => n.id === 'portal-group')!.label).toBe('Group hideout'); expect(withHomeGate(home)).toBe(home);
   });
@@ -57,11 +59,24 @@ describe('on the server', () => {
   });
   it('the portals: one’s own leads home, at a friend’s one knocks and is let in; back again', async () => {
     await down('gm', { action: 'start', mode: 'home' }); for (const k of ['hannah', 'jean']) await down(k, { action: 'joinGroup' });
-    expect((await down('hannah', { action: 'gate', portal: 5 })).status).toBe(404); expect((await down('hannah', { action: 'gate', portal: 1 })).body.message).toMatch(/knock at Jean/); expect((await down('hannah', { action: 'gate', portal: 1 })).body.message).toMatch(/not answered/);
-    const call = ((await down('jean')).body as unknown as { knocks: Array<{ id: string; name: string }> }).knocks; expect(call).toEqual([{ id: expect.any(String), name: 'Hannah' }]); expect((await down('hannah', { action: 'answer', id: call[0].id, ok: true })).status).toBe(404);
-    const yes = await down('jean', { action: 'answer', id: call[0].id, ok: true }); expect(yes.status, JSON.stringify(yes.body)).toBe(200); expect(await scene('hannah')).toBe(home('jean')); expect(distance(await stands('hannah'), gateOf(await mapOf(home('jean')))!)).toBe(1); expect((await down('hannah')).body.group).toMatchObject({ open: true, here: false, guestOf: 'Jean' });
+    expect((await down('hannah', { action: 'gate', portal: 5 })).status).toBe(404); expect((await down('hannah', { action: 'gate', portal: 1 })).body.message).toMatch(/knock at Aster’s portal/); expect((await down('hannah', { action: 'gate', portal: 1 })).body.message).toMatch(/not answered/);
+    const call = ((await down('jean')).body as unknown as { knocks: Array<{ id: string; name: string }> }).knocks; expect(call).toEqual([{ id: expect.any(String), name: 'Sinna' }]); expect((await down('hannah', { action: 'answer', id: call[0].id, ok: true })).status).toBe(404);
+    const yes = await down('jean', { action: 'answer', id: call[0].id, ok: true }); expect(yes.status, JSON.stringify(yes.body)).toBe(200); expect(await scene('hannah')).toBe(home('jean')); expect(distance(await stands('hannah'), gateOf(await mapOf(home('jean')))!)).toBe(1); expect((await down('hannah')).body.group).toMatchObject({ open: true, here: false, guestOf: 'Aster' });
     await down('hannah', { action: 'joinGroup' }); expect((await down('hannah', { action: 'gate', portal: 0 })).status).toBe(200); expect(await scene('hannah')).toBe(home('hannah'));
     await down('hannah', { action: 'joinGroup' }); await down('hannah', { action: 'gate', portal: 1 }); const again = ((await down('jean')).body as unknown as { knocks: Array<{ id: string }> }).knocks[0]; expect((await down('jean', { action: 'answer', id: again.id, ok: false })).body.message).toMatch(/stays outside/);
+  });
+  it('APEX 4.9: heroes, not players, stand on the portals – also after another hero is played; the land under what is fixed may rise; a rune table at home and here', async () => {
+    await down('gm', { action: 'start', mode: 'home' }); await down('hannah', { action: 'openPortal' }); await down('hannah', { action: 'joinGroup' }); const id = st().downtime!.group!.sceneId, hero = user('hannah').tokenIds[0], name = async () => (await mapOf(id)).nodes.find((n) => n.id === 'portal-0')!.label;
+    expect(await name()).toBe(st().tokens[hero].name); st().tokens[hero].name = 'Ragnar'; await down('hannah'); expect(await name()).toBe('Ragnar'); await renewOldGroup(repo, cid); expect((await repo.sceneCatalog!.get(cid, home('hannah')))!.name).toBe('Hideout · Ragnar');
+    for (const s of [id, home('hannah')]) expect([...decodeTiles((await mapOf(s)).hex!).values()].some((t) => t.id === RUNES)).toBe(true);
+    const base = await mapOf(id), all = hexesInRange(ORIGIN, base.hex!.radius).map(hexKey), m = mergeHome(base, base, { ...base, hex: setHeights(base.hex!, all, () => 2) }, FIXED)!; expect(m.refused).toBe(0); expect(new Set(m.map.hex!.heights)).toEqual(new Set(['2'])); expect(decodeTiles(m.map.hex!)).toEqual(decodeTiles(base.hex!));
+  });
+  it('APEX 4.9: one sits down on a bench beside one and sits until one walks away; what a companion wears can be looked at', async () => {
+    await down('gm', { action: 'start', mode: 'home' }); await down('hannah', { action: 'joinGroup' }); const id = st().downtime!.group!.sceneId, hero = user('hannah').tokenIds[0], map = await mapOf(id), bench = [...decodeTiles(map.hex!)].find(([, t]) => t.id === 'bench')![0], at = hexesInRange(parseKey(bench), 1).find((h) => decodeTiles(map.hex!).get(hexKey(h))?.id === 'cobbles')!;
+    const gm = { id: user('gm').userId, campaignId: cid, role: 'gm', profileKey: 'gm', displayName: 'GM', tokenIds: [] } as never; expect((await request('hannah', 'rest', { action: 'sit', tokenId: hero, hex: bench })).status).toBe(409);
+    await placePc(gm, repo, id, hero, hexCentre(map, at)); const r = await request('hannah', 'rest', { action: 'sit', tokenId: hero, hex: bench }); expect(r.status, JSON.stringify(r.body)).toBe(200); const seen = async () => ((await request('hannah', 'state')).body as { scene: { seated?: string[] } }).scene.seated; expect(await seen()).toEqual([hero]); expect(hexKey(await stands('hannah'))).toBe(bench);
+    await placePc(gm, repo, id, hero, hexCentre(map, at)); expect(await seen()).toBeUndefined();
+    st().tokens[hero].inventory = [{ id: 'w', name: 'Axe', kind: 'weapon', quantity: 1 }, { id: 'p', name: 'Secret letter', kind: 'misc', quantity: 1 }] as never; st().tokens[hero].equipment = { slots: { main1: 'w' }, activeSet: 1, resting: false, restingKeep: [] }; const look = (await request('jean', 'heroes', { action: 'inspect', tokenId: hero })).body as { hero: { inventory: Array<{ name: string }> } }; expect(look.hero.inventory.map((i) => i.name)).toEqual(['Axe']);
   });
   it('another land with one click, by the members too (only lands for hideouts); back once; one with plots is laid out anew by itself', async () => {
     await down('gm', { action: 'start', mode: 'home' }); for (const k of ['hannah', 'jean']) await down(k, { action: 'joinGroup' });

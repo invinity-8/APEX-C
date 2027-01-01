@@ -157,7 +157,7 @@ describe('APEX 2.11 – a trial through the API', () => {
     expect(fell.body).toMatchObject({ outcome: 'defeat', floor: 1, recap: { sources: expect.any(Array) } });
     expect(st().tokens[hero].inventory.map((i) => i.id)).toEqual(['ob-sword', 'ob-letter']);
     // carried out with half of the hit points, slots as they were; back where they were, the scene is archived and forgotten
-    expect(await sheetHp()).toMatchObject({ current: 15, max: 30 });
+    expect(await sheetHp()).toMatchObject({ current: 1, max: 30 });
     expect(((await repo.loadSheet(cid, hero))!.data as { resources: Array<{ current: number }> }).resources[0].current).toBe(0);
     expect((await repo.sceneRuntime.assignment(cid, user('hannah').userId))?.scene_id ?? null).toBe(before);
     expect(before).not.toBe(run.sceneId);
@@ -175,7 +175,7 @@ describe('APEX 2.11 – a trial through the API', () => {
     expect(st().tokens[hero].inventory.some((i) => i.source?.label === 'Obelisk tier 1') || ((won.body as { loot?: string[] }).loot ?? []).length > 0).toBe(true);
     const status1 = (await request('hannah', 'obelisk')).body as { characters: Array<{ level: number; record: { unlocked: number; best: number; deaths: number; last?: { outcome: string }; losses?: unknown } }>; run: unknown };
     // the foes are beaten: one may stay as long as one likes, and leave from anywhere
-    expect(status1.run).toMatchObject({ won: true }); expect((await ob('hannah', { action: 'withdraw' })).body).toMatchObject({ left: true, run: null }); expect(((await request('hannah', 'obelisk')).body as { run: unknown }).run).toBeNull(); expect((await repo.sceneCatalog.get(cid, s2))?.archived).toBe(true); expect(await sheetHp()).toMatchObject({ current: 15 });
+    expect(status1.run).toMatchObject({ won: true }); expect((await ob('hannah', { action: 'withdraw' })).body).toMatchObject({ left: true, run: null }); expect(((await request('hannah', 'obelisk')).body as { run: unknown }).run).toBeNull(); expect((await repo.sceneCatalog.get(cid, s2))?.archived).toBe(true); expect(await sheetHp()).toMatchObject({ current: 1 });
     expect(status1.characters[0]).toMatchObject({ level: 3, record: { unlocked: 2, best: 1, deaths: 1, last: { outcome: 'victory' } } });
     expect(status1.characters[0].record.losses).toBeUndefined(); // the GM's restore list stays with the GM
   });

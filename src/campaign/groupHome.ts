@@ -14,6 +14,8 @@ import { decodeTiles, encodeTiles, hexCentre, hexLine, hexSceneMap, paintHexes, 
 import { ORIGIN, distance, hexKey, hexesInRange, parseKey, type Axial, type HexKey } from '../game/hex.js';
 
 export const GATE = 'oldgate';
+/** The rune table: where one stands to craft. */
+export const RUNES = 'runetable';
 /** The lands a hideout may lie in: known country, no far planes (nobody should see here what the story still hides). */
 export const HOME_LANDS: Array<{ id: string; label: string; icon: string }> = [['meadow', 'Meadow', '🌼'], ['forest', 'Forest', '🌲'], ['ironwood', 'Dark wood', '🪵'], ['autumn', 'Autumn wood', '🍂'], ['highland', 'Highland', '⛰'], ['coast', 'Coast', '🏖'], ['swamp', 'Swamp', '🐸'], ['snow', 'Snow', '❄'], ['desert', 'Desert', '🏜'], ['cave', 'Cave', '🦇']].map(([id, label, icon]) => ({ id, label, icon }));
 export const VARIANTS = [{ id: 'open', label: 'Open', icon: '🌤' }, { id: 'water', label: 'By the water', icon: '💧' }, { id: 'grove', label: 'Overgrown', icon: '🌳' }, { id: 'rocks', label: 'Among rocks', icon: '🪨' }] as const;
@@ -52,7 +54,7 @@ export const ARRIVE: Axial = spot(2, 0.25);
 const FIRE = spot(7, 0.56), BEDS = near(FIRE, 2).filter((h) => distance(h, FIRE) === 2 && distance(h, ORIGIN) >= 7).filter((_, i) => i % 2 === 0).slice(0, 5);
 /** The chests of the fallen. */
 export const GRAVE_SPOTS: Axial[] = [0.955, 0.985, 0.925, 0.015].flatMap((f) => [spot(8, f), spot(10, f)]).filter((h, i, l) => l.findIndex((x) => hexKey(x) === hexKey(h)) === i && MARKET.every((m) => distance(m, h) > 1) && PORTAL_AT.every((m) => distance(m, h) > 1));
-const SITES: Array<[Axial, TileId]> = [[OBELISK_AT, 'obelisk'], ...CHESTS.map((h): [Axial, TileId] => [h, 'chest']), [FIRE, 'campfire'], ...BEDS.map((h): [Axial, TileId] => [h, 'bedroll'])];
+const SITES: Array<[Axial, TileId]> = [[OBELISK_AT, 'obelisk'], ...CHESTS.map((h): [Axial, TileId] => [h, 'chest']), [spot(2, 0.67), RUNES], [FIRE, 'campfire'], ...BEDS.map((h): [Axial, TileId] => [h, 'bedroll'])];
 const PAVED = new Set<HexKey>([...ROAD, ...near(ENTRANCE, 1).filter((h) => distance(h, ORIGIN) <= GROUP_R), ...MARKET.flatMap((m) => near(m, 1)), ...PORTAL_AT.map(before), ARRIVE].map(hexKey));
 /** What nobody paints over. */
 export const FIXED: ReadonlySet<HexKey> = new Set<HexKey>([...PAVED, ...SITES.map(([h]) => hexKey(h)), ...PORTAL_AT.map(hexKey)]);
@@ -94,12 +96,12 @@ export function newGroupHome(biome: string, seed: number, variant: Variant = 'op
   const level = new Set([...FIXED, ...[...MARKET, ...PORTAL_AT, FIRE, ...GRAVE_SPOTS].flatMap((m) => near(m, 2)).map(hexKey)]); hex = lifted(hex, up, (k) => level.has(k));
   return stamp(dressed(b, hex, ARRIVE, 'Arrival'), portals);
 }
-/** Everything that has to be there is there: the Obelisk, the chests, beds, paving, and a portal with a name for every member. */
+/** Everything that has to be there is there: the Obelisk, the chests, beds, paving, and a portal with the name of the hero for every member. */
 export function stamp(map: SceneMap, portals: string[]): SceneMap {
   if (!map.hex || map.hex.radius < GROUP_R) return map; const now = decodeTiles(map.hex); let hex = map.hex;
   const want: Array<[HexKey, TileId]> = [...[...PAVED].map((k): [HexKey, TileId] => [k, 'cobbles']), ...SITES.map(([h, t]): [HexKey, TileId] => [hexKey(h), t]), ...PORTAL_AT.map((h, i): [HexKey, TileId] => [hexKey(h), i < portals.length ? GATE : 'cobbles'])];
   for (const [k, t] of want) if (now.get(k)?.id !== t) hex = paintHexes(hex, [k], t);
-  const names = portals.slice(0, PORTALS).map((n, i) => label(`portal-${i}`, map, portalHex(i), `${n}’s hideout`)), had = map.nodes.filter((n) => n.id.startsWith('portal-')), same = had.length === names.length && names.every((n) => had.some((h) => h.id === n.id && h.label === n.label && h.x === n.x && h.y === n.y));
+  const names = portals.slice(0, PORTALS).map((n, i) => label(`portal-${i}`, map, portalHex(i), n)), had = map.nodes.filter((n) => n.id.startsWith('portal-')), same = had.length === names.length && names.every((n) => had.some((h) => h.id === n.id && h.label === n.label && h.x === n.x && h.y === n.y));
   return hex === map.hex && same ? map : { ...map, hex, nodes: same ? map.nodes : [...map.nodes.filter((n) => !n.id.startsWith('portal-')), ...names] };
 }
 
@@ -119,7 +121,8 @@ export function mergeHome(cur: SceneMap, base: SceneMap, next: SceneMap, fixed: 
   const out = Object.fromEntries(layers.map((l) => [l, list.map((_, i) => get(a, l, i))])) as Record<(typeof layers)[number], string[]>, floors = Math.max(a.upper?.length ?? 0, n.upper?.length ?? 0), up = Array.from({ length: floors }, (_, f) => list.map((_, i) => a.upper?.[f]?.[i] ?? '.')); let changed = 0, refused = 0;
   list.forEach((h, i) => {
     const diff = layers.some((l) => get(b, l, i) !== get(n, l, i)) || Array.from({ length: floors }).some((_, f) => (b.upper?.[f]?.[i] ?? '.') !== (n.upper?.[f]?.[i] ?? '.')); if (!diff) return;
-    if (fixed.has(hexKey(h))) { refused++; return; }
+    // APEX 4.9 – where something has to stand the ground may still be raised with the land round it (there were holes)
+    if (fixed.has(hexKey(h))) { const up0 = (['heights', 'fine'] as const).filter((l) => get(b, l, i) !== get(n, l, i)); for (const l of up0) out[l][i] = get(n, l, i); if (up0.length) changed++; if (get(b, 'terrain', i) !== get(n, 'terrain', i) || !up0.length) refused++; return; }
     changed++; for (const l of layers) out[l][i] = get(n, l, i); up.forEach((u, f) => { u[i] = n.upper?.[f]?.[i] ?? '.'; });
   });
   const has = (l: (typeof layers)[number]) => out[l].some((c) => c !== none[l]), { heights: _h, fine: _f, turns: _t, upper: _u, ...rest } = a; void _h; void _f; void _t; void _u;

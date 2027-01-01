@@ -65,7 +65,7 @@ export interface Equipment {
   /** APEX 4.0 – versatile weapons deliberately held in one hand although the other one is free. */
   oneHandedGrips?: string[];
   activeSet: 1 | 2;
-  /** Resting / Unarmored preset: everything except the kept slots counts as taken off. */
+  /** Armour off: what is worn except the kept slots counts as taken off. Ends when armour is put on and at the Obelisk. */
   resting: boolean;
   restingKeep: EquipSlot[];
   /** Unarmored defence ability added to 10 + Dex (e.g. a class feature) – set manually, never guessed. */
@@ -126,12 +126,12 @@ const offOf = (main: EquipSlot): EquipSlot | null => (main === 'main1' ? 'off1' 
 const mainOf = (off: EquipSlot): EquipSlot | null => (off === 'off1' ? 'main1' : off === 'off2' ? 'main2' : null);
 export const setOfSlot = (s: EquipSlot): 1 | 2 | null => (s === 'main1' || s === 'off1' ? 1 : s === 'main2' || s === 'off2' ? 2 : null);
 
-/** Slots that count right now (active weapon set; resting removes everything but the kept slots). */
+/** Slots that count right now (active weapon set; resting takes the armour off: everything worn but the kept slots). */
 export function activeSlots(eq: Equipment): EquipSlot[] {
   const set = eq.activeSet;
   return EQUIP_SLOTS.filter((s) => {
     const ws = setOfSlot(s);
-    if (ws !== null && ws !== set) return false;
+    if (ws !== null) return ws === set; // weapons and shield stay in the hands, also without armour
     return !eq.resting || eq.restingKeep.includes(s);
   });
 }

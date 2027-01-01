@@ -84,6 +84,8 @@ export interface SceneSnapshot {
   rise?: string[];
   /** APEX 4.6 – who sleeps here (heroes in a bed or a tent) */
   asleep?: string[];
+  /** APEX 4.9 – whoever sits on a bench or a chair */
+  seated?: string[];
   /** APEX 3.5 – somebody asked to let the land go on. */
   extend?: { name: string };
   /** APEX 1.6: hit points of the party's characters on this scene (life bars on the map). */

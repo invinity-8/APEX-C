@@ -98,7 +98,7 @@ export function buildFigure(tk: SceneToken, ringColor: number, opts: { /** the l
   const creature = creatureId ? buildCreature(creatureId.kind, creatureId.tint, (tk.alt ?? 0) > 0, creatureId.variant, hashText(enemy?.seed ?? tk.tokenId)) : null;
   // APEX 2.9: its own coat and markings (creatures placed since 2.9; dragons keep the colour their kind names)
   if (creature && enemy?.seed && enemy.breed && !(creatureId?.tint && creatureId.kind === 'dragon')) applyCoat(creature.group, individualOf(enemy.breed, enemy.seed, opts.tone));
-  const look = creature ? null : figureLook(tk);
+  const look0 = creature ? null : figureLook(tk), look = look0 && tk.posture ? { ...look0, main: 'none' as const, off: 'none' as const } : look0; // nobody sleeps with a sword in the hand
   const scale = enemy?.size ? sizeScale(enemy.size) : creature ? sizeScale(creature.size) : look && look.mount !== 'none' && look.mount ? 1.6 : 1;
   const down = enemy?.condition === 'down' || !!tk.down || !!tk.prone;
   const g = new THREE.Group();

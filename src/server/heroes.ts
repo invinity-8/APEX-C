@@ -2,6 +2,7 @@
  * APEX 4.3 – the heroes of a player (op `heroes`): choosing one, writing a new one with a black quill (4d6, the lowest does not
  * count, no second throw – the dice are the server's), the last way to the Hall of Heroes, and personal quills.
  */
+import { redactItem } from '../game/items/instance.js';
 import type { AuthUser, Profile, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
 import type { GameState, Item, Token } from '../game/types.js';
@@ -169,6 +170,11 @@ export async function heroesRequest(user: AuthUser, method: string, body: unknow
     const r = await edit((s) => { const h = heroesOf(s), was = h.hp?.[id]; if (was?.level === level) { roll = Math.min(sides, was.roll); return; } s.heroes = { ...h, hp: { ...(h.hp ?? {}), [id]: { level, roll: n } } }; }); return r.ok ? done(`${roll} on the d${sides}.`, { roll }) : err(409, r.error);
   }
 
+  // APEX 4.9 – a look at what somebody else wears (only what is worn; unknown magic stays unknown)
+  if (v.action === 'inspect') {
+    const t = typeof v.tokenId === 'string' ? c.state.tokens[v.tokenId] : undefined; if (!t || t.kind !== 'player') return err(404, 'Nobody to look at.'); const ids = new Set(Object.values(t.equipment?.slots ?? {}));
+    return done('', { hero: { tokenId: t.id, name: t.name, title: t.title, ...(t.equipment ? { equipment: { ...structuredClone(t.equipment) } } : {}), inventory: t.inventory.filter((i) => ids.has(i.id)).map((i) => redactItem(structuredClone(i))) } });
+  }
   // ---------------------------------------------------------------- quills
   if (v.action === 'claim') {
     if (gm) return err(403, 'Only the finder may claim a quill.');

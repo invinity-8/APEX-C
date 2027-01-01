@@ -1855,7 +1855,9 @@ async function sentinelsOf(ctx: Ctx): Promise<string[]> { const ids = Object.val
 export async function planInterruption(repo: Repo, campaignId: string, sceneId: string, map: SceneMap, mover: Side, points: Array<{ x: number; y: number }>, declined: string[] = []): Promise<Interruption | null> {
   const ctx = { ...(await sceneContext(repo, campaignId)), sceneId };
   if (!ctx.state || !activeEncounter(ctx.state, sceneId)) return null;
-  const figures = await battleFigures(ctx, sceneId, map);
+  // APEX 4.9 – whoever lies dying, is dead or cannot act is not asked
+  const st = ctx.state, out = (f: Figure) => f.kind === 'pc' && (!!st.sceneDying?.[sceneId]?.[f.id] || incapacitated(st, sceneId, pcActor(f.id)));
+  const figures = (await battleFigures(ctx, sceneId, map)).filter((f) => (f.kind === mover.kind && f.id === (mover.kind === 'pc' ? mover.tokenId : mover.id)) || !out(f));
   const me = positionOf(figures, mover);
   if (!me) return null;
   // APEX 2.9: characters who never want to be asked for an opportunity attack are not offered one

@@ -302,7 +302,9 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   // ---- the run (and the keystone) before the player moves: a failed move takes it back
   const run: ObeliskRun = { id: crypto.randomUUID(), userId: user.id, tokenId: token.id, tokenIds: tokens, tier, sceneId, prevSceneId: party[0].prevSceneId, party, phase: 'ready', ready: [], startedAt: new Date().toISOString(), name: proposal.name, ...(ob.fresh ? {} : { spends: true }), snapshot: {}, gear: Object.fromEntries(tokens.map((id) => [id, { slots: { ...(state.tokens[id].equipment?.slots ?? {}) } as Record<string, string>, ...(state.tokens[id].equipment?.activeSet ? { activeSet: state.tokens[id].equipment!.activeSet } : {}) }])), ...(guard ? { boss: { id: guard.id, name: guard.name, ...(bossId ? { enemyId: bossId } : {}), done: [] } } : {}), ...(extract ? { extract } : {}) };
   sheets.forEach((sh, i) => { const snap: SheetSnap = { hitPoints: sh.hitPoints, resources: sh.resources, spellEffects: sh.spellEffects, ...(sh.wildShape ? { wildShape: sh.wildShape } : {}), ...(sh.beastHp ? { beastHp: sh.beastHp } : {}) }; run.snapshot[tokens[i]] = structuredClone(snap); });
-  const saved = await update(repo, user.campaignId, user.id, (_s, o) => {
+  const saved = await update(repo, user.campaignId, user.id, (_s, o, own) => {
+    // nobody steps in front of the Obelisk without the armour they own
+    for (const id of run.tokenIds) { const t = own(id); if (t?.equipment?.resting) t.equipment = { ...t.equipment, resting: false }; }
     if (party.some((m) => runOf({ obelisk: o }, m.userId))) return 'A trial is already running.';
     const r = recordOf({ obelisk: o }, token.id);
     if (r.keystones < price) return 'The Obelisk asks for a key.';
@@ -539,8 +541,8 @@ async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMem
   if (end) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'endInitiative' }, repo).catch(() => undefined);
   for (const id of who.flatMap((m) => m.tokenIds)) {
     const snap = run.snapshot[id];
-    // what the trial cost stays spent; whoever fell is carried out with half of their hit points
-    if (snap && run.spends && how !== 'recalled') { await editSheet(repo, gm, id, (s) => { const hp = s.hitPoints, { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return hp && hp.current <= 0 ? { ...rest, hitPoints: { ...hp, current: Math.max(1, Math.floor(hp.max / 2)) } } : s; }); continue; }
+    // what the trial cost stays spent; whoever fell is carried out with one hit point
+    if (snap && run.spends && how !== 'recalled') { await editSheet(repo, gm, id, (s) => { const hp = s.hitPoints, { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return hp && hp.current <= 0 ? { ...rest, hitPoints: { ...hp, current: 1 } } : s; }); continue; }
     if (snap) await editSheet(repo, gm, id, (s) => { const { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return { ...rest, ...structuredClone(snap) }; });
   }
   let text = ''; const results: Record<string, ObeliskResult> = {}, ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss;

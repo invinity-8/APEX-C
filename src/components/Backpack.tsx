@@ -5,7 +5,6 @@
  */
 import { SendTo } from './GroupHome';
 import { Infusions, canInfuse } from './Infusions';
-import { QUICK_SLOTS, beddingOf, mealOf, potionSlots } from '../game/restKit';
 import { combatAttacks } from '../game/effectiveStats';
 import { gearSheet, powersOf } from '../game/gearSheet';
 import { HeroBoard } from './HeroBoard';
@@ -171,7 +170,6 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
     if (useOf(item)?.kind === 'heal') { void use(item); return; }
     setPick(item.id);
   };
-  const ready = potionSlots({ inventory: items, quick: d.quick }, (i) => useOf(i)?.kind === 'heal');
   const tidy = () => { if (bag.some((a, i) => bag.some((b, j) => j > i && canMerge(a, b, d.containers)))) void run({ type: 'invTidy', tokenId: token.id }); keep(Object.fromEntries(packBag([...bag].sort((a, b) => heightOf(b) - heightOf(a) || itemSortKeys.type(a, b) || itemSortKeys.rarity(a, b)), {}).placed.map((p) => [p.item.id, { x: p.x, y: p.y }]))); };
   const active = new Set(activeSlots(eq));
   const socket = (slot: EquipSlot, area: string) => {
@@ -197,22 +195,16 @@ export function Backpack({ game, token, run, isGm = false, atHome = false, merch
       <div className="bag-top">
         <HeroBoard game={game} token={token} look={look} canEdit={isGm || !!token.details} onNumbers={() => setNumbers(true)}>
           <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setNumbers(true)} data-testid="bag-numbers">All bonuses</button>
-          <button type="button" className={`btn px-2 py-1 text-xs ${eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.resting} title="Armour counts as taken off. Does not heal." onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}>☾ {eq.resting ? 'Armour is off' : 'Take armour off'}</button>
+          <button type="button" className={`btn px-2 py-1 text-xs ${eq.resting ? 'btn-active' : 'btn-ghost'}`} aria-pressed={eq.resting} title="Only the armour: weapons, rings, amulet, cloak and belt stay. It goes on again at the Obelisk." onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: !eq.resting })}>☾ {eq.resting ? 'Armour is off' : 'Take armour off'}</button>
           <button type="button" className="btn btn-ghost px-2 py-1 text-xs" title="What your figure wears here and on the map" onClick={() => void run({ type: 'setFigureGear', tokenId: token.id, on: !d.figureGear })}>{d.figureGear ? 'Shows: worn gear' : 'Shows: own clothes'}</button>
         </HeroBoard>
         <section className="bag-doll-side" aria-label={`Equipment of ${token.name}`}>
-          <div className="bag-doll">
+          {eq.resting && <button type="button" className="bag-armour-off" onClick={() => void run({ type: 'setResting', tokenId: token.id, resting: false })} data-testid="armour-off"><b>Your armour is off</b><span>Head, body, hands, feet and shoulders do not protect you. Click to put it on.</span></button>}
+          <div className="bag-doll" data-off={eq.resting || undefined}>
             {/* the drawing stays bare: what is worn shows in the slots and on the big figure, not twice */}<div className="bag-doll-back" aria-hidden="true"><HeroFigure worn={{}} body={d.bodyType} cls={cls} /></div>
             {DOLL.map(({ slot, area }) => socket(slot, area))}
           </div>
           <div className="bag-artifacts" aria-label="Artifacts" data-testid="artifacts"><h4>Artifacts <small title="Three at a time. A magic weapon or mail in use takes one, too.">{artifactsWorn({ inventory: items, equipment: d.equipment }).length}/3</small></h4><div>{ARTIFACT_SOCKETS.map((x) => { const held = heldArtifacts[x]; return held ? <span key={x} className="bag-socket bag-art-held" title={`${held.name} is in hand or worn – it takes this artifact slot`} data-testid={`art-held-${x}`}><ItemIcon item={held} bare size={40} /><i aria-hidden>🔒</i></span> : socket(x, 'auto'); })}</div></div>
-          <div className="bag-quick" aria-label="Quick slots" data-testid="quick-slots"><h4>At hand <small title="In a fight you reach only these potions. Bedding and meal are what you take for a long rest.">potions · night</small></h4><div>{QUICK_SLOTS.map((x) => {
-            const all = [...items, ...stash], name = x === 'food' ? d.quick?.food : x === 'bed' ? undefined : ready[Number(x[1])], item = x === 'bed' ? all.find((i) => i.id === d.quick?.bed) : name ? all.find((i) => i.name === name) ?? null : undefined, fits = (i: Item) => (x === 'bed' ? !!beddingOf(i) : x === 'food' ? !!mealOf(i) : useOf(i)?.kind === 'heal'), label = x === 'bed' ? 'Bedding' : x === 'food' ? 'Meal' : `Potion ${Number(x[1]) + 1}`, count = item ? all.filter((i) => i.name === item.name).reduce((n, i) => n + i.quantity, 0) : 0;
-            const put = (id: string | null) => void run({ type: 'setQuick', tokenId: token.id, slot: x, itemId: id });
-            return <button key={x} type="button" className="bag-socket" data-quick={x} data-on={item && x[0] === 'p' && (d.quick?.use ?? 0) === Number(x[1]) ? '' : undefined} aria-label={`${label}: ${item?.name ?? 'empty'}`} title={item ? `${label}: ${item.name}${x[0] === 'p' ? '\nClick: this one is drunk first. Right-click: take it out.' : '\nRight-click: take it out.'}` : `${label}: drag one here, or click for the next that fits`}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes(DND)) e.preventDefault(); }} onDrop={(e) => { const i = all.find((y) => y.id === e.dataTransfer.getData(DND)); if (i && fits(i)) { e.preventDefault(); put(i.id); } }} onContextMenu={(e) => { e.preventDefault(); if (item || name) put(null); }}
-              onClick={() => { if (item && x[0] === 'p') { void run({ type: 'useQuick', tokenId: token.id, n: Number(x[1]) }); return; } const next = all.find((i) => fits(i) && i.id !== item?.id && (x[0] !== 'p' || !ready.includes(i.name))); if (next) put(next.id); }}>
-              {item ? <><ItemIcon item={item} bare size={38} />{count > 1 && <em>{count}</em>}</> : <span className="bag-quick-none" aria-hidden>{x === 'bed' ? '🛏' : x === 'food' ? '🍖' : '🧪'}</span>}</button>; })}</div></div>
           <div className="bag-sets">
             {([1, 2] as const).map((n) => (
               <div key={n} className={`bag-set ${eq.activeSet === n ? 'bag-set-on' : ''}`}>

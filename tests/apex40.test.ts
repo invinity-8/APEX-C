@@ -32,8 +32,8 @@ describe('together', () => {
   it('a hideout has a chest; whoever comes home dead lives again; nobody is hurt and nothing is found there', async () => {
     const own = st().downtime!.hideouts[user(a).userId].sceneId, map = (await repo.sceneCatalog.get(cid, own))!.published_metadata as unknown as SceneMap; expect([...decodeTiles(map.hex!).values()].some((t) => t.id === 'chest')).toBe(true); expect(withChest(map)).toBe(map);
     const row = (await repo.loadSheet(cid, A))!; await repo.saveSheet(cid, A, { ...(row.data as object), hitPoints: { current: 0, max: 40, temp: 0 } }, row.version, 't'); st().sceneDying = { [own]: { [A]: { ok: 0, fail: 3, dead: true } } };
-    expect((await dt(a, { action: 'joinGroup' })).status).toBe(200); expect(await hp(A)).toBe(20); expect(st().sceneDying?.[own]?.[A]).toBeUndefined();
-    const { fallDamage } = await import('../src/server/sceneTurns'), gm = { ...user('gm'), id: user('gm').userId, role: 'gm' } as never; expect(await fallDamage({ ...(gm as object), campaignId: cid } as never, repo, own, { kind: 'pc', tokenId: A }, 40, 'jumps')).toBe(''); expect(await hp(A)).toBe(20);
+    expect((await dt(a, { action: 'joinGroup' })).status).toBe(200); expect(await hp(A)).toBe(1); expect(st().sceneDying?.[own]?.[A]).toBeUndefined();
+    const { fallDamage } = await import('../src/server/sceneTurns'), gm = { ...user('gm'), id: user('gm').userId, role: 'gm' } as never; expect(await fallDamage({ ...(gm as object), campaignId: cid } as never, repo, own, { kind: 'pc', tokenId: A }, 40, 'jumps')).toBe(''); expect(await hp(A)).toBe(1);
   });
   it('the leader invites, the friend agrees, both are asked, both win – each by the own climb', async () => {
     expect((await ob(a, { action: 'invite', tokenId: A, tier: 1, userIds: [user(b).userId] })).status).toBe(409); // not at the group's Obelisk

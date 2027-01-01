@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { baseItem } from '../src/game/items/bases';
 import { createItem } from '../src/game/items/instance';
 import { seededRng } from '../src/game/items/generate';
-import { BEDDING, MEALS, beddingOf, chooseKit, mealOf, potionSlots, setQuick, sumRest } from '../src/game/restKit';
+import { BEDDING, MEALS, beddingOf, chooseKit, mealOf, potionKinds, setQuick, sumRest } from '../src/game/restKit';
 import { useOf } from '../src/game/potions';
 import type { Item, Token } from '../src/game/types';
 import { createDemoState } from '../src/data/demo';
@@ -24,9 +24,9 @@ describe('what the night takes', () => {
     const t = { inventory: [make('srd-bedroll'), make('apex-down-sleeping-bag'), make('apex-hearty-stew'), make('srd-rations-1-day')] } as Token, k = chooseKit(t); expect(k).toMatchObject({ bed: { name: 'Down Sleeping Bag' }, food: { name: 'Rations (1 day)' } });
     expect(chooseKit(t, { food: 'apex-hearty-stew' })).toMatchObject({ food: { name: 'Hearty Stew' } }); expect(chooseKit({ inventory: [make('srd-bedroll')] })).toEqual({ missing: 'something to eat' });
   });
-  it('three potions at hand: only healing, each kind once', () => {
-    const t = { inventory: [make('srd-potion-of-greater-healing'), make('srd-potion-of-healing', 'h', 3), make('srd-torch')] } as Token; expect(potionSlots(t, heals)).toEqual(['Potion of Healing', 'Potion of Greater Healing', null]);
-    expect(setQuick(t, 'p0', t.inventory[2], heals)).toMatch(/healing/); expect(setQuick(t, 'p0', t.inventory[0], heals)).toBeNull(); expect(t.quick!.potions).toEqual(['Potion of Greater Healing', 'Potion of Healing', null]); setQuick(t, 'p1', null, heals); expect(potionSlots(t, heals)[1]).toBeNull();
+  it('every healing potion in the pack, each kind once, the weakest first; one is the chosen one', () => {
+    const t = { inventory: [make('srd-potion-of-greater-healing'), make('srd-potion-of-healing', 'h', 3), make('srd-potion-of-healing', 'h2', 2), make('srd-torch')] } as Token; expect(potionKinds(t.inventory, heals).map((x) => [x.item.name, x.count])).toEqual([['Potion of Healing', 5], ['Potion of Greater Healing', 1]]);
+    expect(setQuick(t, 'potion', t.inventory[3], heals)).toMatch(/healing/); expect(setQuick(t, 'potion', t.inventory[0], heals)).toBeNull(); expect(t.quick).toEqual({ potion: 'Potion of Greater Healing' }); setQuick(t, 'potion', null, heals); expect(t.quick).toEqual({});
   });
 });
 describe('on the server', () => {

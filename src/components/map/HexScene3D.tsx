@@ -237,7 +237,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
   /** APEX 2.5 – the smooth ground surface (heights inside a hex for grass, markers …). */
   const terrainRef = useRef<Terrain | null>(null);
   const cam = useRef<Cam>({ tx: 0, tz: 0, yaw: 0.6, pitch: 0.95, dist: 26 });
-  const [hover, setHover] = useState<HexKey | null>(null);
+  const [hover, setHover] = useState<HexKey | null>(null), propTurn = useRef(new Map<HexKey, number>()); // how the thing on a hex stands: who lies or sits there looks the same way
   useEffect(() => { p.onHoverHex?.(hover); }, [hover]); // eslint-disable-line react-hooks/exhaustive-deps
   const [quality, setQualityState] = useState<Quality3D>(readQuality);
   const qcfg = QUALITY[quality];
@@ -362,7 +362,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
     const dynamic = new THREE.Group(), tokens = new THREE.Group(), overlay = new THREE.Group(), effects = new THREE.Group();
     scene.add(dynamic, tokens, overlay, effects, rim);
     three.current = { renderer, scene, camera, ground: [], dynamic, tokens, overlay, effects };
-    if (import.meta.env.DEV) (window as unknown as { __apex3d?: unknown }).__apex3d = three.current; // dev: inspect the scene from tests
+    if (import.meta.env.DEV || localStorage.getItem('apex.debug3d')) (window as unknown as { __apex3d?: unknown }).__apex3d = three.current; // dev: inspect the scene from tests
     const resize = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); three.current?.composer?.setSize(w, h); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); redraw(); };
     const lost = (e: Event) => { e.preventDefault(); lostRef.current?.(); }; renderer.domElement.addEventListener('webglcontextlost', lost);
     const ro = new ResizeObserver(resize);
@@ -711,11 +711,11 @@ function Scene3D(given: Props & { onLost: () => void }) {
       const own = turned.get(k), gate = own !== undefined && GATES.has(tile.id), hand = isWallish(tile.id) && !gate ? undefined : own, joined = hand === undefined || gate ? joinedProp(tile.id, look, k, rnd) : null, wild = !!roleOf(tile.id);
       if (joined?.userData.empty) continue;
       if (joined?.children.length) { if (gate) { const inner = joined.rotation.y ? joined : joined.children.find((c) => c.rotation.y) ?? joined; inner.rotation.y = hand!; } joined.position.set(w.x, top(k), w.z); props.add(joined); const crown = joined.getObjectByName('crown'); if (crown) crowns.set(k, crown); continue; }
-      const turn = hand ?? (tile.id === 'oldgate' ? 0 : null) ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
+      const mid = Math.atan2(-w.x, -w.z), turn = hand ?? (tile.id === 'oldgate' ? (Math.abs(mid) < 1.25 && Math.hypot(w.x, w.z) > 8 ? mid * 0.7 : 0) : tile.id === 'runetable' ? 0 : null) ?? (joined ? (joined.userData.turn as number) : null) ?? facing(tile.id, look, k, rnd(77)) ?? rnd(77) * Math.PI * 2;
       const prop = kitProp(tile.id, rnd, anim.current, surroundings(tile.id, look, k, turn)) ?? tileProp(tile.id, tile.fill, rnd, anim.current);
       if (!prop) continue;
       prop.position.set(w.x, top(k), w.z);
-      prop.rotation.y = turn;
+      prop.rotation.y = turn; propTurn.current.set(k, turn);
       if (wild && craft) prop.traverse((o) => { o.userData.wild = true; });
       props.add(prop);
     }
@@ -875,14 +875,16 @@ function Scene3D(given: Props & { onLost: () => void }) {
       t.dynamic.add(l); anim.current.lights.push(l);
     }
     // markers (lights, locations) as small glowing pins
+    let land: Land | null = null;
     for (const n of p.map.nodes) {
       // APEX 2.3 – living biomes: a group of ambient animals that graze, hop, peck or circle in the sky
       if (n.kind === 'fauna' && (p.gm || n.visible)) {
         const f = faunaOf(n.species);
         const home = hexAt(p.map, n);
         if (!f || !tiles.has(hexKey(home)) || fogOf.get(hexKey(home)) === '.') continue;
-        const spots = hexesInRange(home, 2).map(hexKey).filter((k) => { const tl = tiles.get(k); return !!tl && tl.cost !== null && !/deep/.test(tl.id) && fogOf.get(k) !== '.'; }).map((k) => { const w = toWorld(center(parseKey(k))); return new THREE.Vector3(w.x, top(k), w.z); });
-        if (!spots.length) continue;
+        // APEX 4.9 – they walk from open hex to open hex (never through a tree, a rock or a wall) and now and then out of the picture
+        const flies = f.behaviour === 'fly'; land ??= (() => { const at = new Map<HexKey, THREE.Vector3>(); for (const [k, tl] of tiles) { if (tl.cost === null || fogOf.get(k) === '.' || isWallish(tl.id) || ROAMED.test(tl.id)) continue; const w = toWorld(center(parseKey(k))); at.set(k, new THREE.Vector3(w.x, top(k), w.z)); } return { at, rim: [...at.keys()].filter((k) => neighbors(parseKey(k)).some((h) => !tiles.has(hexKey(h)))) }; })();
+        const nest = hexesInRange(home, flies ? 0 : 3).map(hexKey).filter((k) => land!.at.has(k)).sort((a, b) => distance(parseKey(a), home) - distance(parseKey(b), home)), hw = toWorld(center(home)); if (!nest.length && !flies) continue;
         const scale = sizeScale(f.size) * (f.size === 'tiny' ? 1.2 : 1);
         for (let i = 0; i < Math.min(12, n.count ?? 3); i++) {
           const roll = ((i * 37 + n.id.length * 11) % 10) / 10;
@@ -890,10 +892,10 @@ function Scene3D(given: Props & { onLost: () => void }) {
           if (!model) break;
           if (i) applyCoat(model.group, individualOf(n.species!, `${n.id}${i}`));
           model.group.scale.multiplyScalar(scale);
-          const at = spots[(i * 7) % spots.length].clone().add(new THREE.Vector3((roll - 0.5) * 0.8, 0, (((i * 13) % 10) / 10 - 0.5) * 0.8));
+          const k0 = nest[(i * 7) % Math.max(1, Math.min(7, nest.length))], off = new THREE.Vector3((roll - 0.5) * 0.7, 0, (((i * 13) % 10) / 10 - 0.5) * 0.7), at = flies ? new THREE.Vector3(hw.x, top(hexKey(home)), hw.z) : land.at.get(k0)!.clone().add(off);
           model.group.position.copy(at); model.group.rotation.y = roll * Math.PI * 2;
           t.dynamic.add(model.group);
-          anim.current.fauna.push({ obj: model.group, behaviour: f.behaviour, spots, home: spots[0].clone(), target: null, wait: roll * 4, phase: roll * 10, wings: model.wings, ...(model.mover ? { mover: model.mover } : {}) });
+          anim.current.fauna.push({ obj: model.group, behaviour: f.behaviour, land, nest, k: k0, way: [], off, home: at.clone(), wait: 1 + roll * 6, phase: roll * 10, wings: model.wings, ...(model.mover ? { mover: model.mover } : {}) });
         }
         continue;
       }
@@ -950,7 +952,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
   useEffect(() => () => { sightRef.current?.dispose(); sightRef.current = null; }, []);
 
   // --- figures: upright markers with portrait / icon, name, life bar
-  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.prone, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, tk.light?.color, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.prone, tk.posture, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, tk.light?.color, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
   const arrivedAt = useRef({ place: '', at: 0 });
   const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
@@ -990,7 +992,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
         if (going && was) { going.obj = g; g.position.copy(was); } else if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
         if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { ...(going ? { moving: true } : {}), tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { ...(going ? { moving: true } : {}), tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, ...(tk.posture ? { posture: tk.posture, seat: k, bedY: /bedroll/.test(tiles.get(k)?.id ?? '') ? 0.2 : /tent|yurt|pavilion/.test(tiles.get(k)?.id ?? '') ? 0.02 : 0.5, eased: old?.userData.posture === tk.posture ? old.userData.eased : 0 } : {}), ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
         if (tk.sneaking && !fig.mover) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
@@ -1494,6 +1496,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       for (const w of a.wings) { if (w.userData.flapZ) w.rotation.z = Math.sin(sec * 6 + w.id) * (w.userData.amp as number) * (w.userData.side as number); else w.rotation.x = Math.sin(sec * 7 + w.id) * 0.6 * (w.userData.side as number); }
       // APEX 2.3 – idle life: breathing, weight shift, turning to the nearest opponent, creatures resting until approached
       idleStep(t.tokens, sec);
+      if (postureStep(t.tokens, now, propTurn.current)) dirty.current = true;
       moverStep(t.tokens, now, animate);
       watch(t.tokens.children.filter((c) => c.userData.tokenId).map((c) => WATCHED.copy(c.position).setY(c.position.y + 1).clone()));
       if (poseStep(t.tokens, now) || movers(t.tokens)) dirty.current = true;
@@ -1686,13 +1689,15 @@ function Scene3D(given: Props & { onLost: () => void }) {
   }, [tradersKey, quality, height, p.label]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const here = traderRef.current; return () => { for (const x of here.values()) x.guest.dispose(); here.clear(); for (const x of leavingRef.current) x.dispose(); leavingRef.current = []; }; }, []);
 
-  // APEX 4.8 – where a portal leads stands above it
+  // APEX 4.8 – where a portal leads stands above it; 4.9 – only while one points at it
+  const portalNames = useRef<THREE.Group | null>(null);
   const portalKey = JSON.stringify(p.map.nodes.filter((n) => n.id.startsWith('portal-')).map((n) => [hexKey(hexAt(p.map, n)), n.label]));
   useEffect(() => {
     const t = three.current; if (!t) return; const layer = new THREE.Group();
-    for (const [k, name] of JSON.parse(portalKey) as Array<[HexKey, string]>) { const w = toWorld(center(parseKey(k))), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(name, '#cfeaff', false), transparent: true, depthWrite: false })); sp.scale.set(5.2, 1.3, 1); sp.position.set(w.x, top(k) + 2.95, w.z); sp.renderOrder = 6; layer.add(sp); }
+    for (const [k, name] of JSON.parse(portalKey) as Array<[HexKey, string]>) { const w = toWorld(center(parseKey(k))), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(name, '#cfeaff', false), transparent: true, depthWrite: false })); sp.scale.set(5.2, 1.3, 1); sp.position.set(w.x, top(k) + 2.95, w.z); sp.renderOrder = 6; sp.visible = false; sp.userData.hex = k; layer.add(sp); } portalNames.current = layer;
     t.scene.add(layer); redraw(); return () => { t.scene.remove(layer); layer.traverse((o) => { if ((o as THREE.Sprite).isSprite) { ((o as THREE.Sprite).material.map)?.dispose(); (o as THREE.Sprite).material.dispose(); } }); };
   }, [portalKey, height, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { let any = false; for (const sp of portalNames.current?.children ?? []) { const on = !!hover && (sp.userData.hex === hover || (distance(parseKey(sp.userData.hex as HexKey), parseKey(hover)) === 1 && !(portalNames.current!.children.some((x) => x.userData.hex === hover)))); if (sp.visible !== on) { sp.visible = on; any = true; } } if (any) redraw(); }, [hover, portalKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- picking
   const ray = useRef(new THREE.Raycaster());
@@ -1864,7 +1869,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
  * go to them (carried ones first), unused ones stay dark.
  */
 /** APEX 3.6 – natural things that take the ground they stand on: a stump in the snow has no lawn round it. */
-const adapts = (id: string) => { const r = roleOf(id); return (r !== undefined && r !== 'ground' && r !== 'patch' && r !== 'path' && r !== 'water' && r !== 'shallow' && id !== 'pit' && !/water|lilies|tidepool|hotspring/.test(id)) || /^(gravestone|tomb|bones|remains|web|spikes|trap|campfire|ribcage|dragonskull|fairyring|boneheap|splinters|geode|runemonolith|giantshell|oldgate|heroniche|beacon|siegetower|wardrum|warpavilion|toadhouse|shipbow|hangcages|golddial|stonehead|chainedtome|lavafall|wishwell|totemgate)$/.test(id); };
+const adapts = (id: string) => { const r = roleOf(id); return (r !== undefined && r !== 'ground' && r !== 'patch' && r !== 'path' && r !== 'water' && r !== 'shallow' && id !== 'pit' && !/water|lilies|tidepool|hotspring/.test(id)) || /^(gravestone|tomb|bones|remains|web|spikes|trap|campfire|ribcage|dragonskull|fairyring|boneheap|splinters|geode|runemonolith|giantshell|oldgate|heroniche|beacon|siegetower|wardrum|warpavilion|toadhouse|shipbow|hangcages|golddial|stonehead|chainedtome|lavafall|wishwell|totemgate|runetable)$/.test(id); };
 /** Kinds of ground whose borders are drawn smoothly (terrain3d.ts). */
 const kindOf = (id: string) => (/deep|shallow|water$|river|lilies|pier|boat|steppingstones/.test(id) ? 'water' : /^(dirt|cobbles|mud|cart|signpost|stall|lamppost|bench|well|fountain|planter|banner|grate|gravelpath|fencegate|hedgearch|noticeboard|handcart|sundial|belltower|oven|rails)$/.test(id) ? 'path' : /^(sand|snow|ice|cavefloor|lava|pit|cavewall)$/.test(id) ? id : /^(stone|wood|marble|carpet|table|crates|barrels|bed|altar|brazier|counter|bookshelf|chest|hearth|forge|weaponrack|throne|sarcophagus|cage|urns|pillar|statue|stairs|wartable|feasttable|stools|desk|wardrobe|alchemy|cauldron|winerack|candelabra|rug|harp|globe|loom|bath|brokenpillar|lever|pedestal|coffin|skullpile|treasure|chains|eggs|ritual|portal|obelisk|lionstatue|equestrian)$/.test(id) ? 'floor' : 'green');
 /** Living ground creeps over the edge of what is worn or built. */
@@ -1923,11 +1928,21 @@ function stepMove(m: Move, now: number): boolean {
 }
 type Idle = { kind: string; body: THREE.Object3D; head?: THREE.Object3D; baseY: number; phase: number; hostile: boolean; yaw: number; rest: number; height: number; wings: THREE.Object3D[]; target?: number | null; /** APEX 2.4 – sneaking: 1 = crouched low */ crouch: number; crouchNow: number };
 const ALERT_RANGE = 5 * Math.sqrt(3) * 1.05; // ≈ 5 hexes (25 ft): closer opponents wake resting creatures
-type Critter = { /** petted: until then (s) it stays with whoever did it */ fond?: { until: number; who: THREE.Object3D }; obj: THREE.Object3D; behaviour: string; spots: THREE.Vector3[]; home: THREE.Vector3; target: THREE.Vector3 | null; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
-/** Ambient animals: walk between spots and graze, hop, peck, prowl – or circle in the sky; shy away from figures. */
+/** Where animals can walk, and the hexes at the edge over which they leave and come. */
+interface Land { at: Map<HexKey, THREE.Vector3>; rim: HexKey[] }
+/** Passable for people, but something stands in it: an animal walks round it. */
+const ROAMED = /tree|pine|oak|birch|orchard|bush|hedge|rock|boulder|log|stump|crate|barrel|cart|wagon|table|chair|stool|bench|bed|cot|tent|campfire|brazier|fire|well|fence|pit|lava|deep|water|trap|web|spike|stall|lamppost|signpost|statue|pillar|planter|hive|pumpkin|haystack|haybale|cactus|palm|bamboo|fern|reeds/;
+type Critter = { /** petted: until then (s) it stays with whoever did it */ fond?: { until: number; who: THREE.Object3D }; obj: THREE.Object3D; behaviour: string; land: Land; /** hexes it likes, the nearest first */ nest: HexKey[]; /** where it is, and where it goes */ k: HexKey; way: HexKey[]; off: THREE.Vector3; /** out of the picture until then (s) */ away?: number; /** on its way out */ leaving?: boolean; home: THREE.Vector3; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
+/** The shortest way over open hexes to the first one that fits (at most `far` steps). */
+function roam(land: Land, from: HexKey, fits: (k: HexKey) => boolean, far = 40): HexKey[] | null {
+  const back = new Map<HexKey, HexKey | null>([[from, null]]); let edge = [from];
+  for (let n = 0; n < far && edge.length; n++) { const next: HexKey[] = []; for (const k of edge) for (const h of neighbors(parseKey(k)).map(hexKey)) { if (back.has(h) || !land.at.has(h)) continue; back.set(h, k); if (fits(h)) { const way = [h]; for (let b = back.get(h); b && b !== from; b = back.get(b)) way.unshift(b); return way; } next.push(h); } edge = next; }
+  return null;
+}
+/** Ambient animals: they graze, hop, peck and prowl from spot to spot, leave the picture and come back – or circle in the sky; they shy away from figures. */
 function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
   for (const c of list) {
-    const dt = Math.min(0.1, sec - (c.last ?? sec)); c.last = sec;
+    const dt = Math.min(0.1, Math.max(0, sec - (c.last ?? sec))); c.last = sec;
     const o = c.obj;
     if (c.behaviour === 'fly') {
       const r = 2.2 + (c.phase % 3) * 0.6, a = sec * (0.35 + (c.phase % 2) * 0.1) + c.phase;
@@ -1936,30 +1951,37 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
       for (const w of c.wings) w.rotation.z = Math.sin(sec * 9 + c.phase) * 0.6 * ((w.userData.side as number) ?? 1);
       continue;
     }
+    const beyond = (k: HexKey) => { const at = c.land.at.get(k)!, d = Math.hypot(at.x, at.z) || 1; return new THREE.Vector3(at.x + (at.x / d) * 2.6, at.y, at.z + (at.z / d) * 2.6); };
+    // gone for a while; then it comes in over some edge from which its place can be reached
+    if (c.away !== undefined) { if (sec < c.away) continue; const k = c.land.rim[Math.floor(Math.random() * c.land.rim.length)], way = k && roam(c.land, k, (x) => x === c.nest[0]); if (!way) { c.away = sec + 10; continue; } delete c.away; c.k = k; c.way = [k, ...way]; o.position.copy(beyond(k)); o.visible = true; }
     // APEX 4.7 – petted: it comes and stays for a while
     if (c.fond && sec > c.fond.until) delete c.fond;
-    if (c.fond) { const w = c.fond.who.position, d = Math.hypot(w.x - o.position.x, w.z - o.position.z); if (d > 1.25) c.target = new THREE.Vector3(w.x + ((o.position.x - w.x) / d) * 1.1, o.position.y, w.z + ((o.position.z - w.z) / d) * 1.1); else { c.target = null; c.wait = 1; o.rotation.y = Math.atan2(w.x - o.position.x, w.z - o.position.z); } }
-    // shy: a figure close by → run to the farthest spot
     let near: THREE.Object3D | null = null, nd = 2.4;
-    if (!c.fond) for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if (d < nd) { nd = d; near = tk; } }
-    if (near && (!c.target || c.target.distanceTo(near.position) < 2.4)) { c.target = c.spots.reduce((b, sp) => (sp.distanceTo(near!.position) > b.distanceTo(near!.position) ? sp : b), c.spots[0]).clone(); c.wait = 0; }
-    if (c.mover) { c.mover.setLoop(c.target ? (near || c.behaviour === 'prowl' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : c.behaviour === 'graze' && Math.sin(sec * 0.13 + c.phase) > -0.2 ? 'Graze' : 'Idle_Loop', near ? 1.2 : 0.8, 0.35); c.mover.update(dt); }
-    if (!c.target) {
+    if (c.fond) { const w = c.fond.who.position, d = Math.hypot(w.x - o.position.x, w.z - o.position.z); c.leaving = false; if (d > 1.6) { if (!c.way.length) c.way = roam(c.land, c.k, (k) => { const q = c.land.at.get(k)!; return Math.hypot(q.x - w.x, q.z - w.z) < 2; }) ?? []; } else { c.way = []; c.wait = 1; o.rotation.y = Math.atan2(w.x - o.position.x, w.z - o.position.z); } }
+    else { // shy: a figure close by → away from it, a few steps
+      for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if (d < nd) { nd = d; near = tk; } }
+      if (near) { const w = near.position, far = (k: HexKey) => { const q = c.land.at.get(k)!; return Math.hypot(q.x - w.x, q.z - w.z); }; if (!c.way.length || far(c.way[c.way.length - 1]) < 4) { c.way = roam(c.land, c.k, (k) => far(k) > 5.5, 6) ?? c.way; c.wait = 0; } }
+    }
+    const going = c.way.length > 0 || !!c.leaving;
+    if (c.mover) { c.mover.setLoop(going ? (near || c.behaviour === 'prowl' ? 'Jog_Fwd_Loop' : 'Walk_Loop') : c.behaviour === 'graze' && Math.sin(sec * 0.13 + c.phase) > -0.2 ? 'Graze' : 'Idle_Loop', near ? 1.2 : 0.8, 0.35); c.mover.update(dt); }
+    if (!going) {
       c.wait -= dt;
       // grazing / pecking: the body dips
       o.rotation.x = c.mover ? 0 : c.behaviour === 'graze' ? 0.18 + Math.sin(sec * 2 + c.phase) * 0.05 : c.behaviour === 'peck' ? Math.max(0, Math.sin(sec * 6 + c.phase)) * 0.35 : 0;
-      if (c.wait <= 0) { c.target = c.spots[Math.floor(((Math.sin(sec * 13.7 + c.phase) + 1) / 2) * c.spots.length) % c.spots.length].clone().add(new THREE.Vector3(Math.sin(c.phase * 3 + sec) * 0.5, 0, Math.cos(c.phase * 5 + sec) * 0.5)); }
+      if (c.wait > 0) continue;
+      // mostly a few steps to another good spot, once in a while out of the picture
+      if (!c.fond && Math.random() < 0.07 && c.land.rim.length) { const way = roam(c.land, c.k, (k) => c.land.rim.includes(k)); if (way) { c.way = way; c.leaving = true; continue; } }
+      const goal = c.nest[Math.floor(Math.random() * c.nest.length)]; c.way = goal === c.k ? [] : roam(c.land, c.k, (k) => k === goal, 9) ?? []; c.wait = 2 + Math.random() * 6; c.off.set((Math.random() - 0.5) * 0.7, 0, (Math.random() - 0.5) * 0.7);
       continue;
     }
     o.rotation.x = 0;
-    const to = c.target.clone().sub(o.position); to.y = 0;
-    const d = to.length();
-    const speed = (near ? 2.2 : 1) * (c.behaviour === 'hop' ? 0.9 : c.behaviour === 'prowl' ? 0.6 : c.behaviour === 'peck' ? 0.45 : 0.32);
-    if (d < 0.08) { c.target = null; c.wait = 1.5 + (c.phase % 4); continue; }
-    const yaw = Math.atan2(to.x, to.z); let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * Math.min(1, dt * 6);
-    o.position.addScaledVector(to.normalize(), Math.min(d, speed * dt));
-    const ground = c.spots.reduce((b, sp) => (Math.hypot(sp.x - o.position.x, sp.z - o.position.z) < Math.hypot(b.x - o.position.x, b.z - o.position.z) ? sp : b), c.spots[0]).y;
-    o.position.y = ground + (c.behaviour === 'hop' && !c.mover ? Math.abs(Math.sin(sec * 9 + c.phase)) * 0.3 : 0);
+    const next = c.way[0], goal = next === undefined ? beyond(c.k) : c.way.length > 1 ? c.land.at.get(next)! : c.land.at.get(next)!.clone().add(c.off), to = goal.clone().sub(o.position); to.y = 0;
+    const d = to.length(), speed = (near ? 2.2 : 1) * (c.behaviour === 'hop' ? 0.9 : c.behaviour === 'prowl' ? 0.6 : c.behaviour === 'peck' ? 0.45 : 0.42);
+    if (d < (c.way.length > 1 ? 0.25 : 0.08)) { if (next === undefined) { c.leaving = false; c.away = sec + 25 + Math.random() * 60; o.visible = false; continue; } c.k = next; c.way.shift(); if (!c.way.length && !c.leaving) c.wait = 2 + Math.random() * 6; continue; }
+    const yaw = Math.atan2(to.x, to.z); let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * Math.min(1, dt * 5);
+    // it turns first and walks where it looks, not sideways
+    o.position.addScaledVector(to.normalize(), Math.min(d, speed * dt * Math.max(0.15, Math.cos(dy))));
+    c.home.y += (goal.y - c.home.y) * Math.min(1, dt * 5); o.position.y = c.home.y + (c.behaviour === 'hop' && !c.mover ? Math.abs(Math.sin(sec * 9 + c.phase)) * 0.3 : 0);
   }
 }
 /** APEX 3.1 – a short pose of a figure: a lunge, the recoil of a shot, a raised spell, a flinch, a dodge. */
@@ -1981,6 +2003,20 @@ function poseStep(tokens: THREE.Group, now: number): boolean {
     const s = Math.sin(e * Math.PI);
     const [fwd, side, tilt] = pose.kind === 'strike' ? [e < 0.25 ? -0.5 * e : 0.62 * s, 0, 0.32 * s] : pose.kind === 'shoot' ? [-0.16 * s, 0, -0.14 * s] : pose.kind === 'cast' ? [0.05 * s, 0, -0.2 * s] : pose.kind === 'flinch' ? [-0.26 * s, 0, -0.3 * s] : [0, 0.34 * s, 0];
     body.position.z = base.z + fwd; body.position.x = base.x + side; body.rotation.x = rx + tilt;
+  }
+  return any;
+}
+let postureAt = 0;
+/** APEX 4.9 – first one walks there on one's feet, then one lies down along the bed or sits down the way the seat looks. */
+function postureStep(tokens: THREE.Group, now: number, turns: Map<HexKey, number>): boolean {
+  const dt = Math.min(0.25, Math.max(0, (now - postureAt) / 1000)); postureAt = now; let any = false;
+  for (const c of tokens.children) {
+    const kind = c.userData.posture as 'bed' | 'seat' | undefined, fig = c.userData.fig as Fig | undefined; if (!kind || !fig || c.userData.moving) continue;
+    const was = (c.userData.eased as number | undefined) ?? 0, e = Math.min(1, was + dt / 0.55), u = e * e * (3 - 2 * e); c.userData.eased = e; if (e < 1) any = true;
+    const yaw = turns.get(c.userData.seat as HexKey) ?? c.rotation.y; let d = yaw - c.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); c.rotation.y += d * (e < 1 ? Math.min(1, dt * 9) : 1); (c.userData.idle as Idle).target = null; yawMemory.set(c.userData.tokenId as string, c.rotation.y);
+    const body = fig.body;
+    if (kind === 'bed') { body.rotation.x = -Math.PI / 2 * u; body.position.y = 0.12 + (c.userData.bedY as number) * u; body.position.z = fig.height * 0.47 * u; fig.label.position.y = fig.height + 0.55 - (fig.height - 0.95) * u; }
+    else if (fig.mover) { if (fig.mover.sit !== u) { fig.mover.sit = u; fig.mover.update(0.0001); } } else body.position.y = 0.12 - 0.42 * u;
   }
   return any;
 }

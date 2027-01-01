@@ -18,4 +18,5 @@ export const TILES43: Def32[] = [
   ['lavafall', 'Fall of lava', null, true, '#4d2f28', 'Hazards', 'fire', '#ff7a2a', 25, 'Heat that can be felt ten steps away.'],
   ['wishwell', 'Wishing well', null, false, '#8aa05a', LAND, 'circle', '#7fd6ff', 5, 'Coins glitter far below.'],
   ['totemgate', 'Tusk gate', 1, false, '#8a6f4a', WAR, 'door', '#e0d6ba', undefined, 'You walk through under it.'],
+  ['runetable', 'Rune table', null, false, '#8d8a83', LAND, 'circle', '#7fd6ff', 5, 'Three wheels of runes round a bowl. The right three call something.'],
 ];

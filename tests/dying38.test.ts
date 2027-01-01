@@ -25,6 +25,9 @@ describe('on the map', () => {
     if (save.last.d !== 20) { expect((await b.turn({ action: 'deathSave', tokenId: b.hero })).status).toBe(409); expect(dying()!.ok + dying()!.fail).toBeGreaterThan(0); await b.request('hannah', 'sheet', { action: 'heal', tokenId: b.hero, amount: 5 }); if (await hp() === 0) { const cur = await b.repo.loadSheet(b.cid, b.hero); await b.request('gm', 'sheet', { action: 'save', tokenId: b.hero, sheet: { ...(cur!.data as object), hitPoints: { current: 5, max: 40, temp: 0 } }, expectedVersion: cur!.version }); } }
     expect(dying()).toBeUndefined(); expect((await b.view()).self![b.hero].effects.some((e) => e.key === 'unconscious')).toBe(false);
   });
+  it('APEX 4.9: whoever lies there is not asked for an opportunity attack, the enemy walks away at once', async () => {
+    const e = await down(), p = enemiesOf(b.st(), b.scene.id)[0], enc = b.st().sceneEncounters![b.scene.id]; enc.turnIndex = enc.participants.findIndex((x) => x.id === `npc-${e.id}`); enc.economy = {}; const r = await b.turn({ action: 'enemyMove', id: e.id, x: p.x + STEP * 3, y: p.y }, 'gm'); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(b.st().sceneReactions?.[b.scene.id] ?? []).toEqual([]); expect(enemiesOf(b.st(), b.scene.id)[0].x).toBeGreaterThan(p.x + STEP);
+  });
   it('ending the turn rolls the save; a dead hero stays dead until the GM raises it', async () => {
     await down(); b.heroTurn(); const e = b.st().sceneEncounters![b.scene.id]; await b.turn({ action: 'endTurn', encounterId: e.id, turnSerial: e.turnSerial }); expect(!dying() || dying()!.last!.d > 0).toBe(true);
     b.st().sceneDying = { [b.scene.id]: { [b.hero]: { ok: 0, fail: 3, dead: true } } }; expect((await b.turn({ action: 'raise', target: b.hero })).status).toBe(403); expect((await b.turn({ action: 'raise', target: b.hero }, 'gm')).status).toBe(200); expect(await hp()).toBeGreaterThan(0); expect(dying()).toBeUndefined();

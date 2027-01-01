@@ -32,7 +32,7 @@ import { setQuick } from './restKit.js';
 import { findPath, type BlockCheck, type TerrainLookup } from './movement.js';
 import { advanceDay, advancePhase } from './day.js';
 import { movePointsForSpeed } from './resources.js';
-import { EQUIPPED_CONTAINER, emptyEquipment, equipItem, reconcileEquipment, syncEquipmentLocations, unequipSlot, type Ability, type Equipment, type EquipError, type EquipSlot, type ItemEquip } from './equipment.js';
+import { setOfSlot, EQUIPPED_CONTAINER, emptyEquipment, equipItem, reconcileEquipment, syncEquipmentLocations, unequipSlot, type Ability, type Equipment, type EquipError, type EquipSlot, type ItemEquip } from './equipment.js';
 import { addAnnouncement, applyEvent, eventEligible, postponeEvent, rejectEvent } from './events.js';
 import { stringHash } from './rng.js';
 import { TERRAIN } from './terrain.js';
@@ -71,7 +71,6 @@ export type Command =
   | { type: 'setFigureGear'; tokenId: string; on: boolean }
   /** APEX 2.9 – when to be asked for a reaction. */
   | { type: 'setQuick'; tokenId: string; slot: import('./restKit.js').QuickSlot; itemId: string | null }
-  | { type: 'useQuick'; tokenId: string; n: number }
   | { type: 'setReactionPref'; tokenId: string; kind: import('./reactionPrefs.js').ReactionKind; mode: import('./reactionPrefs.js').ReactionMode | import('./reactionPrefs.js').ReactionRule }
   | { type: 'setCosmetics'; tokenId: string; selected: Partial<Record<CosmeticKind, string | null>> }
   | { type: 'gmCosmetic'; tokenId: string; cosmeticId: string; grant: boolean }
@@ -139,7 +138,7 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'chronicleVoice',
   'setSneak',
   'setReactionPref',
-  'setQuick', 'useQuick',
+  'setQuick',
   'tradeOpen', 'tradeSet', 'tradeOk', 'tradeEnd',
   'setFigureGear',
   'setCosmetics',
@@ -549,7 +548,6 @@ function runCommand(prev: GameState, actor: Actor, cmd: Command): CommandResult 
       const t = state.tokens[cmd.tokenId]; if (!t) return fail(prev, 'Character unavailable.'); const item = cmd.itemId === null ? null : [...t.inventory, ...(t.stash ?? [])].find((i) => i.id === cmd.itemId); if (item === undefined) return fail(prev, 'This item is no longer there.');
       const no = setQuick(t, cmd.slot, item, (i) => useOf(i)?.kind === 'heal'); return no ? fail(prev, no) : { ok: true, state };
     }
-    case 'useQuick': { const t = state.tokens[cmd.tokenId]; if (!t) return fail(prev, 'Character unavailable.'); t.quick = { ...(t.quick ?? {}), use: cmd.n }; return { ok: true, state }; }
     case 'setReactionPref': {
       const t = state.tokens[cmd.tokenId];
       if (!t) return fail(prev, 'Character unavailable.');
@@ -896,6 +894,7 @@ function executeEquipment(prev: GameState, actor: Actor, cmd: EquipmentCommand):
       }
       const err = equipItem(t, targetId, cmd.slot);
       if (err) return fail(prev, EQUIP_ERROR[err]);
+      if (eq().resting && setOfSlot(cmd.slot) === null && !eq().restingKeep.includes(cmd.slot)) eq().resting = false; // whoever puts armour on wears it
       break;
     }
     case 'unequipSlot':

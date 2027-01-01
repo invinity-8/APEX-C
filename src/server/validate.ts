@@ -5,7 +5,7 @@
  */
 import { parseStatBlock } from '../game/bestiary.js';
 import { parseLook } from '../game/figure.js';
-import { POTION_SLOTS, QUICK_SLOTS, type QuickSlot } from '../game/restKit.js';
+import { QUICK_SLOTS, type QuickSlot } from '../game/restKit.js';
 import { parseReactionPref } from '../game/reactionPrefs.js';
 import { MAX_TRADE_ITEMS } from '../game/trade.js';
 import { CHARACTER_COMMANDS, type Command } from '../game/commands.js';
@@ -279,9 +279,6 @@ function parseOne(raw: unknown): ParseResult {
     case 'setQuick':
       if (!isId(c.tokenId) || !QUICK_SLOTS.includes(c.slot as QuickSlot) || (c.itemId !== null && !isId(c.itemId))) return bad('setQuick');
       return { ok: true, command: { type: 'setQuick', tokenId: c.tokenId, slot: c.slot as QuickSlot, itemId: c.itemId as string | null } };
-    case 'useQuick':
-      if (!isId(c.tokenId) || !Number.isInteger(c.n) || (c.n as number) < 0 || (c.n as number) >= POTION_SLOTS) return bad('useQuick');
-      return { ok: true, command: { type: 'useQuick', tokenId: c.tokenId, n: c.n as number } };
     case 'setReactionPref': {
       const pref = parseReactionPref(c.kind, c.mode);
       if (!isId(c.tokenId) || !pref) return bad('setReactionPref');

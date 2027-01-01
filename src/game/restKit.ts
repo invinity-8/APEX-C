@@ -33,20 +33,19 @@ export function chooseKit(t: Who, want: { bed?: unknown; food?: unknown } = {}):
   return bed && food ? { bed, food } : { missing: !bed && !food ? 'bedding and something to eat' : bed ? 'something to eat' : 'bedding' };
 }
 
-// ---------------------------------------------------------------- the quick slots
-/** What lies ready: three potions (by name, they come in piles), which of them the button drinks, and what one sleeps and eats with. */
-export interface Quick { potions?: Array<string | null>; use?: number; bed?: string; food?: string }
-export const POTION_SLOTS = 3;
-export type QuickSlot = 'p0' | 'p1' | 'p2' | 'bed' | 'food';
-export const QUICK_SLOTS: QuickSlot[] = ['p0', 'p1', 'p2', 'bed', 'food'];
-/** The three potions at hand; whoever has never chosen finds the kinds they carry, the weakest first. */
-export function potionSlots(t: { inventory: Item[]; quick?: Quick }, heals: (i: Item) => boolean): Array<string | null> { const l = t.quick?.potions ?? [...new Set([...t.inventory].filter(heals).sort((a, b) => strength(a) - strength(b)).map((i) => i.name))]; return Array.from({ length: POTION_SLOTS }, (_, i) => l[i] ?? null); }
-const strength = (i: Item) => ['Potion of Healing', 'Potion of Greater Healing', 'Potion of Superior Healing', 'Potion of Supreme Healing'].indexOf(i.name);
-/** Puts a thing into a slot (null: takes it out). Returns what is wrong, or null. Mutates the token. */
-export function setQuick(t: Pick<Token, 'inventory'> & { quick?: Quick }, slot: QuickSlot, item: Item | null, heals: (i: Item) => boolean): string | null {
+// ---------------------------------------------------------------- what one reaches for
+/** Which potion the button in the fight bar drinks (by name, they come in piles), and what one last slept and ate with. */
+export interface Quick { potion?: string; bed?: string; food?: string }
+export type QuickSlot = 'potion' | 'bed' | 'food';
+export const QUICK_SLOTS: QuickSlot[] = ['potion', 'bed', 'food'];
+const strength = (i: Item) => { const n = ['Potion of Healing', 'Potion of Greater Healing', 'Potion of Superior Healing', 'Potion of Supreme Healing'].indexOf(i.name); return n < 0 ? 9 : n; };
+/** All kinds of healing potions in the pack, the weakest first, each kind once with its number. */
+export function potionKinds(inventory: Item[], heals: (i: Item) => boolean): Array<{ item: Item; count: number }> { const by = new Map<string, { item: Item; count: number }>(); for (const i of inventory) if (i.quantity > 0 && heals(i)) { const x = by.get(i.name); if (x) x.count += i.quantity; else by.set(i.name, { item: i, count: i.quantity }); } return [...by.values()].sort((a, b) => strength(a.item) - strength(b.item)); }
+/** Notes the choice (null: none). Returns what is wrong, or null. Mutates the token. */
+export function setQuick(t: { quick?: Quick }, slot: QuickSlot, item: Item | null, heals: (i: Item) => boolean): string | null {
   const q: Quick = { ...(t.quick ?? {}) };
   if (slot === 'bed') { if (item && !beddingOf(item)) return 'That is nothing to sleep on.'; if (item) q.bed = item.id; else delete q.bed; }
   else if (slot === 'food') { if (item && !mealOf(item)) return 'That is nothing to eat.'; if (item) q.food = item.name; else delete q.food; }
-  else { const n = Number(slot[1]), l = potionSlots(t, heals); if (item && !heals(item)) return 'Only healing potions belong here.'; const was = item ? l.indexOf(item.name) : -1; if (was >= 0) l[was] = l[n]; l[n] = item?.name ?? null; q.potions = l; if (item && !l[q.use ?? 0]) q.use = n; }
+  else { if (item && !heals(item)) return 'Only healing potions belong here.'; if (item) q.potion = item.name; else delete q.potion; }
   t.quick = q; return null;
 }
