@@ -7,6 +7,7 @@
  * nobody waits for them in a fight); what every request needs of them is held in memory as well.
  */
 import type { GameState } from '../../game/types.js';
+import { copyOf as copy, share } from '../fastCopy.js';
 import { SESSION_ABSOLUTE_MS, SESSION_IDLE_MS } from '../auth.js';
 import { sheetLevel } from '../../game/progression.js';
 import { WorldConflictError, type ArchiveKind, type AuthBundle, type AuthUser, type CommandLogEntry, type DeployStatus, type Member, type Profile, type Repo, type RequestReservation, type SessionRecord } from '../repo.js';
@@ -20,7 +21,8 @@ import type { SceneRow } from './store.js';
 
 type Done = { ok: boolean; error?: string };
 const no = (error: string): Done => ({ ok: false, error });
-const copy = <T>(v: T): T => (v && typeof v === 'object' ? structuredClone(v) : v);
+/** The state as it is kept: an own copy, its hexes shared with everybody who reads. */
+const keep = (s: GameState): GameState => { const own = copy(s); share(own.hexes); return own; };
 const iso = () => new Date().toISOString();
 const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 /** apex_character_sheets_size allows 400 000 stored bytes; what passes here always fits. */
@@ -330,24 +332,24 @@ export function createLiveRepo(base: Repo, host: LiveHost): Repo {
     deployStatus: async () => { if (!deploy) return askDeploy(); if (Date.now() - deploy.at > 60_000) void askDeploy().catch(() => undefined); return deploy.status; },
 
     // ---- state
-    loadState: async (cid) => { const c = need(cid); return c.state ? { state: structuredClone(c.state), version: c.version } : null; },
+    loadState: async (cid) => { const c = need(cid); return c.state ? { state: copy(c.state), version: c.version } : null; },
     stateVersion: async (cid) => { const c = need(cid); return c.state ? c.version : null; },
     saveState: async (cid, state, expected, by) => {
       const c = need(cid); if (!c.state || c.version !== expected) return null;
-      const now = mustNotWait(c.state, state), v = c.bump(by, structuredClone(state)); host.changed(c, 'version', now); return v;
+      const now = mustNotWait(c.state, state), v = c.bump(by, keep(state)); host.changed(c, 'version', now); return v;
     },
-    replaceState: async (cid, state, by) => { const c = need(cid), v = c.bump(by, structuredClone(state), true); host.changed(c, 'version', true); return v; },
+    replaceState: async (cid, state, by) => { const c = need(cid), v = c.bump(by, keep(state), true); host.changed(c, 'version', true); return v; },
     // apex_world_transition
     worldTransition: async (cid, expected, next, archive, by) => {
       const c = need(cid); if (!c.state) throw new Error('world transition: apex:no_world');
       if (expected !== null && c.version !== expected) throw new WorldConflictError();
       const row = archiveRow(c, archive, by); c.append('archives', row);
-      if (next) c.bump(by, structuredClone(next), true);
+      if (next) c.bump(by, keep(next), true);
       host.changed(c, next ? 'version' : 'quiet', true); return { archiveId: row.id, version: c.version };
     },
     listArchives: async (cid) => { await host.sync(need(cid)); return base.listArchives(cid); },
     loadArchive: async (cid, id) => { await host.sync(need(cid)); return base.loadArchive(cid, id); },
-    createSnapshot: async (cid, state, version, label, by) => { const c = need(cid); c.append('snapshots', { version, label, state: structuredClone(state), created_by: by, created_at: iso() }); host.changed(c, 'quiet', false); },
+    createSnapshot: async (cid, state, version, label, by) => { const c = need(cid); c.append('snapshots', { version, label, state: copy(state), created_by: by, created_at: iso() }); host.changed(c, 'quiet', false); },
     pruneSnapshots: async (cid, keep) => { const c = need(cid); c.prune(keep); host.changed(c, 'quiet', false); },
     listSnapshots: async (cid, limit) => { await host.sync(need(cid)); return base.listSnapshots(cid, limit); },
     loadSnapshot: async (cid, id) => { await host.sync(need(cid)); return base.loadSnapshot(cid, id); },
@@ -359,11 +361,11 @@ export function createLiveRepo(base: Repo, host: LiveHost): Repo {
     saveSheet: async (cid, id, data, expected, by) => {
       const c = need(cid), old = c.sheets.get(id); if ((old?.version ?? 0) !== expected) return null;
       if (!/^[A-Za-z0-9_.-]{1,64}$/.test(id) || JSON.stringify(data).length > SHEET_MAX) throw new Error('save sheet: the sheet is too large');
-      c.sheets.set(id, { data: structuredClone(data), version: expected + 1, updatedAt: iso(), updatedBy: by }); c.touch('sheets', id);
+      c.sheets.set(id, { data: copy(data), version: expected + 1, updatedAt: iso(), updatedBy: by }); c.touch('sheets', id);
       const level = (d: unknown) => { const l = (d as { details?: unknown } | null)?.details; return Array.isArray(l) ? sheetLevel({ details: l }) : null; };
       host.changed(c, 'sheet', level(old?.data) !== level(data), id); return expected + 1;
     },
-    backupSheet: async (cid, id, data, version, reason, by) => { const c = need(cid); c.append('backups', { token_id: id, data: structuredClone(data), version, reason, created_by: by, created_at: iso() }); host.changed(c, 'quiet', false); },
+    backupSheet: async (cid, id, data, version, reason, by) => { const c = need(cid); c.append('backups', { token_id: id, data: copy(data), version, reason, created_by: by, created_at: iso() }); host.changed(c, 'quiet', false); },
     listSheetBackups: async (cid, id, limit) => { await host.sync(need(cid)); return base.listSheetBackups(cid, id, limit); },
     loadSheetBackup: async (cid, id) => { await host.sync(need(cid)); return base.loadSheetBackup(cid, id); },
 

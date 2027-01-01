@@ -7,7 +7,7 @@ import type { Batch, LiveCampaign } from './campaign.js';
 import type { Lanes } from './lanes.js';
 
 /** A change is on its way to the database after this many ms at the latest (the promise is two seconds). */
-export const SAVE_AFTER_MS = 1500;
+export const SAVE_AFTER_MS = 1000;
 const RETRY_MS = [500, 1000, 2000, 4000, 5000];
 
 export interface SaveStatus { ok: boolean; /** ISO time since when changes are waiting */ since: string | null; failures: number; /** short reason, without any content */ reason: string | null; lastSaved: string | null }

@@ -3,6 +3,7 @@
  * `drain()` takes everything that has changed as ONE batch; state, positions and sheets can therefore never drift apart.
  */
 import type { GameState } from '../../game/types.js';
+import { isShared, share } from '../fastCopy.js';
 import type { Member, Profile, StoredSheet } from '../repo.js';
 import { cleanJson, type CampaignRows, type RequestRow, type SceneRow } from './store.js';
 
@@ -52,14 +53,17 @@ export class LiveCampaign {
   private keepSnapshots: number | null = null;
   private stateChanged = false; private whole = false; private versionChanged = false;
   private savedParts = new Map<string, string>();
+  /** frozen parts cannot change: their text is made once */
+  private texts = new WeakMap<object, string>();
+  private textOf(v: unknown): string | undefined { if (!isShared(v)) return JSON.stringify(v); let t = this.texts.get(v as object); if (t === undefined) { t = JSON.stringify(v); this.texts.set(v as object, t); } return t; }
   private by: string | null = null;
   /** when the oldest unsaved change happened */
   dirtySince: number | null = null;
 
   constructor(rows: CampaignRows, jump = VERSION_JUMP) {
     const c = rows.campaign; this.id = c.id; this.slug = c.slug; this.name = c.name; this.syncTopic = `apex-sync-${c.sync_topic}`;
-    this.state = rows.state; this.version = rows.state ? Number(rows.version) + jump : 0; this.versionChanged = !!rows.state && jump > 0;
-    if (rows.state) for (const [k, v] of Object.entries(rows.state)) this.savedParts.set(k, JSON.stringify(v));
+    this.state = rows.state; share(rows.state?.hexes); this.version = rows.state ? Number(rows.version) + jump : 0; this.versionChanged = !!rows.state && jump > 0;
+    if (rows.state) for (const [k, v] of Object.entries(rows.state)) this.savedParts.set(k, this.textOf(v)!);
     this.profiles = rows.profiles.map((p) => ({ campaignId: c.id, key: p.profile_key, displayName: p.display_name, characterName: p.character_name, role: p.role, tokenIds: p.token_ids ?? [], userId: p.user_id, active: p.active === true }));
     this.credentials = new Set(rows.credentials);
     this.members = rows.members.map((m) => ({ campaignId: c.id, userId: m.user_id, role: m.role, email: m.email, lastSeenAt: m.last_seen_at }));
@@ -124,7 +128,7 @@ export class LiveCampaign {
     if (keep !== null) put('keepSnapshots', String(keep));
     const texts = new Map<string, string>();
     if (wasState && this.state) {
-      for (const [k, v] of Object.entries(this.state)) { const text = JSON.stringify(v) as string | undefined; if (text !== undefined) texts.set(k, text); }
+      for (const [k, v] of Object.entries(this.state)) { const text = this.textOf(v); if (text !== undefined) texts.set(k, text); }
       const obj = (names: string[]) => `{${names.map((k) => `${JSON.stringify(k)}:${texts.get(k)}`).join(',')}}`;
       if (wasWhole || !this.savedParts.size) put('state', obj([...texts.keys()]));
       else {

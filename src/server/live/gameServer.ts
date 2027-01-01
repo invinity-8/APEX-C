@@ -2,8 +2,10 @@
  * Game server – one process holds the campaigns in memory and is the only writer.
  * Order of events: take the lease (fencing token) → load → serve. Shutdown: refuse new work → finish what runs → save → give the lease back.
  */
-import { handleApi, type ApiRequest, type ApiResponse } from '../api.js';
+import { handleApi, tidyState, type ApiRequest, type ApiResponse } from '../api.js';
 import { looksLikeToken, newSessionToken, parseCookies, SESSION_COOKIE, sha256Hex } from '../auth.js';
+import { copyOf, share } from '../fastCopy.js';
+import type { GameState } from '../../game/types.js';
 import type { Repo, SessionRecord } from '../repo.js';
 import { LiveCampaign, VERSION_JUMP } from './campaign.js';
 import { Lanes, type Lane } from './lanes.js';
@@ -13,6 +15,8 @@ import type { GameStore } from './store.js';
 
 /** They wait for the storage service or only concern papers: they must not hold up a fight. */
 const DESK = new Set(['journal', 'journal-images', 'feedback', 'scene-assets', 'rules', 'portrait', 'beast-image', 'password']);
+/** They only look at the state: everybody who asks at the same version reads the same frozen copy of it. */
+const LOOK = new Set(['state', 'scene-runtime', 'party', 'sheet', 'ping']);
 /** Before anybody is known. Password hashing takes its time on purpose. */
 const DOOR = new Set(['login', 'setup']);
 
@@ -34,6 +38,10 @@ export class GameServer {
   note: string | null = null;
   readonly lanes = new Lanes();
   readonly repo: Repo;
+  /** The same repo for looking: no copies. Whoever tries to change something gets an error and is answered the careful way. */
+  private readonly looking: Repo;
+  private frozen = new Map<string, { version: number; of: GameState; state: GameState }>();
+  readonly stats = { looked: 0, careful: 0 };
   private token = 0;
   private live = new Map<string, { campaign: LiveCampaign; persister: Persister }>();
   private known = new Map<string, SessionRecord>();
@@ -61,6 +69,18 @@ export class GameServer {
       internal: (hash) => this.internals.get(hash),
     };
     this.repo = createLiveRepo(o.base, host);
+    this.looking = new Proxy(this.repo, { get: (t, prop) => (prop === 'loadState' ? async (cid: string) => this.look(cid) : Reflect.get(t, prop, t)) });
+  }
+  private look(cid: string): { state: GameState; version: number } | null {
+    const c = this.live.get(cid)?.campaign; if (!c?.state) return null;
+    let f = this.frozen.get(cid);
+    if (!f || f.version !== c.version || f.of !== c.state) {
+      // the state itself often stays the same while the version moves on (positions are kept beside it)
+      if (f?.of === c.state) f = { ...f, version: c.version };
+      else { const state = copyOf(c.state); tidyState(state); f = { version: c.version, of: c.state, state: share(state) }; }
+      this.frozen.set(cid, f);
+    }
+    return { state: f.state, version: f.version };
   }
   /** The current fencing token, for every other write of this process. */
   get fence() { return this.token; }
@@ -73,7 +93,7 @@ export class GameServer {
   saving(id: string): SaveStatus | null { return this.live.get(id)?.persister.status ?? null; }
   health() {
     const all = [...this.live.values()];
-    return { role: this.role, note: this.note, campaigns: all.length, unsaved: all.filter((x) => x.campaign.dirty).length, saving: all.every((x) => x.persister.status.ok) ? 'ok' : 'failing', saves: all.map((x) => ({ ...x.persister.stats })) };
+    return { role: this.role, note: this.note, campaigns: all.length, views: { ...this.stats }, unsaved: all.filter((x) => x.campaign.dirty).length, saving: all.every((x) => x.persister.status.ok) ? 'ok' : 'failing', saves: all.map((x) => ({ ...x.persister.stats })) };
   }
 
   /** Waits for the lease as long as it takes (another instance may still be saving), loads everything and opens the doors. */
@@ -147,6 +167,10 @@ export class GameServer {
   async handle(req: ApiRequest): Promise<ApiResponse> {
     if (this.role !== 'active' && !(await this.opened())) return { status: 503, body: { error: this.role === 'waiting' ? 'The game server is not in use yet.' : 'The game server is restarting. Please wait a moment.', code: 'restarting' } };
     const run = async () => (this.role === 'active' || this.role === 'stopping' ? handleApi(req, this.repo) : { status: 503, body: { error: 'The game server is restarting. Please wait a moment.', code: 'restarting' } });
+    if (req.method === 'GET' && LOOK.has(req.op)) {
+      this.stats.looked++; const r = await handleApi(req, this.looking); if (r.status !== 500) return r;
+      this.stats.careful++; return run();
+    }
     if (req.method !== 'POST' || DOOR.has(req.op)) return run();
     const where = await this.campaignOf(req.headers.cookie); if (!where) return run(); // refused by the sign-in check
     const lane: Lane = DESK.has(req.op) ? 'desk' : 'game';
@@ -154,7 +178,7 @@ export class GameServer {
   }
   /** During a deployment requests wait for the new instance instead of failing. */
   private async opened(): Promise<boolean> {
-    if (this.role === 'starting' || this.role === 'standby') await Promise.race([this.isReady, new Promise((r) => setTimeout(r, 12_000))]);
+    if (this.role === 'starting' || this.role === 'standby') await Promise.race([this.isReady, new Promise((r) => setTimeout(r, 18_000))]);
     return (this.role as Role) === 'active';
   }
   private async campaignOf(cookie: string | undefined): Promise<string | null> {

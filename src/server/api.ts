@@ -156,13 +156,15 @@ export const LOGIN_LIMITS = {
  * normalised by stripLegacy() – obsolete fields such as the old Willpower resource never reach the rules, the
  * clients or a new write. Stored archives are not rewritten; they are cleaned whenever they are read.
  */
+/** What every state goes through when it is read. */
+export function tidyState(s: GameState): void { stripLegacy(s); upgradeItems(s); uniqueItems(s); }
 export function withLegacyReader(repo: Repo): Repo {
   return new Proxy(repo, {
     get(target, prop, receiver) {
       if (prop === 'loadState')
         return async (cid: string) => {
           const s = await target.loadState(cid);
-          if (s) { stripLegacy(s.state); upgradeItems(s.state); uniqueItems(s.state); }
+          if (s) tidyState(s.state);
           return s;
         };
       if (prop === 'loadSnapshot')

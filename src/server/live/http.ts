@@ -102,6 +102,8 @@ export function createHttp(o: HttpOptions): Server {
       return page(req, res, url.pathname);
     })().catch((e: unknown) => { console.error('[apex-server] http', (e as Error).message); if (!res.headersSent) res.writeHead(500); res.end(); });
   });
+  // longer than the edge in front keeps a line open: otherwise a request may meet a line that is just being closed
+  http.keepAliveTimeout = 75_000; http.headersTimeout = 80_000;
   http.on('upgrade', (req, socket, head) => { if (new URL(req.url ?? '/', 'http://x').pathname !== LIVE_PATH) { socket.destroy(); return; } void o.hub.upgrade(req, socket, head).catch(() => socket.destroy()); });
   return http;
 }

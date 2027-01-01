@@ -24,7 +24,7 @@ import { reactionsOf, type ReactionOffer } from '../game/sceneActions.js';
 import { fogString, sceneVision } from '../campaign/hexVision.js';
 import { ORIGIN, hexKey, hexesInRange, distance } from '../game/hex.js';
 import { decodeTiles, hexAt } from '../campaign/hexScene.js';
-import { roofsSeen } from '../campaign/rooms.js';
+import { buildingsOf, roofsSeen } from '../campaign/rooms.js';
 import { hpBonusOf, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { alertOf, heardView, temperFor } from './alertness.js';
 import type { HeardView, Temper } from '../game/alertness.js';
@@ -143,7 +143,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
       if (fogged) {
         map.hex = fogged.hex; extra.fog = fogged.fog;
         // APEX 3.3 – the roofs of houses seen from outside (only which hexes they cover)
-        const all = decodeTiles(cutAt(full, view).hex!), fog = fogged.fog, open = new Set(hexesInRange(ORIGIN, full.hex.radius).map(hexKey).filter((_, i) => fog[i] !== '.')), roofs = roofsSeen(all, (k) => open.has(k));
+        const ground = cutAt(full, view).hex!, all = decodeTiles(ground), fog = fogged.fog, open = new Set(hexesInRange(ORIGIN, full.hex.radius).map(hexKey).filter((_, i) => fog[i] !== '.')), roofs = roofsSeen(all, (k) => open.has(k), buildingsOf(`${ground.set ?? ''}:${ground.radius}:${ground.terrain}`, () => all));
         if (roofs.length) map.roofs = roofs;
       }
     }

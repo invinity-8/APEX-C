@@ -14,10 +14,12 @@ export const LIVE_PATH = '/live';
 export const CLOSE = { signedOut: 4401, restarting: 4503 } as const;
 /** Several changes of one action become one message. */
 const GATHER_MS = 40;
+/** One device gets at most one new view in this time; the first change comes at once. */
+const GAP_MS = 200;
 const BEAT_MS = 25_000;
 const MAX_BUFFER = 2_000_000;
 
-interface Conn { id: string; ws: WebSocket; cookie: string; headers: Record<string, string>; campaignId: string; userId: string; role: 'gm' | 'player'; as?: string; hexes?: string; base: string; version: number; ready: boolean; alive: boolean; sending: boolean }
+interface Conn { id: string; ws: WebSocket; cookie: string; headers: Record<string, string>; campaignId: string; userId: string; role: 'gm' | 'player'; as?: string; hexes?: string; base: string; version: number; ready: boolean; alive: boolean; sending: boolean; sentAt: number; later: ReturnType<typeof setTimeout> | null }
 
 /** The browser's page and this server are the same site (like the CSRF check of the API). */
 export function sameSite(headers: IncomingMessage['headers']): boolean {
@@ -57,7 +59,7 @@ export class Hub {
     const who = await this.server.who(req.headers.cookie); if (!who) return refuse('401 Unauthorized');
     if (this.of(who.campaignId).filter((c) => c.userId === who.userId).length >= 12) return refuse('429 Too Many Requests');
     this.wss.handleUpgrade(req, socket, head, (ws) => {
-      const c: Conn = { id: crypto.randomUUID(), ws, cookie: req.headers.cookie!, headers: { cookie: req.headers.cookie! }, campaignId: who.campaignId, userId: who.userId, role: who.role, base: 'new', version: 0, ready: false, alive: true, sending: false };
+      const c: Conn = { id: crypto.randomUUID(), ws, cookie: req.headers.cookie!, headers: { cookie: req.headers.cookie! }, campaignId: who.campaignId, userId: who.userId, role: who.role, base: 'new', version: 0, ready: false, alive: true, sending: false, sentAt: 0, later: null };
       this.conns.set(c.id, c);
       ws.on('pong', () => { c.alive = true; });
       ws.on('message', (raw) => { c.alive = true; this.heard(c, String(raw)); });
@@ -97,8 +99,9 @@ export class Hub {
   private async push(c: Conn): Promise<void> {
     if (c.sending || !c.ready || c.ws.readyState !== c.ws.OPEN) return;
     const now = () => this.server.campaign(c.campaignId)?.version ?? 0; if (now() === c.version) return;
+    const rest = c.sentAt + GAP_MS - Date.now(); if (rest > 0) { c.later ??= setTimeout(() => { c.later = null; void this.push(c); }, rest); return; }
     if (c.ws.bufferedAmount > MAX_BUFFER) { setTimeout(() => void this.push(c), 1000); return; } // a slow line gets the newest view later
-    c.sending = true;
+    c.sending = true; c.sentAt = Date.now();
     try {
       const version = now(), r = await this.server.handle({ method: 'GET', op: 'state', query: { as: c.as, hexes: c.base === 'new' ? undefined : c.hexes, base: c.base }, body: null, headers: c.headers, ip: null });
       if (r.status === 401) { c.ws.close(CLOSE.signedOut); return; }
@@ -107,7 +110,7 @@ export class Hub {
       c.base = b.delta?.base ?? b.base ?? 'new'; c.version = version; this.stats.pushed++; if (!b.delta) this.stats.whole++;
       this.send(c, { t: 'view', version, body: r.body });
     } catch (e) { console.error('[apex-server] view', (e as Error).message); } finally { c.sending = false; }
-    if (now() !== c.version) this.plan(c.campaignId);
+    if (now() !== c.version) void this.push(c);
   }
   private send(c: Conn, m: unknown) { if (c.ws.readyState !== c.ws.OPEN) return; const text = JSON.stringify(m); this.stats.bytes += text.length; c.ws.send(text); }
   toUser(campaignId: string, userId: string, m: unknown) { for (const c of this.of(campaignId)) if (c.userId === userId) this.send(c, m); }

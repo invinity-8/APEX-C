@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:server": "vite build --config vite.server.config.ts",
+    "load": "vite build --config vite.server.config.ts --mode load --logLevel error && node .test-output/load.js",
     "start": "node dist-server/main.js",
     "preview": "vite preview",
     "test": "vitest run",
