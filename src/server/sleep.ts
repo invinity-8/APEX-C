@@ -3,7 +3,6 @@ import type { GameState } from '../game/types.js';
 import { distance, hexKey, type HexKey } from '../game/hex.js';
 import { hexAt } from '../campaign/hexScene.js';
 import { parseMap, type SceneMap } from '../campaign/maps.js';
-import { PLOT_R, plotCentre } from '../campaign/groupHome.js';
 import { downtimeOf } from '../game/downtime.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { SLEEP_MS, agreed, bedFor, calm, dawnAfter, eveningAfter, passTime, spotOf, wishOf, type SleepState, type SleepWish } from '../game/sleep.js';
@@ -49,10 +48,10 @@ export async function layDown(user: AuthUser, repo: Repo, opts: { tokenId?: stri
   const a = (await repo.sceneRuntime.assignments(cid)).find((x) => x.user_id === user.id); if (!restingPlace(state, a?.scene_id)) return err(409, 'You can lie down in a camp or in a hideout.');
   const sceneId = a!.scene_id!, map = parseMap((await repo.sceneRuntime.scene(cid, sceneId))?.published_metadata), ids = (opts.tokenId ? [opts.tokenId] : user.tokenIds).filter((id) => user.tokenIds.includes(id) && state.tokens[id]?.kind === 'player');
   if (!map?.hex || !ids.length) return err(409, 'There is no place to sleep here.'); if (activeEncounter(state, sceneId)) return err(409, 'Nobody sleeps in the middle of a fight.');
-  const pcs = await (await sceneContext(repo, cid)).pcs!(sceneId, map), beds = sleepOf(state).beds, d = downtimeOf(state), plot = d.group?.sceneId === sceneId ? d.group.plots.indexOf(user.id) : -1;
+  const pcs = await (await sceneContext(repo, cid)).pcs!(sceneId, map), beds = sleepOf(state).beds;
   const taken = new Set<string>([...Object.entries(beds).filter(([id, b]) => b.scene === sceneId && !ids.includes(id)).map(([, b]) => b.hex), ...pcs.filter((p) => !ids.includes(p.tokenId)).map((p) => hexKey(hexAt(map, p)))]), at: Record<string, HexKey> = {};
   for (const id of ids) {
-    const p = pcs.find((x) => x.tokenId === id); if (!p) continue; const from = hexAt(map, p), k = bedFor(map, from, taken, opts.hex, plot >= 0 ? { c: plotCentre(plot), r: PLOT_R } : undefined); taken.add(k); at[id] = k;
+    const p = pcs.find((x) => x.tokenId === id); if (!p) continue; const from = hexAt(map, p), k = bedFor(map, from, taken, opts.hex); taken.add(k); at[id] = k;
     if (distance(from, hexAt(map, spotOf(map, k))) > 0) { const r = await placePc(user, repo, sceneId, id, spotOf(map, k)); if (r.status !== 200) at[id] = hexKey(from); }
   }
   if (!Object.keys(at).length) return err(409, 'Your character is not on this map.');

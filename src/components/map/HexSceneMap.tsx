@@ -115,6 +115,8 @@ interface Props {
   pathFrom?: { x: number; y: number } | null;
   /** the way the figure would take (else the cheapest) */
   wayOf?: (end: { x: number; y: number }, mode: import('../../campaign/hexScene').MoveMode) => ReturnType<typeof hexMovementCost>;
+  /** APEX 4.8 – changes whenever that way may change */
+  wayKey?: string;
   pathBudget?: number | null;
   /** APEX 2.5 – feet a Dash would add (orange part of the path). */
   pathDash?: number | null;
@@ -144,7 +146,7 @@ interface Props {
 const MAX_K = 3.5;
 const NO_TEAMS = new Set<string>();
 
-export function HexSceneMap({ wayOf, onPing, turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
+export function HexSceneMap({ wayOf, wayKey, onPing, turnIds, ghosts = [], items = [], goodies, marks, stealth, map, label, tokens: targetTokens = [], gm = false, phase = 'day', fog, selectedTokenId = null, reach, onHexClick, onOutside, onTokenClick, onPaint, onDropHex, selectedHex, onHexContext, onTokenContext, pathFrom = null, pathBudget = null, pathDash = 0, onHoverHex, pathMode, lineFrom = null, lineRangeFt = null, sightFrom = null, sightSide = null, areaAt = null, focus = null, fx = [], aimAlt = 0 }: Props) {
   const { tokens, moving } = useAnimatedTokens(targetTokens, map, fx);
   const reducedMotion = usePrefersReducedMotion();
   // APEX 3.0 – the same creature portraits as in the turn order, instead of an emoji in a disc
@@ -234,8 +236,10 @@ export function HexSceneMap({ wayOf, onPing, turnIds, ghosts = [], items = [], g
     r.steps.forEach((s, i) => { const b = band(s.cost); parts[b] += `M${pts[i].x},${pts[i].y}L${pts[i + 1].x},${pts[i + 1].y}`; });
     const level = band(r.cost);
     const checks = typeof found === 'string' ? [] : found.slice(0, 6).map((q) => { const a = pts[Math.min(pts.length - 1, q.at)], b = pts[Math.min(pts.length - 1, q.at + 1)], risk = riskOf(q); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: `${CHECK_ICON[q.kind]} DC ${q.dc}${risk ? ` · ${risk}` : ''}`, risk: !!risk }; });
+    const strikes = ((r0 as { strikes?: import('../../campaign/hexScene').StrikeAt[] }).strikes ?? []).slice(0, 4).map((q) => { const a = pts[q.at], b = pts[Math.min(pts.length - 1, q.at + 1)]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: `⚔ ${q.names.slice(0, 2).join(', ')}`, risk: true }; });
+    checks.push(...strikes);
     return { checks, d: `M${pts.map((p) => `${p.x},${p.y}`).join('L')}`, parts, cost: r.cost, end: pts[pts.length - 1], ok: level === 0, level };
-  }, [pathFrom?.x, pathFrom?.y, hover, pathBudget, pathDash, map.hex, pathMode?.fly, pathMode?.climb, aimAlt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pathFrom?.x, pathFrom?.y, hover, pathBudget, pathDash, map.hex, pathMode?.fly, pathMode?.climb, aimAlt, wayKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onHoverHex?.(hover); }, [hover]); // eslint-disable-line react-hooks/exhaustive-deps
   const blocksSight = useMemo(() => { const look = tileLookup(map); return (k: HexKey) => !!look(k)?.blocksSight; }, [map.hex]); // eslint-disable-line react-hooks/exhaustive-deps
   const groundHeight = useMemo(() => sightRules(map).height, [map.hex]); // eslint-disable-line react-hooks/exhaustive-deps

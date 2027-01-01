@@ -16,8 +16,10 @@ import { executeCommand } from '../src/game/commands';
 import { effectiveOrbs, orbChoices } from '../src/game/resources';
 import { shownLook } from '../src/game/gearLook';
 import { DEFAULT_LOOK } from '../src/game/figure';
-import { guestSpots, traderSpot } from '../src/campaign/trader';
-import { newGroupHome, plotOf } from '../src/campaign/groupHome';
+import { decodeTiles as tilesOf } from '../src/campaign/hexScene';
+import { hexKey as keyOf, neighbors as around } from '../src/game/hex';
+import { traderSpots } from '../src/campaign/trader';
+import { MARKET, newGroupHome } from '../src/campaign/groupHome';
 import { ranking } from '../src/components/Obelisk';
 import { stancesOf } from '../src/components/FightBar';
 import { slimSkinned } from '../src/components/map/slim3d';
@@ -115,7 +117,7 @@ describe('small things', () => {
     const e = (tokenId: string, tier: number, ms: number, x = {}) => ({ tokenId, name: tokenId, tier, ms, at: '', ...x }); const b = [e('a', 3, 90), e('a', 3, 70), e('b', 4, 500), e('c', 3, 60), e('d', 4, 900, { boss: true }), e('a+b', 6, 100, { party: 2 as const })]; expect(ranking(b, false).map((x) => [x.tokenId, x.ms])).toEqual([['d', 900], ['b', 500], ['c', 60], ['a', 70]]); expect(ranking(b, true).map((x) => x.tokenId)).toEqual(['a+b']);
   });
   it('guests find room on common ground in the group hideout', () => {
-    for (const seed of [1, 7, 42]) { const hex = newGroupHome('meadow', seed).hex!, spots = guestSpots(hex); expect(spots.length).toBeGreaterThanOrEqual(3); expect(spots.every((h) => plotOf(h) === null)).toBe(true); expect(traderSpot(hex)).toEqual(spots[0]); }
+    expect(traderSpots(4)).toEqual(MARKET); const t = tilesOf(newGroupHome('meadow', 7).hex!); expect(MARKET.every((h) => around(h).every((x) => (t.get(keyOf(x))?.cost ?? 9) <= 2))).toBe(true);
   });
   it('a slimmed body is the same body', () => {
     const pos = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], nor = pos.map((_, i) => (i % 3 === 2 ? 1 : 0)), uv = Array(12).fill(0.5), j = Array(24).fill(0).map((_, i) => i % 4), w = Array(6).fill([0.5, 0.3, 0.2, 0]).flat(), g = slimSkinned(pos, nor, uv, j, w); expect(g.attributes.position.count).toBe(4); expect(g.index!.count).toBe(6); const P = g.attributes.position, back = Array.from(g.index!.array).flatMap((i) => [P.getX(i), P.getY(i), P.getZ(i)]); expect(back).toEqual(pos); const W = g.attributes.skinWeight.array as Uint8Array; for (let i = 0; i < 4; i++) expect(W[i * 4] + W[i * 4 + 1] + W[i * 4 + 2] + W[i * 4 + 3]).toBe(255);

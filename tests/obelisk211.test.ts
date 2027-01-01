@@ -136,8 +136,8 @@ describe('APEX 2.11 – a trial through the API', () => {
     // the Obelisk's creatures know no fear: a lone foe does not break and run
     expect(enemiesOf(st(), run.sceneId).length > 1 || enemiesOf(st(), run.sceneId).every((e) => e.fearless)).toBe(true);
     expect(fightOutcome({ foes: [{ hp: 5, morale: { broken: true } }], heroes: [{ current: 9 }] })).toBeNull(); // who runs is in the fight until it has escaped
-    // full strength for the trial
-    expect(await sheetHp()).toMatchObject({ current: 30, max: 30 });
+    // APEX 4.8 – one enters as one is: nothing heals by walking in
+    expect(await sheetHp()).toMatchObject({ current: 17, max: 30 });
     // a second trial cannot start; the player's state does not carry the GM's Obelisk records
     expect((await ob('hannah', { action: 'start', tokenId: hero, tier: 1 })).status).toBe(409);
     expect(JSON.stringify((await request('hannah', 'state')).body)).not.toContain('"obelisk"');
@@ -156,8 +156,8 @@ describe('APEX 2.11 – a trial through the API', () => {
     const fell = await ob('hannah', { action: 'tick' });
     expect(fell.body).toMatchObject({ outcome: 'defeat', floor: 1, recap: { sources: expect.any(Array) } });
     expect(st().tokens[hero].inventory.map((i) => i.id)).toEqual(['ob-sword', 'ob-letter']);
-    // the campaign hit points and slots are back, the player is back where they were, the scene is archived and forgotten
-    expect(await sheetHp()).toMatchObject({ current: 17, max: 30 });
+    // carried out with half of the hit points, slots as they were; back where they were, the scene is archived and forgotten
+    expect(await sheetHp()).toMatchObject({ current: 15, max: 30 });
     expect(((await repo.loadSheet(cid, hero))!.data as { resources: Array<{ current: number }> }).resources[0].current).toBe(0);
     expect((await repo.sceneRuntime.assignment(cid, user('hannah').userId))?.scene_id ?? null).toBe(before);
     expect(before).not.toBe(run.sceneId);

@@ -17,9 +17,11 @@ import { pebbles } from './stones3d';
 import { batchFire, fireTime, flameCard } from './fire3d';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../../audio/sound';
+import { ENTRANCE } from '../../campaign/groupHome';
+import { noteArrival, pace, planWalk, wayFor } from './walks';
 import * as THREE from 'three';
 import type { MapNode, SceneMap } from '../../campaign/maps';
-import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type TileDef, hexLine } from '../../campaign/hexScene';
+import { decodeTiles, heightLookup, hexAt, hexCentre, hexMovementCost, hexReach, pathChecks, turnsOf, type StrikeAt, type TileDef, hexLine } from '../../campaign/hexScene';
 import { MAX_ALTITUDE_FT, flightCost } from '../../game/altitude';
 import { neighbors, ORIGIN, distance, hexKey, hexesInRange, parseKey, type HexKey } from '../../game/hex';
 import { HEX_SIZE, center, corner } from './geometry';
@@ -109,6 +111,7 @@ interface Props {
   pathFrom?: { x: number; y: number } | null;
   /** the way the figure would take (else the cheapest) */
   wayOf?: (end: { x: number; y: number }, mode: import('../../campaign/hexScene').MoveMode) => ReturnType<typeof hexMovementCost>;
+  wayKey?: string;
   pathBudget?: number | null;
   /** APEX 2.5 – feet a Dash would add (orange part of the path). */
   pathDash?: number | null;
@@ -948,6 +951,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
 
   // --- figures: upright markers with portrait / icon, name, life bar
   const lookKey = (tk: SceneToken) => JSON.stringify([tk.name, tk.color, tk.enemy?.icon, tk.enemy?.condition, tk.down, tk.prone, tk.enemy?.hp, tk.vitals?.hp, tk.vitals?.form, tk.target, tk.rise, tk.view?.portraitV, tk.alt, tk.sneaking, tk.torch, (tk.icons ?? []).map((i) => i.icon).join(''), tk.view?.figure ? JSON.stringify(tk.view.figure) : '', tk.enemy?.look ? JSON.stringify(tk.enemy.look) : '', tk.enemy?.breed, tk.enemy?.creature ? JSON.stringify(tk.enemy.creature) : '', tk.enemy?.sex, tk.enemy?.seed, tk.look ? JSON.stringify(tk.look) : '']);
+  const arrivedAt = useRef({ place: '', at: 0 });
   const tokenKey = JSON.stringify((p.tokens ?? []).map((tk) => [tk.tokenId, Math.round(tk.x), Math.round(tk.y), lookKey(tk), tk.walk?.id])) + (p.selectedTokenId ?? '') + '|' + (p.turnIds ?? []).join(',');
   useEffect(() => {
     const t = three.current;
@@ -955,6 +959,9 @@ function Scene3D(given: Props & { onLost: () => void }) {
     const discard = (c: THREE.Object3D) => { t.tokens.remove(c); c.traverse((o) => { const m = (o as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined; if (m && (o as THREE.Sprite).isSprite) { m.map?.dispose(); m.dispose(); } }); };
     // APEX 3.0 – a figure is built again only when its looks change; a step, a hit or somebody else's turn keep it
     const kept = new Map<string, THREE.Object3D>();
+    // APEX 4.8 – another map: nobody walks in from where they stood on the last one
+    if (arrivedAt.current.place !== p.label) { arrivedAt.current = { place: p.label, at: performance.now() }; lastPos.current.clear(); anim.current.moves = []; }
+    const fresh0 = performance.now() - arrivedAt.current.at < 1500;
     for (const c of [...t.tokens.children]) { const id = c.userData.tokenId as string; if (!kept.has(id)) kept.set(id, c); else discard(c); }
     anim.current.cards = []; anim.current.wings = []; anim.current.turnMarks = [];
     const stacks = new Map<HexKey, SceneToken[]>();
@@ -977,11 +984,13 @@ function Scene3D(given: Props & { onLost: () => void }) {
         const before = !same ? (old?.userData.fig as Fig | undefined) : undefined;
         if (fig.mover && (enemy?.condition === 'down' || tk.down || tk.prone) && old && !old.userData.down) { fig.mover.play(tk.tokenId.length % 2 ? 'Death01' : 'Death02', { hold: true }); fig.mover.update(0); }
         const carried = before ? old!.userData.pose : undefined;
+        // APEX 4.8 – made anew in the middle of a walk (a hit, a torch): it walks on from where it was
+        const going = old && !same ? anim.current.moves.find((m) => m.obj === old) : undefined, was = old?.position.clone();
         if (old && !same) discard(old);
-        if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
+        if (going && was) { going.obj = g; g.position.copy(was); } else if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
         if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { ...(going ? { moving: true } : {}), tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
         if (tk.sneaking && !fig.mover) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
@@ -1048,23 +1057,28 @@ function Scene3D(given: Props & { onLost: () => void }) {
         if (tk.walk && tk.walk.path.length > 1 && walkedIds.current.get(tk.tokenId) !== tk.walk.id) {
           walkedIds.current.set(tk.tokenId, tk.walk.id);
           const n = tk.walk.path.length - 1, a0 = prev?.alt ?? tk.alt ?? 0;
+          // the own figure already walks this way (or stands at its end): not a second time from the start
+          if (prev && prev.k === k) { /* seen */ } else {
           const pts = tk.walk.path.map((s, i) => { if (i === n) return final; const sk = hexKey(hexAt(p.map, s)), ww = toWorld(center(parseKey(sk))); return new THREE.Vector3(ww.x, top(sk) + (a0 + ((tk.alt ?? 0) - a0) * i / n) / 5 * LEVEL, ww.z); });
           g.position.copy(pts[0]);
           g.userData.moving = true;
           anim.current.moves = anim.current.moves.filter((m) => m.id !== tk.tokenId);
-          anim.current.moves.push({ id: tk.tokenId, obj: g, pts, born: performance.now(), dur: tk.walk.dur });
+          anim.current.moves.push({ id: tk.tokenId, obj: g, pts, keys: tk.walk.path.map((s) => hexKey(hexAt(p.map, s))), born: performance.now(), dur: tk.walk.dur });
           if (!(tk.alt ?? 0)) for (let j = 0; j < Math.min(6, n); j++) play('step', (j * tk.walk.dur) / n / 1000);
-        } else if (prev && prev.k !== k && distance(parseKey(prev.k), parseKey(k)) <= 40) {
-          const fly = (tk.alt ?? 0) > 0 || prev.alt > 0;
-          const r = hexMovementCost(p.map, hexCentre(p.map, parseKey(prev.k)), tk, { fly, climb: true });
-          const mid = r.ok ? r.steps.slice(0, -1).map((s, i, all) => { const sk = hexKey(hexAt(p.map, s)); const ww = toWorld(center(parseKey(sk))); const f = (i + 1) / (all.length + 1); return new THREE.Vector3(ww.x, top(sk) + (prev.alt + ((tk.alt ?? 0) - prev.alt) * f) / 5 * LEVEL, ww.z); }) : [];
-          const pts = [g.userData.moving ? g.position.clone() : prev.pos.clone(), ...mid, final];
-          g.position.copy(pts[0]);
+          }
+        } else if (prev && prev.k !== k && !(fresh0 && !wayFor(tk.tokenId)?.keys.includes(k)) && distance(parseKey(prev.k), parseKey(k)) <= 40) {
+          const fly = (tk.alt ?? 0) > 0 || prev.alt > 0, now = performance.now(), noted = wayFor(tk.tokenId), run = anim.current.moves.find((m) => m.id === tk.tokenId);
+          // APEX 4.8 – never through a wall: the noted way, else the way feet would take, and only then a climb
+          const cheapest = (a: HexKey, b: HexKey): HexKey[] => { for (const mode of [{ fly }, { fly, athletics: true }, { fly, climb: true }]) { const r = hexMovementCost(p.map, hexCentre(p.map, parseKey(a)), hexCentre(p.map, parseKey(b)), mode); if (r.ok) return r.path.map(hexKey); } return [b]; };
+          const next = run && Math.min(run.pts.length - 1, 1 + Math.floor(Math.max(0, Math.min(1, (now - run.born) / run.dur)) * (run.pts.length - 1)));
+          const keys = planWalk({ running: run ? { keys: run.keys, next: next! } : null, from: prev.k, to: k, way: noted, cheapest }), start = run ? g.position.clone() : prev.pos.clone();
+          const pts = [start, ...keys.slice(0, -1).map((sk, i) => { const ww = toWorld(center(parseKey(sk))); return new THREE.Vector3(ww.x, top(sk) + (prev.alt + ((tk.alt ?? 0) - prev.alt) * (i + 1) / keys.length) / 5 * LEVEL, ww.z); }), final], dur = pace(keys.length) * keys.length;
+          g.position.copy(start);
           g.userData.moving = true;
           anim.current.moves = anim.current.moves.filter((m) => m.id !== tk.tokenId);
-          anim.current.moves.push({ id: tk.tokenId, obj: g, pts, born: performance.now(), dur: Math.min(4000, 260 * (pts.length - 1)) });
+          anim.current.moves.push({ id: tk.tokenId, obj: g, pts, keys: [prev.k, ...keys], born: now, dur }); noteArrival(tk.tokenId, now + dur);
           // APEX 2.10: footsteps (recorded) for walkers, a few at most
-          if (!(tk.alt ?? 0)) for (let k = 0; k < Math.min(6, pts.length - 1); k++) play('step', (k * Math.min(4000, 260 * (pts.length - 1))) / (pts.length - 1) / 1000);
+          if (!(tk.alt ?? 0)) for (let j = 0; j < Math.min(6, pts.length - 1); j++) play('step', (j * pace(pts.length - 1)) / 1000);
         }
       });
     }
@@ -1356,15 +1370,22 @@ function Scene3D(given: Props & { onLost: () => void }) {
             return new THREE.Vector3(w.x, Math.max(top(k), BASE + (z / 5) * LEVEL) + 0.15, w.z);
           });
           // APEX 2.5 – white within the movement left, orange where only a Dash gets there, red beyond (+ climbing)
+          const strikes = (r as { strikes?: StrikeAt[] }).strikes ?? [];
           const costs = [0, ...r.steps.map((st, n) => (flying ? flightCost(st.cost, (vertical * (n + 1)) / r.steps.length) : st.cost))];
           let from = 0;
-          const runEnd = (n: number) => { let e = n; while (e + 1 < pts.length - 1 && band(costs[e + 2]) === band(costs[n + 1])) e++; return e + 1; };
+          // APEX 4.8 – from where somebody may strike the way glows red
+          const hot = (n: number) => strikes.length > 0 && n > strikes[0].at, runEnd = (n: number) => { let e = n; while (e + 1 < pts.length - 1 && band(costs[e + 2]) === band(costs[n + 1]) && hot(e + 2) === hot(n + 1)) e++; return e + 1; };
           while (from < pts.length - 1) {
             const to = runEnd(from), seg = pts.slice(from, to + 1);
-            const col = [0xf6f1e2, 0xffa040, 0xff5a4a][band(costs[from + 1])];
+            const col = hot(from + 1) ? 0xff2b1c : [0xf6f1e2, 0xffa040, 0xff5a4a][band(costs[from + 1])];
             const curve = seg.length > 2 ? new THREE.CatmullRomCurve3(seg, false, 'centripetal', 0.2) : new THREE.LineCurve3(seg[0], seg[1]);
             group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(4, seg.length * 6), 0.07, 6, false), new THREE.MeshBasicMaterial({ color: col })));
             from = to;
+          }
+          for (const st of strikes.slice(0, 4)) {
+            const a = pts[st.at], b = pts[Math.min(pts.length - 1, st.at + 1)], mid = a.clone().lerp(b, 0.5);
+            const sword = new THREE.Sprite(new THREE.SpriteMaterial({ map: dangerTexture(), transparent: true, depthTest: false })); sword.scale.set(1.15, 1.15, 1); sword.position.set(mid.x, mid.y + 0.75, mid.z); sword.renderOrder = 11; group.add(sword);
+            const who = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(st.names.slice(0, 2).join(', '), '#ff9a8a', false), transparent: true, depthTest: false })); who.scale.set(2.8, 0.7, 1); who.position.set(mid.x, mid.y + 1.6, mid.z); who.renderOrder = 11; group.add(who);
           }
           if (!flying) {
             // the climb up at the end, and every Athletics check where it happens
@@ -1381,7 +1402,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       }
     }
     return add();
-  }, [hover, p.pathFrom?.x, p.pathFrom?.y, p.pathBudget, p.pathDash, !!p.areaAt, tiles, height, p.aimAlt, p.flyAlt, p.sightFrom?.x, p.sightFrom?.y, p.sightSide, p.lineRangeFt, tokenKey, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hover, p.pathFrom?.x, p.pathFrom?.y, p.pathBudget, p.pathDash, !!p.areaAt, tiles, height, p.aimAlt, p.flyAlt, p.sightFrom?.x, p.sightFrom?.y, p.sightSide, p.lineRangeFt, p.wayKey, tokenKey, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- camera focus (active turn) and first framing
   useEffect(() => {
@@ -1650,7 +1671,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
     for (const [id, [, at, kind, visit, since]] of want) {
       const spot = parseKey(at as HexKey), to = hexCentre(p.map, spot);
       // the shortest free way in from the edge of the land, near the place where the road comes in (APEX 4.4)
-      const door = p.map.nodes.find((n) => n.kind === 'spawn'), gate = door && distance(hexAt(p.map, door), { q: 0, r: 0 }) > 6 ? hexAt(p.map, door) : spot;
+      const gate = ENTRANCE;
       const rim = hexesInRange({ q: 0, r: 0 }, R - 1).filter((h) => distance(h, { q: 0, r: 0 }) === R - 1).sort((a, b) => distance(a, gate) - distance(b, gate)), way = rim.slice(0, 24).filter((_, i) => i % 2 === 0).flatMap((h) => { const m = hexMovementCost(p.map, hexCentre(p.map, h), to); return m.ok ? [{ cost: m.cost, hexes: [h, ...m.steps.map((s) => hexAt(p.map, s))] }] : []; }).sort((a, b) => a.cost - b.cost)[0];
       const path = (way?.hexes ?? hexLine(rim[0], spot)).map((h) => { const w = toWorld(center(h)); return new THREE.Vector3(w.x, top(hexKey(h)), w.z); });
       // APEX 4.4 – the visit has a beginning: whoever joins later sees them where they are by then, sitting as a rule
@@ -1659,6 +1680,14 @@ function Scene3D(given: Props & { onLost: () => void }) {
     redraw();
   }, [tradersKey, quality, height, p.label]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const here = traderRef.current; return () => { for (const x of here.values()) x.guest.dispose(); here.clear(); for (const x of leavingRef.current) x.dispose(); leavingRef.current = []; }; }, []);
+
+  // APEX 4.8 – where a portal leads stands above it
+  const portalKey = JSON.stringify(p.map.nodes.filter((n) => n.id.startsWith('portal-')).map((n) => [hexKey(hexAt(p.map, n)), n.label]));
+  useEffect(() => {
+    const t = three.current; if (!t) return; const layer = new THREE.Group();
+    for (const [k, name] of JSON.parse(portalKey) as Array<[HexKey, string]>) { const w = toWorld(center(parseKey(k))), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(name, '#cfeaff', false), transparent: true, depthWrite: false })); sp.scale.set(3.6, 0.9, 1); sp.position.set(w.x, top(k) + 2.75, w.z); sp.renderOrder = 6; layer.add(sp); }
+    t.scene.add(layer); redraw(); return () => { t.scene.remove(layer); layer.traverse((o) => { if ((o as THREE.Sprite).isSprite) { ((o as THREE.Sprite).material.map)?.dispose(); (o as THREE.Sprite).material.dispose(); } }); };
+  }, [portalKey, height, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- picking
   const ray = useRef(new THREE.Raycaster());
@@ -1859,10 +1888,19 @@ function lampStep(scene: THREE.Scene, count: number, places: THREE.Object3D[], s
     l.intensity = d.flicker ? d.intensity * (0.8 + 0.2 * Math.sin(sec * 11 + ph) * Math.sin(sec * 6.7 + ph * 1.7)) : d.intensity;
   });
 }
+/** APEX 4.8 – the red sword over the step that draws an attack. */
+let dangerMap: THREE.CanvasTexture | null = null;
+function dangerTexture(): THREE.CanvasTexture {
+  if (dangerMap) return dangerMap; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(70,6,4,.86)'; g.strokeStyle = '#ff5a48'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 55, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.lineCap = 'round'; for (const [w, col] of [[20, '#2a0302'], [11, '#ffe4dc']] as const) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(92, 34); g.lineTo(46, 80); g.stroke(); }
+  for (const [w, col] of [[18, '#2a0302'], [10, '#ff8a6a']] as const) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(36, 66); g.lineTo(60, 90); g.moveTo(46, 80); g.lineTo(33, 93); g.stroke(); }
+  dangerMap = new THREE.CanvasTexture(c); dangerMap.colorSpace = THREE.SRGBColorSpace; return dangerMap;
+}
 type Fig = ReturnType<typeof buildFigure>;
 const PICK_BODY = new THREE.CylinderGeometry(1, 1, 1, 8);
 const PICK_MAT = new THREE.MeshBasicMaterial({ visible: false });
-type Move = { id: string; obj: THREE.Object3D; pts: THREE.Vector3[]; born: number; dur: number };
+type Move = { id: string; obj: THREE.Object3D; pts: THREE.Vector3[]; /** the hex of every point */ keys: HexKey[]; born: number; dur: number };
 /** One frame of a figure walking along its path; false when it has arrived. */
 function stepMove(m: Move, now: number): boolean {
   const e = Math.max(0, Math.min(1, (now - m.born) / m.dur));
@@ -2096,6 +2134,7 @@ function textTexture(text: string, color: string, big: boolean): THREE.Texture {
   cv.width = 512; cv.height = 128;
   const g = cv.getContext('2d')!;
   g.font = `800 ${big ? 84 : 72}px Cinzel, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const wide = g.measureText(text).width; if (wide > 480) g.font = `800 ${Math.floor((big ? 84 : 72) * 480 / wide)}px Cinzel, Georgia, serif`;
   g.lineWidth = 14; g.strokeStyle = '#000'; g.strokeText(text, 256, 66);
   g.fillStyle = color; g.fillText(text, 256, 66);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;

@@ -17,9 +17,10 @@ import { reconcileEquipment } from './equipment.js';
 import { addToInventory } from './items/loot.js';
 
 export type DowntimeMode = 'road' | 'home';
-export interface Hideout { sceneId: string; preset: HexPreset; keep: Keepsake[]; name: string; /** APEX 4.4 – things of this class have been set up once */ deco?: string }
+export interface Hideout { sceneId: string; preset: HexPreset; keep: Keepsake[]; name: string; /** APEX 4.8 – the land it lies in */ biome?: string; variant?: string; /** APEX 4.4 – things of this class have been set up once */ deco?: string }
 /** APEX 4.5 – a group hideout made before this generation is set up anew once. */
-export const GROUP_V = 45;
+export const GROUP_V = 48;
+export interface GroupHideout { sceneId: string; members: string[]; biome: string; variant?: string; /** which generation of the plan made it (GROUP_V) */ v?: number; /** the map before the last new land, to go back once */ last?: { sceneId: string; biome: string; variant?: string } }
 export interface DowntimeState {
   active: boolean;
   mode: DowntimeMode;
@@ -30,8 +31,8 @@ export interface DowntimeState {
   campSceneId?: string;
   /** At home: every player's own hideout, kept between downtimes. */
   hideouts: Record<string, Hideout>;
-  /** APEX 3.8 – the hideout they share: who lives on which plot (campaign/groupHome.ts). */
-  group?: { sceneId: string; plots: Array<string | null>; biome: string; /** which generation of the generator made it (GROUP_V) */ v?: number; /** APEX 4.5 – the map before the last new land, to go back once */ last?: { sceneId: string; biome: string } };
+  /** APEX 4.8 – the hideout they share (campaign/groupHome.ts): who belongs to it, in the order they joined (= their portal). */
+  group?: GroupHideout;
   /** APEX 4.4 – somebody stands at the gate of a hideout and would like to come in. */
   knocks?: Array<{ id: string; from: string; name: string; to: string; at: number }>;
 }
@@ -68,7 +69,11 @@ export function downtimePlace(dt: Pick<DowntimeState, 'active' | 'campSceneId' |
   return sceneId === dt.campSceneId ? 'camp' : sceneId === dt.hideouts[userId]?.sceneId || sceneId === dt.group?.sceneId || Object.values(dt.hideouts).some((h) => h.sceneId === sceneId) ? 'home' : 'away';
 }
 export const emptyDowntime = (): DowntimeState => ({ active: false, mode: 'road', from: {}, hideouts: {} });
-export const downtimeOf = (s: { downtime?: DowntimeState }): DowntimeState => s.downtime ?? emptyDowntime();
+/** Groups from before 4.8 had plots: whoever held one is a member. */
+export const downtimeOf = (s: { downtime?: DowntimeState }): DowntimeState => {
+  const d = s.downtime ?? emptyDowntime(), g = d.group as (GroupHideout & { plots?: Array<string | null> }) | undefined; if (!g || g.members) return d;
+  const { plots, ...rest } = g; return { ...d, group: { ...rest, members: (plots ?? []).filter((x): x is string => !!x) } };
+};
 export const isHideoutPreset = (v: unknown): v is HexPreset => typeof v === 'string' && HIDEOUT_PRESETS.some((p) => p.id === v);
 export const parseKeep = (v: unknown): Keepsake[] | null => (Array.isArray(v) && v.length <= 8 && v.every((x) => (KEEPSAKES as readonly string[]).includes(x as string)) ? [...new Set(v as Keepsake[])] : null);
 

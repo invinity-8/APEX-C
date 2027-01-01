@@ -82,7 +82,8 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
   // APEX 3.0: only a change of scene (a trial begins or ends) or the open tab asks again – not every action of everybody
   const obelisk = useObelisk(!!game.online && view.role !== 'gm', screen === 'obelisk' ? view : `${game.scene?.scene?.id ?? game.scene?.kind}|${JSON.stringify(view.trial ?? null)}`);
   // APEX 3.4 – backpack, chest and Obelisk as windows over the map
-  const [playerWindow, setPlayerWindow] = useState<PlayerWindow>(null), [stall, setStall] = useState<string | undefined>(undefined);
+  const [playerWindow, setPlayerWindow] = useState<PlayerWindow>(null), [stall, setStall] = useState<string | undefined>(undefined), [errand, setErrand] = useState<{ what: string; n: number } | null>(null);
+  const sendTo = (what: string) => { setScreen('map'); setErrand({ what, n: Date.now() }); };
   const [resultOpen, setResultOpen] = useState(false);
   const openObelisk = useCallback(() => setScreen('obelisk'), []);
   // APEX 2.13 – the campaign's colours and fonts (set by the GM) for everybody; remembered for the title page
@@ -435,7 +436,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
     ...(isGm && game.online ? [{ id: 'scenes' as View, label: '🧭 Scenes' }] : []),
     ...(isGm && state ? [{ id: 'enemies' as View, label: '🐉 Enemy Library' }] : []),
     { id: 'character', label: '📜 Character' },
-    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }, { id: 'rules' as View, label: '📚 Rules' }, { id: 'hall' as View, label: '🕯 Hall of Heroes' }] : []),
+    ...(game.online ? [{ id: 'journal' as View, label: '📖 Journal' }, ...(isGm ? [{ id: 'rules' as View, label: '📚 Rules' }] : []), { id: 'hall' as View, label: '🕯 Hall of Heroes' }] : []),
     ...(game.online ? [{ id: 'obelisk' as View, label: isGm && state?.obelisk?.alerts?.length ? `🏕 Downtime · ☠ ${state.obelisk.alerts.length}` : '🏕 Downtime' }] : []),
     ...(!isGm && view.merchant ? [{ id: 'merchant' as View, label: '🏛 Merchant' }] : []),
     ...(isGm && state ? [{ id: 'arsenal' as View, label: '⚔ Arsenal' }] : []),
@@ -491,7 +492,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
       {isGm && state && game.online && <ObeliskAlerts state={state} notify={notify} openTab={openObelisk} />}
       {!isGm && game.online && <ObeliskRunner ob={obelisk} refresh={game.online.refresh} onResult={setResultOpen} trial={view.trial} sceneId={game.scene?.scene?.id} toMap={() => { setPlayerWindow(null); setScreen('map'); }} />}
       {!isGm && myToken && game.view.trade && <TradeWindow game={game} me={myToken} run={run} />}
-      {!isGm && myToken && <PlayerWindows shop={stall} game={game} me={myToken} run={run} open={playerWindow} setOpen={setPlayerWindow} obelisk={obelisk} toMap={() => setScreen('map')} />}
+      {!isGm && myToken && <PlayerWindows atStall={/^(Group hideout|Hideout ·)/.test(game.scene?.scene?.name ?? '')} shop={stall} game={game} me={myToken} run={run} open={playerWindow} setOpen={setPlayerWindow} obelisk={obelisk} toMap={() => setScreen('map')} />}
       {!isGm && <DropWatcher tokenId={myToken?.id} inventory={myToken?.details?.inventory} stash={myToken?.details?.stash} hold={resultOpen} />}
       {game.online && <FoundQuills game={game} />}
       <Header
@@ -541,9 +542,9 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
             isGm && state ? (
               <div className="mx-auto max-w-5xl space-y-3 p-4 pb-0"><DowntimeGm watch={(id) => { director.watch(id); setScreen('map'); }} notify={notify} trigger={state.downtime} /><ObeliskGm state={state} notify={notify} watch={(id) => { director.watch(id); setScreen('map'); }} /></div>
             ) : (
-              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => setPlayerWindow('chest')} /><ObeliskPanel ob={obelisk} trial={view.trial} onEntered={() => setScreen('map')} /></div>
+              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => sendTo('chest')} /><ObeliskPanel ob={obelisk} trial={view.trial} onEntered={() => setScreen('map')} /></div>
             )
-          ) : screen === 'rules' && game.online ? (
+          ) : screen === 'rules' && game.online && isGm ? (
             <RulesScreen isGm={isGm} />
           ) : screen === 'hall' && game.online ? (
             <HallOfHeroes inside />
@@ -559,6 +560,8 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
             <EnemyLibrary state={state} run={run} busy={game.busy} live={director.live ?? null} onBack={() => setScreen('map')} />
           ) : screen === 'arsenal' && isGm && state ? (
             <ArsenalPanel state={state} run={run} />
+          ) : screen === 'merchant' && !isGm && view.merchant && /^(Group hideout|Hideout ·)/.test(game.scene?.scene?.name ?? '') ? (
+            <div className="mx-auto max-w-lg p-6"><section className="panel space-y-3 p-5 text-sm"><p className="panel-title">The market</p>{/^Group hideout/.test(game.scene?.scene?.name ?? '') ? <><p>{(view.merchants ?? [view.merchant]).map((m) => m.name).join(', ')} {(view.merchants?.length ?? 1) > 1 ? 'have' : 'has'} a pitch beside the road. Right-click a merchant on the map to trade.</p><button type="button" className="btn btn-gold px-4 py-1.5" onClick={() => sendTo('shop')}>⚖ Walk over</button></> : <><p>The merchants stand in the market of the group hideout. Your portal leads there.</p><button type="button" className="btn btn-gold px-4 py-1.5" onClick={() => sendTo('gate')}>🌀 To the portal</button></>}</section></div>
           ) : screen === 'merchant' && !isGm && view.merchant && myToken ? (
             <div className="mx-auto max-w-5xl p-3"><section className="panel p-3"><Backpack game={game} token={myToken} run={run} merchant={view.merchant} merchants={view.merchants} open="shop" /></section></div>
           ) : screen === 'merchant' ? (
@@ -579,7 +582,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
           storageKey={layoutKey(announceScope, role)}
           center={
         <MapStage zoomable={director.enabled ? director.zoomable : !!game.scene && game.scene.kind === 'scene' && !game.scene.scene?.map.hex}>
-          {director.enabled ? director.renderMap(arenaNode) : game.scene && game.scene.kind !== 'arena' ? <PlayerScene game={game} open={(s) => (s === 'inventory' ? setPlayerWindow('bag') : setScreen(s))} openWindow={obelisk.status?.downtime && !obelisk.status.run ? (w, shop) => { setStall(shop); setPlayerWindow(w); } : undefined} /> : arenaNode}
+          {director.enabled ? director.renderMap(arenaNode) : game.scene && game.scene.kind !== 'arena' ? <PlayerScene errand={errand} game={game} open={(s) => (s === 'inventory' ? setPlayerWindow('bag') : setScreen(s))} openWindow={obelisk.status?.downtime && !obelisk.status.run ? (w, shop) => { setStall(shop); setPlayerWindow(w); } : undefined} /> : arenaNode}
         </MapStage>
           }
         />

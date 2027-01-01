@@ -28,6 +28,7 @@ import { parseRangeFt } from '../game/sceneCombat';
 import { reactionUsed, actionSpent, budgetOf, characterLevel, planSpell, spellRangeFt, attacksPerAction } from '../game/sceneActions';
 import { blink } from '../state/blink';
 import { helpOptions } from './helpFallen';
+import { noteWay } from './map/walks';
 import { spellCount, spellEffectOf, spellHealing, supportive } from '../game/spellEffects';
 
 /** Attack roll, saving throw or damage: a spell for enemies, not friends (unless the table says otherwise). */
@@ -160,11 +161,17 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
   const tileAt = tileLookup(map), here = { key: me, alt: mv?.alt ?? 0 };
   const wayTo = (p: { x: number; y: number }, aimFt = 0) => { const goal = hexKey(hexAt(map, p)); return modeFor(moveMode, goal, tileAt(goal)?.id, aimFt, here); };
   // APEX 4.7 – everybody who could strike when one leaves their reach: the way goes round them where it can
-  const threats: Threat[] = !i.encounter || (i.encounter as SceneEncounter).status !== 'active' || budgetOf(i.encounter, `pc-${i.tokenId}`).disengage ? [] : figures.filter((x) => x.kind === 'enemy' && x.side !== 'ally' && x.condition !== 'down' && !(x.effects ?? []).some((e) => e.mods?.incapacitated) && !reactionUsed(i.encounter as SceneEncounter, `npc-${x.id}`)).map((x) => ({ x: x.x, y: x.y, reachFt: (x as { reachFt?: number }).reachFt ?? 5 }));
+  const threats: Threat[] = !i.encounter || (i.encounter as SceneEncounter).status !== 'active' || budgetOf(i.encounter, `pc-${i.tokenId}`).disengage ? [] : figures.filter((x) => x.kind === 'enemy' && x.side !== 'ally' && x.condition !== 'down' && !(x.effects ?? []).some((e) => e.mods?.incapacitated) && !reactionUsed(i.encounter as SceneEncounter, `npc-${x.id}`)).map((x) => ({ x: x.x, y: x.y, reachFt: (x as { reachFt?: number }).reachFt ?? 5, name: x.name }));
   const wayOf = (p: { x: number; y: number }, mode: MoveMode) => carefulWay(map, pos, p, mode, threats, i.remaining);
   const pathTo = (p: { x: number; y: number; alt?: number }) => { const w = wayTo(p, p.alt ?? 0), r = wayOf(p, w.mode); return r.ok ? { ...r, cost: r.cost + w.extraFt } : r; };
   /** Goes exactly the way that is drawn on the map. */
-  const walk = (x: number, y: number, alt?: number) => { const w = pathTo({ x, y, ...(alt !== undefined ? { alt } : {}) }); return i.move(x, y, alt, w.ok ? { keys: w.path.map(hexKey), careful: !('risky' in w && w.risky) } : undefined); };
+  const walk = (x: number, y: number, alt?: number) => { const w = pathTo({ x, y, ...(alt !== undefined ? { alt } : {}) }); if (w.ok) noteWay(i.tokenId, { keys: w.path.map(hexKey), exact: !!i.encounter && (i.encounter as SceneEncounter).status === 'active' }); return i.move(x, y, alt, w.ok ? { keys: w.path.map(hexKey), careful: !('risky' in w && w.risky) } : undefined); };
+  /** APEX 4.8 – who may strike on the way to this spot (null: nobody). */
+  const struckOn = (p: { x: number; y: number; alt?: number }) => { const w = pathTo(p); return w.ok && 'risky' in w && w.risky ? [...new Set((w.strikes ?? []).flatMap((s) => s.names))].slice(0, 3).join(', ') || 'an enemy' : null; };
+  /** Asked first: the way leaves somebody's reach. */
+  const riskMenu = (who: string, label: string, run: () => void): MapMenuItem[] => { const b = budgetOf(i.encounter ?? null, `pc-${i.tokenId}`), cunning = !!i.sheet?.abilities.some((a) => /cunning action/i.test(a.name)), bonus = cunning && !b.bonus; return [
+    { icon: '⚔️', label, note: `${who} may strike as you leave (opportunity attack)`, tone: 'danger' as const, run },
+    ...(bonus || !actionSpent(b) ? [{ icon: '🛡', label: `Disengage first (${bonus ? 'bonus action' : 'action'})`, note: 'then nobody may strike – choose the way again', run: () => void i.act({ action: 'standard', actor: { kind: 'pc', tokenId: i.tokenId }, act: 'disengage', ...(bonus ? { viaBonus: true } : {}) }) }] : [])]; };
   const dashThen = (viaBonus: boolean, x: number, y: number) => { void Promise.resolve(i.act({ action: 'standard', actor: { kind: 'pc', tokenId: i.tokenId }, act: 'dash', ...(viaBonus ? { viaBonus: true } : {}) })).then((ok) => { if (ok !== false) void walk(x, y); }); };
   // APEX 3.0 – things on the ground: walk onto the hex (when needed) and pick up
   const itemAt = (k: string) => (i.snapshot.items ?? []).find((x) => hexKey(hexAt(map, x)) === k);
@@ -269,9 +276,9 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     const way = wayTo(goal, aimFt).mode, checks = pathChecks(map, r.path, hexAt(map, pos), way);
     if (typeof checks === 'string') return { icon: '⛔', label: checks, tone: 'bad' };
     const told = wayText(checks, moveMode.fly || moveMode.climb ? [] : pathDrops(map, r.path, hexAt(map, pos)), i.sheet ? pcAthletics(i.sheet) : undefined);
-    const extra = `${'risky' in r && r.risky ? ' – ⚠ leaves an enemy’s reach (opportunity attack)' : ''}${'rise' in way && way.rise && aimFt > top ? ` (up to ${top} ft)` : ''}${told ? ` – ${told}` : ''}`;
+    const extra = `${'risky' in r && r.risky ? ` – ${[...new Set((r.strikes ?? []).flatMap((st) => st.names))].slice(0, 2).join(' and ') || 'an enemy'} may strike` : ''}${'rise' in way && way.rise && aimFt > top ? ` (up to ${top} ft)` : ''}${told ? ` – ${told}` : ''}`;
     const icon = checks.length ? CHECK_ICON[checks.at(-1)!.kind] : '👣';
-    if (remaining === null || r.cost <= remaining + 1e-9) return { icon: lying ? '👣✋' : icon, label: lying ? `Walk ${r.cost} ft and pick up ${lying.name}${extra}` : `Move ${r.cost} ft${extra}`, tone: 'move' };
+    if (remaining === null || r.cost <= remaining + 1e-9) return { icon: lying ? '👣✋' : icon, label: lying ? `Walk ${r.cost} ft and pick up ${lying.name}${extra}` : `Move ${r.cost} ft${extra}`, tone: 'move', ...('risky' in r && r.risky ? { danger: true } : {}) };
     if (i.dash && (i.dash.action || i.dash.bonus) && r.cost <= remaining + i.dash.speedFt + 1e-9) return { icon: '💨', label: `${r.cost} ft – needs a Dash (right-click to choose)`, tone: 'dash' };
     return { icon: '👣', label: `${r.cost} ft – too far: as far as possible`, tone: 'bad' };
   };
@@ -290,7 +297,8 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     if (i.canMove) void walk(p.x, p.y, mv?.fly || climbFt(tileAt(_k)?.id) || here.alt ? (p as { alt?: number }).alt : undefined);
   };
   return {
-    moveMode, wayOf,
+    moveMode, wayOf, wayKey: `${i.remaining}|${threats.map((t) => `${Math.round(t.x)},${Math.round(t.y)},${t.reachFt}`).join(';')}`,
+    walkTo: (x, y, alt) => { if (struckOn({ x, y, ...(alt !== undefined ? { alt } : {}) })) { i.notify('That way leaves an enemy’s reach. Right-click it again to decide.'); return Promise.resolve(false); } return walk(x, y, alt); },
     ...(i.sheet?.skills ? { stealth: { bonus: pcStealth(i.sheet), total: stealthOf({ effects: i.snapshot.self?.[i.tokenId]?.effects as never }) } } : {}),
     tokenMenu: (id) => {
       const f = figOf(id);
@@ -301,6 +309,7 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
         const dist = distance(hexAt(map, pos), hexAt(map, f)) * 5, spot = dist > 5 && i.canMove ? approachHex(map, pos, f, 5, occupied(), i.remaining) : null, c = f.side !== 'ally' && f.condition !== 'down' && !spent(f) ? direct(f) : null;
         if (dist <= 5 || spot) return [...(c ? [{ icon: c.icon, label: c.name, edge: c.edge, note: note(c, f), run: () => doChoice(c, f) }] : []), { icon: '✋', label: `Pick up ${under.name}`, note: spot ? `walk ${spot.cost} ft` : `under ${f.name}`, run: () => { if (spot) void walk(spot.x, spot.y).then((ok) => { if (ok) void pickUp(under.id); }); else void pickUp(under.id); } }];
       }
+      if (i.acting && !i.ready && f?.kind === 'enemy' && f.side !== 'ally' && f.condition !== 'down' && !spent(f)) { const c = direct(f), who = c?.walk ? struckOn(c.walk) : null; if (c && who) return riskMenu(who, `${c.name} → ${f.name}`, () => doChoice(c, f)); }
       if (!i.acting || i.ready || !f || f.kind !== 'enemy' || f.side === 'ally' || f.condition === 'down' || spent(f) || direct(f) || i.fixed) return null;
       const ok = choicesFor(f).filter((c) => c.ok);
       if (!ok.length) return null;
@@ -312,8 +321,8 @@ export function pcInteraction(given: PcInteractionInput): SceneInteraction {
     menuAt: (k, p) => {
       if (!i.acting || !i.canMove || readyArea || jumping || leaping || remaining === null || figAt(k)) return null;
       const r = pathTo(p);
-      if (!r.ok || r.cost <= remaining + 1e-9) return null;
-      return moveMenu(r.steps, r.cost, remaining, i.dash ?? null, (x, y) => void walk(x, y, p.alt), dashThen, p);
+      if (!r.ok) return null; if (r.cost <= remaining + 1e-9) { const who = readySpell || i.ready || itemAt(k) && feet(k) <= 5 ? null : struckOn(p); return who ? riskMenu(who, `Go there anyway (${r.cost} ft)`, () => onHex(k, p)) : null; }
+      const who = struckOn(p); return moveMenu(r.steps, r.cost, remaining, i.dash ?? null, (x, y) => void walk(x, y, p.alt), dashThen, p).map((m) => (who ? { ...m, tone: 'danger' as const, note: `⚔️ ${who} may strike as you leave` } : m));
     },
     reachFrom: pos,
     pathFrom: i.acting && i.canMove && !readyArea ? pos : null,

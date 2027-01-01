@@ -150,7 +150,7 @@ export interface ObeliskRecord {
   wipe?: { lossId: string; at: string; tier: number; count: number };
   losses?: ObeliskLoss[];
 }
-/** What a sheet looked like before a trial (put back afterwards: the trial does not cost campaign HP or slots). */
+/** What a sheet looked like before a trial. Put back only when the trial is called off, or with `fresh` (4.8: what a trial costs is spent). */
 export type SheetSnap = Pick<CharacterSheet, 'hitPoints' | 'resources' | 'spellEffects' | 'beastHp'> & { wildShape?: CharacterSheet['wildShape'] };
 export interface ObeliskRun {
   id: string;
@@ -166,6 +166,8 @@ export interface ObeliskRun {
   startedAt: string;
   name: string;
   snapshot: Record<string, SheetSnap>;
+  /** APEX 4.8 – began at full strength; the snapshot comes back afterwards (runs from before 4.8: missing together with `spends`) */
+  spends?: boolean;
   /** APEX 3.4 – a guardian's fight; which of his tricks were played. */
   boss?: { id: string; name: string; enemyId?: string; done: string[] };
   /** Where the extraction obelisk stands. */
@@ -196,6 +198,8 @@ export interface ObeliskAlert { /** APEX 3.4 – what killed them */ killer?: st
 export interface ObeliskState {
   /** The GM's choice: a trial costs one keystone. */
   keystonesRequired?: boolean;
+  /** APEX 4.8 – the GM's choice for trying things out: everybody enters at full strength and gets back what the trial cost */
+  fresh?: boolean;
   /** APEX 2.12 – the GM keeps the Obelisk open outside downtime too. */
   anytime?: boolean;
   records: Record<string, ObeliskRecord>;

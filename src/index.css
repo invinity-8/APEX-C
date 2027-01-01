@@ -1267,10 +1267,11 @@ button.hero-seal:hover { border-color: rgb(var(--class-rgb, var(--apex-accent-rg
 /* APEX 3.8 – group hideout, sending things */
 .group-home { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #a5813c; border-radius: 12px; background: #17110aee; color: #ffe9b8; font-size: 13px; box-shadow: 0 8px 22px #0009; pointer-events: auto; }
 .group-home > span { color: #cfc2a4; font-size: 12px; }
-.group-plots { position: relative; width: 300px; height: 270px; margin: 0 auto; }
-.group-plots button { position: absolute; left: 50%; top: 50%; width: 84px; height: 72px; margin: -36px -42px; transform: rotate(var(--turn)) translate(98px) rotate(calc(-1 * var(--turn))); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); background: #3a4a2a; color: #e8efd8; font-size: 12px; }
-.group-plots button:disabled { background: #4a3a2a; color: #d8c8a8; } .group-plots button[aria-checked='true'] { background: #c8963a; color: #201505; font-weight: 700; }
-.group-plots i { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 30px; font-style: normal; }
+/* APEX 4.8 – the lands of a hideout */
+.land-picker { display: grid; gap: .4rem; } .land-picker > div { display: flex; flex-wrap: wrap; gap: .3rem; }
+.land-picker button { display: inline-flex; align-items: center; gap: .35rem; padding: .32rem .7rem; border-radius: 999px; border: 1px solid #4a4238; background: #17130f; color: #d8cdb6; font-size: .8rem; } .land-picker button i { font-style: normal; }
+.land-picker button:hover:not(:disabled) { border-color: #b08d57; color: #fff3d8; } .land-picker button[aria-checked='true'] { border-color: #e0b35a; background: #33270f; color: #ffe7b0; } .land-picker button:disabled { opacity: .5; }
+.group-home-lands { flex-basis: 100%; display: grid; gap: .6rem; padding: .8rem; max-width: 44rem; } .group-home-lands p { margin: 0; font-size: .74rem; color: #a99c84; } .group-home-lands > span { display: flex; flex-wrap: wrap; gap: .4rem; }
 .send-to { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; } .send-to input { width: 3.4rem; padding: 1px 6px; border: 1px solid #4a3d28; border-radius: 6px; background: #0f0c08; } .send-to small { color: #cfc2a4; }
 .group-top { position: absolute; top: 10px; left: 50%; z-index: 26; transform: translateX(-50%); }
 

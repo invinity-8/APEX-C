@@ -15,8 +15,11 @@ const OPEN = 'apex.editor.groups', LAST = 'apex.editor.recent';
 const read = (k: string, d: string[]): string[] => { try { const v = JSON.parse(localStorage.getItem(k) ?? 'null') as unknown; return Array.isArray(v) ? (v as string[]) : d; } catch { return d; } };
 const write = (k: string, v: string[]) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
-export function TileShelf({ set, value, onPick }: { set: TileSet; value: TileId; onPick: (id: TileId) => void }) {
-  const palette = TILESETS[set], [q, setQ] = useState(''), [open, setOpen] = useState<string[]>(() => read(OPEN, ['Ground', 'Floors'])), [recent, setRecent] = useState<string[]>(() => read(LAST, []));
+/** APEX 4.8 – what somebody furnishes a hideout with: no siege engines, no far planes, nothing the story still keeps to itself. */
+const HOMELY = new Set(['Ground', 'Floors', 'Walls, doors & windows', 'Living quarters', 'Kitchen & tavern', 'Workshops & trade', 'Nature', 'Water', 'Farm & village', 'Furniture & props']);
+const MORE_HOME = new Set(['rubble', 'boulder', 'mossrock', 'rocks', 'lamppost', 'bench', 'planter', 'stonelantern', 'noticeboard', 'statue', 'brazier', 'cookpot', 'campseats', 'archerytarget']), NOT_HOME = new Set(['celldoor', 'bars', 'cage', 'tent', 'giantface']);
+export function TileShelf({ set, value, onPick, home = false }: { /** a player shapes a hideout */ home?: boolean; set: TileSet; value: TileId; onPick: (id: TileId) => void }) {
+  const palette = useMemo(() => (home ? TILESETS[set].filter((t) => (HOMELY.has(t.group ?? '') || MORE_HOME.has(t.id)) && !NOT_HOME.has(t.id)) : TILESETS[set]), [set, home]), [q, setQ] = useState(''), [open, setOpen] = useState<string[]>(() => read(OPEN, ['Ground', 'Floors'])), [recent, setRecent] = useState<string[]>(() => read(LAST, []));
   const groups = useMemo(() => [...new Set(palette.map((t) => t.group ?? 'Other'))].sort((a, b) => (ORDER.indexOf(a) + 99) % 99 - (ORDER.indexOf(b) + 99) % 99), [palette]);
   const toggle = (g: string, only: boolean) => setOpen((o) => { const n = only ? [g] : o.includes(g) ? o.filter((x) => x !== g) : [...o, g]; write(OPEN, n); return n; });
   const pick = (id: TileId) => { onPick(id); setRecent((o) => { const n = [id, ...o.filter((x) => x !== id)].slice(0, 12); write(LAST, n); return n; }); };

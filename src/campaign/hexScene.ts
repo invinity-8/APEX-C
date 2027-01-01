@@ -1446,19 +1446,22 @@ export function walkWay(map: HexMapLike, start: { x: number; y: number }, way: r
   return { ok: true, cost: steps.at(-1)!.cost, to: hexCentre(map, at), path: [...way], steps };
 }
 /** Somebody who may strike when one leaves their reach. */
-export interface Threat { x: number; y: number; reachFt: number }
+export interface Threat { x: number; y: number; reachFt: number; name?: string }
+/** APEX 4.8 – where on a way somebody may strike: on leaving the hex `at` (0 = the start), and who. */
+export interface StrikeAt { at: number; names: string[] }
 /**
  * APEX 4.7 – the way a player means: the cheapest one, but round the reach of enemies when that costs nothing or still fits
  * into the movement left. `risky`: every way that fits leaves somebody's reach.
  */
-export function carefulWay(map: HexMapLike, start: { x: number; y: number }, end: { x: number; y: number }, mode: MoveMode, threats: readonly Threat[], budget: number | null): (Extract<ReturnType<typeof hexMovementCost>, { ok: true }> & { risky?: boolean }) | Extract<ReturnType<typeof hexMovementCost>, { ok: false }> {
+export function carefulWay(map: HexMapLike, start: { x: number; y: number }, end: { x: number; y: number }, mode: MoveMode, threats: readonly Threat[], budget: number | null): (Extract<ReturnType<typeof hexMovementCost>, { ok: true }> & { risky?: boolean; strikes?: StrikeAt[] }) | Extract<ReturnType<typeof hexMovementCost>, { ok: false }> {
   const plain = hexMovementCost(map, start, end, mode); if (!plain.ok || !threats.length || mode.fly) return plain;
   const foes = threats.map((t) => ({ h: hexAt(map, t), n: Math.max(1, Math.round(t.reachFt / map.unitsPerCell)) })), leaves = (from: Axial, to: Axial) => foes.some((f) => distance(f.h, from) <= f.n && distance(f.h, to) > f.n);
+  const strikesOn = (path: readonly Axial[]): StrikeAt[] => { let at = hexAt(map, start); const hit = new Set<number>(), out: StrikeAt[] = []; path.forEach((h, n) => { const who = foes.flatMap((f, j) => (!hit.has(j) && distance(f.h, at) <= f.n && distance(f.h, h) > f.n ? [j] : [])); who.forEach((j) => hit.add(j)); if (who.length) out.push({ at: n, names: who.map((j) => threats[j].name ?? 'An enemy') }); at = h; }); return out; };
   const provokes = (path: readonly Axial[]) => { let at = hexAt(map, start); for (const h of path) { if (leaves(at, h)) return true; at = h; } return false; };
   if (!provokes(plain.path)) return plain;
   const base = stepCost(map, tileLookup(map), mode), goal = hexKey(hexAt(map, end)), reach = dijkstra(hexKey(hexAt(map, start)), (k, from) => { const c = base(k, from); return c === null || (from !== undefined && leaves(parseKey(from), parseKey(k))) ? null : c; }, Infinity, goal);
   const path = reach.has(goal) ? pathTo(reach, goal) : null, round = path && walkWay(map, start, path, mode);
-  return round && (budget === null ? round.cost <= plain.cost + 30 : round.cost <= Math.max(budget, plain.cost) + 1e-9) ? round : { ...plain, risky: true };
+  return round && (budget === null ? round.cost <= plain.cost + 30 : round.cost <= Math.max(budget, plain.cost) + 1e-9) ? round : { ...plain, risky: true, strikes: strikesOn(plain.path) };
 }
 
 /** Hexes reachable with a remaining budget (in feet or miles) – the gold movement area. */

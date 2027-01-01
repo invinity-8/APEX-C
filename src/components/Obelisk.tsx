@@ -151,7 +151,7 @@ export function ObeliskPanel({ ob, onEntered, trial }: { ob: ObeliskHook; onEnte
       )}
       {closed && <p role="note" className="rounded-lg border border-arcane-500/40 bg-ink-900/70 px-3 py-2 text-sm text-arcane-300">The Obelisk sleeps while the adventure runs. It opens during downtime.</p>}
       {last?.outcome === 'defeat' && last.recap && <section className="panel p-4"><p className="panel-title text-blood-400">What killed you last time</p><Recap recap={last.recap} /></section>}
-      <p className="text-xs text-marble-500">Hit points, spell slots, thrown weapons, ammunition and potions used inside come back afterwards. Inside, only potions, spells and features heal.</p>
+      <p className="text-xs text-marble-500">{status.fresh ? 'Playtest: everybody enters at full strength, and hit points and spell slots come back afterwards.' : 'You enter as you are: hit points and spell slots you spend inside stay spent until you rest.'} Thrown weapons and arrows come back; potions do not.</p>
     </div>
   );
 }
@@ -366,6 +366,10 @@ export function ObeliskGm({ state, notify, watch }: { /** show the trial on the 
           <label className="flex items-center gap-2 text-sm text-marble-200">
             <input type="checkbox" checked={!!o?.keystonesRequired} disabled={busy} onChange={(e) => void act({ action: 'required', on: e.target.checked })} />
             Every trial costs a key (guardians always do)
+          </label>
+          <label className="flex items-center gap-2 text-sm text-marble-200" title="For playtests. Otherwise hit points and spell slots stay spent until a rest.">
+            <input type="checkbox" checked={!!o?.fresh} disabled={busy} onChange={(e) => void act({ action: 'fresh', on: e.target.checked })} data-testid="obelisk-fresh" />
+            Playtest: full strength in every trial
           </label>
           <label className="flex items-center gap-2 text-sm text-marble-200">
             <input type="checkbox" checked={!!o?.anytime} disabled={busy} onChange={(e) => void act({ action: 'anytime', on: e.target.checked })} />

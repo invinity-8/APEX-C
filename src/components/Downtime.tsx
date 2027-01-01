@@ -34,7 +34,7 @@ export function HideoutEditor({ map: start, onClose, onSaved, group = false }: {
   return createPortal(
     <div className="fixed inset-0 z-[85] overflow-y-auto bg-black/70 p-3" role="dialog" aria-modal="true" aria-label={group ? 'Shape the group hideout' : 'Shape your hideout'}>
       <div className="panel mx-auto max-w-6xl space-y-2 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><b className="font-display text-lg text-gold-200">{group ? 'Shape the group hideout' : 'Shape your hideout'}{group && <small className="block font-sans text-xs font-normal text-marble-300">The common ground belongs to everybody, the fenced plots to their owners. Others can build at the same time.</small>}</b>
+        <div className="flex flex-wrap items-center justify-between gap-2"><b className="font-display text-lg text-gold-200">{group ? 'Shape the group hideout' : 'Shape your hideout'}{group && <small className="block font-sans text-xs font-normal text-marble-300">It belongs to all of you, and others can build at the same time. The Obelisk, chests, market, portals and the road stay where they are.</small>}</b>
           <span className="flex gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button type="button" className="btn btn-gold" disabled={busy} onClick={() => void save()} data-testid="hideout-save">{group ? 'Save' : 'Save hideout'}</button></span></div>
         {note && <p role="alert" className="text-sm text-blood-300">{note}</p>}
         <Suspense fallback={<p className="text-sm text-marble-500">Loading the editor…</p>}>
@@ -42,6 +42,15 @@ export function HideoutEditor({ map: start, onClose, onSaved, group = false }: {
         </Suspense>
       </div>
     </div>, document.body);
+}
+
+/** APEX 4.8 – the land and how it looks: two rows to click through. */
+export function LandPicker({ lands, variants, biome, variant, busy, pick }: { lands: NonNullable<DowntimeStatus['lands']>; variants: NonNullable<DowntimeStatus['variants']>; biome?: string; variant?: string; busy?: boolean; pick: (biome: string, variant: string) => void }) {
+  const look = variant ?? 'open';
+  return <div className="land-picker" data-testid="land-picker">
+    <div role="radiogroup" aria-label="Land">{lands.map((l) => <button key={l.id} type="button" role="radio" aria-checked={biome === l.id} disabled={busy} onClick={() => pick(l.id, look)} data-testid={`land-${l.id}`}><i aria-hidden>{l.icon}</i>{l.label}</button>)}</div>
+    <div role="radiogroup" aria-label="Variant">{variants.map((v) => <button key={v.id} type="button" role="radio" aria-checked={look === v.id} disabled={busy || !biome} onClick={() => biome && pick(biome, v.id)} data-testid={`variant-${v.id}`}><i aria-hidden>{v.icon}</i>{v.label}</button>)}</div>
+  </div>;
 }
 
 export function DowntimePlayer({ game, openChest }: { game: GameApi; openChest: () => void }) {
@@ -68,23 +77,18 @@ export function DowntimePlayer({ game, openChest }: { game: GameApi; openChest: 
       {note && <p role="status" className="rounded-lg border border-gold-700/40 bg-ink-900/80 px-3 py-2 text-sm text-gold-200">{note}</p>}
       <section className="panel space-y-2 p-3" data-testid="hideout-card">
         <p className="panel-title">Your hideout</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs text-marble-300">Land
-            <select className="ml-2 rounded-md border border-ink-600 bg-ink-800 px-2 py-1 text-sm text-marble-50" value={h?.preset ?? ''} onChange={(e) => void act({ action: 'preset', preset: e.target.value })} data-testid="hideout-preset">
-              {!h && <option value="">Choose…</option>}
-              {status.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-          </label>
+        <LandPicker lands={status.lands ?? []} variants={status.variants ?? []} biome={h?.biome} variant={h?.variant} pick={(biome, variant) => { if (!h || window.confirm('A new land replaces what you have built here. Go on?')) void act({ action: 'land', biome, variant }); }} />
+        <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn btn-gold px-3 py-1" disabled={!h?.map} onClick={() => setEditing(true)} data-testid="hideout-edit">Shape your hideout</button>
-          <span className="text-[11px] text-marble-500">{h ? 'Changing the land makes a new one (your changes there are gone).' : 'Pick a land to found your hideout.'}</span>
+          <span className="text-[11px] text-marble-500">{h ? 'Another land makes the place anew.' : 'Pick a land to found your hideout.'}</span>
         </div>
         {h && <div className="flex flex-wrap gap-1.5" aria-label="Always there">{KEEPSAKES.map((k) => (
           <button key={k} type="button" aria-pressed={keep.has(k)} className={`chip ${keep.has(k) ? 'border-gold-400 text-gold-100' : 'text-marble-400'}`} onClick={() => void act({ action: 'keep', keep: keep.has(k) ? [...keep].filter((x) => x !== k) : [...keep, k] })}>{keep.has(k) ? '✓ ' : ''}{KEEPSAKE_LABEL[k]}</button>
         ))}</div>}
       </section>
       <section className="panel flex flex-wrap items-center gap-3 p-3">
-        <button type="button" className="btn btn-gold px-4 py-1.5" disabled={!open} onClick={openChest} data-testid="open-chest">🧰 Open your chest</button>
-        <span className="text-xs text-marble-500">{open ? 'On the map too: click the chest that stands at your camp or hideout.' : 'Your chest stays at camp or at home – it opens during downtime.'}</span>
+        <button type="button" className="btn btn-gold px-4 py-1.5" disabled={!open} onClick={openChest} data-testid="open-chest">🧰 Go to your chest</button>
+        <span className="text-xs text-marble-500">{open ? 'It stands at your camp or hideout: right-click it on the map.' : 'Your chest stays at camp or at home – it opens during downtime.'}</span>
       </section>
       {editing && h?.map ? <HideoutEditor map={h.map as SceneMap} onClose={() => setEditing(false)} onSaved={(m) => { setNote(m); void load(); }} /> : null}
     </div>
@@ -115,7 +119,7 @@ export function DowntimeGm({ notify, trigger, watch }: { /** the GM goes along *
           <button type="button" className="btn btn-gold px-3 py-1.5" disabled={busy} onClick={() => void act({ action: 'end' })} data-testid="downtime-end">End downtime – back where they were</button>
         </div>
       )}
-      {status.players?.length ? <ul className="text-xs text-marble-400">{status.players.map((p) => <li key={p.userId}>{p.name}: {status.hideouts?.[p.userId] ? `hideout (${status.presets.find((x) => x.id === status.hideouts?.[p.userId].preset)?.label ?? '…'})` : 'no hideout yet'}{status.active && p.sceneId && (p.sceneId === status.campSceneId || p.sceneId === status.hideouts?.[p.userId]?.sceneId) ? ' · there now' : ''}</li>)}</ul> : null}
+      {status.players?.length ? <ul className="text-xs text-marble-400">{status.players.map((p) => <li key={p.userId}>{p.name}: {status.hideouts?.[p.userId] ? `hideout (${status.hideouts[p.userId].biome ?? status.hideouts[p.userId].preset})` : 'no hideout yet'}{status.active && p.sceneId && (p.sceneId === status.campSceneId || p.sceneId === status.hideouts?.[p.userId]?.sceneId) ? ' · there now' : ''}</li>)}</ul> : null}
     </section>
   );
 }
