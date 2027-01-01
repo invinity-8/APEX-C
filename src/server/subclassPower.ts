@@ -9,7 +9,7 @@ import { hexKeyAt, sheetOf } from './sceneLocal.js';
 import { activeEncounter } from '../game/sceneTurns.js';
 import { addEffect, attackMods, conditionEffect, effectsOf, endConcentration, incapacitated, removeEffect, type SceneEffect } from '../game/combatEffects.js';
 import { budgetOf, isActiveActor, spend, useEconomy, type Figure } from '../game/sceneActions.js';
-import { enemiesOf, grantEnemyTempHp, logCombat, parseDamage, updateEnemy } from '../game/sceneCombat.js';
+import { enemiesOf, grantEnemyTempHp, setCarriedLight, logCombat, parseDamage, updateEnemy } from '../game/sceneCombat.js';
 import { statBlock } from '../game/bestiary.js';
 import { elementOf, fxIds, pushFx, wrapCast, type SceneFx } from '../game/sceneFx.js';
 import { num, powersFor, txt } from '../game/subclassPowers.js';
@@ -30,7 +30,10 @@ export async function powerRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   const map = parseMap(scene.published_metadata), ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId: scene.id }, state = ctx.state; if (!state?.tokens[tokenId] || !map?.hex) return no(404, 'Character unavailable.');
   if (incapacitated(state, scene.id, actor)) return no(409, 'Incapacitated.');
   const row = await repo.loadSheet(user.campaignId, tokenId), sheet = await sheetOf(ctx, tokenId), mine = powersFor(sheet).find((x) => x.power.id === id); if (!mine) return no(422, 'This feature is not on the character sheet.');
-  const { power: p, ctx: c } = mine, name = state.tokens[tokenId].name, figures = await battleFigures(ctx, scene.id, map), at = positionOf(figures, me); if (!at) return no(409, 'You are not on the map.');
+  const { power: p, ctx: c } = mine, name = state.tokens[tokenId].name, figures = await battleFigures(ctx, scene.id, map), hero = positionOf(figures, me); if (!hero) return no(409, 'You are not on the map.');
+  // APEX 4.8 – an eldritch cannon shoots from where it stands
+  const own = (n: string) => enemiesOf(state, scene.id).find((e) => !e.defeated && e.side === 'ally' && e.summon?.actor === actor && e.name === n), helper = p.from ? own(p.from) : undefined, at = helper ? figures.find((f) => f.kind === 'npc' && f.id === helper.id)! : hero;
+  if (p.from && !helper) return no(422, `Set up your ${p.from.toLowerCase()} first (an action).`);
   if (p.needs && !effectsOf(state, scene.id, actor).some((e) => e.key === p.needs)) return no(422, p.needs === 'rage' ? `${p.name} needs your rage.` : `${p.name} needs ${p.needs.replace(/-/g, ' ')} first.`);
   const enc = activeEncounter(state, scene.id), turnKey = `${enc?.id ?? 'free'}:${enc?.turnSerial ?? 0}`; if (p.perTurn && enc && state.sceneUsed?.[scene.id]?.[`${tokenId}:${id}`] === turnKey) return no(409, `${p.name} works once per turn.`);
   if (p.cost === 'free') { if (enc && !isActiveActor(enc, actor)) return no(409, 'Only on your turn.'); } else { const pre = useEconomy(activeEncounter(structuredClone(state), scene.id), actor, p.cost, { gm: user.role === 'gm' }); if (pre) return no(409, pre); }
@@ -59,6 +62,8 @@ export async function powerRequest(user: AuthUser, repo: Repo, scene: Scene, v: 
   const protect = async (who: Side, n: number) => { if (who.kind === 'pc') { const r0 = await repo.loadSheet(user.campaignId, who.tokenId), t = setTempHp(await sheetOf(ctx, who.tokenId), 'grant', n); if (t.ok) await repo.saveSheet(user.campaignId, who.tokenId, t.sheet, r0?.version ?? 0, user.id); } else steps.push((s) => { grantEnemyTempHp(s, scene.id, who.id, n); return s; }); lines.push(`${nameOf(state, scene.id, who)}: ${n} temporary hit points.`); fx({ kind: 'buff', from: actor, to: actorOf(who), amount: n, label: 'temp HP', element: 'force', ranged: true }); };
   const mend = async (who: Side, n: number) => { const hp = who.kind === 'pc' ? await healPc(user, repo, ctx, who.tokenId, n, true) : ''; if (who.kind === 'npc') steps.push((s) => { const r = updateEnemy(s, scene.id, who.id, { hpDelta: n }); return r.ok ? r.state : s; }); lines.push(`${nameOf(state, scene.id, who)} regains ${n} hit points${hp}.`); fx({ kind: 'heal', from: actor, to: actorOf(who), amount: n, label: p.name, element: 'heal', ranged: true }); };
   // ---- what it does
+  if (p.summon && p.alone) { const old = own(p.summon.name); if (old) steps.push((s) => { s.sceneEnemies = { ...s.sceneEnemies, [scene.id]: enemiesOf(s, scene.id).filter((e) => e.id !== old.id) }; const e = s.sceneEncounters?.[scene.id]; if (e) { const i = e.participants.findIndex((x) => x.id === `npc-${old.id}`); if (i >= 0 && i !== e.turnIndex) { e.participants = e.participants.filter((_, n) => n !== i); if (i < e.turnIndex) e.turnIndex--; } } return s; }); }
+  if (p.light) steps.push((s) => { const r = setCarriedLight(s, scene.id, tokenId, true); return r.ok ? structuredClone(r.state) : s; });
   if (p.summon) { const said = callUp(state, scene.id, map, figures, point!, { template: p.summon.template, name: p.summon.name, ...(num(p.summon.hp, c) ? { hp: num(p.summon.hp, c) } : {}), ...(num(p.summon.ac, c) ? { ac: num(p.summon.ac, c) } : {}) }, { actor, spell: p.name, conc: false }, 1, c.pb + c.mod(p.ability)); if (typeof said === 'string') return no(422, said); lines.push(said.text); steps.push(said.apply); }
   const damage = txt(p.damage, c), whole = damage ? roll(damage) : 0;
   if (p.attack && damage) {

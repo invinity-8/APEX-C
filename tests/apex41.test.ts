@@ -9,15 +9,17 @@ import { uniqueItem } from '../src/game/items/loot';
 import { haveOrbs } from '../src/game/items/orbs';
 import { canMerge } from '../src/game/inventory';
 import { artifactsWorn, deriveStats, equipItem } from '../src/game/equipment';
-import { castsOf, manaSlots, powersOf, resisted, withItemSpells } from '../src/game/gearSheet';
+import { castsOf, luckChance, powersOf, slungLevel, resisted, withItemSpells } from '../src/game/gearSheet';
 import { MODIFIERS, eligibleMods } from '../src/game/items/modifiers';
 import { eliteTierOk } from './helpers41';
 import { executeCommand } from '../src/game/commands';
 import { effectiveOrbs, orbChoices } from '../src/game/resources';
 import { shownLook } from '../src/game/gearLook';
 import { DEFAULT_LOOK } from '../src/game/figure';
-import { guestSpots, traderSpot } from '../src/campaign/trader';
-import { newGroupHome, plotOf } from '../src/campaign/groupHome';
+import { decodeTiles as tilesOf } from '../src/campaign/hexScene';
+import { hexKey as keyOf, neighbors as around } from '../src/game/hex';
+import { traderSpots } from '../src/campaign/trader';
+import { MARKET, newGroupHome } from '../src/campaign/groupHome';
 import { ranking } from '../src/components/Obelisk';
 import { stancesOf } from '../src/components/FightBar';
 import { slimSkinned } from '../src/components/map/slim3d';
@@ -69,8 +71,8 @@ describe('artifacts', () => {
 
 describe('newer modifiers', () => {
   const mod = (id: string, modId: string, value: number, slotBase = 'apex-silver-ring') => item(id, slotBase, { rarity: 'magic', mods: [{ modId, tier: 1, value }] });
-  it('endurance softens plain blows only, mana gives slots, climbing comes from boots', () => {
-    const t = hero([mod('a', 'enduring', 40, 'apex-leather-belt'), mod('b', 'lucid', 70), mod('c', 'lucid', 60), mod('d', 'spider', 1, 'apex-soft-boots')], { belt: 'a', ring1: 'b', ring2: 'c', boots: 'd' }); expect(resisted(sheet(), t, 20, 'slashing')).toBe(16); expect(resisted(sheet(), t, 20, 'fire')).toBe(20); expect(manaSlots(t)).toEqual([{ level: 1, used: false }, { level: 2, used: false }]); expect(manaSlots({ ...t, manaUsed: [1] })[0].used).toBe(true); expect(powersOf(t).climb).toBe(1);
+  it('endurance softens plain blows only, points are a growing chance, climbing comes from boots', () => {
+    const t = hero([mod('a', 'enduring', 40, 'apex-leather-belt'), mod('b', 'lucid', 70), mod('c', 'lucid', 60), mod('d', 'spider', 1, 'apex-soft-boots')], { belt: 'a', ring1: 'b', ring2: 'c', boots: 'd' }); expect(resisted(sheet(), t, 20, 'slashing')).toBe(16); expect(resisted(sheet(), t, 20, 'fire')).toBe(20); expect(powersOf(t).mana).toBe(130); expect([0, 5, 50, 100, 180].map(luckChance)).toEqual([0, 2, 20, 40, 60]); expect([10, 60, 130].map(slungLevel)).toEqual([1, 2, 3]); expect(powersOf(t).climb).toBe(1);
   });
   it('resistances are no longer most of what is found', () => {
     for (const b of BASE_ITEMS.filter((x) => x.modTags.length && !x.modTags.includes('weapon'))) { const w = eligibleMods(b.modTags, 10).flatMap(({ def, tiers }) => tiers.map((t) => ({ r: def.effect.type === 'resistance', w: t.weight }))), all = w.reduce((n, x) => n + x.w, 0); expect(w.filter((x) => x.r).reduce((n, x) => n + x.w, 0) / all, b.id).toBeLessThan(0.62); }
@@ -96,10 +98,12 @@ describe('in the fight', () => {
     const b = await setup('04', [wonder('n', 'necklace-of-fireballs')], { art1: 'n' }); await b.saveSheet(sheet({ hitPoints: { current: 900, max: 900, temp: 0 } })); const point = { x: b.gob.x, y: b.gob.y }; for (const n of [1, 2]) { const r = await b.turn({ action: 'cast', tokenId: b.hero, spellId: 'item-n', slotLevel: 3, itemId: 'n', point, targets: [] }); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(b.st().tokens[b.hero].inventory[0].used).toBe(n); b.heroTurn(); }
     expect(JSON.stringify((await b.turn({ action: 'cast', tokenId: b.hero, spellId: 'item-n', slotLevel: 3, itemId: 'n', point, targets: [] })).body)).toContain('no charge left'); expect(b.st().sceneEnemies![b.scene.id][0].hp).toBeLessThan(500);
   });
-  it('attack speed: one light extra blow per turn, from 100 points on', async () => {
+  it('Attack Speed: the luck of the turn is rolled once; with it one more attack, without it none', async () => {
     const fast = (id: string, v: number) => item(id, 'apex-silver-ring', { rarity: 'rare', mods: [{ modId: 'swift', tier: 4, value: v }] }), b = await setup('05', [item('d', 'srd-dagger'), fast('r1', 60), fast('r2', 60)], { main1: 'd', ring1: 'r1', ring2: 'r2' }); const me = await b.place(); Object.assign(b.gob, { x: me.x, y: me.y }); const view = await b.view(); void view;
     const near = b.st().sceneEnemies![b.scene.id][0]; const { hexAt, hexCentre } = await import('../src/campaign/hexScene'); const map = (await b.view()).scene!.map, h = hexAt(map, me), c = hexCentre(map, { q: h.q === 0 && h.r === 0 ? 1 : h.q + (h.q > 0 ? -1 : 1), r: h.r }); Object.assign(near, { x: c.x, y: c.y });
-    const luck = vi.spyOn(Math, 'random').mockReturnValue(0.7); const r = await b.turn({ action: 'strike', attacker: { kind: 'pc', tokenId: b.hero }, target: { kind: 'npc', id: near.id }, attackIndex: 0 }); luck.mockRestore(); expect(r.status, JSON.stringify(r.body)).toBe(200); expect((r.body as { message: string }).message).toContain('Swift blow'); expect(b.budget()).toMatchObject({ swift: true });
+    const blow = () => b.turn({ action: 'strike', attacker: { kind: 'pc', tokenId: b.hero }, target: { kind: 'npc', id: near.id }, attackIndex: 0 }), roll = (n: number) => { const g = crypto.getRandomValues.bind(crypto); return vi.spyOn(crypto, 'getRandomValues').mockImplementation((x) => { if (x instanceof Uint32Array && x.length === 1) { x[0] = n; return x; } return g(x as never); }); };
+    near.hp = near.maxHp = 400; const lucky = roll(1); const r = await blow(); lucky.mockRestore(); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(b.budget()).toMatchObject({ luck: true, quick: true });
+    expect((await blow()).status).toBe(200); expect(b.budget()).toMatchObject({ luck: true, quick: false }); expect((await blow()).status).not.toBe(200);
   });
 });
 
@@ -115,7 +119,7 @@ describe('small things', () => {
     const e = (tokenId: string, tier: number, ms: number, x = {}) => ({ tokenId, name: tokenId, tier, ms, at: '', ...x }); const b = [e('a', 3, 90), e('a', 3, 70), e('b', 4, 500), e('c', 3, 60), e('d', 4, 900, { boss: true }), e('a+b', 6, 100, { party: 2 as const })]; expect(ranking(b, false).map((x) => [x.tokenId, x.ms])).toEqual([['d', 900], ['b', 500], ['c', 60], ['a', 70]]); expect(ranking(b, true).map((x) => x.tokenId)).toEqual(['a+b']);
   });
   it('guests find room on common ground in the group hideout', () => {
-    for (const seed of [1, 7, 42]) { const hex = newGroupHome('meadow', seed).hex!, spots = guestSpots(hex); expect(spots.length).toBeGreaterThanOrEqual(3); expect(spots.every((h) => plotOf(h) === null)).toBe(true); expect(traderSpot(hex)).toEqual(spots[0]); }
+    expect(traderSpots(4)).toEqual(MARKET); const t = tilesOf(newGroupHome('meadow', 7).hex!); expect(MARKET.every((h) => around(h).every((x) => (t.get(keyOf(x))?.cost ?? 9) <= 2))).toBe(true);
   });
   it('a slimmed body is the same body', () => {
     const pos = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], nor = pos.map((_, i) => (i % 3 === 2 ? 1 : 0)), uv = Array(12).fill(0.5), j = Array(24).fill(0).map((_, i) => i % 4), w = Array(6).fill([0.5, 0.3, 0.2, 0]).flat(), g = slimSkinned(pos, nor, uv, j, w); expect(g.attributes.position.count).toBe(4); expect(g.index!.count).toBe(6); const P = g.attributes.position, back = Array.from(g.index!.array).flatMap((i) => [P.getX(i), P.getY(i), P.getZ(i)]); expect(back).toEqual(pos); const W = g.attributes.skinWeight.array as Uint8Array; for (let i = 0; i < 4; i++) expect(W[i * 4] + W[i * 4 + 1] + W[i * 4 + 2] + W[i * 4 + 3]).toBe(255);

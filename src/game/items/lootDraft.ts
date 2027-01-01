@@ -50,12 +50,12 @@ export const ENCOUNTER_TABLE: Record<Encounter, { label: string; rolls: number; 
   boss: { label: 'Boss', rolls: 5, rarity: [30, 55, 15], ilvlBonus: 5 },
 };
 /** Relative weight of each category in a roll (only enabled categories count). */
-export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor: 16, accessory: 18, seal: 10, orb: 5, fragment: 12, potion: 12, consumable: 7, currency: 7, quest: 0, custom: 0 };
+export const CATEGORY_WEIGHT: Record<LootCategory, number> = { weapon: 20, armor: 16, accessory: 18, seal: 17, orb: 5, fragment: 12, potion: 12, consumable: 10, currency: 7, quest: 0, custom: 0 };
 
 const ACCESSORY: BaseCategory[] = ['ring', 'amulet', 'cloak', 'belt', 'focus'];
 /** APEX 1.0: helmets, gloves and boots are armour pieces now (armour / evasion), so they drop as armour. */
 const ARMOUR: BaseCategory[] = ['armor', 'shield', 'head', 'shoulders', 'gloves', 'boots'];
-export const CONSUMABLE_BASES = ['srd-torch', 'srd-rations-1-day', 'apex-arcane-dust', 'apex-iron-ingot'];
+export const CONSUMABLE_BASES = ['srd-torch', 'srd-rations-1-day', 'srd-rations-1-day', 'apex-dried-fruit-and-nuts', 'apex-smoked-venison', 'apex-hearty-stew', 'apex-honey-cakes', 'apex-elven-waybread', 'apex-feast-of-the-road', 'apex-banquet-of-heroes', 'apex-arcane-dust', 'apex-iron-ingot'];
 export const POTION_BASE = 'srd-potion-of-healing';
 export const QUEST_BASE = 'apex-quest-token';
 
@@ -124,7 +124,7 @@ export function basesOf(cat: LootCategory, itemLevel = MAX_ITEM_LEVEL): BaseItem
   const drops = (b: BaseItem) => (b.dropLevel ?? 1) <= itemLevel;
   if (cat === 'weapon') return BASE_ITEMS.filter((b) => b.category === 'weapon' && drops(b));
   if (cat === 'armor') return BASE_ITEMS.filter((b) => ARMOUR.includes(b.category) && drops(b));
-  if (cat === 'accessory') return BASE_ITEMS.filter((b) => ACCESSORY.includes(b.category) && canRollMods(b) && drops(b));
+  if (cat === 'accessory') return BASE_ITEMS.filter((b) => (ACCESSORY.includes(b.category) || b.subtype === 'bedding') && canRollMods(b) && drops(b));
   return [];
 }
 
@@ -152,7 +152,7 @@ export function rollDraft(encounter: Encounter, referenceLevel: number, categori
       out.push({ key, category: cat, baseId: base.id, rarity: canRollMods(base) ? rarity : 'normal', itemLevel, identified: rarity === 'normal', quantity: 1 });
     } else if (cat === 'potion') out.push({ key, category: cat, baseId: POTION_BASE, quantity: between(rng, 1, encounter === 'boss' ? 3 : 2) });
     else if (cat === 'consumable') out.push({ key, category: cat, baseId: pick(rng, CONSUMABLE_BASES), quantity: between(rng, 1, 3) });
-    else if (cat === 'seal') out.push({ key, category: cat, currency: 'seal', quantity: between(rng, 1, encounter === 'boss' ? 3 : 1) });
+    else if (cat === 'seal') out.push({ key, category: cat, currency: 'seal', quantity: between(rng, encounter === 'boss' ? 2 : 1, encounter === 'boss' ? 4 : 2) });
     else if (cat === 'orb') out.push({ key, category: cat, currency: 'orb', quantity: 1 });
     else if (cat === 'fragment') out.push({ key, category: cat, currency: 'fragment', quantity: between(rng, 2, 4) * (encounter === 'boss' ? 3 : encounter === 'elite' ? 2 : 1) });
     else out.push({ key, category: cat, currency: weightedPick<CurrencyId>(rng, [['augment', 30], ['cleansing', 20], ['upheaval', 18], ['perfection', 15], ['ascend', 12], ['tempering', 7]].map(([value, weight]) => ({ value: value as CurrencyId, weight: weight as number })))!, quantity: 1 });

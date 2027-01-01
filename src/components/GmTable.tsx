@@ -18,7 +18,7 @@ import { CurrencyIcon } from './items/ItemUi';
 import { api, type HeroesStatus } from '../online/api';
 
 type Run = (c: Command) => Promise<DispatchResult>;
-type Notify = (text: string, kind?: 'error' | 'info') => void;
+type Notify = (text: string, kind?: 'error' | 'info' | 'done') => void;
 
 /** Everybody at once or one hero: pick a currency, an amount, done. */
 function QuickCurrency({ players, run }: { players: Token[]; run: Run }) {
@@ -64,7 +64,7 @@ export function GmHandOut({ state, run, sceneId }: { state: GameState; run: Run;
 /** To every hideout with one click – and the old maps out of the way. */
 export function GmHideouts({ state, watch, notify, shown }: { state: GameState; watch: (sceneId: string) => void; notify: Notify; shown?: string | null }) {
   const [busy, setBusy] = useState(false), [sure, setSure] = useState(false), dt = state.downtime, homes = Object.values(dt?.hideouts ?? {});
-  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input) as { message?: string; sceneId?: string }; if (r.message) notify(r.message, 'info'); if (r.sceneId) watch(r.sceneId); } catch (e) { notify(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); setSure(false); } };
+  const act = async (input: Record<string, unknown>) => { setBusy(true); try { const r = await api.downtimeAction(input) as { message?: string; sceneId?: string }; if (r.message) notify(r.message, /Not moved/.test(r.message) ? 'info' : 'done'); if (r.sceneId) watch(r.sceneId); } catch (e) { notify(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); setSure(false); } };
   const jump = (id: string, label: string, icon: string) => <button key={id} type="button" className={`btn justify-start px-2.5 py-1.5 text-left ${shown === id ? 'btn-active' : 'btn-ghost'}`} aria-current={shown === id ? 'true' : undefined} onClick={() => watch(id)}>{icon} {label}</button>;
   return (
     <div className="space-y-2 text-xs" data-testid="gm-hideouts">
@@ -74,7 +74,7 @@ export function GmHideouts({ state, watch, notify, shown }: { state: GameState; 
         {dt?.campSceneId && jump(dt.campSceneId, 'Camp', '🏕')}
       </div>
       <details className="group-lands" data-testid="group-lands"><summary>🌍 Group Hideout in another land{dt?.group ? ` · now ${biomeDef(dt.group.biome)?.label ?? dt.group.biome}` : ''}</summary>
-        <p className="text-marble-400">One click makes it anew there: green, road, borders. Everybody keeps the plot and the own corner; what was built on the green is replaced.</p>
+        <p className="text-marble-400">One click makes it anew there. Square, market, portals and the road stay in their places; what was built beside them is replaced. The players can choose among ten simple lands themselves.</p>
         {(['World', 'Below', 'Planes'] as const).map((f) => <div key={f} className="biome-family"><b>{f}</b>{BIOMES.filter((b) => b.family === f).map((b) => <button key={b.id} type="button" className={`biome-chip ${dt?.group?.biome === b.id ? 'is-now' : ''}`} disabled={busy} title={dt?.group?.biome === b.id ? `${b.label}, arranged anew` : b.label} style={{ '--b0': b.look[0], '--b1': b.look[1] } as React.CSSProperties} onClick={() => void act({ action: 'groupLand', biome: b.id })} data-testid={`group-land-${b.id}`}><i aria-hidden>{b.icon}</i>{b.label}</button>)}</div>)}
         {dt?.group?.last && <button type="button" className="btn btn-ghost w-full px-2 py-1" disabled={busy} onClick={() => void act({ action: 'groupBack' })} data-testid="group-back-land">↩ As it was before ({biomeDef(dt.group.last.biome)?.label ?? dt.group.last.biome})</button>}
         {busy && <p role="status" className="text-gold-200">The land is taking shape …</p>}

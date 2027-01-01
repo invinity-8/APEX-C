@@ -20,10 +20,10 @@ export interface Muster extends LivingProposal { entries: MusterEntry[]; /** on 
 export const plainHero = (L: number): HeroRead => ({ level: L, ac: Math.round(15 + Math.min(20, L) / 5), hp: Math.round(10 + (L - 1) * 7.5), hit: Math.round(5 + L / 2.6), dpr: Math.round(6 + L * 2.7), attacks: L >= 11 ? 3 : L >= 5 ? 2 : 1 });
 const worth = (h: HeroRead) => h.hp * h.dpr * 1.08 ** (h.ac - 15) * 1.05 ** (h.hit - 5);
 /**
- * APEX 4.7 – how much of a hero's strength above the tier the Obelisk answers: nothing on the first four tiers (whoever is strong
- * may enjoy it), then more from tier to tier, never more than two thirds.
+ * APEX 4.7 – how much of a hero's strength above the tier the Obelisk answers: nothing on the first three tiers (whoever is strong
+ * may enjoy it), then more from tier to tier, never more than three quarters (4.8: it draws tighter from tier 4 on).
  */
-export const answered = (tier: number) => Math.max(0, Math.min(0.66, (tier - 4) / 45));
+export const answered = (tier: number) => Math.max(0, Math.min(0.72, (tier - 3) / 38));
 const between2 = (a: number, b: number, k: number) => a + (b - a) * k;
 /** The hero a tier is measured to: on the first eight the one who comes, however weak; later the one the tier expects. */
 export const yardstick = (h: HeroRead, tier: number): HeroRead => {
@@ -64,15 +64,16 @@ const TITLE: Record<NamedRole, string[]> = {
 };
 const CLS: Record<NamedRole, NpcClass[]> = { champion: ['fighter', 'barbarian', 'monk'], paladin: ['paladin'], sniper: ['ranger', 'rogue'], druid: ['druid'], caster: ['wizard', 'sorcerer', 'warlock'], priest: ['cleric', 'bard'] };
 /** The order in which they join. A lone hero of the first levels meets one of them. */
-const ORDER: NamedRole[][] = [['paladin', 'sniper', 'druid', 'champion', 'caster', 'sniper', 'priest'], ['sniper', 'paladin', 'caster', 'druid', 'sniper', 'champion', 'priest'], ['druid', 'champion', 'sniper', 'paladin', 'priest', 'sniper', 'caster'], ['champion', 'sniper', 'druid', 'paladin', 'sniper', 'caster', 'priest']];
+const ORDER: NamedRole[][] = [['paladin', 'caster', 'sniper', 'druid', 'champion', 'sniper', 'priest'], ['caster', 'paladin', 'sniper', 'druid', 'sniper', 'champion', 'priest'], ['druid', 'champion', 'sniper', 'priest', 'paladin', 'sniper', 'caster'], ['sniper', 'druid', 'champion', 'caster', 'paladin', 'sniper', 'priest'], ['priest', 'sniper', 'caster', 'champion', 'paladin', 'druid', 'sniper'], ['champion', 'caster', 'sniper', 'druid', 'paladin', 'priest', 'sniper']];
 /** People of rank: none on the first four tiers, then one, two, three … */
 export const namedFor = (tier: number, members: number) => (tier < 5 ? 0 : Math.min(7, (tier < 13 ? 1 : tier < 30 ? 2 : tier < 70 ? 3 : 4) + Math.floor((members - 1) * 0.8)));
 export const crowdFor = (tier: number, members: number) => Math.min(18, (tier < 5 ? 3 : tier < 13 ? 5 : tier < 30 ? 8 : 11) + (members - 1) * (tier < 5 ? 2 : 3));
 /**
  * What a trial should cost, as a share of the party's hit points when everybody just trades blows. One line from bottom to top,
- * without the saw teeth of 4.6: tier 1 is an exercise, tier 30 a real fight, tier 100 asks for everything.
+ * without the saw teeth of 4.6: tiers 1 to 3 are an exercise, from the fourth on it pulls (4.8), tier 30 is a real fight, tier 100 asks
+ * for everything.
  */
-export const wantedPressure = (tier: number): number => (tier < 3 ? 0.2 : 0.1 + 0.48 * (Math.min(150, tier) / 150) ** 0.22);
+export const wantedPressure = (tier: number): number => (tier < 3 ? 0.2 : 0.1 + 0.48 * (Math.min(150, tier) / 150) ** 0.22 + Math.min(0.09, Math.max(0, tier - 3) * 0.009));
 
 export function muster(tier: number, party: HeroRead[], seed: number, all: StatBlock[]): Muster {
   const n = Math.max(1, party.length), heroes = (party.length ? party : [plainHero(tierLevel(tier))]).map((h) => yardstick(h, tier)), L = Math.max(1, Math.min(20, Math.round(heroes.reduce((x, h) => x + h.level, 0) / n)));
@@ -101,13 +102,21 @@ export function muster(tier: number, party: HeroRead[], seed: number, all: StatB
   const share = L >= 8 ? 0.55 : 0.64;
   // fewer and stronger is better than many who are nobody: first a little weaker, then two of them, then weaker still, then one
   for (const [low, few] of [[Math.ceil(L * 0.55), 0], [Math.ceil(L * 0.55), 2], [Math.min(2, L), 2], [Math.min(2, L), 1], [1, 1]] as const) while (load() > want * share && (level > low || (few && folks.length - drop > few))) { if (few && folks.length - drop > few) drop++; else level--; people = cast(level, folks.length - drop); }
-  if (tier < 13 && load() > want * 0.85) people = []; // too much for these heroes: a small band, nobody of rank
+  if (load() > want * (tier < 13 ? 0.85 : 1.3)) people = []; // too much for these heroes: a small band, nobody of rank
   // whoever serves people of rank: the plain ones of their folk, when the beasts of the place are too big for a crowd
   const least = tier < 3 ? 1 : tier < 5 ? 2 : tier < 13 ? 3 + (n - 1) : 4 + Math.floor(L / 6) + (n - 1), cheap = [...new Set([...people.map((p) => classedId(p.b.id)?.base ?? ''), ...(tier < 13 ? ['giant-rat', 'kobold', 'cultist', 'bandit'] : ['bandit', 'goblin', 'skeleton'])])].map(of).filter((b): b is StatBlock => !!b && crXp(b.cr) >= 25).sort((a, b) => crXp(a.cr) - crXp(b.cr) || threat(a, ac) * a.hp - threat(b, ac) * b.hp).slice(0, tier < 13 ? 3 : 2).map((b) => ({ e: { templateId: b.id, name: b.name, cr: b.cr, xp: crXp(b.cr), role: 'troop' as const, spot: 0 }, b }));
   for (let i = 0; troops.length + people.length < crowd; i++) { const x = foot[i % foot.length], next = [...troops, x], was = troops; troops = next; if (load() > want * 1.08) { troops = was; if (i >= foot.length - 1 && !foot.some((f) => { troops = [...was, f]; const ok = load() <= want * 1.08; troops = was; return ok; })) break; if (i > 60) break; } }
   for (let i = 0; troops.length + people.length < least && i < 12; i++) { const was = troops; troops = [...troops, cheap[(i + (seed % 3)) % cheap.length]]; if (load() > want * 1.3 && was.length + people.length >= (tier < 13 ? 1 : 3)) { troops = was; break; } }
+  while (tier >= 4 && load() > want * 1.45 && troops.length + people.length > 2) { if (troops.length > 1) troops = troops.slice(0, -1); else people = people.slice(0, -1); }
+  // APEX 4.8 – from the fourth tier on somebody in the crowd knows a spell or two (from the eighth two of them in a larger one)
+  const schools = ['sorcerer', 'cleric', 'druid', 'wizard', 'warlock', 'bard'] as const, adepts = tier < 4 ? 0 : tier < 8 || troops.length < 5 ? 1 : 2, spoken = people.filter((p) => p.b.talent?.slots.length && !['paladin', 'ranger'].includes(p.b.talent.cls)).length;
+  for (let k = 0, i = troops.length - 1; k < adepts - (adepts > 1 ? 0 : spoken) && i >= 0; i--) {
+    const heavy = load();
+    const own0 = of(classedId(troops[i].e.templateId)?.base ?? troops[i].e.templateId), b0 = own0 && /humanoid|undead|giant/i.test(own0.type) ? own0 : tier >= 6 || troops.length > 1 ? of('cultist') : undefined; if (!b0) continue;
+    for (let l = Math.max(1, Math.round(L * 0.7)); l >= 1; l--) { const b = withClass(b0, schools[(seed + k * 7 + tier) % schools.length], l), was = troops; troops = troops.map((t, j) => (j === i ? { e: { ...t.e, templateId: b.id, name: b.name, cr: b.cr, xp: crXp(b.cr) }, b } : t)); if (load() <= Math.max(want * (tier < 6 ? 1.1 : 1.25), heavy * 1.1)) { k++; break; } troops = was; }
+  }
   // still too easy with a full field: the foot soldiers learn a trade, then the named grow
-  for (let i = 0; tier >= 9 && i < troops.length && load() < want * 0.92; i++) { const base = classedId(troops[i].e.templateId)?.base ?? troops[i].e.templateId, b0 = of(base); if (!b0 || !/humanoid|undead|giant/i.test(b0.type)) continue; for (let l = L; l >= 1; l--) { const b = withClass(b0, (['fighter', 'ranger', 'barbarian', 'paladin'] as const)[i % 4], l), was = troops; if (crXp(b.cr) <= crXp(troops[i].b.cr)) break; troops = troops.map((t, j) => (j === i ? { e: { ...t.e, templateId: b.id, name: b.name, cr: b.cr, xp: crXp(b.cr) }, b } : t)); if (load() <= want * 1.08) break; troops = was; } }
+  for (let i = 0; tier >= 9 && i < troops.length && load() < want * 0.92; i++) { if (troops[i].b.talent?.slots.length) continue; const base = classedId(troops[i].e.templateId)?.base ?? troops[i].e.templateId, b0 = of(base); if (!b0 || !/humanoid|undead|giant/i.test(b0.type)) continue; for (let l = L; l >= 1; l--) { const b = withClass(b0, (['fighter', 'ranger', 'barbarian', 'paladin'] as const)[i % 4], l), was = troops; if (crXp(b.cr) <= crXp(troops[i].b.cr)) break; troops = troops.map((t, j) => (j === i ? { e: { ...t.e, templateId: b.id, name: b.name, cr: b.cr, xp: crXp(b.cr) }, b } : t)); if (load() <= want * 1.08) break; troops = was; } }
   for (let i = 0; i < 6 && tier >= 5 && people.length && load() < want * 0.92 && level < Math.min(20, L + 3); i++) { const was = people; level++; people = cast(level, folks.length - drop); if (load() > want * 1.12) { people = was; break; } }
   if (!people.length && !troops.length) troops = [cheap[seed % cheap.length]];
   const entries: MusterEntry[] = [...people.map(({ b, role }, i) => ({ templateId: b.id, name: b.name, cr: b.cr, xp: crXp(b.cr), role: (i ? 'support' : 'leader') as LivingEntry['role'], spot: i % 2, as: { name: nameOf(role), role }, ...(role === 'sniper' ? { hide: true } : {}) })), ...troops.map((t, i) => ({ ...t.e, role: 'troop' as const, spot: i % 3 === 2 ? 1 : 0 }))];

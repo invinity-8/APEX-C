@@ -65,7 +65,7 @@ export function IdentityEditor({
   data: SheetPayload | null;
   run: (cmd: Command) => Promise<DispatchResult>;
   save: (sheet: CharacterSheet, expected: number) => Promise<boolean>;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
 }) {
   const sheet = data?.sheet;
   const read = (): Record<Key, string> =>
@@ -98,7 +98,7 @@ export function IdentityEditor({
       const before = read();
       const changed = IDENTITY_FIELDS.some((f) => (vals[f.key] ?? '') !== before[f.key]);
       if (changed && !(await save(applyIdentity(data.sheet, vals), data.version))) return;
-      notify('Identity saved.', 'info');
+      notify('Identity saved.', 'done');
       setOpen(false);
     } finally {
       setBusy(false);

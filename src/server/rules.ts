@@ -111,6 +111,8 @@ export async function rulesRequest(user: AuthUser, method: string, query: Record
     return saved ? { status: 200, body: { entry: customOf(saved, user) } } : fail(409, 'This entry changed at the same time – look again.');
   }
   if (method !== 'GET') return fail(405, 'Method not allowed.');
+  // APEX 4.8 – monsters and magic items are the GM's book; players get what their own character is built from
+  if (user.role !== 'gm' && ['monsters', 'things', 'search', 'detail'].includes(query.part ?? '')) return fail(403, 'This part of the library is the Game Master’s.');
   const slug = query.slug && /^[a-z0-9][a-z0-9-]{0,80}$/.test(query.slug) ? query.slug : null;
   switch (query.part) {
     case 'core': { const [c, o] = await Promise.all([srdCore(st), own(st, user)]); return { status: 200, body: { ...c, ...o } satisfies RulesCore }; }

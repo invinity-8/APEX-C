@@ -32,6 +32,10 @@ export function weaponProblem(use: WeaponUse | null, kind: 'attack' | 'bonus' | 
 /** Small creatures have disadvantage with heavy weapons. */
 export const heavyForSmall = (use: WeaponUse | null, sheet: Pick<CharacterSheet, 'details'> | null) => !!use?.properties.includes('heavy') && !!sheet?.details.some((d) => (/race|species|size|volk/i.test(d.label) && /halfling|gnome|goblin|kobold|\bsmall\b|\bklein\b/i.test(d.value)));
 
+/** APEX 4.8 – a lance is made for the saddle: on foot it is unwieldy, and mounted it is too long for whoever stands right beside. */
+export const lanceTrouble = (use: WeaponUse | null, mounted: boolean, feet: number): string | null => (!use || !/\blance\b/i.test(use.name) ? null : !mounted ? 'a lance on foot' : feet <= 5 ? 'lance: too close' : null);
+export const isMounted = (t: { figure?: { mount?: string } } | undefined | null): boolean => !!t?.figure?.mount && t.figure.mount !== 'none';
+
 /** Longest melee reach of what the character holds (for opportunity attacks). */
 export function reachOf(token: Pick<Token, 'inventory' | 'equipment'>): number {
   const e = token.equipment;

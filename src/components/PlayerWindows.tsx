@@ -14,7 +14,7 @@ import { ObeliskPanel, type ObeliskHook } from './Obelisk';
 export type PlayerWindow = 'bag' | 'chest' | 'shop' | 'obelisk' | null;
 const typing = (t: EventTarget | null) => { const e = t as HTMLElement | null; return !!e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
 
-export function PlayerWindows({ shop, game, me, run, open, setOpen, obelisk, toMap }: { /** APEX 4.4 – whose stall was clicked */ shop?: string; game: GameApi; me: TokenView; run: (c: Command) => Promise<DispatchResult>; open: PlayerWindow; setOpen: (w: PlayerWindow) => void; obelisk: ObeliskHook; toMap: () => void }) {
+export function PlayerWindows({ atStall = false, shop, game, me, run, open, setOpen, obelisk, toMap }: { /** APEX 4.8 – in the hideouts one trades at the stall and reaches into the chest beside it, not out of the pack */ atStall?: boolean; /** APEX 4.4 – whose stall was clicked */ shop?: string; game: GameApi; me: TokenView; run: (c: Command) => Promise<DispatchResult>; open: PlayerWindow; setOpen: (w: PlayerWindow) => void; obelisk: ObeliskHook; toMap: () => void }) {
   // one listener for good: re-adding it on every render loses keys that another listener re-renders on (Escape)
   const onKey = useRef<(e: KeyboardEvent) => void>(() => undefined);
   onKey.current = (e) => {
@@ -33,8 +33,9 @@ export function PlayerWindows({ shop, game, me, run, open, setOpen, obelisk, toM
     <div className="mb-2 flex items-center justify-between"><b className="font-display text-gold-300">{label}</b><button type="button" className="btn btn-ghost px-2 py-0.5" aria-label={`Close ${label}`} onClick={() => setOpen(null)}>✕ Esc</button></div>
     {body}</div>;
   if (open === 'obelisk') return createPortal(<aside className="obelisk-dock" data-testid="obelisk-window">{frame('The Obelisk', <ObeliskPanel ob={obelisk} trial={game.view.trial} onEntered={() => { setOpen(null); toMap(); }} />)}</aside>, document.body);
+  const here = atStall && open !== 'shop' ? null : (open === 'shop' ? game.view.merchants?.find((m) => m.id === shop) : null) ?? game.view.merchant ?? null;
   return createPortal(
     <div className="bag-overlay" data-testid={`window-${open}`} onClick={() => setOpen(null)}>
-      {frame(open === 'bag' ? 'Inventory' : open === 'shop' ? 'The merchant' : 'Inventory and chest', <Backpack key={`${open}${shop ?? ''}`} game={game} token={me} run={run} atHome={!!obelisk.status?.downtime} merchant={(open === 'shop' ? game.view.merchants?.find((m) => m.id === shop) : null) ?? game.view.merchant ?? null} merchants={game.view.merchants} open={open === 'bag' ? null : open} />)}
+      {frame(open === 'bag' ? 'Inventory' : open === 'shop' ? 'The merchant' : 'Inventory and chest', <Backpack key={`${open}${shop ?? ''}`} game={game} token={me} run={run} atHome={!!obelisk.status?.downtime && (!atStall || open === 'chest')} merchant={here} merchants={atStall ? (here ? [here] : []) : game.view.merchants} open={open === 'bag' ? null : open} />)}
     </div>, document.body);
 }

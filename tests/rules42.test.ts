@@ -5,7 +5,7 @@ import { addSpells, raceBonuses, subclassesFor } from '../src/game/characterBuil
 import { forgetRules, rulesRequest } from '../src/server/rules';
 import type { AuthUser } from '../src/server/repo';
 import { MemoryRepo } from './memoryRepo';
-const u = { id: 'h', campaignId: 'c1', role: 'player', displayName: 'h', tokenIds: [] } as unknown as AuthUser; let repo: MemoryRepo; const get = async (q: Record<string, string>) => (await rulesRequest(u, 'GET', q, null, repo)) as { status: number; body: never };
+const u = { id: 'h', campaignId: 'c1', role: 'player', displayName: 'h', tokenIds: [] } as unknown as AuthUser; let repo: MemoryRepo; const get = async (q: Record<string, string>) => (await rulesRequest(/^(monsters|things|search|detail)$/.test(q.part ?? '') ? { ...u, role: 'gm' } as AuthUser : u, 'GET', q, null, repo)) as { status: number; body: never };
 beforeEach(() => { repo = new MemoryRepo(); forgetRules(); });
 describe('the later books', () => {
   it('spells: in the lists of their classes, with their book and what they do on the map', async () => {

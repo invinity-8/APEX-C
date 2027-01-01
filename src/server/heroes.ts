@@ -22,7 +22,7 @@ import { downtimeOf } from '../game/downtime.js';
 import { groundItems } from '../game/groundItems.js';
 import { parseMap } from '../campaign/maps.js';
 import { decodeTiles, paintHexes } from '../campaign/hexScene.js';
-import { guestSpots } from '../campaign/trader.js';
+import { GRAVE_SPOTS } from '../campaign/groupHome.js';
 import { hexKey } from '../game/hex.js';
 import { gmActor, update } from './obelisk.js';
 import { foundGroup, restsNow } from './downtime.js';
@@ -77,7 +77,7 @@ export async function restHeroes(user: AuthUser, repo: Repo, p: Profile): Promis
 async function digChest(gm: AuthUser, repo: Repo, state: GameState): Promise<string | undefined> {
   const id = repo.sceneCatalog && repo.sceneRuntime ? await foundGroup(gm, repo, state) : null; if (!id) return undefined;
   for (let i = 0; i < 3; i++) {
-    const sc = await repo.sceneCatalog!.get(gm.campaignId, id), map = parseMap(sc?.published_metadata); if (!sc || !map?.hex) return undefined; const taken = new Set((heroesOf(state).graves ?? []).map((g) => g.hex)), spot = guestSpots(map.hex, 8).slice(1).map(hexKey).find((k) => !taken.has(k)); if (!spot) return undefined;
+    const sc = await repo.sceneCatalog!.get(gm.campaignId, id), map = parseMap(sc?.published_metadata); if (!sc || !map?.hex) return undefined; const taken = new Set((heroesOf(state).graves ?? []).map((g) => g.hex)), spot = GRAVE_SPOTS.map(hexKey).find((k) => !taken.has(k)); if (!spot) return undefined;
     const next = { ...map, hex: paintHexes(map.hex, [spot], 'chest') }; if (await repo.sceneCatalog!.update(gm.campaignId, id, sc.revision, { metadata: next, published_metadata: next })) return spot;
   }
   return undefined;

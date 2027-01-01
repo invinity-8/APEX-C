@@ -1764,3 +1764,23 @@ Keine Datenbankmigration.
 **Abschied.** In der Heldenwahl „Say goodbye“, beim GM im Tab „Heroes“: „To the void“ nimmt einen Helden mit allem Besitz aus der Welt, er lässt sich zurückrufen. In die Hall of Heroes geht er lebend und bekommt eine Nische; sein Besitz kommt in eine Truhe im Group Hideout.
 
 **Tiere.** Rechtsklick auf Tiere der Landschaft: streicheln. Eines kommt mit und bleibt einen Moment.
+
+## APEX 4.8 – Group Hideout neu, Licht und Dunkel, Infusionen
+
+**Group Hideout.** Eine gemeinsame Karte (`src/campaign/groupHome.ts`), keine Plots. Jedes Mitglied öffnet von zu Hause ein Portal, sein Name steht darüber. „Land“ wechselt Landschaft und Variante; selbst Gebautes bleibt, soweit es passt. Händler und Gäste kommen über die Straße. Alte Group Hideouts werden beim Laden umgestellt.
+
+**Nähe.** Händler, Truhe, Obelisk, Portal und Bett wirken nur aus der Nähe. Ein Rechtsklick läuft hin und öffnet dann.
+
+**Wege.** Die Figur läuft sichtbar den Weg, den der Server prüft. Kostet er einen Gelegenheitsangriff, zeigt die Karte ein rotes Schwert und fragt nach; der Server lehnt einen nicht bestätigten Angriff ab.
+
+**Obelisk.** Betreten heilt nicht, eine Niederlage lässt halbe LP. Ab Stufe 4 steilere Kurve, mehr Zauberer, auch dunkle Karten. Mehr Orbs of Revelation in der Beute.
+
+**Gegenstände.** Attack Speed und Spellslinging sind Chancen zu Beginn des Zuges. Drei Trankplätze. Preise für Magisches flacher, Uniques und Artefakte teuer. Eine lange Rast braucht Schlafsack und Essen (`src/game/restKit.ts`); für die erste Nacht wird ein einfaches Paket gestellt.
+
+**Artificer.** Infusionen (`src/game/infusions.ts`) leihen einem einfachen Gegenstand Mods bis zum Lösen. Die Eldritch Cannon steht als Figur auf der Karte.
+
+**Licht.** Light und Dancing Lights als Lichter auf der Karte; Darkvision zählt in dunklen Szenen.
+
+**Grafik.** Händler im Material der Kacheln (rund 270 statt 1400 Zeichenaufrufe im Testbild mit zweien), rauere Stimmung im Freien.
+
+**Prüfung.** `node dev/e2e-hideout.cjs` geht das Hideout im Browser durch (braucht `npm run load -- --serve`).

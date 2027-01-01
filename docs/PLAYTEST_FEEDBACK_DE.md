@@ -2,6 +2,38 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.8 (Stand in 4.8.1)
+
+Getestet wird ab jetzt direkt auf www.4pex.online, Staging ist aus.
+
+| Beobachtung | Stand |
+|---|---|
+| Group Hideout sieht aus wie vorher | der Umbau hing an der Ansicht der Spieler, der GM sah die alte Karte; jetzt baut der Server beim Start um, die alte Karte liegt archiviert unter „Group hideout – before 4.8“ |
+| Meldungen mit Haken sind unnötig | weg: was geklappt hat, zeigt die Karte |
+| Pop-ups oben nur, wenn nötig, sonst sichtbare Zeichen | Kreuz am Mauszeiger, Ring für Gespeichertes, es leuchtet auf, was fehlt (Aktion, Bewegung, wer dran ist); oben stehen nur noch Verbindungsprobleme, lange Antworten und Ergebnisse, nach denen man gefragt hat (`src/state/actionFeed.ts`) |
+
+## Rückmeldung zu 4.7 (Stand in 4.8)
+
+| Beobachtung | Stand |
+|---|---|
+| „Back to the Living“ tut nichts | behoben (ein leerer Hinweis lag über dem Knopf) |
+| Attack Speed und Mana als steigende Chance | Chance zu Beginn des Zuges auf einen weiteren Angriff oder Zauberplatz; Mana heißt Spellslinging |
+| Hideout ruckelt | Ursache war die Menge an Geometrie im Group Hideout; Dreiecke etwa halbiert. Die Grafik rechnet der eigene Rechner, nicht der Server |
+| Group Hideout neu denken | eine gemeinsame Vorlage ohne Plots: Platz mit Obelisk und Truhe, Händlerplätze, Straße, Portale mit Namen, Landschaften zum Durchklicken |
+| Spieler sehen Szenen, Kampfsets und Rules | entfernt, auch auf dem Server gesperrt |
+| Händler, Truhe, Obelisk, Portal nur aus der Nähe | Rechtsklick, die Figur läuft hin, dann öffnet sich das Fenster; eigene Mauszeiger |
+| Laufen durch Wände, Gelegenheitsangriffe, Vorschau | Figur und Vorschau nutzen den echten Weg; rotes Schwert und Rückfrage vor einem Gelegenheitsangriff |
+| Obelisk ab Stufe 4 zu leicht, wenig Zauberer | steilere Kurve ab 4, Stufen 1 bis 3 unverändert; mehr Zauberer und Zauber |
+| Betreten des Obelisken heilt | nein, LP und Plätze bleiben; der GM kann zum Testen „fresh“ einschalten |
+| Händlerzelte wirken flach, Stil uneinheitlich | Händler in Material und Zelten der übrigen Kacheln; Licht im Freien rauer, Laub dunkler |
+| Lanze, Mounts | Lanze hat zu Fuß Nachteil, ebenso auf 5 ft vom Reittier aus; Mounts nicht mehr bei der Erstellung wählbar |
+| Artificer | Infusionen in eigene Gegenstände, Eldritch Cannon als Figur, Tinkering |
+| Mehr Orbs, flachere Preise, Uniques wertvoll | umgesetzt |
+| Gezeichnete Gegenstände | alle Basen mit 3D-Bild |
+| Trankplätze | drei Plätze neben der Ausrüstung, wählbar für die Leiste |
+| Lange Rast braucht Schlafsack und Essen | umgesetzt, mit Qualitäten und Auswahl vor der Nacht |
+| Schwebende Fackeln, Darkvision | magische Lichter, Light und Dancing Lights, dunkle Kämpfe im Obelisken ab Stufe 4 |
+
 ## Rückmeldung zu 4.6 (Stand in 4.7)
 
 | Beobachtung | Stand |

@@ -14,7 +14,7 @@ export const REST_LABEL: Record<RestKind, string> = { short: 'Short Rest', long:
 /** The vote of the party. `need`: the heroes that count, `votes`: hero → Hit Dice to spend (null = as many as it takes). */
 export interface RestVote { kind: RestKind; at: number; by: string; need: string[]; names?: Record<string, string>; votes: Record<string, number | null> }
 export interface RestDone { at: number; kind: RestKind; lines: Record<string, string> }
-export interface RestState { vote?: RestVote; done?: RestDone; /** Hit Dice spent since the last long rest */ spent?: Record<string, number> }
+export interface RestState { vote?: RestVote; done?: RestDone; /** Hit Dice spent since the last long rest */ spent?: Record<string, number>; /** APEX 4.8 – what each hero lies on and eats tonight (item ids) */ kits?: Record<string, { bed: string; food: string }> }
 
 const DIE: Array<[RegExp, number]> = [[/barbarian/i, 12], [/fighter|paladin|ranger/i, 10], [/sorcerer|wizard/i, 6]];
 export function hitDice(sheet: CharacterSheet, spent = 0): { die: number; total: number; left: number } {

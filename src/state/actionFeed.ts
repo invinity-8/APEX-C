@@ -1,11 +1,16 @@
 /**
- * APEX 3.0 – "what did I just do, and is it confirmed?" One small feed for every action that changes the game:
- * it shows the action the moment it is clicked (sending), then the server's answer (done / refused).
+ * What did I just do, and did it work? APEX 4.8 – the game answers where one looks, not with a message to read:
+ *   it worked       → nothing (the map shows it); things without a picture of their own leave a ring at the pointer
+ *   it takes long   → the pointer waits
+ *   it cannot be    → a cross at the pointer, and what is missing lights up (action, movement, whose turn it is);
+ *                     a few words stand beside the cross only when nothing else can say it
+ * The feed at the top is left for what has no place on the screen: trouble with the connection, long answers, what a look finds.
  * Module store, so the API layer can report without passing callbacks through every component.
  */
-import { blink, spentBy } from './blink';
+import { blink, call, missing } from './blink';
+import { markAt } from './pointerMark';
 
-export type ActionState = 'sending' | 'done' | 'failed' | 'info';
+export type ActionState = 'failed' | 'info';
 export interface ActionNote { id: number; label: string; state: ActionState; text?: string; at: number }
 
 let notes: ActionNote[] = [];
@@ -21,31 +26,41 @@ export function dismissAction(id: number) {
   if (t) { clearTimeout(t); timers.delete(id); }
   if (notes.some((n) => n.id === id)) { notes = notes.filter((n) => n.id !== id); emit(); }
 }
-function put(n: ActionNote, ttl?: number) {
-  notes = [...notes.filter((x) => x.id !== n.id), n].slice(-4);
-  if (ttl) timers.set(n.id, setTimeout(() => dismissAction(n.id), ttl));
+function put(n: ActionNote, ttl: number) {
+  notes = [...notes.filter((x) => x.id !== n.id), n].slice(-3);
+  timers.set(n.id, setTimeout(() => dismissAction(n.id), ttl));
   emit();
 }
 /** Long results stay readable longer. */
 const readable = (text: string) => Math.min(9000, 2600 + text.length * 35);
 
+const running = new Map<number, { label: string; slow: ReturnType<typeof setTimeout> }>();
+const waiting = (on: boolean) => { if (typeof document !== 'undefined') document.documentElement.toggleAttribute('data-waiting', on); };
+/** Longer than this and the pointer shows that the server is still thinking. */
+const SLOW_MS = 450;
 export function beginAction(label: string): number {
-  const id = nextId++;
-  put({ id, label, state: 'sending', at: Date.now() });
-  return id;
+  const id = nextId++; running.set(id, { label, slow: setTimeout(() => waiting(true), SLOW_MS) }); return id;
 }
+export const actionsRunning = () => running.size;
+function finish(id: number): string { const r = running.get(id); if (r) { clearTimeout(r.slow); running.delete(id); if (!running.size) waiting(false); } return r?.label ?? ''; }
+/** The answer itself is what was asked for: a closer look, a search, how well one hides. */
+const ASKED = /look|search|hide|sneak|listen|insight/i;
 export function endAction(id: number, ok: boolean, text?: string) {
-  const n = notes.find((x) => x.id === id);
-  const label = n?.label ?? '';
-  // APEX 4.1 – nothing left to do it with: the empty sign in the bar blinks, no message
-  const gone = ok ? null : spentBy(text); if (gone) { blink(gone); dismissAction(id); return; }
-  // APEX 4.2 – the result of a spell is told when it has arrived, not while it still flies
-  if (ok && text && label === 'Cast spell' && typeof window !== 'undefined') { put({ id, label, state: 'done', at: Date.now() }); timers.set(id, setTimeout(() => put({ id, label, state: 'done', text, at: Date.now() }, readable(text)), CAST_MS)); return; }
-  put({ id, label, state: ok ? 'done' : 'failed', text, at: Date.now() }, ok ? readable(text ?? '') : 12_000);
+  const label = finish(id);
+  if (!ok) { refuse(text ?? 'That did not work.', label); return; }
+  if (text && ASKED.test(label)) put({ id, label: '', state: 'info', text, at: Date.now() }, readable(text));
 }
-/** About what winding up and flying take (spellStyle.ts). */
-const CAST_MS = 2400;
-export function noteError(text: string) { put({ id: nextId++, label: 'Not possible', state: 'failed', text, at: Date.now() }, 7000); }
+/** Nothing one can change by clicking elsewhere: the line, the server, a state that moved on. */
+const TROUBLE = /server|connection|offline|network|reload|signed out|sign in|try again|changed (at the same time|meanwhile)/i;
+function refuse(text: string, label = '') {
+  const what = missing(text); if (what === 'turn' || what === 'move') call(what); else if (what) blink(what);
+  if (!TROUBLE.test(text) && text.length <= 110 && markAt('no', what ? undefined : text)) return;
+  if (what) return;
+  put({ id: nextId++, label, state: 'failed', text, at: Date.now() }, 7000);
+}
+export const noteError = (text: string) => refuse(text);
+/** It is done, and nothing on the screen shows it (something was saved or sent). */
+export const noteDone = () => { markAt('yes'); };
 export function noteInfo(label: string, text?: string) { put({ id: nextId++, label, state: 'info', text, at: Date.now() }, readable(text ?? '')); }
 
 /** "equipItem" → "Equip item" */

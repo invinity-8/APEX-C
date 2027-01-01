@@ -144,8 +144,9 @@ async function performMove(user: AuthUser, repo: Repo, v: MoveInput, declined: s
       const z = (p: { x: number; y: number }, alt: number) => g(hexKeyAt(map, p)) * 5 + alt;
       const points = [{ x: start.x, y: start.y, z: z(start, air?.from ?? 0) }, ...path.steps.map((p, i) => ({ ...p, z: z(p, air?.mode.fly || i === path.steps.length - 1 ? endAltWanted : 0) }))];
       stop = floor?.stairs ? null : await planInterruption(repo, user.campaignId, scene.id, full, { kind: 'pc', tokenId: token.id }, points, declined);
-      // not the way that was agreed to: nobody strikes at somebody who meant to go round
-      if (stop?.kind === 'opportunity' && seenWay && !planned && v.careful === true) return { status: 409, body: { error: 'The way you chose is no longer open, and any other one leaves an enemy’s reach. Look again.' } };
+      // not the way that was agreed to: in a fight nobody walks another one, and nobody strikes at somebody who meant to go round
+      if (!internal && seenWay && !planned && activeEncounter(state!.state, scene.id)) return { status: 409, body: { error: 'The way you chose is no longer open. Look again.' } };
+      if (!internal && stop?.kind === 'opportunity' && seenWay && v.careful === true && !stop.reactors.every((r) => r.kind === 'npc' && effectsOf(state!.state, scene.id, `npc-${r.id}`).some((e) => e.key === 'hidden'))) return { status: 409, body: { error: 'The way you chose is no longer open, and any other one leaves an enemy’s reach. Look again.' } };
       if (stop) { dest = points[stop.stop]; cost = stop.last ? checked.cost : stop.stop === 0 ? 0 : path.steps[stop.stop - 1].cost; }
       if (leap?.dc) {
         athletics = rollPathChecks([{ at: leap.edge, kind: 'jump', dc: leap.dc, ft: leap.ft, ...(leap.tile ? { tile: leap.tile } : {}) }], pcAthletics(await gearOf(ctx, token.id)), token.name, stop ? stop.stop : Infinity);

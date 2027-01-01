@@ -7,6 +7,10 @@ import { createPortal } from 'react-dom';
 import { api, type RestStatus } from '../online/api';
 import { REST_LABEL, type RestKind } from '../game/rest';
 import type { GameApi } from '../state/gameApi';
+import { RestKit } from './RestKit';
+
+/** What a hero has at hand for the night. */
+export const kitOwner = (game: GameApi, id: string) => { const t = game.view.tokens.find((x) => x.id === id); return t?.details ? { id, name: t.name, inventory: t.details.inventory, stash: t.details.stash, quick: t.details.quick } : null; };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ICON: Record<RestKind, string> = { short: '☕', long: '⛺' };
@@ -20,13 +24,13 @@ export const readyOf = (v: { need: string[]; votes: Record<string, number | null
 
 /** On the character page: propose a rest (the vote itself floats above every page). */
 export function RestButtons({ game, tokenId }: { game: GameApi; tokenId: string }) {
-  const { busy, said, act } = useRest(game), v = game.view.rest?.vote; if (v && tokenId in v.votes) return null;
-  return <span className="rest-buttons">{(['short', 'long'] as const).filter((k) => !v || v.kind === k).map((k) => <button key={k} type="button" className="btn btn-ghost" disabled={busy} title={k === 'short' ? 'One hour: spend Hit Dice, some features return. Everybody has to agree.' : 'A night: hit points and spell slots are full again. Everybody has to agree.'} onClick={() => void act({ action: 'vote', kind: k, tokenId })} data-testid={`rest-ask-${k}`}>{ICON[k]} {REST_LABEL[k]}</button>)}{said && <small role="status">{said}</small>}</span>;
+  const { busy, said, act } = useRest(game), v = game.view.rest?.vote, [packing, setPacking] = useState(false), owner = kitOwner(game, tokenId); if (v && tokenId in v.votes) return null;
+  return <span className="rest-buttons">{(['short', 'long'] as const).filter((k) => !v || v.kind === k).map((k) => <button key={k} type="button" className="btn btn-ghost" disabled={busy} title={k === 'short' ? 'One hour: spend Hit Dice, some features return. Everybody has to agree.' : 'A night: hit points and spell slots are full again. It takes bedding and a meal, and everybody has to agree.'} onClick={() => (k === 'long' && owner ? setPacking(true) : void act({ action: 'vote', kind: k, tokenId }))} data-testid={`rest-ask-${k}`}>{ICON[k]} {REST_LABEL[k]}</button>)}{packing && owner && <RestKit who={owner} busy={busy} title="Long Rest" onClose={() => setPacking(false)} onGo={(kit) => { setPacking(false); void act({ action: 'vote', kind: 'long', tokenId, kit }); }} />}{said && <small role="status">{said}</small>}</span>;
 }
 
 /** Above every page while a vote is open; afterwards, for a moment, what the rest brought. */
 export function RestVote({ game }: { game: GameApi }) {
-  const { busy, said, setSaid, act } = useRest(game), rest = game.view.rest, v = rest?.vote, gm = game.view.role === 'gm', me = mineOf(game), [dice, setDice] = useState<number | null>(null), [hd, setHd] = useState<{ die: number; left: number } | null>(null), [doneAt, setDoneAt] = useState(0);
+  const { busy, said, setSaid, act } = useRest(game), rest = game.view.rest, v = rest?.vote, gm = game.view.role === 'gm', me = mineOf(game), [dice, setDice] = useState<number | null>(null), [hd, setHd] = useState<{ die: number; left: number } | null>(null), [doneAt, setDoneAt] = useState(0), [packing, setPacking] = useState(false);
   const name = (id: string) => v?.names?.[id] ?? game.view.tokens.find((t) => t.id === id)?.name ?? 'A hero', id = v ? me.find((x) => v.need.includes(x)) : undefined;
   useEffect(() => { if (v?.kind !== 'short' || !id) return; let live = true; void api.rest().then((r) => live && setHd(r.heroes.find((h) => h.tokenId === id)?.hitDice ?? null)).catch(() => undefined); return () => { live = false; }; }, [v?.kind, id]);
   useEffect(() => { setSaid(''); }, [v?.at]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,7 +45,8 @@ export function RestVote({ game }: { game: GameApi }) {
     <b>{ICON[v.kind]} {REST_LABEL[v.kind]} <em>({yes} of {v.need.length})</em></b>
     <span className="rest-heads">{v.need.map((x) => <i key={x} data-on={x in v.votes || undefined} title={x in v.votes ? 'ready' : 'not yet'}>{x in v.votes ? '✓' : '…'} {name(x)}</i>)}</span>
     {id && !voted && v.kind === 'short' && hd && hd.left > 0 && <label>Hit Dice <select value={dice ?? 'auto'} aria-label="Hit Dice to spend" onChange={(e) => setDice(e.target.value === 'auto' ? null : Number(e.target.value))}><option value="auto">as needed</option>{Array.from({ length: hd.left + 1 }, (_, n) => <option key={n} value={n}>{n}d{hd.die}</option>)}</select></label>}
-    {id && (voted ? <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'unvote', tokenId: id })}>Not ready after all</button> : <button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => void act({ action: 'vote', kind: v.kind, tokenId: id, ...(dice !== null ? { dice } : {}) })} data-testid="rest-ready">Ready for the {REST_LABEL[v.kind]}</button>)}
+    {id && (voted ? <button type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'unvote', tokenId: id })}>Not ready after all</button> : <button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => (v.kind === 'long' && kitOwner(game, id) ? setPacking(true) : void act({ action: 'vote', kind: v.kind, tokenId: id, ...(dice !== null ? { dice } : {}) }))} data-testid="rest-ready">Ready for the {REST_LABEL[v.kind]}</button>)}
+    {packing && id && <RestKit who={kitOwner(game, id)!} busy={busy} title="Long Rest" onClose={() => setPacking(false)} onGo={(kit) => { setPacking(false); void act({ action: 'vote', kind: 'long', tokenId: id, kit }); }} />}
     {all && !gm && <span className="rest-wait">Everybody is ready – the Game Master lets you rest.</span>}
     {gm && <><button type="button" className={`btn ${all ? 'btn-gold' : 'btn-ghost'} px-3 py-1`} disabled={busy} onClick={() => void act({ action: 'grant', kind: v.kind })} data-testid="rest-grant">{all ? `Grant the ${REST_LABEL[v.kind]}` : 'Grant anyway'}</button><button type="button" className="btn btn-ghost px-2 py-0.5" disabled={busy} onClick={() => void act({ action: 'cancel' })}>Not now</button></>}
     {said && <small role="status">{said}</small>}

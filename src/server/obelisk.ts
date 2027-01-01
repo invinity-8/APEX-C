@@ -6,12 +6,14 @@
  * (creating scenes, assigning players, placing and steering enemies) run as the campaign's GM profile – the player
  * never gets those rights for anything but their own trial.
  *
- * A trial does not touch campaign hit points, spell slots or timed effects: they are put back afterwards. A victory
+ * APEX 4.8: a trial costs what it costs – hit points, spell slots and uses stay spent until one rests. A victory
  * opens the next tier (or a guardian's gate) and drops loot; a death throws the climb back to the last safe point and
  * tells hero and GM what happened. Leaving works only at the extraction obelisk on the map.
  */
 import { addToInventory } from '../game/items/loot.js';
-import { restsNow } from './downtime.js';
+import { biomeDef, biomeOfMap } from '../campaign/biomes.js';
+import { clockOf } from '../game/sceneTurns.js';
+import { obeliskHex, restsNow, stepOut } from './downtime.js';
 import type { AuthUser, Repo } from './repo.js';
 import type { SceneResult } from './scenes.js';
 import type { GameState, Item, Token } from '../game/types.js';
@@ -165,9 +167,9 @@ async function status(user: AuthUser, repo: Repo): Promise<SceneResult> {
     const r = recordOf(s, id) as RecordWithLast;
     return { tokenId: id, name: s.tokens[id].name, level: sheetLevel(sheet), record: user.role === 'gm' ? r : playerRecord(r) };
   }));
-  if (user.role === 'gm') return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: !!s.downtime?.active, characters, runs: Object.values(ob.runs ?? {}).map((x) => publicRun(x, s)), alerts: ob.alerts ?? [], log: ob.log ?? [], board: ob.board ?? [] } };
+  if (user.role === 'gm') return { status: 200, body: { keystonesRequired: !!ob.keystonesRequired, fresh: !!ob.fresh, anytime: !!ob.anytime, downtime: !!s.downtime?.active, characters, runs: Object.values(ob.runs ?? {}).map((x) => publicRun(x, s)), alerts: ob.alerts ?? [], log: ob.log ?? [], board: ob.board ?? [] } };
   const run = runOf(s, user.id), here = run ? [] : await companions(user, repo, s);
-  return { status: 200, body: { userId: user.id, together: here !== null, friends: here ?? [], invites: inviteFor(s, user.id), keystonesRequired: !!ob.keystonesRequired, anytime: !!ob.anytime, downtime: await restsNow(repo, user.campaignId, user.id, s), characters, run: run ? publicRun(run, s) : null, max: OBELISK_MAX, board: ob.board ?? [] } };
+  return { status: 200, body: { userId: user.id, together: here !== null, friends: here ?? [], invites: inviteFor(s, user.id), keystonesRequired: !!ob.keystonesRequired, fresh: !!ob.fresh, anytime: !!ob.anytime, downtime: await restsNow(repo, user.campaignId, user.id, s), characters, run: run ? publicRun(run, s) : null, max: OBELISK_MAX, board: ob.board ?? [] } };
 }
 
 /** APEX 4.6 – a hero as the Obelisk sees them: with everything they wear. */
@@ -259,6 +261,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const tokens = party.flatMap((m) => m.tokenIds);
   if (Object.entries(state.sceneEncounters ?? {}).some(([id, e]) => e.status === 'active' && party.some((m) => m.prevSceneId === id && e.participants.some((p) => m.tokenIds.some((t) => p.tokenId === t || p.id === `pc-${t}`))))) return err(409, 'Finish the fight you are in first.');
   const sheets = await Promise.all(tokens.map(async (id) => parseStoredSheet((await repo.loadSheet(user.campaignId, id))?.data)));
+  const faint = tokens.find((_, n) => sheets[n].hitPoints && sheets[n].hitPoints!.max > 0 && sheets[n].hitPoints!.current <= 0 && !sheets[n].wildShape); if (faint && !ob.fresh) return err(409, `${state.tokens[faint].name} has no hit points left. Rest first.`);
   const bare = tokens.find((_, n) => !sheets[n].hitPoints || sheets[n].hitPoints!.max <= 0); if (bare) return err(409, party.length > 1 ? `${state.tokens[bare].name}’s character sheet needs hit points first.` : 'Your character sheet needs hit points before you can enter the Obelisk.');
 
   // ---- the fight: proposal → scene → enemies → AI
@@ -282,6 +285,9 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   const spots = live?.spots.map((x) => apart(map, x)) ?? [], nests = nestsFor(map, proposal.entries.filter((e) => e.hide).length); let nest = 0;
   const placed = await sceneTurnRequest(gm, 'POST', { sceneId, action: 'encounter', op: 'apply', situation: 'lair', seed, entries: proposal.entries.map((e, i) => ({ templateId: e.templateId, side: 'enemy', ...(e.as ? { name: e.as.name, rich: true } : {}), ...(e.hide ? { hide: true } : {}), ...(den && i === 0 ? { at: den.at } : e.hide && nests[nest] ? { at: nests[nest++] } : spots[e.spot] ? { at: spots[e.spot], up: spots[e.spot].up } : {}) })) }, repo);
   if (placed.status !== 200) { await scrap(); return err(409, (placed.body as { error?: string }).error ?? 'The enemies could not be placed.'); }
+  // APEX 4.8 – not every trial lies in daylight: darkvision and light are worth something from the fourth tier on
+  const gloom = tier < 4 ? 0 : ((seed >>> 7) % 100) + (map.hex && biomeDef(biomeOfMap(map.hex) ?? undefined)?.family === 'Below' ? 45 : 0), lighting = gloom >= 88 ? 'dark' : gloom >= 62 ? 'dim' : null;
+  if (lighting) await update(repo, user.campaignId, gm.id, (s) => { s.sceneClocks = { ...(s.sceneClocks ?? {}), [sceneId]: { ...clockOf(s, sceneId), lighting, followTime: false } }; });
   await sceneTurnRequest(gm, 'POST', { sceneId, action: 'ai', on: true }, repo);
   // a lone foe fights until it falls; a band may lose its nerve and run for the extraction obelisk. Guardians are crowned.
   let bossId: string | undefined;
@@ -294,7 +300,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   });
 
   // ---- the run (and the keystone) before the player moves: a failed move takes it back
-  const run: ObeliskRun = { id: crypto.randomUUID(), userId: user.id, tokenId: token.id, tokenIds: tokens, tier, sceneId, prevSceneId: party[0].prevSceneId, party, phase: 'ready', ready: [], startedAt: new Date().toISOString(), name: proposal.name, snapshot: {}, gear: Object.fromEntries(tokens.map((id) => [id, { slots: { ...(state.tokens[id].equipment?.slots ?? {}) } as Record<string, string>, ...(state.tokens[id].equipment?.activeSet ? { activeSet: state.tokens[id].equipment!.activeSet } : {}) }])), ...(guard ? { boss: { id: guard.id, name: guard.name, ...(bossId ? { enemyId: bossId } : {}), done: [] } } : {}), ...(extract ? { extract } : {}) };
+  const run: ObeliskRun = { id: crypto.randomUUID(), userId: user.id, tokenId: token.id, tokenIds: tokens, tier, sceneId, prevSceneId: party[0].prevSceneId, party, phase: 'ready', ready: [], startedAt: new Date().toISOString(), name: proposal.name, ...(ob.fresh ? {} : { spends: true }), snapshot: {}, gear: Object.fromEntries(tokens.map((id) => [id, { slots: { ...(state.tokens[id].equipment?.slots ?? {}) } as Record<string, string>, ...(state.tokens[id].equipment?.activeSet ? { activeSet: state.tokens[id].equipment!.activeSet } : {}) }])), ...(guard ? { boss: { id: guard.id, name: guard.name, ...(bossId ? { enemyId: bossId } : {}), done: [] } } : {}), ...(extract ? { extract } : {}) };
   sheets.forEach((sh, i) => { const snap: SheetSnap = { hitPoints: sh.hitPoints, resources: sh.resources, spellEffects: sh.spellEffects, ...(sh.wildShape ? { wildShape: sh.wildShape } : {}), ...(sh.beastHp ? { beastHp: sh.beastHp } : {}) }; run.snapshot[tokens[i]] = structuredClone(snap); });
   const saved = await update(repo, user.campaignId, user.id, (_s, o) => {
     if (party.some((m) => runOf({ obelisk: o }, m.userId))) return 'A trial is already running.';
@@ -307,8 +313,8 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
     obeliskLog(o, run.startedAt, `${party.map((m) => state.tokens[m.tokenId].name).join(', ')} ${party.length > 1 ? 'enter' : 'enters'} the Obelisk – ${guard ? 'the gate after ' : ''}tier ${tier} (${proposal.name}).`);
   });
   if (!saved.ok) { await scrap(); return err(409, saved.error); }
-  // full strength for the trial (the campaign values come back afterwards)
-  for (const id of tokens) await editSheet(repo, user, id, (s) => { const f = freshSheet(s, hpBonusOf(s, state.tokens[id], itemRulesOf(state))); const { wildShape: _w, beastHp: _b, ...rest } = f; void _b; return { ...rest, spellEffects: [] }; });
+  // APEX 4.8 – one goes in as one is: wounded, with the slots that are left. Only on the GM's wish at full strength
+  if (ob.fresh) for (const id of tokens) await editSheet(repo, user, id, (s) => { const f = freshSheet(s, hpBonusOf(s, state.tokens[id], itemRulesOf(state))); const { wildShape: _w, beastHp: _b, ...rest } = f; void _b; return { ...rest, spellEffects: [] }; });
   const moved = await repo.sceneRuntime.transition(gm, sceneId, party.map((m) => ({ userId: m.userId, revision: inOf(m.userId)?.revision ?? 0 })), crypto.randomUUID());
   if (!moved.ok) {
     await finish(gm, repo, run, 'recalled', false);
@@ -316,7 +322,7 @@ async function start(user: AuthUser, repo: Repo, v: Record<string, unknown>): Pr
   }
   await placeArrivals(gm, repo, sceneId).catch(() => undefined);
   await rememberCurrentVision(gm, repo, sceneId).catch(() => undefined);
-  return { status: 200, body: { ok: true, run: publicRun(run, saved.state), message: `The Obelisk awakens: ${proposal.name}.${guard ? ` ${guard.hint}` : ''}` } };
+  return { status: 200, body: { ok: true, run: publicRun(run, saved.state), message: `The Obelisk awakens: ${proposal.name}.${guard ? ` ${guard.hint}` : ''}${lighting === 'dark' ? ' It is dark in there: light a torch, or trust your darkvision.' : ''}` } };
 }
 
 /** “I am ready.” When everybody is, the count of three begins. */
@@ -533,6 +539,8 @@ async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMem
   if (end) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'endInitiative' }, repo).catch(() => undefined);
   for (const id of who.flatMap((m) => m.tokenIds)) {
     const snap = run.snapshot[id];
+    // what the trial cost stays spent; whoever fell is carried out with half of their hit points
+    if (snap && run.spends && how !== 'recalled') { await editSheet(repo, gm, id, (s) => { const hp = s.hitPoints, { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return hp && hp.current <= 0 ? { ...rest, hitPoints: { ...hp, current: Math.max(1, Math.floor(hp.max / 2)) } } : s; }); continue; }
     if (snap) await editSheet(repo, gm, id, (s) => { const { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return { ...rest, ...structuredClone(snap) }; });
   }
   let text = ''; const results: Record<string, ObeliskResult> = {}, ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss;
@@ -570,7 +578,8 @@ async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMem
     const from = home && (await repo.sceneRuntime.scene(cid, home)) ? home : m.prevSceneId, prev = from ? await repo.sceneRuntime.scene(cid, from) : null, target = prev && !prev.archived && !prev.is_draft ? prev.id : null;
     let back = await repo.sceneRuntime.transition(gm, target, [{ userId: m.userId, revision: a.revision }], crypto.randomUUID());
     if (!back.ok && target) back = await repo.sceneRuntime.transition(gm, null, [{ userId: m.userId, revision: a.revision }], crypto.randomUUID());
-    if (back.ok && target && moveBack) await placeArrivals(gm, repo, target).catch(() => undefined);
+    // APEX 4.8 – out of the Obelisk one comes out of the Obelisk
+    if (back.ok && target && moveBack) { const ob = obeliskHex(parseMap(prev!.published_metadata)); if (ob) await stepOut(gm, repo, target, m.tokenIds, ob).catch(() => undefined); await placeArrivals(gm, repo, target).catch(() => undefined); }
   }
   if (end && repo.sceneCatalog) {
     // The existing campaign lock + assigned-scene trigger guard this single
@@ -603,6 +612,9 @@ async function gmAction(user: AuthUser, repo: Repo, v: Record<string, unknown>):
     case 'required':
       if (typeof v.on !== 'boolean') return err(400, 'Invalid setting.');
       return say(await update(repo, user.campaignId, user.id, (_s, ob) => { ob.keystonesRequired = v.on as boolean; }), v.on ? 'Every trial now costs one key.' : 'Trials are free – only the guardians’ gates cost a key.');
+    case 'fresh':
+      if (typeof v.on !== 'boolean') return err(400, 'Invalid setting.');
+      return say(await update(repo, user.campaignId, user.id, (_s, ob) => { ob.fresh = v.on as boolean; }), v.on ? 'For trying things out: everybody enters at full strength, and nothing is spent.' : 'A trial costs hit points and spell slots again.');
     case 'anytime':
       if (typeof v.on !== 'boolean') return err(400, 'Invalid setting.');
       return say(await update(repo, user.campaignId, user.id, (_s, ob) => { ob.anytime = v.on as boolean; }), v.on ? 'The Obelisk is open at any time.' : 'The Obelisk opens during downtime only.');

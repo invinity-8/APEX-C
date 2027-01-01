@@ -122,6 +122,8 @@ export interface Item {
   quest?: { image?: string; gmNotes?: string };
   /** APEX 0.7: currency bundle from an approved loot draft (Arsenal tray only – giving it credits the purse). */
   grant?: { currency: CurrencyId; amount: number };
+  /** APEX 4.8 – an artificer's magic in a plain thing (game/infusions.ts); `was`: what it is without it */
+  infusion?: { id: string; by: string; was?: { name: string; rarity?: Item['rarity']; description: string } };
   /** Bound items cannot be transferred or traded. */
   bound?: boolean;
   /** GM restriction (quest item …): players cannot salvage or delete it. */
@@ -214,8 +216,6 @@ export interface Token {
   ammoOut?: string[];
   /** APEX 4.0 – names of weapons thrown, dropped or given away and not replaced */
   weaponsAway?: string[];
-  /** APEX 4.1 – extra spell slots from worn mana that are used up (levels), until the next long rest */
-  manaUsed?: number[];
   /** APEX 4.1 – recipe book of the rune table (items/crafting.ts): how often each was made, and which combinations are empty */
   craft?: { known: Record<string, number>; empty: string[] };
   /** Server timestamp when active body armour was put on; Mage Armor ends after this point. */
@@ -231,6 +231,9 @@ export interface Token {
   sneaking?: boolean;
   /** APEX 2.9 – the 3D figure shows the equipped gear (true; by default as soon as something is worn) or the Appearance tab's look (false; gearLook.ts). */
   figureGear?: boolean;
+  /** APEX 4.8 – potions at hand, bedding and meal for the night (restKit.ts); `travelPack`: got the first ones */
+  quick?: import('./restKit.js').Quick;
+  travelPack?: boolean;
   /** APEX 2.9 – when this character wants to be asked for reactions (reactionPrefs.ts). */
   reactionPrefs?: import('./reactionPrefs.js').ReactionPrefs;
   /** APEX 0.7: player-uploaded pictures per Wild Shape form (private storage path + cache version; path never sent). */

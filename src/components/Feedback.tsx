@@ -35,7 +35,7 @@ function StatusChip({ s }: { s: FeedbackStatus }) {
 }
 
 /** Header button + dialog: new report and "My reports". */
-export function FeedbackButton({ online, area, notify }: { online: OnlineControls; area: string; notify: (m: string, k?: 'error' | 'info') => void }) {
+export function FeedbackButton({ online, area, notify }: { online: OnlineControls; area: string; notify: (m: string, k?: 'error' | 'info' | 'done') => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -47,7 +47,7 @@ export function FeedbackButton({ online, area, notify }: { online: OnlineControl
   );
 }
 
-function FeedbackDialog({ online, area, notify, onClose }: { online: OnlineControls; area: string; notify: (m: string, k?: 'error' | 'info') => void; onClose?: () => void }) {
+function FeedbackDialog({ online, area, notify, onClose }: { online: OnlineControls; area: string; notify: (m: string, k?: 'error' | 'info' | 'done') => void; onClose?: () => void }) {
   const sizeRef = useResizePersist('apex.feedback.size');
   const [tab, setTab] = useState<'new' | 'mine'>('new');
   const [kind, setKind] = useState<FeedbackKind>('bug');
@@ -80,7 +80,7 @@ function FeedbackDialog({ online, area, notify, onClose }: { online: OnlineContr
     setError(null);
     try {
       await online.feedback({ action: 'submit', kind, category, title: title.trim(), description, steps, page, appVersion: APP_VERSION, ...(shot ? { screenshot: shot.data } : {}) });
-      notify('Thank you – your report was sent to the Game Master.', 'info');
+      notify('Thank you – your report was sent to the Game Master.', 'done');
       setTitle('');
       setDescription('');
       setSteps('');
@@ -228,7 +228,7 @@ function download(name: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function FeedbackInbox({ online, notify }: { online: OnlineControls; notify: (m: string, k?: 'error' | 'info') => void }) {
+export function FeedbackInbox({ online, notify }: { online: OnlineControls; notify: (m: string, k?: 'error' | 'info' | 'done') => void }) {
   const [rows, setRows] = useState<FeedbackRow[] | null>(null);
   const [kind, setKind] = useState<FeedbackKind | 'all'>('all');
   const [status, setStatus] = useState<FeedbackStatus | 'open' | 'all'>('open');

@@ -1,7 +1,7 @@
 # APEX – dauerhaft laufender Spielserver
 
-**Status: gebaut und lokal geprüft, in Produktion NICHT aktiv, auf Staging in Betrieb mit einer Kopie des Spielstands.** Produktion läuft unverändert über Vercel, bis der Besitzer die
-Migration und die Umschaltung ausdrücklich freigibt (siehe „Umschaltung“).
+**Status: in Produktion aktiv seit dem 1. Januar 2027.** Adresse <https://www.4pex.online> (`4pex.online` leitet über Vercel dorthin weiter), Railway-Projekt
+`apex-production`. Vercel schreibt nicht mehr (`APEX_RETIRED=1`, dazu die Sperre in der Datenbank). Sicherung von vor der Umstellung: Schema `apex_backup_20270101`.
 
 ## Warum
 
@@ -171,9 +171,14 @@ denn der Server würde sie nicht bemerken. Dafür den Server stoppen und kurz au
 1. Dienst in Railway stoppen. Er speichert alles und gibt die Sperre zurück; in den Logs steht `stopped, everything saved`.
 2. SQL-Editor: `select apex_private.set_writer('vercel');`. Läuft noch ein Server, wird das abgelehnt. Nur wenn er endgültig verloren ist:
    `select apex_private.set_writer('vercel', true);`
-3. In Vercel `APEX_RETIRED` entfernen und neu deployen, DNS zurückstellen.
+3. In Vercel `APEX_RETIRED` entfernen und neu deployen, bei Namecheap den CNAME `www` auf `eb42f3a0dacf31b4.vercel-dns-017.com` zurückstellen.
 
 Beide Wege benutzen dieselben Tabellen im selben Format. Es wird nichts umgewandelt und der Spielstand läuft nahtlos weiter.
+
+## Neue Versionen ausliefern
+
+Railway baut bei einem Push bisher nicht von selbst: In `apex-production` → `game-server` den neuesten Stand von `main` deployen. Solange das nicht
+passiert ist, schlägt `verify-production` nach einem Merge fehl, weil `www.4pex.online` noch den alten Commit meldet.
 
 ## Grenzen
 

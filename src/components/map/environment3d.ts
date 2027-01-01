@@ -158,8 +158,17 @@ const PLANE_LIGHT: Partial<Record<Biome, { zenith: number; horizon: number; sky:
   fey: { zenith: 0x4a3a9a, horizon: 0xf0b0d8, sky: 0xffe8ff, ground: 0x3f7a6a, sun: 0xffe0f0, mix: 0.7, fog: [50, 200], hemi: 1.05 },
   clockwork: { zenith: 0x5a4a3a, horizon: 0xe0c080, sky: 0xfff0d0, ground: 0x5a4628, sun: 0xffe0a0, mix: 0.75, fog: [60, 220] },
 };
+/**
+ * APEX 4.8 – the open country is beautiful, but not a picnic: a lower, cooler light, deeper shadows and some haze between the trees,
+ * strongest in the woods. Night, caves and the planes have their own light already.
+ */
+const WILDS: Partial<Record<Biome, number>> = { forest: 1, swamp: 0.9, highland: 0.75, plains: 0.55, coast: 0.35, jungle: 0.7 } as Partial<Record<Biome, number>>;
+function wilds(l: Light, b: Biome): Light {
+  const k = (WILDS[b] ?? 0) * (1 - l.night); if (k <= 0) return l;
+  return { ...l, exposure: l.exposure * (1 - 0.1 * k), sunI: l.sunI * (1 - 0.06 * k), sun: mixHex(l.sun, 0xffd9a0, 0.22 * k), hemi: l.hemi * (1 - 0.16 * k), hemiSky: mixHex(l.hemiSky, 0x9fb2c6, 0.4 * k), hemiGround: mixHex(l.hemiGround, 0x1f2a22, 0.45 * k), zenith: mixHex(l.zenith, 0x51687e, 0.35 * k), horizon: mixHex(l.horizon, 0x9aa79f, 0.35 * k), fog: mixHex(l.fog, 0x8d9b92, 0.4 * k), fogNear: l.fogNear * (1 - 0.35 * k), fogFar: l.fogFar * (1 - 0.3 * k) };
+}
 export function planeLight(l: Light, b: Biome): Light {
-  const p = PLANE_LIGHT[b]; if (!p) return l; const dim = 1 - l.night * 0.45, at = (c: number) => C(c).multiplyScalar(dim).getHex();
+  const p = PLANE_LIGHT[b]; if (!p) return wilds(l, b); const dim = 1 - l.night * 0.45, at = (c: number) => C(c).multiplyScalar(dim).getHex();
   return { ...l, zenith: mixHex(l.zenith, at(p.zenith), p.mix), horizon: mixHex(l.horizon, at(p.horizon), p.mix), fog: mixHex(l.fog, at(p.horizon), p.mix), hemiSky: mixHex(l.hemiSky, p.sky, 0.6), hemiGround: mixHex(l.hemiGround, p.ground, 0.7), sun: mixHex(l.sun, p.sun, 0.7), fogNear: Math.min(l.fogNear, p.fog[0]), fogFar: Math.min(l.fogFar, p.fog[1]), hemi: l.hemi * (p.hemi ?? 1), sunI: l.sunI * (p.sunI ?? 1), stars: b === 'sea' || b === 'hell' || b === 'ember' ? 0 : l.stars };
 }
 export const biomeHasSky = (b: Biome) => BIOME[b].sky;

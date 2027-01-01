@@ -86,7 +86,7 @@ export interface UniquePowers {
   critDice?: string;
   thrownDice?: string;
   returns?: boolean;
-  /** Points: physical damage reduction, attack speed (100 = one light extra blow per turn), mana (60 per extra spell slot). */
+  /** Points: physical damage reduction, Attack Speed and Spellslinging (`swift`, `mana`: a chance at the start of the turn, see luckChance). */
   endurance?: number;
   swift?: number;
   mana?: number;

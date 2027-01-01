@@ -88,8 +88,8 @@ describe('APEX 2.12 – downtime through the API', () => {
     const j = st().downtime!.hideouts[user('jean').userId];
     expect(h.sceneId).not.toBe(j.sceneId);
     expect(await where('hannah')).toBe(h.sceneId);
-    expect((await dt('hannah', { action: 'preset', preset: 'desert' })).status).toBe(200);
-    expect(st().downtime!.hideouts[user('hannah').userId].preset).toBe('desert');
+    expect((await dt('hannah', { action: 'land', biome: 'desert', variant: 'rocks' })).status).toBe(200);
+    expect(st().downtime!.hideouts[user('hannah').userId].biome).toBe('desert');
     expect((await dt('hannah', { action: 'keep', keep: ['crates', 'cart', 'bed'] })).status).toBe(200);
     const sc = parseMap((await repo.sceneCatalog.get(cid, h.sceneId))!.published_metadata) as SceneMap;
     expect([...decodeTiles(sc.hex!).values()].map((t) => t.id)).toContain('cart');

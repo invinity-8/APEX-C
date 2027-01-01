@@ -11,7 +11,9 @@ import { ammoLeft, ammoOf, ammoPiles } from '../game/ammunition';
 import { useOf } from '../game/potions';
 import { BLINK, blink, type Spent } from '../state/blink';
 import { ItemIcon } from './items/ItemIcon';
-import { ammoChoice, chooseAmmo, choosePotion, potionChoice } from './fightChoices';
+import { ammoChoice, chooseAmmo } from './fightChoices';
+import { potionSlots, type Quick, type QuickSlot } from '../game/restKit';
+import type { Command } from '../game/commands';
 import './fightbar.css';
 
 // ---------------------------------------------------------------- what the turn still has
@@ -42,6 +44,8 @@ export function TurnTokens({ encounter, actor, haste, attacks }: { encounter: Sc
       <Token kind="bonus" label="Bonus" used={!!b.bonus} note="off-hand attack, potion, some spells and features" />
       <Token kind="reaction" label="Reaction" used={reactionUsed(encounter, actor)} note="comes back at the start of your turn" />
       <Token kind="interact" label="Quick" used={!left} count={left} of={INTERACTIONS} note="pick up, open, hand over, change weapons or gear" />
+      {b.quick && <Token kind="action" label="Attack Speed" used={false} note="one more weapon attack this turn" />}
+      {!!b.slung && <Token kind="bonus" label={`Spellslinging ${b.slung}`} used={false} note={`one spell up to level ${b.slung} needs no slot this turn`} />}
       {haste && <Token kind="move" label="Haste" used={!!b.hasted} note="one more attack, Dash, Disengage, Hide or Use an Object" />}
       {(b.dash || b.disengage || b.dodge) && <span className="tt-state">{[b.dash && 'Dashing', b.disengage && 'Disengaged', b.dodge && 'Dodging'].filter(Boolean).join(' · ')}</span>}
     </div>
@@ -130,11 +134,12 @@ function Pocket({ label, item, count, hint, empty, on, disabled, spent, list, pi
     </div>
   );
 }
-const strength = (i: Item) => { const m = /(\d+)d(\d+)(?:\+(\d+))?/.exec(useOf(i)?.dice ?? ''); return m ? Number(m[1]) * (Number(m[2]) + 1) / 2 + Number(m[3] ?? 0) : 0; };
-export function PotionPocket({ tokenId, inventory, spent, disabled, drink }: { tokenId: string; inventory: Item[]; spent: boolean; disabled: boolean; drink: (i: Item) => void }) {
-  const [, again] = useState(0), list = inventory.filter((i) => useOf(i)?.kind === 'heal' && i.quantity > 0).sort((a, b) => strength(a) - strength(b)), wish = potionChoice(tokenId), item = list.find((i) => i.name === wish) ?? list[0] ?? null;
-  return <Pocket label="Potion" testId="potion-slot" item={item} count={item ? list.filter((i) => i.name === item.name).reduce((n, i) => n + i.quantity, 0) : 0} hint={`${useOf(item ?? ({ name: '', kind: 'misc', description: '' } as Item))?.label ?? ''}. Drinking is a bonus action.`} empty="No healing potion in the backpack." spent={spent && !!item} disabled={disabled || !item} use={item ? () => drink(item) : undefined}
-    list={list.map((i) => ({ item: i, note: useOf(i)!.label }))} accepts={(id) => list.some((i) => i.id === id)} pick={(id) => { const i = list.find((x) => x.id === id); if (i) { choosePotion(tokenId, i.name); again((n) => n + 1); } }} />;
+/** APEX 4.8 – only what lies in the quick slots is at hand in a fight; the arrow chooses which of them the button drinks. */
+export function PotionPocket({ tokenId, inventory, quick, run, spent, disabled, drink }: { tokenId: string; inventory: Item[]; quick?: Quick; run?: (c: Command) => void; spent: boolean; disabled: boolean; drink: (i: Item) => void }) {
+  const heals = inventory.filter((i) => useOf(i)?.kind === 'heal' && i.quantity > 0), slots = potionSlots({ inventory, quick }, (i) => useOf(i)?.kind === 'heal'), list = slots.flatMap((name, n) => { const i = name ? heals.find((x) => x.name === name) : undefined; return i ? [{ n, i }] : []; }), now = list.find((x) => x.n === (quick?.use ?? 0)) ?? list[0] ?? null, item = now?.i ?? null;
+  const put = (id: string) => { const free = slots.findIndex((x) => !x), at = free >= 0 ? free : quick?.use ?? 0; run?.({ type: 'setQuick', tokenId, slot: `p${at}` as QuickSlot, itemId: id }); run?.({ type: 'useQuick', tokenId, n: at }); };
+  return <Pocket label="Potion" testId="potion-slot" item={item} count={item ? heals.filter((i) => i.name === item.name).reduce((n, i) => n + i.quantity, 0) : 0} hint={`${useOf(item ?? ({ name: '', kind: 'misc', description: '' } as Item))?.label ?? ''}. Drinking is a bonus action.`} empty={heals.length ? 'Put a potion into a quick slot: drag it here, or open the backpack (I).' : 'No healing potion in the backpack.'} spent={spent && !!item} disabled={disabled || !item} use={item ? () => drink(item) : undefined}
+    list={list.map(({ i }) => ({ item: i, note: useOf(i)!.label }))} accepts={(id) => heals.some((i) => i.id === id)} pick={(id) => { const at = list.find((x) => x.i.id === id); if (at) run?.({ type: 'useQuick', tokenId, n: at.n }); else put(id); }} />;
 }
 /** Only while something that shoots is in the hands. */
 export function AmmoPocket({ tokenId, inventory, ammoOut, weapon }: { tokenId: string; inventory: Item[]; ammoOut?: string[]; weapon: string | null }) {

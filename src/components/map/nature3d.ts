@@ -115,6 +115,9 @@ export function natureMaterial(name: string, height: number, time: { value: numb
 }
 
 /** Collects plants and turns them into instanced meshes. */
+/** APEX 4.8 – leaves as they are in an old wood: darker and a little less sweet, the greens more than the blossoms. */
+const HSL = { h: 0, s: 0, l: 0 };
+const weathered = (c: THREE.Color): THREE.Color => { c.getHSL(HSL); const green = HSL.h > 0.14 && HSL.h < 0.45; return c.setHSL(green ? HSL.h + 0.014 : HSL.h, HSL.s * (green ? 0.86 : 0.9), Math.max(HSL.l * (green ? 0.8 : 0.92), Math.min(HSL.l, 0.15))); };
 export class Planter {
   private list = new Map<string, Array<{ m: THREE.Matrix4; c: THREE.Color; leaf: THREE.Color }>>();
   private static q = new THREE.Quaternion(); private static up = new THREE.Vector3(0, 1, 0);
@@ -122,7 +125,7 @@ export class Planter {
   add(name: string, x: number, y: number, z: number, turn: number, size: number, leaf: THREE.Color, tint = 1, squash = 1) {
     if (!models.has(name)) return;
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), Planter.q.setFromAxisAngle(Planter.up, turn).clone(), new THREE.Vector3(size, size * squash, size));
-    const l = this.list.get(name); const it = { m, c: new THREE.Color(tint, tint, tint), leaf: leaf.clone() };
+    const l = this.list.get(name); const it = { m, c: new THREE.Color(tint, tint, tint), leaf: weathered(leaf.clone()) };
     if (l) l.push(it); else this.list.set(name, [it]);
   }
   get size() { return [...this.list.values()].reduce((n, l) => n + l.length, 0); }

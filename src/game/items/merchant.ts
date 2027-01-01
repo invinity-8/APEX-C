@@ -59,8 +59,14 @@ export interface Merchant {
 
 export const MERCHANT_LIMITS = { stock: 40, name: 40, price: MAX_CURRENCY, gold: MAX_CURRENCY } as const;
 export const DEFAULT_MERCHANT: Merchant = { active: false, name: 'Imperial Quartermaster', gold: 500, buyRate: 50, stock: [], rev: 0 };
-/** Reference value multiplier by rarity (base SRD price × multiplier). */
-export const RARITY_VALUE: Record<string, number> = { normal: 1, magic: 3, rare: 8 };
+/**
+ * APEX 4.8 – what gear is worth. The rule book's prices (plate 1500, half plate 750) made every second suit of armour a jackpot:
+ * here the best bases cost more than the plain ones, but all white, blue and yellow pieces lie close together. What is really
+ * dear are uniques and artifacts.
+ */
+export const plainWorth = (price: number): number => (price <= 30 ? price : 30 + Math.sqrt(price - 30) * 3.5);
+/** What magic adds, by the level of the item. */
+export const magicWorth = (rarity: string | undefined, level = 1): number => (rarity === 'magic' ? 20 + 4 * level : rarity === 'rare' ? 60 + 9 * level : 0);
 
 export const MAX_MERCHANTS = 4;
 export type MerchantCommand = MerchantOrder & { /** which of several; none = the first */ merchantId?: string };
@@ -87,10 +93,11 @@ export function itemValue(item: Item): number | null {
   if (item.quest || item.grant) return null;
   const art = artifactDef(item.uniqueId);
   if (art) return { uncommon: 375, rare: 3150, 'very rare': 13500, legendary: 50000 }[art.artifact];
-  if (item.uniqueId) return null;
+  if (item.uniqueId) return 1200 + 240 * Math.max(1, item.itemLevel ?? 1);
   const base = baseItem(item.baseId);
   if (!base?.price) return null;
-  return Math.max(1, Math.round(base.price * (RARITY_VALUE[item.rarity ?? 'normal'] ?? 1)));
+  // potions, orbs and arrows keep their price; gear does not
+  return Math.max(1, Math.round((/^(consumable|currency|ammunition)$/.test(base.category) ? base.price : plainWorth(base.price)) + magicWorth(item.rarity, item.itemLevel)));
 }
 
 /**
@@ -109,7 +116,7 @@ export function sellOffer(m: Merchant, t: Pick<Token, 'inventory' | 'equipment'>
   if (item.quest) return { refused: 'Quest items cannot be sold.' };
   if (item.locked) return { refused: 'The Game Master has restricted this item.' };
   if (item.bound) return { refused: 'Bound items cannot be sold.' };
-  if (item.uniqueId) return { refused: 'The merchant cannot afford a unique item.' };
+  if (item.infusion) return { refused: 'The magic in it is only lent. Nobody pays for that.' };
   if (slotOfItem(equipmentOf(t), item.id)) return { refused: 'Unequip it first.' };
   if (isBagOfHolding(item) && bagItemCount(t as Token, item)) return { refused: 'Empty the Bag of Holding first.' };
   const value = itemValue(item);

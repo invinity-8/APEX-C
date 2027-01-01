@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../online/api';
 import type { GameApi } from '../state/gameApi';
+import { RestKit, type Kit } from './RestKit';
+import { kitOwner } from './Rest';
 import { SLEEP_MS, wishOf } from '../game/sleep';
 import { clockText, nowMinute } from '../game/worldTime';
 
@@ -15,7 +17,7 @@ function useMinute(game: GameApi, on: boolean, fast: boolean) { const w = game.v
 
 export function SleepCard({ game }: { game: GameApi }) {
   const s = game.view.sleep, gm = game.view.role === 'gm', mine = gm ? [] : game.view.tokens.filter((t) => t.kind === 'player' && !!t.details && s?.beds[t.id]).map((t) => t.id), lying = mine.length > 0, night = s?.night;
-  const [busy, setBusy] = useState(false), [said, setSaid] = useState(''), minute = useMinute(game, !!s, !!night || mine.some((id) => !!s!.beds[id].nap)), refresh = game.online?.refresh;
+  const [busy, setBusy] = useState(false), [packing, setPacking] = useState<{ at: number; kits: Record<string, Kit> } | null>(null), [said, setSaid] = useState(''), minute = useMinute(game, !!s, !!night || mine.some((id) => !!s!.beds[id].nap)), refresh = game.online?.refresh;
   const act = useCallback(async (input: Record<string, unknown>, quiet = false) => { if (!quiet) setBusy(true); try { const r = await api.restAction(input); if (r.message) { setSaid(r.message); refresh?.(); } } catch (e) { if (!quiet) setSaid(e instanceof Error ? e.message : String(e)); } finally { if (!quiet) setBusy(false); } }, [refresh]);
   // back again: whoever signed out in bed gets up – unless the night is passing just now
   const first = useRef(true), known = !!game.view.tokens.length;
@@ -37,12 +39,13 @@ export function SleepCard({ game }: { game: GameApi }) {
     {flies ? <><div className="sleep-bar"><i style={{ width: `${Math.max(0, Math.min(100, gone * 100))}%` }} /></div><p>{night ? (evening ? `In a moment it is ${clockText(night.until)}.` : `In a moment it is ${clockText(night.until)}, and a long rest takes effect.`) : 'In a moment you are rested. The others are up, so the clock of the world stays.'}</p></>
       : <><p>{wish === 'evening' ? 'The evening comes as soon as everybody who is online lies down.' : others.length ? 'Sleep alone and wake up rested – or lie down together, then the time flies for everybody.' : 'It takes a few moments, whatever the hour.'}</p>{(s?.need ?? []).length > 1 && <ul>{need}</ul>}</>}
     <div className="sleep-do">
-      {!gm && !flies && <><button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => void act({ action: 'agree', yes: 'morning' })} data-testid="sleep-agree">🌙 Sleep until morning</button>
+      {!gm && !flies && <><button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => setPacking({ at: 0, kits: {} })} data-testid="sleep-agree">🌙 Sleep until morning</button>
         <button type="button" className={`btn ${wish === 'evening' ? 'btn-active' : 'btn-ghost'} px-3 py-1`} disabled={busy} title="No rest: only the time passes, for everybody" onClick={() => void act({ action: 'agree', yes: wish === 'evening' ? false : 'evening' })} data-testid="sleep-evening">🌇 Wait until evening</button></>}
       {lying && <button type="button" className="btn btn-ghost px-3 py-1" disabled={busy} title={night ? 'The time stops flying for everybody, without a long rest' : undefined} onClick={() => void act({ action: 'wake' })} data-testid="sleep-wake">Get up</button>}
       {lying && !flies && game.online && <button type="button" className="btn btn-ghost px-3 py-1" onClick={game.online.signOut} data-testid="sleep-out">Sign out, asleep</button>}
       {gm && night && <><button type="button" className="btn btn-gold px-3 py-1" disabled={busy} onClick={() => void act({ action: 'nightRate', rate: 'dawn' })} data-testid="night-dawn">{evening ? 'Evening now' : 'Morning now'}</button><button type="button" className="btn btn-ghost px-2 py-1" disabled={busy} onClick={() => void act({ action: 'nightRate', rate: 0 })}>Stop</button></>}
     </div>
     {said && <small role="status">{said}</small>}
+    {packing && (() => { const id = mine[packing.at], who = id && kitOwner(game, id); if (!who) return null; return <RestKit key={id} who={who} busy={busy} title={mine.length > 1 ? `${who.name} goes to bed` : 'Good night'} onClose={() => setPacking(null)} onGo={(kit) => { const kits = kit ? { ...packing.kits, [id]: kit } : packing.kits; if (packing.at + 1 < mine.length) setPacking({ at: packing.at + 1, kits }); else { setPacking(null); void act({ action: 'agree', yes: 'morning', kits }); } }} />; })()}
   </div>, document.body);
 }

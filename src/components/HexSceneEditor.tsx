@@ -303,7 +303,7 @@ export function HexSceneEditor({
     }
   }
 
-  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && (x === 'enemies' || x === 'goodies')) && !(shared && (x === 'land' || x === 'scene' || x === 'more')));
+  const shelves = (Object.keys(SHELF) as Shelf[]).filter((x) => (set === 'battle' || x === 'land' || x === 'light' || x === 'tiles' || x === 'markers' || x === 'more') && !(player && !['tiles', 'height', 'light', 'fauna', 'markers'].includes(x)) && !(shared && x === 'more'));
   const go = (x: Shelf) => { document.querySelector('[data-testid=panel-library] .editor-panel-body')?.scrollTo({ top: 0 }); setShelf(x); setTool(SHELF[x].tool); setMarking(false); };
   const paints = tool === 'brush' || tool === 'height' || (tool === 'fill' && marking), acts = tool === 'house' || tool === 'fill';
   /** What the next click would touch. */
@@ -351,7 +351,7 @@ export function HexSceneEditor({
           relief={relief} setRelief={setRelief} strength={reliefStrength} setStrength={setReliefStrength} onRelief={() => { if (!map.hex) return; change({ hex: applyRelief(map.hex, relief, reliefStrength, seed) }); setMessage(relief === 'none' ? 'The map is flat again.' : `Relief “${RELIEF_STYLES.find((x) => x.id === relief)?.label}” applied (seed ${seed}). Undo restores the previous heights.`); }}
           onSmooth={map.hex?.heights ? () => { if (!map.hex) return; change({ hex: smoothHeights(map.hex) }); setMessage('Slopes smoothed in 1-ft steps. Undo restores the previous heights.'); } : null} />}
         {shelf === 'tiles' && set === 'battle' && <div className="shelf-options"><button type="button" className={`btn ${tool === 'turn' ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} aria-pressed={tool === 'turn'} onClick={() => setTool(tool === 'turn' ? 'brush' : 'turn')} data-testid="turn-tool">⟳ Turn things</button>{storey > 0 && <button type="button" className={`btn ${clearing ? 'btn-gold' : 'btn-ghost'} px-2 py-0.5`} aria-pressed={clearing} onClick={() => { setClearing(!clearing); setTool('brush'); }} data-testid="floor-clear">✕ No floor here</button>}{tool === 'turn' && <>{thing ? <><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, -1)}>↺ 30°</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, 1)}>↻ 30°</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, 6)}>Half a turn</button><button type="button" className="btn btn-ghost px-2 py-0.5" onClick={() => turnBy(thing, null)}>By itself</button></> : null}<span className="text-marble-500">Click a chair, bed, tent … on the map: every click turns it by 30° (seen in 3D).</span></>}</div>}
-        {shelf === 'tiles' && <TileShelf set={set} value={terrain} onPick={(id) => { setTerrain(id); setTool('brush'); }} />}
+        {shelf === 'tiles' && <TileShelf home={player} set={set} value={terrain} onPick={(id) => { setTerrain(id); setTool('brush'); }} />}
         {shelf === 'houses' && (
           <div className="shelf-page" data-testid="structure-library">
             <div className="shelf-options">

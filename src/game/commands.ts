@@ -27,6 +27,8 @@ export const sneakFactor = (t: { sneaking?: boolean; details?: { sneaking?: bool
 import { bagItemCount, holdingRefusal, isBagOfHolding, syncHolding } from './items/holding.js';
 import { equals, hexKey, hexesInRange, type Axial, type HexKey } from './hex.js';
 import { addLog } from './log.js';
+import { useOf } from './potions.js';
+import { setQuick } from './restKit.js';
 import { findPath, type BlockCheck, type TerrainLookup } from './movement.js';
 import { advanceDay, advancePhase } from './day.js';
 import { movePointsForSpeed } from './resources.js';
@@ -68,6 +70,8 @@ export type Command =
   /** APEX 2.9 – the 3D figure in the equipped gear or in the Appearance look. */
   | { type: 'setFigureGear'; tokenId: string; on: boolean }
   /** APEX 2.9 – when to be asked for a reaction. */
+  | { type: 'setQuick'; tokenId: string; slot: import('./restKit.js').QuickSlot; itemId: string | null }
+  | { type: 'useQuick'; tokenId: string; n: number }
   | { type: 'setReactionPref'; tokenId: string; kind: import('./reactionPrefs.js').ReactionKind; mode: import('./reactionPrefs.js').ReactionMode | import('./reactionPrefs.js').ReactionRule }
   | { type: 'setCosmetics'; tokenId: string; selected: Partial<Record<CosmeticKind, string | null>> }
   | { type: 'gmCosmetic'; tokenId: string; cosmeticId: string; grant: boolean }
@@ -135,6 +139,7 @@ export const CHARACTER_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'chronicleVoice',
   'setSneak',
   'setReactionPref',
+  'setQuick', 'useQuick',
   'tradeOpen', 'tradeSet', 'tradeOk', 'tradeEnd',
   'setFigureGear',
   'setCosmetics',
@@ -540,6 +545,11 @@ function runCommand(prev: GameState, actor: Actor, cmd: Command): CommandResult 
       t.figureGear = !!cmd.on;
       return { ok: true, state };
     }
+    case 'setQuick': {
+      const t = state.tokens[cmd.tokenId]; if (!t) return fail(prev, 'Character unavailable.'); const item = cmd.itemId === null ? null : [...t.inventory, ...(t.stash ?? [])].find((i) => i.id === cmd.itemId); if (item === undefined) return fail(prev, 'This item is no longer there.');
+      const no = setQuick(t, cmd.slot, item, (i) => useOf(i)?.kind === 'heal'); return no ? fail(prev, no) : { ok: true, state };
+    }
+    case 'useQuick': { const t = state.tokens[cmd.tokenId]; if (!t) return fail(prev, 'Character unavailable.'); t.quick = { ...(t.quick ?? {}), use: cmd.n }; return { ok: true, state }; }
     case 'setReactionPref': {
       const t = state.tokens[cmd.tokenId];
       if (!t) return fail(prev, 'Character unavailable.');

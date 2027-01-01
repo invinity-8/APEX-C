@@ -1,72 +1,125 @@
 /**
- * APEX 3.8 – the group hideout: a common place in the middle, six plots around it. Whoever joins brings the corner of the own
- * hideout along; the more people live there, the more land and life there is. Everybody shapes the common ground, only the
- * owner the own plot.
+ * APEX 4.8 – the group hideout: one place of its own that belongs to everybody. No plots, nothing is brought along. Every land
+ * and every variant is laid out after the same plan, so one always finds one's way:
+ *   the square in the middle with the Obelisk and the chests, room round it for what is still to come,
+ *   the market beside the road, the road out of which merchants and guests come,
+ *   an arc of portals, one for the hideout of every member (the name stands above it),
+ *   the fire with the beds, and a quiet row for the chests of the fallen.
+ * What everybody needs cannot be painted over (`FIXED`, `stamp`); the rest may be shaped.
  */
 import { emptyMap, parseMap, type MapNode, type SceneMap } from './maps.js';
-import { biomeDef, castTile } from './biomes.js';
+import { biomeDef, castTile, type BiomeDef } from './biomes.js';
 import { craftOf } from './crafts.js';
-import { decodeTiles, encodeTiles, hexAt, hexCentre, hexLine, hexSceneMap, paintHexes, tileDef, type HexSceneData, type TileId } from './hexScene.js';
-import { extendMap } from './extend.js';
-import { furnish, landOf, layRoad, wildBorder, withPlotGate } from './homeStyle.js';
-import { ORIGIN, distance, hexKey, hexesInRange, neighbors, type Axial, type HexKey } from '../game/hex.js';
+import { decodeTiles, encodeTiles, hexCentre, hexLine, hexSceneMap, paintHexes, setHeights, type HexSceneData, type TileId } from './hexScene.js';
+import { ORIGIN, distance, hexKey, hexesInRange, parseKey, type Axial, type HexKey } from '../game/hex.js';
 
-export const PLOTS = 6, PLOT_R = 4, PLOT_AT = 9;
-export const plotCentre = (i: number): Axial => { const d = neighbors(ORIGIN)[i % 6]; return { q: d.q * PLOT_AT, r: d.r * PLOT_AT }; };
-/** Whose ground a hex is: a plot's number, or null for the common land. */
-export const plotOf = (h: Axial): number | null => { for (let i = 0; i < PLOTS; i++) if (distance(h, plotCentre(i)) <= PLOT_R) return i; return null; };
-export const radiusFor = (people: number) => [14, 14, 14, 16, 17, 19, 20][Math.max(0, Math.min(PLOTS, people))];
-/** What the middle gains with every new neighbour. */
-const LIFE: Array<Array<[number, number, TileId]>> = [[], [[0, 0, 'campfire'], [1, 1, 'bench'], [-2, 1, 'bench'], [0, -3, 'obelisk'], [3, 0, 'well']] as Array<[number, number, TileId]>, [[-3, 0, 'stall'], [-3, 1, 'crates']], [[2, 2, 'table'], [3, 1, 'barrels']], [[-1, 4, 'flowers'], [-3, 4, 'lamppost'], [3, -4, 'lamppost']], [[-1, -2, 'banner'], [1, -4, 'banner']], [[-2, 3, 'statue'], [2, -2, 'brazier'], [-2, 0, 'brazier']]] as never;
+export const GATE = 'oldgate';
+/** The lands a hideout may lie in: known country, no far planes (nobody should see here what the story still hides). */
+export const HOME_LANDS: Array<{ id: string; label: string; icon: string }> = [['meadow', 'Meadow', '🌼'], ['forest', 'Forest', '🌲'], ['ironwood', 'Dark wood', '🪵'], ['autumn', 'Autumn wood', '🍂'], ['highland', 'Highland', '⛰'], ['coast', 'Coast', '🏖'], ['swamp', 'Swamp', '🐸'], ['snow', 'Snow', '❄'], ['desert', 'Desert', '🏜'], ['cave', 'Cave', '🦇']].map(([id, label, icon]) => ({ id, label, icon }));
+export const VARIANTS = [{ id: 'open', label: 'Open', icon: '🌤' }, { id: 'water', label: 'By the water', icon: '💧' }, { id: 'grove', label: 'Overgrown', icon: '🌳' }, { id: 'rocks', label: 'Among rocks', icon: '🪨' }] as const;
+export type Variant = (typeof VARIANTS)[number]['id'];
+export const isVariant = (v: unknown): v is Variant => VARIANTS.some((x) => x.id === v);
+export const isHomeLand = (v: unknown): v is string => HOME_LANDS.some((x) => x.id === v);
 
 const mix = (q: number, r: number, s: number) => { let h = (q * 374761393 + r * 668265263 + s * 1442695040 + 974711) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-/** The land before anybody moved in: a green with ways, a road to the edge, six plots waiting between trees and rocks. */
-export function newGroupHome(biome: string, seed: number): SceneMap {
-  const b = biomeDef(biome) ?? biomeDef('meadow')!, R = radiusFor(1), T = new Map<HexKey, TileId>(), put = (h: Axial, t: TileId) => { if (distance(h, ORIGIN) <= R) T.set(hexKey(h), t); };
-  for (const h of hexesInRange(ORIGIN, R)) { const n = mix(h.q, h.r, seed), far = distance(h, ORIGIN) / R; put(h, distance(h, ORIGIN) <= 3 ? 'cobbles' : n < far * 0.16 ? castTile(b, 'tree', h, seed) : n < far * 0.24 ? castTile(b, 'bush', h, seed) : n > 0.9 ? castTile(b, 'plant', h, seed) : castTile(b, 'ground', h, seed)); }
-  for (let i = 0; i < PLOTS; i++) {
-    const c = plotCentre(i); for (const h of hexesInRange(c, PLOT_R)) put(h, castTile(b, 'ground', h, seed)); put(c, 'signpost');
-    // the way in: from the green to the gap in the fence
-    for (const h of hexLine(ORIGIN, c)) if (distance(h, ORIGIN) > 3 && distance(h, c) > 1) put(h, castTile(b, 'path', h, seed));
+/** 0–1 round the middle. */
+const turn = (h: Axial) => (Math.atan2(h.r * 0.866, h.q + h.r / 2) / (Math.PI * 2) + 1) % 1;
+const ring = (d: number): Axial[] => hexesInRange(ORIGIN, d).filter((h) => distance(h, ORIGIN) === d).sort((a, b) => turn(a) - turn(b));
+const spot = (d: number, f: number): Axial => { const l = ring(d); return l[Math.round(f * l.length) % l.length]; };
+const near = (h: Axial, n: number) => hexesInRange(h, n);
+
+// ---------------------------------------------------------------- the plan
+export const GROUP_R = 13;
+/** How many portals the arc holds. */
+export const PORTALS = 8;
+/** The road runs out to where `turn` is a quarter (towards the viewer). */
+const roadEnd = spot(GROUP_R, 0.25);
+/** Merchants and guests come in here. */
+export const ENTRANCE: Axial = spot(GROUP_R - 1, 0.25);
+const ROAD = hexLine(spot(4, 0.25), roadEnd);
+/** A pitch for each of up to four merchants, two on either side of the road. */
+export const MARKET: Axial[] = [spot(7, 0.17), spot(7, 0.33), spot(8, 0.06), spot(8, 0.44)];
+const PORTAL_AT: Axial[] = Array.from({ length: PORTALS }, (_, i) => spot(9, 0.75 + ((i % 2 ? 1 : -1) * Math.ceil(i / 2)) / 27));
+/** In front of a portal: where one arrives. */
+const before = (gate: Axial): Axial => near(gate, 1).filter((h) => distance(h, ORIGIN) === distance(gate, ORIGIN) - 1).sort((a, b) => Math.abs(turn(a) - turn(gate)) - Math.abs(turn(b) - turn(gate)))[0];
+export const portalHex = (i: number): Axial => PORTAL_AT[Math.max(0, i) % PORTALS];
+export const portalStep = (i: number): Axial => before(portalHex(i));
+export const portalOf = (key: string): number => PORTAL_AT.findIndex((h) => hexKey(h) === key);
+export const OBELISK_AT: Axial = ORIGIN;
+const CHESTS: Axial[] = [spot(2, 0.5), spot(2, 0)];
+export const ARRIVE: Axial = spot(2, 0.25);
+/** The fire and the beds round it. */
+const FIRE = spot(7, 0.56), BEDS = near(FIRE, 2).filter((h) => distance(h, FIRE) === 2 && distance(h, ORIGIN) >= 7).filter((_, i) => i % 2 === 0).slice(0, 5);
+/** The chests of the fallen. */
+export const GRAVE_SPOTS: Axial[] = [0.955, 0.985, 0.925, 0.015].flatMap((f) => [spot(8, f), spot(10, f)]).filter((h, i, l) => l.findIndex((x) => hexKey(x) === hexKey(h)) === i && MARKET.every((m) => distance(m, h) > 1) && PORTAL_AT.every((m) => distance(m, h) > 1));
+const SITES: Array<[Axial, TileId]> = [[OBELISK_AT, 'obelisk'], ...CHESTS.map((h): [Axial, TileId] => [h, 'chest']), [FIRE, 'campfire'], ...BEDS.map((h): [Axial, TileId] => [h, 'bedroll'])];
+const PAVED = new Set<HexKey>([...ROAD, ...near(ENTRANCE, 1).filter((h) => distance(h, ORIGIN) <= GROUP_R), ...MARKET.flatMap((m) => near(m, 1)), ...PORTAL_AT.map(before), ARRIVE].map(hexKey));
+/** What nobody paints over. */
+export const FIXED: ReadonlySet<HexKey> = new Set<HexKey>([...PAVED, ...SITES.map(([h]) => hexKey(h)), ...PORTAL_AT.map(hexKey)]);
+
+// ---------------------------------------------------------------- the land
+/** Open in the middle, wilder towards the edge; the variant decides what there is most of. */
+function nature(b: BiomeDef, v: Variant, R: number, clear: number, seed: number): { tiles: Map<HexKey, TileId>; up: Map<HexKey, number> } {
+  const tiles = new Map<HexKey, TileId>(), up = new Map<HexKey, number>(), wet = 0.57 + mix(1, 2, seed) * 0.08, stony = mix(3, 1, seed);
+  for (const h of hexesInRange(ORIGIN, R)) {
+    const d = distance(h, ORIGIN), n = mix(h.q, h.r, seed), far = Math.max(0, (d - clear) / Math.max(1, R - clear)), k = hexKey(h), a = turn(h), wob = mix(Math.floor(h.q / 2), Math.floor(h.r / 2), seed + 5) * 0.1;
+    const rim = d >= R - 1 ? 0.3 : 0, wood = ({ open: 0.1, water: 0.14, grove: 0.42, rocks: 0.12 }[v] * far + rim) * (0.5 + Math.min(1, b.wood) * 0.7), rock = v === 'rocks' ? 0.24 * far : 0.02 * far;
+    let t: TileId = d <= clear ? (n > 0.86 ? castTile(b, 'plant', h, seed) : castTile(b, 'ground', h, seed)) : n < wood ? castTile(b, 'tree', h, seed) : n < wood + rock ? castTile(b, 'rock', h, seed) : n < wood + rock + 0.1 * far + 0.02 ? castTile(b, 'bush', h, seed) : n > 0.9 ? castTile(b, 'plant', h, seed) : n > 0.8 ? castTile(b, 'patch', h, seed) : castTile(b, 'ground', h, seed);
+    // a lake on one side: shallows, then deep
+    if (v === 'water') { const off = Math.abs(((a - wet + 1.5) % 1) - 0.5), shore = clear + 0.4 + (off + wob) * (R * 1.5); if (d > shore + 1.4) t = castTile(b, 'water', h, seed); else if (d > shore) t = castTile(b, 'shallow', h, seed); }
+    // ledges that close the place in
+    if (v === 'rocks' && d > clear + 2) { const off = Math.abs(((a - stony + 1.5) % 1) - 0.5); if (off < 0.28 + wob) up.set(k, d >= R - 1 ? 2 : 1); }
+    tiles.set(k, t);
   }
-  const hex = encodeTiles(R, 'battle', (h) => T.get(hexKey(h)) ?? null), map: SceneMap = { ...hexSceneMap(emptyMap('battle'), hex), craft: craftOf(b.id), ...(b.palette ? { palette: b.palette } : {}) }, at = hexCentre(map, { q: 1, r: 1 });
-  let out = map; out.nodes = [{ id: 'entry', x: at.x, y: at.y, label: 'Arrival', description: '', kind: 'spawn', visible: false, width: 50, height: 50, targetScene: null } as MapNode]; out = layRoad(out); for (let i = 0; i < PLOTS; i++) out = wildBorder(out, i, b, seed + i); return enliven(out, 1);
+  return { tiles, up };
 }
-/** Puts the things for `people` into the middle where still nothing else stands. */
-function enliven(map: SceneMap, people: number): SceneMap {
-  let hex = map.hex!; const here = decodeTiles(hex); for (let n = 1; n <= Math.min(PLOTS, people); n++) for (const [q, r, t] of LIFE[n] ?? []) { const k = hexKey({ q, r }), now = here.get(k); if (now && now.cost !== null && !/fence|bench|table|stall/.test(now.id) && tileDef('battle', t)) hex = paintHexes(hex, [k], t); } return { ...map, hex };
+const label = (id: string, map: SceneMap, h: Axial, text: string): MapNode => { const p = hexCentre(map, h); return { id, x: p.x, y: p.y, label: text, description: '', kind: 'label', visible: true, width: 50, height: 50, targetScene: null } as MapNode; };
+const dressed = (b: BiomeDef, hex: HexSceneData, at: Axial, name: string): SceneMap => { const map: SceneMap = { ...hexSceneMap(emptyMap('battle'), hex), craft: craftOf(b.id), ...(b.palette ? { palette: b.palette } : {}) }, p = hexCentre(map, at); map.nodes = [{ id: 'entry', x: p.x, y: p.y, label: name, description: '', kind: 'spawn', visible: false, width: 50, height: 50, targetScene: null } as MapNode]; return map; };
+const lifted = (hex: HexSceneData, up: Map<HexKey, number>, flat: (k: HexKey) => boolean) => { let out = hex; for (const n of [1, 2]) { const l = [...up].filter(([k, u]) => u === n && !flat(k)).map(([k]) => k); if (l.length) out = setHeights(out, l, () => n); } return out; };
+
+/** The group hideout in a land. */
+export function newGroupHome(biome: string, seed: number, variant: Variant = 'open', portals: string[] = []): SceneMap {
+  const b = biomeDef(biome) ?? biomeDef('meadow')!, { tiles: T, up } = nature(b, variant, GROUP_R, 9, seed), put = (h: Axial, t: TileId) => { if (T.has(hexKey(h))) T.set(hexKey(h), t); }, path = (h: Axial) => put(h, castTile(b, 'path', h, seed));
+  // room round every place: no tree in the market, no boulder before a portal
+  for (const h of [...MARKET, ...PORTAL_AT, FIRE, ...GRAVE_SPOTS].flatMap((m) => near(m, 2))) if (T.has(hexKey(h))) put(h, mix(h.q, h.r, seed + 2) > 0.88 ? castTile(b, 'plant', h, seed) : castTile(b, 'ground', h, seed));
+  for (const h of hexesInRange(ORIGIN, 3)) put(h, 'cobbles');
+  // the ways: along the portals, to the market, to the fire, to the fallen
+  for (const g of PORTAL_AT.map(before)) path(g); for (const [a, c] of [[ORIGIN, before(PORTAL_AT[0])], [ORIGIN, MARKET[2]], [ORIGIN, MARKET[3]], [ORIGIN, before(FIRE)], [ORIGIN, before(GRAVE_SPOTS[0])], [before(PORTAL_AT[0]), before(PORTAL_AT[PORTALS - 2])], [before(PORTAL_AT[0]), before(PORTAL_AT[PORTALS - 1])]] as const) for (const h of hexLine(a, c)) if (distance(h, ORIGIN) > 3) path(h);
+  for (const k of PAVED) put(parseKey(k), 'cobbles');
+  for (const m of MARKET) { const back = near(m, 2).filter((h) => distance(h, m) === 2 && !PAVED.has(hexKey(h))); for (const [i, t] of (['barrels', 'lamppost'] as TileId[]).entries()) { const h = back.filter((x) => distance(x, ORIGIN) > distance(m, ORIGIN))[i * 2]; if (h) put(h, t); } }
+  ROAD.forEach((h, i) => { if (i % 4 === 2) for (const x of near(h, 2).filter((y) => distance(y, h) === 2 && ROAD.every((z) => distance(z, y) >= 2) && !PAVED.has(hexKey(y))).slice(0, 1)) put(x, 'lamppost'); });
+  const post = near(ENTRANCE, 2).find((h) => distance(h, ENTRANCE) === 2 && distance(h, ORIGIN) < GROUP_R && !PAVED.has(hexKey(h))); if (post) put(post, 'signpost');
+  put(spot(3, 0.38), 'bench'); put(spot(3, 0.62), 'bench'); put(spot(3, 0.12), 'well'); put(spot(3, 0.88), 'brazier'); for (const f of [0.19, 0.31]) put(spot(4, f), 'lamppost');
+  let hex = encodeTiles(GROUP_R, 'battle', (h) => T.get(hexKey(h)) ?? null);
+  const level = new Set([...FIXED, ...[...MARKET, ...PORTAL_AT, FIRE, ...GRAVE_SPOTS].flatMap((m) => near(m, 2)).map(hexKey)]); hex = lifted(hex, up, (k) => level.has(k));
+  return stamp(dressed(b, hex, ARRIVE, 'Arrival'), portals);
 }
-/** The corner of a hideout: what stands within three steps of where its owner arrives. */
-export function cornerOf(home: SceneMap | null): Map<HexKey, TileId> { const out = new Map<HexKey, TileId>(), s = home?.nodes.find((n) => n.kind === 'spawn'); if (!home?.hex || !s) return out; const c = hexAt(home, s), t = decodeTiles(home.hex); for (const h of hexesInRange(c, PLOT_R - 1)) { const x = t.get(hexKey(h)); if (x && !/obelisk|water|deep|lava|cliff|cavewall|pit/.test(x.id) && x.id !== 'wall') out.set(hexKey({ q: h.q - c.q, r: h.r - c.r }), x.id); } return out; }
-/** Somebody moves in: the plot becomes theirs, the land grows. */
-export function moveIn(map: SceneMap, plot: number, home: SceneMap | null, people: number, own: { preset?: string; cls?: string; biome?: string } = {}): SceneMap {
-  const c = plotCentre(plot), corner = cornerOf(home), floor = castTile(biomeDef(own.biome ?? 'meadow') ?? biomeDef('meadow')!, 'ground', c, 1); let hex = paintHexes(map.hex!, [hexKey(c)], floor); let chest = false;
-  for (const [k, t] of corner) { const [q, r] = k.split(',').map(Number), at = hexKey({ q: q + c.q, r: r + c.r }); const own = !chest && (t === 'crates' || t === 'chest'); hex = paintHexes(hex, [at], own ? 'chest' : t); if (own) chest = true; }
-  // the owner's chest is always there, and the middle stays free to stand on
-  if (!chest) hex = paintHexes(hex, [hexKey({ q: c.q + 1, r: c.r + 1 })], 'chest'); if ((decodeTiles(hex).get(hexKey(c))?.cost ?? null) === null) hex = paintHexes(hex, [hexKey(c)], floor);
-  let next: SceneMap = { ...map, hex }; const grow = radiusFor(people) - hex.radius; if (grow > 0) next = extendMap(next, grow, plot + 3)?.map ?? next;
-  return enliven(dressPlot(layRoad(next), plot, home, own), people);
+/** Everything that has to be there is there: the Obelisk, the chests, beds, paving, and a portal with a name for every member. */
+export function stamp(map: SceneMap, portals: string[]): SceneMap {
+  if (!map.hex || map.hex.radius < GROUP_R) return map; const now = decodeTiles(map.hex); let hex = map.hex;
+  const want: Array<[HexKey, TileId]> = [...[...PAVED].map((k): [HexKey, TileId] => [k, 'cobbles']), ...SITES.map(([h, t]): [HexKey, TileId] => [hexKey(h), t]), ...PORTAL_AT.map((h, i): [HexKey, TileId] => [hexKey(h), i < portals.length ? GATE : 'cobbles'])];
+  for (const [k, t] of want) if (now.get(k)?.id !== t) hex = paintHexes(hex, [k], t);
+  const names = portals.slice(0, PORTALS).map((n, i) => label(`portal-${i}`, map, portalHex(i), `${n}’s hideout`)), had = map.nodes.filter((n) => n.id.startsWith('portal-')), same = had.length === names.length && names.every((n) => had.some((h) => h.id === n.id && h.label === n.label && h.x === n.x && h.y === n.y));
+  return hex === map.hex && same ? map : { ...map, hex, nodes: same ? map.nodes : [...map.nodes.filter((n) => !n.id.startsWith('portal-')), ...names] };
 }
-/** APEX 4.4 – the land of the owner round the plot, the gate to their own hideout, a few things of their class. */
-export const dressPlot = (map: SceneMap, plot: number, home: SceneMap | null, own: { preset?: string; cls?: string }): SceneMap => { const m = withPlotGate(wildBorder(map, plot, landOf(home, own.preset), 40 + plot), plot); return own.cls ? furnish(m, own.cls, plotCentre(plot), 2, PLOT_R - 1, 4, 60 + plot, `plot${plot}`) : m; };
-/** APEX 4.5 – the whole place anew in a land of one's choice: the green, the road, and everybody back on their own plot. */
-export function regrow(biome: string, seed: number, homes: Array<{ home: SceneMap | null; preset?: string; cls?: string } | null>): SceneMap {
-  let m = newGroupHome(biome, seed), people = 0; homes.forEach((o, i) => { if (o) m = moveIn(m, i, o.home, ++people, { ...o, biome }); }); return m;
+
+/** Somebody's own hideout: a clearing in a land of their choice. */
+export function newHome(biome: string, variant: Variant, seed: number, R = 9): SceneMap {
+  const b = biomeDef(biome) ?? biomeDef('forest')!, { tiles: T, up } = nature(b, variant, R, 4, seed);
+  const hex = lifted(encodeTiles(R, 'battle', (h) => T.get(hexKey(h)) ?? null), up, () => false); return dressed(b, hex, ORIGIN, 'Arrival');
 }
-/** Somebody moves out: the plot waits for the next one. */
-export function moveOut(map: SceneMap, plot: number, biome = 'meadow'): SceneMap { const c = plotCentre(plot); let hex = paintHexes(map.hex!, hexesInRange(c, PLOT_R - 1).map(hexKey), castTile(biomeDef(biome) ?? biomeDef('meadow')!, 'ground', c, 1)); hex = paintHexes(hex, [hexKey(c)], 'signpost'); return { ...map, hex, nodes: map.nodes.filter((n) => !n.id.startsWith(`plot${plot}-`)) }; }
 
 /**
  * Several people shape the place at once: only the hexes somebody really changed are taken over (`base`: what they started
- * from), and never on somebody else's plot. Null: the land grew meanwhile.
+ * from), and never what everybody needs (the Obelisk, the chest, market, portals, road). Null: the land grew meanwhile.
  */
-export function mergeHome(cur: SceneMap, base: SceneMap, next: SceneMap, mine: number | null, taken: ReadonlySet<number>): { map: SceneMap; changed: number; refused: number } | null {
+export function mergeHome(cur: SceneMap, base: SceneMap, next: SceneMap, fixed: ReadonlySet<HexKey> = new Set()): { map: SceneMap; changed: number; refused: number } | null {
   const a = cur.hex!, b = base.hex, n = next.hex; if (!b || !n || a.radius !== b.radius || n.radius !== b.radius) return null;
   const list = hexesInRange(ORIGIN, a.radius), layers = ['terrain', 'heights', 'fine', 'turns'] as const, none = { terrain: '.', heights: '0', fine: '0', turns: '.' }, get = (h: HexSceneData, l: (typeof layers)[number], i: number) => h[l]?.[i] ?? none[l];
   const out = Object.fromEntries(layers.map((l) => [l, list.map((_, i) => get(a, l, i))])) as Record<(typeof layers)[number], string[]>, floors = Math.max(a.upper?.length ?? 0, n.upper?.length ?? 0), up = Array.from({ length: floors }, (_, f) => list.map((_, i) => a.upper?.[f]?.[i] ?? '.')); let changed = 0, refused = 0;
   list.forEach((h, i) => {
     const diff = layers.some((l) => get(b, l, i) !== get(n, l, i)) || Array.from({ length: floors }).some((_, f) => (b.upper?.[f]?.[i] ?? '.') !== (n.upper?.[f]?.[i] ?? '.')); if (!diff) return;
-    const p = plotOf(h); if (p !== null && p !== mine && taken.has(p)) { refused++; return; }
+    if (fixed.has(hexKey(h))) { refused++; return; }
     changed++; for (const l of layers) out[l][i] = get(n, l, i); up.forEach((u, f) => { u[i] = n.upper?.[f]?.[i] ?? '.'; });
   });
   const has = (l: (typeof layers)[number]) => out[l].some((c) => c !== none[l]), { heights: _h, fine: _f, turns: _t, upper: _u, ...rest } = a; void _h; void _f; void _t; void _u;

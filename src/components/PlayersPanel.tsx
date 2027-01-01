@@ -13,7 +13,7 @@ import { Section, Segmented } from './ui';
 interface Props {
   state: GameState;
   online: OnlineControls;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
 }
 
 type Tab = 'profiles' | 'backups';
@@ -45,7 +45,7 @@ export function PlayersPanel({ state, online, notify }: Props) {
       setBusy(true);
       try {
         setData(await admin(action));
-        if (success) notify(success, 'info');
+        if (success) notify(success, 'done');
         return true;
       } catch (e) {
         notify((e as Error).message);

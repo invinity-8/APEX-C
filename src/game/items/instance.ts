@@ -52,7 +52,7 @@ export function createItem(base: BaseItem, o: CreateOptions): Item {
     baseId: base.id,
     itemLevel: clampItemLevel(o.itemLevel),
     ...(base.equip ? { equip: { ...structuredClone(base.equip), gmLocked: true } } : {}),
-    ...(base.category === 'weapon' || base.category === 'armor' || base.category === 'shield' || base.equip ? { rarity } : {}),
+    ...(base.category === 'weapon' || base.category === 'armor' || base.category === 'shield' || base.equip || mods.length ? { rarity } : {}),
     ...(mods.length ? { mods, modVersion: MODIFIER_VERSION } : {}),
     ...(o.identified === false && mods.length ? { identified: false } : {}),
     ...(o.source ? { source: o.source } : {}),

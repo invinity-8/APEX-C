@@ -2,6 +2,7 @@
  * Game server – one process holds the campaigns in memory and is the only writer.
  * Order of events: take the lease (fencing token) → load → serve. Shutdown: refuse new work → finish what runs → save → give the lease back.
  */
+import { renewOldGroup } from '../downtime.js';
 import { handleApi, tidyState, type ApiRequest, type ApiResponse } from '../api.js';
 import { looksLikeToken, newSessionToken, parseCookies, SESSION_COOKIE, sha256Hex } from '../auth.js';
 import { copyOf, share } from '../fastCopy.js';
@@ -114,6 +115,7 @@ export class GameServer {
       try { await this.loadAll(); break; } catch (e) { this.log(`loading failed: ${(e as Error).message}`); if (tries >= 20) { this.fenced(); throw e; } await new Promise((r) => setTimeout(r, 1000)); }
     }
     if (this.role === 'fenced' || this.role === 'stopping' || this.role === 'stopped') return;
+    for (const id of this.live.keys()) try { if (await renewOldGroup(this.repo, id)) this.log('the group hideout was laid out anew'); } catch (e) { this.log(`group hideout not renewed: ${(e as Error).message}`); }
     this.role = 'active'; this.note = null; this.ready(); this.log(`active, fencing token ${this.token}, ${this.live.size} campaign(s)`);
   }
   private async loadAll() {

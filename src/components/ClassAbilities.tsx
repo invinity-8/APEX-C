@@ -30,7 +30,7 @@ export function ClassAbilities({
   onSheet: (p: SheetPayload) => void;
   /** unused since APEX 2.4 (scene actions moved to the Game tab) */
   run?: (cmd: Command) => Promise<DispatchResult>;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<'sorcery' | null>(null);

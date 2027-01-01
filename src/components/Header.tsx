@@ -15,7 +15,7 @@ interface Props {
   onAdvancePhase: () => void;
   /** The Arena clock (phase, shrinking, Begin Night/Day) is shown only while the Arena is on the table. */
   arenaClock?: boolean;
-  notify: (msg: string, kind?: 'error' | 'info') => void;
+  notify: (msg: string, kind?: 'error' | 'info' | 'done') => void;
   onChangeHero?: () => void;
   /** Current UI area (for feedback reports). */
   area?: string;
@@ -195,7 +195,7 @@ export function Header({ game, onAdvancePhase, notify, onChangeHero, area = 'Map
             onClick={() => {
               if (confirm('Reset the demo save? Current progress will be lost (export first if needed).')) {
                 demo.reset();
-                notify('Demo reset – Day 1.', 'info');
+                notify('Demo reset – Day 1.', 'done');
               }
             }}
             title="Reset the demo save"

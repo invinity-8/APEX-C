@@ -19,7 +19,7 @@ export function sensesFromText(text: string | undefined): Senses {
 export function ancestryDarkvision(text: string | undefined): number {
   const t = (text ?? '').toLowerCase();
   if (/\b(drow|dark elf|deep gnome|svirfneblin|duergar)\b/.test(t)) return 120;
-  if (/\b(dwarf|dwarven|elf|elven|half-elf|half elf|half-orc|half orc|orc|gnome|tiefling|goblin|hobgoblin|bugbear|kobold|tabaxi|yuan-ti|aasimar|firbolg|genasi|changeling|kenku|lizardfolk|minotaur|centaur|satyr)\b/.test(t)) return 60;
+  if (/\b(dwarf|dwarven|elf|elven|half-elf|half elf|half-orc|half orc|orc|gnome|tiefling|goblin|hobgoblin|bugbear|kobold|tabaxi|yuan-ti|aasimar|eladrin|shadar-kai|triton|fire genasi|owlin|shifter)\b/.test(t)) return 60;
   return 0;
 }
 
@@ -27,6 +27,8 @@ export function ancestryDarkvision(text: string | undefined): number {
 export function sheetSenses(sheet: CharacterSheet, formSenses?: string): Senses {
   const texts = [...sheet.combat.map((c) => `${c.label} ${c.value}`), ...sheet.abilities.map((a) => `${a.name} ${a.text.slice(0, 300)}`), ...sheet.raw.map((r) => `${r.label} ${r.value}`)].join(' \n ');
   const own = sensesFromText(texts);
+  // a trait that is only called “Darkvision”, without a number: 60 ft
+  if (!own.darkvisionFt && sheet.abilities.some((a) => /^(superior )?darkvision\b/i.test(a.name.trim()))) own.darkvisionFt = sheet.abilities.some((a) => /^superior darkvision/i.test(a.name.trim())) ? 120 : 60;
   const ancestry = sheet.details.filter((d) => /race|species|ancestry|lineage|heritage|volk|rasse|herkunft/i.test(d.label)).map((d) => d.value).join(' ');
   const form = formSenses ? sensesFromText(formSenses) : { darkvisionFt: 0, blindFt: 0 };
   // Wild Shape: the beast's senses apply; a racial darkvision is kept as well (the better range counts)

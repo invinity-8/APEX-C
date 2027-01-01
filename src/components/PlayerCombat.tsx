@@ -11,7 +11,7 @@ import type { Item, Token } from '../game/types';
 import { AmmoPocket, FixedBar, PotionPocket, Stances, TurnTokens, stancesOf, type BarButton } from './FightBar';
 import { pinsOf, savePins } from './fightChoices';
 import { attacksPerAction } from '../game/sceneActions';
-import { castsOf, manaSlots } from '../game/gearSheet';
+import { castsOf } from '../game/gearSheet';
 import { blink } from '../state/blink';
 import type { Standard } from './attackChoice';
 import { useEffect, useRef, useState } from 'react';
@@ -54,7 +54,9 @@ interface Props {
   /** APEX 3.2 – the ★ attack (used by a right-click while nothing is in hand). */
   standard?: Standard | null;
   /** The character (ammunition in the pack). */
-  token?: Pick<Token, 'inventory' | 'equipment' | 'ammoOut' | 'manaUsed'>;
+  token?: Pick<Token, 'inventory' | 'equipment' | 'ammoOut' | 'quick'>;
+  /** commands of the own hero (quick slots) */
+  run?: (c: import('../game/commands').Command) => void;
   /** APEX 4.1 – the stance: how a right-click fights */
   setStandard?: (s: Standard | null) => void;
   /** change to the other weapon set; what lies in it */
@@ -136,7 +138,7 @@ export function PlayerCombat(given: Props) {
   // no spellcasting in Wild Shape (until druid level 18)
   const spells = (beast ? [] : sheet?.spells ?? []).filter((s) => s.level === 0 || s.prepared).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   const lvl = sheet ? characterLevel(sheet) : 1;
-  const slotFor = (id: string, level: number) => sheet && level > 0 && slot[id] === undefined && innateLeft(sheet, sheet.spells.find((x) => x.id === id)?.name ?? '') ? level : slot[id] ?? (level === 0 ? 0 : slots.find((s) => s.level >= level && s.current > 0)?.level ?? level);
+  const slotFor = (id: string, level: number) => sheet && level > 0 && slot[id] === undefined && innateLeft(sheet, sheet.spells.find((x) => x.id === id)?.name ?? '') ? level : slot[id] ?? (level === 0 ? 0 : (b.slung ?? 0) >= level && turnLive ? level : slots.find((s) => s.level >= level && s.current > 0)?.level ?? level);
   const moveTotal = p.movement ? Math.max(p.movement.allowance, 1) : 0;
   const moveLeft = p.movement ? Math.max(0, p.movement.allowance - p.movement.spent) : 0;
 
@@ -203,7 +205,7 @@ export function PlayerCombat(given: Props) {
   const quickView = (q: QuickItem): QuickView | null => {
     if (q.k === 'spell') {
       const sp = spells.find((x) => x.id === q.id); if (!sp) return null;
-      const noSlot = !sp.id.startsWith('item-') && sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0) && !manaSlots(p.token).some((x) => x.level === sp.level && !x.used) && !(sheet && innateLeft(sheet, sp.name));
+      const noSlot = !sp.id.startsWith('item-') && sp.level > 0 && !slots.some((x) => x.level >= sp.level && x.current > 0) && !((b.slung ?? 0) >= sp.level) && !(sheet && innateLeft(sheet, sp.name));
       return { icon: supportive(sp) ? '✚' : '✦', label: sp.name, title: `${sp.name} · ${sp.level ? `${ordinal(sp.level)} level` : 'cantrip'} · ${sp.range}${spellHurt(sp.id, sp.level)}`, cost: /bonus/i.test(sp.castingTime) ? 'bonus' : /reaction/i.test(sp.castingTime) ? undefined : 'action', level: sp.level, on: p.ready?.kind === 'spell' && p.ready.spellId === sp.id, disabled: noSlot || !canAct, tone: supportive(sp) ? 'support' : 'spell' };
     }
     if (q.k === 'act' && q.id === 'ready') return { icon: '⏳', label: 'Ready …', cost: 'action', on: readyOpen, disabled: !encounter || !p.myTurn || actionSpent(b), title: 'Prepare an attack, a spell, a move or anything else for a trigger; it uses your action now and your reaction later' };
@@ -242,7 +244,7 @@ export function PlayerCombat(given: Props) {
     p.act({ action: 'feature', tokenId, feature: f.id });
   };
   const barDrawer = useDrawer();
-  const costGone = (cost?: 'action' | 'bonus') => turnLive && (cost === 'action' ? actionSpent(b) && !hastedNow : cost === 'bonus' ? !!b.bonus : false);
+  const costGone = (cost?: 'action' | 'bonus') => turnLive && (cost === 'action' ? actionSpent(b) && !hastedNow && !b.quick : cost === 'bonus' ? !!b.bonus : false);
   const toButton = (q: QuickItem, extra: Partial<BarButton> = {}): BarButton[] => { const v = quickView(q); if (!v) return []; const spent = costGone(v.cost) && !v.on; return [{ key: `${q.k}:${q.id}`, icon: v.icon, label: v.label, title: v.title, cost: v.cost, on: v.on, badge: v.badge, tone: v.tone, ...(v.level !== undefined ? { level: v.level ? ROMAN[v.level] : '∞' } : {}), spent, disabled: v.disabled && !spent, run: () => useQuick(q), ...extra }]; };
   const casts = beast ? [] : castsOf(p.token);
   const bar: BarButton[] = [
@@ -367,13 +369,13 @@ export function PlayerCombat(given: Props) {
           <div className="cb-row">
           {!down && <Stances list={stances} on={stance} magic={magicSpell && !beast ? { name: magicSpell.name, on: !!inHandSpell } : null} onPick={takeStance} onMagic={() => p.setReady(inHandSpell ? null : { kind: 'spell', ...magicOf! })} onSwap={beast ? undefined : p.swap?.run} swap={p.swap?.name} />}
           <FixedBar buttons={bar} tokenId={tokenId} />
-          {!beast && <div className="pockets"><PotionPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} spent={turnLive && !!b.bonus && actionSpent(b)} disabled={!canAct || p.pending} drink={(i) => drink(i)} /><AmmoPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} ammoOut={p.token?.ammoOut} weapon={inHand ? inHand.name.replace(' (equipped)', '') : null} /></div>}
+          {!beast && <div className="pockets"><PotionPocket quick={p.token?.quick} run={p.run} tokenId={tokenId} inventory={p.token?.inventory ?? []} spent={turnLive && !!b.bonus && actionSpent(b)} disabled={!canAct || p.pending} drink={(i) => drink(i)} /><AmmoPocket tokenId={tokenId} inventory={p.token?.inventory ?? []} ammoOut={p.token?.ammoOut} weapon={inHand ? inHand.name.replace(' (equipped)', '') : null} /></div>}
           </div>
         </div>
         <div className="cb-turn">
           {encounter ? <TurnTokens encounter={encounter} actor={actor} haste={!!me2?.effects.some((e) => e.key === 'haste')} attacks={attacksPerAction(sheet)} /> : <span className="cb-free">Free play</span>}
         {p.movement && !p.free && (
-          <span className="flex min-w-[11rem] flex-1 items-center gap-2" title={`${moveLeft} of ${p.movement.allowance} ft left${p.movement.dashed ? ' (Dash)' : ''}`}>
+          <span data-called-by="move" className="flex min-w-[11rem] flex-1 items-center gap-2" title={`${moveLeft} of ${p.movement.allowance} ft left${p.movement.dashed ? ' (Dash)' : ''}`}>
             <span aria-hidden className="text-base">👣</span>
             <span className="relative h-3 flex-1 overflow-hidden rounded-full border border-ink-600 bg-ink-800" role="meter" aria-label="Movement left" aria-valuemin={0} aria-valuemax={p.movement.allowance} aria-valuenow={moveLeft} data-testid="movement-bar">
               <span className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-gold-500 to-gold-200 transition-[width] duration-300" style={{ width: `${(moveLeft / moveTotal) * 100}%` }} />

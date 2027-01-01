@@ -110,19 +110,17 @@ export function powersOf(token: Pick<Token, 'inventory' | 'equipment'> | undefin
     for (const [k, v] of Object.entries(always) as Array<[keyof typeof always, never]>) (out as unknown as Record<string, unknown>)[k] = typeof v === 'number' ? ((out[k] as number | undefined) ?? 0) + (v as number) : v;
   }
   // rolled modifiers are capped among themselves, uniques come on top
-  for (const [k, v] of rolled) out[k] = (out[k] ?? 0) + Math.min(v, POWER_CAPS[k]);
+  for (const [k, v] of rolled) if (k !== 'restFast' && k !== 'restTemp' && k !== 'restDice') out[k] = (out[k] ?? 0) + Math.min(v, POWER_CAPS[k]);
   return out;
 }
 
-// ---------------------------------------------------------------- APEX 4.1: attack speed and mana
+// ---------------------------------------------------------------- APEX 4.8: Attack Speed and Spellslinging
 
-/** Attack speed at which every turn has one light extra blow. */
-export const SWIFT_AT = 100;
-export const MANA_PER_SLOT = 60;
-/** Extra spell slots (levels) that worn mana gives and that are not used up since the last long rest. */
-export function manaSlots(token: (Pick<Token, 'inventory' | 'equipment'> & { manaUsed?: number[] }) | undefined): { level: number; used: boolean }[] {
-  const n = Math.floor((powersOf(token).mana ?? 0) / MANA_PER_SLOT); return Array.from({ length: n }, (_, i) => ({ level: i + 1, used: !!token?.manaUsed?.includes(i + 1) }));
-}
+/** Chance (%) at the start of one's turn that the points bring their gift: five points are two percent, never more than sixty. */
+export const luckChance = (points: number): number => Math.min(60, Math.floor(points * 0.4));
+/** The level a slung spell may have. */
+export const slungLevel = (points: number): number => (points >= 120 ? 3 : points >= 60 ? 2 : 1);
+
 /** The spell inside a worn artifact and its charges. */
 export function castsOf(token: Pick<Token, 'inventory' | 'equipment'> | undefined): Array<{ item: Item; def: ArtifactDef; left: number; max: number }> {
   if (!token?.equipment) return []; const eq = equipmentOf(token), on = new Set(activeSlots(eq).map((s) => eq.slots[s]));
