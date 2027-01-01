@@ -4,6 +4,8 @@
  * Between server and database sits a line with a delay (and now and then a hiccup) like the one between Railway and Supabase.
  *
  *   npm run build:server && npm run load -- --minutes 30
+ * With --remote https://… it plays on a server that is already there (staging, filled with the world of --serve by
+ * scripts/copy-to-staging.mjs); the goal is then checked against the time the server itself took (`server-timing`).
  * With --serve it only sets everything up and waits: a game server to look at in the browser.
  * Needs: PSQL (a command that reaches a throw-away PostgreSQL as superuser; the database apex_test is created anew),
  *        PGURI (the same server for PostgREST, e.g. postgres://postgres@127.0.0.1:5432/apex_test), POSTGREST (path of the program).
@@ -12,6 +14,7 @@ import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest, Agent } from 'node:http';
+import { request as httpsRequest, Agent as HttpsAgent } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
@@ -67,10 +70,12 @@ function startLine() {
 
 // ---------------------------------------------------------------- the devices
 const accepted: number[] = [], times: Record<string, number[]> = {}, statuses: Record<string, number> = {}, faults: string[] = [], refusals: Record<string, number> = {}; let views = 0, deltas = 0, resyncs = 0, reconnects = 0; const pushes: number[] = [];
-const host = `127.0.0.1:${PORT}`, httpAgent = new Agent({ keepAlive: true, maxSockets: 200 });
-function call(method: string, path: string, cookie: string, body?: unknown, more: Record<string, string> = {}): Promise<{ status: number; json: unknown; cookie?: string }> {
+const remoteAt = process.argv.indexOf('--remote'), REMOTE = remoteAt > 0 ? new URL(process.argv[remoteAt + 1]) : null, own: number[] = [];
+const host = REMOTE?.host ?? `127.0.0.1:${PORT}`, httpAgent = new Agent({ keepAlive: true, maxSockets: 200 }), tls = new HttpsAgent({ keepAlive: true, maxSockets: 200, proxyEnv: process.env } as ConstructorParameters<typeof HttpsAgent>[0]), site = `${REMOTE ? 'https' : 'http'}://${host}`;
+const where = REMOTE ? { agent: tls, host: REMOTE.hostname, port: 443 } : { agent: httpAgent, host: '127.0.0.1', port: PORT };
+function call(method: string, path: string, cookie: string, body?: unknown, more: Record<string, string> = {}): Promise<{ status: number; json: unknown; cookie?: string; took?: number }> {
   return new Promise((ok, fail) => {
-    const r = httpRequest({ agent: httpAgent, host: '127.0.0.1', port: PORT, method, path, timeout: 25_000, headers: { host, origin: `http://${host}`, 'x-apex-csrf': '1', cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...more } }, (res) => { const parts: Buffer[] = []; res.on('data', (b: Buffer) => parts.push(b)); res.on('end', () => { let json: unknown = null; try { json = JSON.parse(Buffer.concat(parts).toString()); } catch { /* empty */ } ok({ status: res.statusCode ?? 0, json, cookie: res.headers['set-cookie']?.[0]?.split(';')[0] }); }); });
+    const r = (REMOTE ? httpsRequest : httpRequest)({ ...where, method, path, timeout: 25_000, headers: { host, origin: site, 'x-apex-csrf': '1', cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...more } }, (res) => { const parts: Buffer[] = []; res.on('data', (b: Buffer) => parts.push(b)); res.on('end', () => { let json: unknown = null; try { json = JSON.parse(Buffer.concat(parts).toString()); } catch { /* empty */ } ok({ status: res.statusCode ?? 0, json, took: Number(/dur=([\d.]+)/.exec(String(res.headers['server-timing']))?.[1]) || undefined, cookie: res.headers['set-cookie']?.[0]?.split(';')[0] }); }); });
     r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', fail); r.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }
@@ -79,7 +84,7 @@ class Device {
   constructor(readonly name: string) {}
   async signIn() { const r = await call('POST', '/api/apex?op=login', '', { username: this.name, password: PASSWORD }); if (r.status !== 200) throw new Error(`login ${this.name}: ${r.status} ${JSON.stringify(r.json)}`); this.cookie = r.cookie!; this.connect(); while (!this.view) await wait(20); }
   private connect() {
-    const ws = this.ws = new WebSocket(`ws://${host}/live`, { headers: { cookie: this.cookie, origin: `http://${host}` } });
+    const ws = this.ws = new WebSocket(`${site.replace('http', 'ws')}/live`, { ...(REMOTE ? { agent: tls } : {}), headers: { cookie: this.cookie, origin: site } });
     ws.on('error', () => undefined); ws.on('close', () => { if (!this.closed) { reconnects++; setTimeout(() => this.connect(), 500); } });
     ws.on('message', (raw) => { const m = JSON.parse(String(raw)) as { t: string; id?: string; body?: unknown; reply?: Record<string, unknown> }; if (m.t === 'hello') { this.id = m.id!; ws.send(JSON.stringify({ t: 'have', base: this.base, version: (this.view?.version as number) ?? 0 })); } else if (m.t === 'view') { views++; if (!this.take(m.body)) { resyncs++; ws.send(JSON.stringify({ t: 'resync' })); } this.onPush?.(); } else if (m.t === 'trial') this.trial = m.reply ?? null; });
   }
@@ -94,7 +99,7 @@ class Device {
     const follow = op === 'scene-turn' || op === 'scene-motion' ? { follow: { base: this.base } } : op === 'command' ? { base: this.base } : {};
     const r = await this.timed(label, () => call('POST', `/api/apex?op=${op}`, this.cookie, { ...body, ...follow }, { 'x-apex-live': this.id }));
     const j = r.json as Record<string, unknown> | null; if (r.status === 200 && j && (op === 'command' || j.payload)) this.take(j.payload ?? j);
-    if (r.status === 200) accepted.push(r.ms); if (r.status >= 400) { const k = `${label}: ${r.status} ${String(j?.error).slice(0, 90)}`; refusals[k] = (refusals[k] ?? 0) + 1; }
+    if (r.status === 200) { accepted.push(r.ms); if (r.took !== undefined) own.push(r.took); } if (r.status >= 400) { const k = `${label}: ${r.status} ${String(j?.error).slice(0, 90)}`; refusals[k] = (refusals[k] ?? 0) + 1; }
     return r;
   }
   private async timed(label: string, f: () => ReturnType<typeof call>) {
@@ -156,7 +161,28 @@ async function lead(gm: Device, sceneId: string, map: SceneMap) {
 const gm0: { others: Device[] } = { others: [] };
 const q = (l: number[], p: number) => { const s = [...l].sort((a, b) => a - b); return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))] * 10) / 10 : 0; };
 
+/** Everybody signs in, the GM prepares the fight. */
+async function gather() {
+  const gm = new Device('GM'), players = HEROES.map((h) => new Device(h)); gm0.others = players.slice(2); await gm.signIn(); await Promise.all(players.map((p) => p.signIn()));
+  await gm.act('obelisk', { action: 'anytime', on: true });
+  const made = ((await gm.act('scenes', { name: 'Load', category: 'battle', template: 'hex-battle' }, 'setup')).json as { scene: { id: string; revision: number; metadata: unknown } }).scene, meta = parseMap(made.metadata)!, field = { ...meta, hex: { ...meta.hex!, terrain: 'S'.repeat(meta.hex!.terrain.length) } } as SceneMap;
+  await gm.act('scenes', { action: 'publish', id: made.id, revision: made.revision, map: { ...meta, hex: { ...meta.hex!, terrain: 'S'.repeat(meta.hex!.terrain.length) } } }, 'setup');
+  const list = ((await gm.get('scene-runtime')).json as { players: Array<{ userId: string; name: string; revision: number }> }).players.filter((p) => HEROES.slice(2).includes(p.name));
+  await gm.act('scene-runtime', { sceneId: made.id, targets: list.map(({ userId, revision }) => ({ userId, revision })), requestId: crypto.randomUUID() }, 'setup'); await gm.act('scene-turn', { sceneId: made.id, action: 'ai', on: true });
+  return { gm, players, made, field };
+}
+/** The same evening on a server somewhere else. */
+async function far() {
+  const { gm, players, made, field } = await gather(); accepted.length = own.length = 0; for (const k of Object.keys(times)) delete times[k]; for (const k of Object.keys(refusals)) delete refusals[k];
+  const begun = Date.now(), before = (await call('GET', '/healthz', '')).json as Record<string, unknown>;
+  void Promise.all([lead(gm, made.id, field), climb(players[0], gm), climb(players[1], gm), ...players.slice(2).map((p) => play(p, gm, () => made.id))]).catch((e: unknown) => { faults.push(`bot: ${(e as Error).stack}`); });
+  while (Date.now() - begun < MINUTES * 60_000) { await wait(Math.min(60_000, MINUTES * 60_000 - (Date.now() - begun) + 5)); console.log(`${Math.round((Date.now() - begun) / 1000)} s, accepted ${own.length}, p95 ${q(own, 0.95)}, faults ${faults.length}`); }
+  ending = true; await wait(3000); const health = (await call('GET', '/healthz', '')).json; for (const d of [gm, ...players]) d.close(); void before;
+  const report = { minutes: MINUTES, accepted: own.length, server: { p50: q(own, 0.5), p95: q(own, 0.95), p99: q(own, 0.99), max: q(own, 1) }, withTheWay: { p50: q(accepted, 0.5), p95: q(accepted, 0.95) }, faults: faults.length, statuses, runs, enemies: main_.foesSeen.size, turns: main_.turns, stalls: main_.stalls.length, resyncs, reconnects, health };
+  console.log(JSON.stringify(report, null, 1)); if (faults.length) console.log('faults:', faults.slice(0, 10)); const good = !faults.length && report.server.p95 < 200 && report.enemies > 0 && !report.stalls; console.log(good ? 'GOAL REACHED' : 'GOAL MISSED'); process.exit(good ? 0 : 1);
+}
 async function main() {
+  if (REMOTE) return far();
   const campaign = await seed(); console.log('database ready');
   writeFileSync(join(dir, 'rest.conf'), `db-uri = "${PGURI}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${KEY}"\nserver-port = ${REST_PORT}\ndb-pool = 10\nlog-level = "crit"\n`);
   kids.push(spawn(POSTGREST, [join(dir, 'rest.conf')], { stdio: 'ignore' })); startLine(); await wait(1500);
@@ -166,13 +192,8 @@ async function main() {
   let server = launch();
   for (let i = 0; ; i++) { const h = await call('GET', '/healthz', '').catch(() => null); if ((h?.json as { role?: string } | null)?.role === 'active') break; if (i > 60) throw new Error(`server not active: ${out} ${errors.join('')}`); await wait(250); }
   if (process.argv.includes('--serve')) { console.log(`ready: http://localhost:${PORT} – GM and ${HEROES.join(', ')}, password ${PASSWORD}`); server.on('exit', () => process.exit(0)); process.on('SIGTERM', () => server.kill('SIGTERM')); return; }
-  const gm = new Device('GM'), players = HEROES.map((h) => new Device(h)); gm0.others = players.slice(2); await gm.signIn(); await Promise.all(players.map((p) => p.signIn()));
-  await gm.act('obelisk', { action: 'anytime', on: true });
-  const made = ((await gm.act('scenes', { name: 'Load', category: 'battle', template: 'hex-battle' }, 'setup')).json as { scene: { id: string; revision: number; metadata: unknown } }).scene, meta = parseMap(made.metadata)!, field = { ...meta, hex: { ...meta.hex!, terrain: 'S'.repeat(meta.hex!.terrain.length) } } as SceneMap;
-  await gm.act('scenes', { action: 'publish', id: made.id, revision: made.revision, map: { ...meta, hex: { ...meta.hex!, terrain: 'S'.repeat(meta.hex!.terrain.length) } } }, 'setup');
-  const list = ((await gm.get('scene-runtime')).json as { players: Array<{ userId: string; name: string; revision: number }> }).players.filter((p) => HEROES.slice(2).includes(p.name));
-  await gm.act('scene-runtime', { sceneId: made.id, targets: list.map(({ userId, revision }) => ({ userId, revision })), requestId: crypto.randomUUID() }, 'setup'); await gm.act('scene-turn', { sceneId: made.id, action: 'ai', on: true });
-  accepted.length = 0; for (const k of Object.keys(times)) delete times[k]; for (const k of Object.keys(refusals)) delete refusals[k];
+  const { gm, players, made, field } = await gather();
+  accepted.length = own.length = 0; for (const k of Object.keys(times)) delete times[k]; for (const k of Object.keys(refusals)) delete refusals[k];
   const begun = Date.now(), cpu0 = process.cpuUsage(); void cpu0; let peak = 0; const cpuOf = () => { try { const f = execSync(`ps -o rss=,cputimes= -p ${server.pid}`, { encoding: 'utf8' }).trim().split(/\s+/).map(Number); peak = Math.max(peak, f[0] / 1024); return f[1]; } catch { return 0; } }; const c0 = cpuOf();
   const all = [lead(gm, made.id, field), climb(players[0], gm), climb(players[1], gm), ...players.slice(2).map((p) => play(p, gm, () => made.id))]; void Promise.all(all).catch((e: unknown) => { faults.push(`bot: ${(e as Error).stack}`); });
   // --crash: kill -9 in the middle; the next process takes over as soon as the lease has run out

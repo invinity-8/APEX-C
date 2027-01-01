@@ -39,6 +39,8 @@ export function createHttp(o: HttpOptions): Server {
 
   const api = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     const op = url.searchParams.get('op') ?? '', from = performance.now(); let status = 500;
+    // how long the server itself took, without the way there and back (also shown by the browser's network tools)
+    const took = () => res.setHeader('server-timing', `app;dur=${(performance.now() - from).toFixed(1)}`);
     try {
       if (req.method !== 'GET' && req.method !== 'POST') { status = 405; return await json(req, res, 405, { error: 'Method not allowed.' }); }
       let body: unknown = null;
@@ -48,7 +50,7 @@ export function createHttp(o: HttpOptions): Server {
       }
       const headers: ApiRequest['headers'] = {}; for (const [k, v] of Object.entries(req.headers)) headers[k] = Array.isArray(v) ? v.join(', ') : v;
       const r = await o.server.handle({ method: req.method, op, query: Object.fromEntries(url.searchParams.entries()), body, headers, ip: ipOf(req) });
-      status = r.status;
+      status = r.status; took();
       if (r.status === 302 && r.headers?.location) { res.writeHead(302, { ...SAFE, 'cache-control': 'no-store', ...r.headers }); res.end(); return; }
       if (r.status === 200 && req.method === 'POST') { const live = one(req.headers['x-apex-live']); if (o.hub.owns(live, req.headers.cookie)) o.hub.saw(live, r.body); }
       if (r.status === 200 && op === 'health') { const h = r.body as { errors?: string[] }; return await json(req, res, 200, { serverConfigured: true, ok: !h.errors?.length, ...o.facts, ...(r.body as object), server: o.server.health() }); }
