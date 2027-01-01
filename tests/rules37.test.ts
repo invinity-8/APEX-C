@@ -10,7 +10,7 @@ import type { AuthUser } from '../src/server/repo';
 import { MemoryRepo } from './memoryRepo';
 
 const user = (role: 'gm' | 'player', id: string, campaignId = 'c1') => ({ id, campaignId, role, displayName: id, tokenIds: [] }) as unknown as AuthUser;
-let repo: MemoryRepo; const get = async (q: Record<string, string>, u = user('player', 'hannah')) => (await rulesRequest(u, 'GET', q, null, repo)) as { status: number; body: never };
+let repo: MemoryRepo; const get = async (q: Record<string, string>, u = user(/^(monsters|things|search|detail)$/.test(q.part ?? '') ? 'gm' : 'player', 'hannah')) => (await rulesRequest(u, 'GET', q, null, repo)) as { status: number; body: never };
 const post = (b: unknown, u = user('player', 'hannah')) => rulesRequest(u, 'POST', {}, b, repo) as Promise<{ status: number; body: { entry?: { id: string; mine: boolean }; error?: string } }>;
 const core = async () => (await get({ part: 'core' })).body as RulesCore, book = async (slug: string) => (await get({ part: 'class', slug })).body as ClassBook;
 beforeEach(() => { repo = new MemoryRepo(); forgetRules(); });
@@ -28,6 +28,8 @@ describe('reading the library', () => {
     expect(c.subclasses.some((s) => s.classSlug === 'artificer')).toBe(true); expect(subclassesFor(c, 'artificer')).toHaveLength(4); expect((await book('artificer')).levels).toHaveLength(20);
   });
   it('searches, shows one entry with its data, refuses nonsense', async () => {
+    // APEX 4.8 – monsters, magic things and the search are the GM's book
+    for (const part of ['monsters', 'things', 'search', 'detail']) expect((await get({ part, q: 'dragon' }, user('player', 'hannah'))).status, part).toBe(403);
     const r = (await get({ part: 'search', q: 'wild shape' })).body as { results: Array<{ kind: string; slug: string }> }; expect(r.results.length).toBeGreaterThan(2); expect(r.results[0].kind).toBe('feature');
     const d = (await get({ part: 'detail', kind: 'monster', slug: 'aboleth' })).body as { entry: { data: { actions: unknown[] } } }; expect(d.entry.data.actions.length).toBeGreaterThan(2);
     expect((await get({ part: 'detail', kind: 'conditions', slug: 'prone' })).status).toBe(200); expect((await get({ part: 'detail', kind: 'monster', slug: 'nobody' })).status).toBe(404); expect((await get({ part: 'detail', kind: 'x;drop', slug: 'a' })).status).toBe(400); expect((await get({ part: 'nothing' })).status).toBe(400);
