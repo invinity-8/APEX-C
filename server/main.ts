@@ -22,7 +22,7 @@ const server: GameServer = new GameServer({
   onFenced: () => { hub.close(); setTimeout(() => process.exit(1), 300); },
 });
 const hub = new Hub(server), driver = new Driver(server, hub);
-const http = createHttp({ server, hub, dist: process.env.APEX_DIST ?? join(process.cwd(), 'dist'), facts: { environment: env.stage, commit: env.commit, version: APP_VERSION } });
+const http = createHttp({ server, hub, dist: process.env.APEX_DIST ?? join(process.cwd(), 'dist'), facts: { environment: env.stage, commit: env.commit, version: APP_VERSION }, more: () => ({ clock: driver.stats, pushes: hub.stats }) });
 http.listen(env.port, () => console.log(`[apex-server] ${env.stage}, port ${env.port}`));
 void server.start().catch((e: unknown) => { console.error('[apex-server] start failed:', (e as Error).message); process.exit(1); });
 

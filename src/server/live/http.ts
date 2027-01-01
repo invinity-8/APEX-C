@@ -15,7 +15,7 @@ const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-o
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 const SQUEEZE = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.wasm', '.bin', '.glb']);
 
-export interface HttpOptions { server: GameServer; hub: Hub; /** folder of the built website; null: API only */ dist: string | null; /** facts for /healthz and op=health, nothing secret */ facts: Record<string, unknown>; quiet?: boolean }
+export interface HttpOptions { server: GameServer; hub: Hub; /** folder of the built website; null: API only */ dist: string | null; /** facts for /healthz and op=health, nothing secret */ facts: Record<string, unknown>; /** more numbers for /healthz */ more?: () => Record<string, unknown>; quiet?: boolean }
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 /** The address the edge saw (x-real-ip); x-forwarded-for can be invented by the caller and is not used. */
@@ -95,7 +95,7 @@ export function createHttp(o: HttpOptions): Server {
       if (url.pathname === '/healthz') {
         // healthy: able to do its work, or waiting for its turn during a deployment. Not healthy: no lease to hope for, no database.
         const h = o.server.health(), fine = h.role === 'active' || h.role === 'standby' || h.role === 'waiting';
-        return json(req, res, fine ? 200 : 503, { ok: fine, ...o.facts, ...h, connections: o.hub.size });
+        return json(req, res, fine ? 200 : 503, { ok: fine, ...o.facts, ...h, connections: o.hub.size, ...(o.more?.() ?? {}) });
       }
       if (url.pathname === '/api/apex') return api(req, res, url);
       if (url.pathname.startsWith('/api/')) return json(req, res, 404, { error: 'Not found.' });

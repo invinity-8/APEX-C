@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { createDemoState } from '../src/data/demo';
-import { hexCentre, hexAt } from '../src/campaign/hexScene';
+import { hexCentre, hexAt, passable } from '../src/campaign/hexScene';
 import { parseMap, type SceneMap } from '../src/campaign/maps';
 import { activeActors } from '../src/game/sceneActions';
 import { emptySheet, type CharacterSheet } from '../src/game/sheet';
@@ -64,7 +64,7 @@ function startLine() {
 }
 
 // ---------------------------------------------------------------- the devices
-const times: Record<string, number[]> = {}, statuses: Record<string, number> = {}, faults: string[] = [], refusals: Record<string, number> = {}; let views = 0, deltas = 0, resyncs = 0, reconnects = 0; const pushes: number[] = [];
+const accepted: number[] = [], times: Record<string, number[]> = {}, statuses: Record<string, number> = {}, faults: string[] = [], refusals: Record<string, number> = {}; let views = 0, deltas = 0, resyncs = 0, reconnects = 0; const pushes: number[] = [];
 const host = `127.0.0.1:${PORT}`, httpAgent = new Agent({ keepAlive: true, maxSockets: 200 });
 function call(method: string, path: string, cookie: string, body?: unknown, more: Record<string, string> = {}): Promise<{ status: number; json: unknown; cookie?: string }> {
   return new Promise((ok, fail) => {
@@ -92,12 +92,12 @@ class Device {
     const follow = op === 'scene-turn' || op === 'scene-motion' ? { follow: { base: this.base } } : op === 'command' ? { base: this.base } : {};
     const r = await this.timed(label, () => call('POST', `/api/apex?op=${op}`, this.cookie, { ...body, ...follow }, { 'x-apex-live': this.id }));
     const j = r.json as Record<string, unknown> | null; if (r.status === 200 && j && (op === 'command' || j.payload)) this.take(j.payload ?? j);
-    if (r.status >= 400) { const k = `${label}: ${r.status} ${String(j?.error).slice(0, 90)}`; refusals[k] = (refusals[k] ?? 0) + 1; }
+    if (r.status === 200) accepted.push(r.ms); if (r.status >= 400) { const k = `${label}: ${r.status} ${String(j?.error).slice(0, 90)}`; refusals[k] = (refusals[k] ?? 0) + 1; }
     return r;
   }
   private async timed(label: string, f: () => ReturnType<typeof call>) {
     const from = performance.now();
-    try { const r = await f(); (times[label] ??= []).push(performance.now() - from); statuses[r.status] = (statuses[r.status] ?? 0) + 1; if (r.status >= 500) faults.push(`${label}: ${r.status} ${JSON.stringify(r.json).slice(0, 160)}`); return r; } catch (e) { faults.push(`${label}: ${(e as Error).message}`); return { status: 0, json: null }; }
+    try { const r = await f(); const ms = performance.now() - from; (times[label] ??= []).push(ms); statuses[r.status] = (statuses[r.status] ?? 0) + 1; if (r.status >= 500) faults.push(`${label}: ${r.status} ${JSON.stringify(r.json).slice(0, 160)}`); return { ...r, ms }; } catch (e) { faults.push(`${label}: ${(e as Error).message}`); return { status: 0, json: null, ms: 0 }; }
   }
   close() { this.closed = true; this.ws?.close(); }
 }
@@ -114,14 +114,14 @@ async function play(p: Device, gm: Device, sceneOf: () => string | null) {
     if (active && !activeActors(fight).includes(mine)) continue;
     const foes = (s.sceneEnemies?.[sceneId] ?? []).filter((e) => !e.defeated && e.side !== 'ally'), foe = foes.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
     const h = hexAt(map, me), t = foe && Math.random() < 0.6 ? hexAt(map, foe) : { q: h.q + Math.round(rnd(-3, 3)), r: h.r + Math.round(rnd(-3, 3)) }, n = Math.max(1, Math.abs(t.q - h.q), Math.abs(t.r - h.r)), f = Math.min(1, 3 / n), to = hexCentre(map, { q: Math.round(h.q + (t.q - h.q) * f), r: Math.round(h.r + (t.r - h.r) * f) });
-    await p.act('scene-motion', { action: 'move', requestId: crypto.randomUUID(), sceneId, sceneRevision: snap.scene.revision, tokenId: p.name, tokenVersion: me.version, assignmentRevision: snap.assignmentRevision, epoch: 0, x: to.x, y: to.y });
+    if (passable(map, hexAt(map, to))) await p.act('scene-motion', { action: 'move', requestId: crypto.randomUUID(), sceneId, sceneRevision: snap.scene.revision, tokenId: p.name, tokenVersion: me.version, assignmentRevision: snap.assignmentRevision, epoch: 0, x: to.x, y: to.y });
     if (foe) { await wait(rnd(300, 900)); await p.act('scene-turn', { sceneId, action: 'attack', tokenId: p.name, enemyId: foe.id, attackIndex: Math.hypot(foe.x - me.x, foe.y - me.y) < 60 ? 0 : 1 }); }
     const now = stateOf(gm).sceneEncounters?.[sceneId]; if (now?.status === 'active' && activeActors(now).includes(mine)) { await wait(rnd(200, 600)); await p.act('scene-turn', { sceneId, action: 'endTurn', encounterId: now.id, turnSerial: now.turnSerial ?? 0 }); }
     if (Math.random() < 0.05) await p.get('sheet', `&token=${p.name}`); if (Math.random() < 0.03) await p.act('sheet', { action: 'adjust', tokenId: p.name, target: 'hp', delta: -1 });
     if (Math.random() < 0.02) await p.act('journal', { action: 'save', id: crypto.randomUUID(), version: 0, entry: { title: 'Note', body: 'x', category: 'Personal Notes', tags: [], pinned: false, sharing: 'private', scene_id: null, game_date: '', image_id: null } });
   }
 }
-const runs = { started: 0, won: 0, lost: 0 };
+const runs = { started: 0, won: 0, lost: 0 }, main_ = { foesSeen: new Set<string>() };
 /** One player climbs the Obelisk, again and again. */
 async function climb(p: Device, gm: Device) {
   const mine = () => Object.values(stateOf(gm).obelisk?.runs ?? {}).find((r) => r.tokenId === p.name); let last = '';
@@ -136,12 +136,13 @@ async function climb(p: Device, gm: Device) {
     await wait(1000);
   }
 }
-async function lead(gm: Device, sceneId: string) {
+async function lead(gm: Device, sceneId: string, map: SceneMap) {
   let n = 0, seen = 0;
   while (!ending) {
     await wait(rnd(800, 1800)); n++; const s = stateOf(gm), fight = s.sceneEncounters?.[sceneId], foes = (s.sceneEnemies?.[sceneId] ?? []).filter((e) => !e.defeated);
     if ((gm.view!.version as number) !== seen) { seen = gm.view!.version as number; await gm.get('scene-runtime', `&focus=${sceneId}&base=new`); }
-    if (foes.length < 4) await gm.act('scene-turn', { sceneId, action: 'encounter', op: 'placeGroup', groupId: 'single:goblin', x: rnd(200, 700), y: rnd(200, 600) });
+    for (const e of foes) main_.foesSeen.add(e.id);
+    if (foes.length < 4) await gm.act('scene-turn', { sceneId, action: 'enemyAdd', templateId: pick(['goblin', 'kobold', 'orc', 'skeleton']), ...hexCentre(map, { q: Math.round(rnd(-3, 3)), r: Math.round(rnd(-3, 3)) }) });
     if (fight?.status !== 'active') await gm.act('scene-turn', { sceneId, action: 'startInitiative' });
     if (n % 12 === 0) for (const m of ((await gm.get('party')).json as { members: Array<{ tokenId: string; hp: { current: number } | null }> } | null)?.members ?? []) if (m.hp && m.hp.current < 25) await gm.act('sheet', { action: 'adjust', tokenId: m.tokenId, target: 'hp', delta: 40 });
     if (n % 9 === 0) { const from = performance.now(), other = gm0.others[0]; other.onPush = () => { pushes.push(performance.now() - from); other.onPush = null; }; await gm.act('command', { campaignId: gm.view!.campaignId, command: { type: 'setDay', day: 1 + (n % 300) }, requestId: crypto.randomUUID().replace(/-/g, '') }); }
@@ -163,13 +164,13 @@ async function main() {
   if (process.argv.includes('--serve')) { console.log(`ready: http://localhost:${PORT} – GM and ${HEROES.join(', ')}, password ${PASSWORD}`); server.on('exit', () => process.exit(0)); process.on('SIGTERM', () => server.kill('SIGTERM')); return; }
   const gm = new Device('GM'), players = HEROES.map((h) => new Device(h)); gm0.others = players.slice(2); await gm.signIn(); await Promise.all(players.map((p) => p.signIn()));
   await gm.act('obelisk', { action: 'anytime', on: true });
-  const made = ((await gm.act('scenes', { name: 'Load', category: 'battle', template: 'hex-battle' }, 'setup')).json as { scene: { id: string; revision: number; metadata: unknown } }).scene, meta = parseMap(made.metadata)!;
+  const made = ((await gm.act('scenes', { name: 'Load', category: 'battle', template: 'hex-battle' }, 'setup')).json as { scene: { id: string; revision: number; metadata: unknown } }).scene, meta = parseMap(made.metadata)!, field = { ...meta, hex: { ...meta.hex!, terrain: 'S'.repeat(meta.hex!.terrain.length) } } as SceneMap;
   await gm.act('scenes', { action: 'publish', id: made.id, revision: made.revision, map: { ...meta, hex: { ...meta.hex!, terrain: 'S'.repeat(meta.hex!.terrain.length) } } }, 'setup');
   const list = ((await gm.get('scene-runtime')).json as { players: Array<{ userId: string; name: string; revision: number }> }).players.filter((p) => HEROES.slice(2).includes(p.name));
   await gm.act('scene-runtime', { sceneId: made.id, targets: list.map(({ userId, revision }) => ({ userId, revision })), requestId: crypto.randomUUID() }, 'setup'); await gm.act('scene-turn', { sceneId: made.id, action: 'ai', on: true });
-  for (const k of Object.keys(times)) delete times[k]; for (const k of Object.keys(refusals)) delete refusals[k];
+  accepted.length = 0; for (const k of Object.keys(times)) delete times[k]; for (const k of Object.keys(refusals)) delete refusals[k];
   const begun = Date.now(), cpu0 = process.cpuUsage(); void cpu0; let peak = 0; const cpuOf = () => { try { const f = execSync(`ps -o rss=,cputimes= -p ${server.pid}`, { encoding: 'utf8' }).trim().split(/\s+/).map(Number); peak = Math.max(peak, f[0] / 1024); return f[1]; } catch { return 0; } }; const c0 = cpuOf();
-  const all = [lead(gm, made.id), climb(players[0], gm), climb(players[1], gm), ...players.slice(2).map((p) => play(p, gm, () => made.id))]; void Promise.all(all).catch((e: unknown) => { faults.push(`bot: ${(e as Error).stack}`); });
+  const all = [lead(gm, made.id, field), climb(players[0], gm), climb(players[1], gm), ...players.slice(2).map((p) => play(p, gm, () => made.id))]; void Promise.all(all).catch((e: unknown) => { faults.push(`bot: ${(e as Error).stack}`); });
   // --crash: kill -9 in the middle; the next process takes over as soon as the lease has run out
   let crash: Record<string, unknown> | null = null;
   if (process.argv.includes('--crash')) setTimeout(async () => {
@@ -178,16 +179,17 @@ async function main() {
     crash = { versionSeen: seen, versionSaved: stored.version, lostChanges: seen - stored.version, lastSaveBeforeCrashS: Math.round(stored.age * 100) / 100, backAfterMs: Date.now() - at, requestsLost: faults.length - had }; faults.length = had; console.log('crash', JSON.stringify(crash));
   }, MINUTES * 30_000);
   while (Date.now() - begun < MINUTES * 60_000) { await wait(Math.min(10_000, MINUTES * 60_000 - (Date.now() - begun) + 5)); cpuOf(); if (MINUTES > 3 && Math.round((Date.now() - begun) / 1000) % 120 < 10) console.log(`${Math.round((Date.now() - begun) / 1000)} s, actions ${Object.values(times).reduce((a, l) => a + l.length, 0)}, faults ${faults.length}`); }
-  ending = true; await wait(3000); const cpu = cpuOf() - c0, health = (await call('GET', '/healthz', '')).json as { saves: unknown }, last = (await gm.get('state')).json as { version: number; state: GameState };
+  ending = true; await wait(3000); const cpu = cpuOf() - c0, health = (await call('GET', '/healthz', '')).json as { saves: unknown; clock?: unknown }, clock = health.clock, last = (await gm.get('state')).json as { version: number; state: GameState };
   // SIGTERM: everything has to be in the database
   for (const d of [gm, ...players]) d.close(); server.kill('SIGTERM'); const code = await new Promise((r) => server.on('exit', r));
   const db = JSON.parse(sql(`select json_build_object('version', version, 'tokens', state -> 'tokens', 'day', state -> 'day') from public.apex_game_states where campaign_id = '${campaign}'`)) as { version: number; tokens: unknown; day: number };
-  const acts = Object.entries(times).filter(([k]) => !k.startsWith('GET')), flat = acts.flatMap(([, l]) => l), report = {
-    minutes: MINUTES, actions: flat.length, p50: q(flat, 0.5), p95: q(flat, 0.95), p99: q(flat, 0.99), max: q(flat, 1), under200: `${((100 * flat.filter((t) => t < 200).length) / flat.length).toFixed(2)} %`, faults: faults.length, timeouts: faults.filter((f) => /timeout|503|504/.test(f)).length, statuses, runs, push: { p50: q(pushes, 0.5), p95: q(pushes, 0.95) }, views, deltas, resyncs, reconnects,
+  const acts = Object.entries(times).filter(([k]) => !k.startsWith('GET')), sent = acts.reduce((n, [, l]) => n + l.length, 0), flat = accepted, report = {
+    // times of accepted actions only: what the rules refuse is answered faster
+    minutes: MINUTES, sent, actions: flat.length, p50: q(flat, 0.5), p95: q(flat, 0.95), p99: q(flat, 0.99), max: q(flat, 1), under200: `${((100 * flat.filter((t) => t < 200).length) / flat.length).toFixed(2)} %`, faults: faults.length, timeouts: faults.filter((f) => /timeout|503|504/.test(f)).length, statuses, runs, enemies: main_.foesSeen.size, clock: clock, push: { p50: q(pushes, 0.5), p95: q(pushes, 0.95) }, views, deltas, resyncs, reconnects,
     database: { requests: line.requests, saves: health.saves }, server: { cpuSeconds: cpu, cpuShare: `${((100 * cpu) / (MINUTES * 60)).toFixed(1)} %`, peakMB: Math.round(peak), exit: code, versionSaved: Number(db.version) >= last.version, dayMatches: db.day === last.state.day },
     byAction: Object.fromEntries(Object.entries(times).sort((a, b) => q(b[1], 0.95) - q(a[1], 0.95)).map(([k, l]) => [k, { n: l.length, p50: q(l, 0.5), p95: q(l, 0.95), max: q(l, 1) }])),
   };
   console.log(JSON.stringify(report, null, 1)); console.log('refused by the rules:', JSON.stringify(Object.fromEntries(Object.entries(refusals).sort((a, b) => b[1] - a[1]).slice(0, 15)), null, 1)); if (faults.length) console.log('faults:', faults.slice(0, 10));
-  const good = !report.timeouts && !faults.length && report.p95 < 200 && code === 0 && report.server.versionSaved && report.server.dayMatches; console.log(good ? 'GOAL REACHED' : 'GOAL MISSED'); process.exit(good ? 0 : 1);
+  const good = !report.timeouts && !faults.length && report.p95 < 200 && report.enemies > 0 && Number((clock as { steps?: number } | undefined)?.steps) > MINUTES && code === 0 && report.server.versionSaved && report.server.dayMatches; console.log(good ? 'GOAL REACHED' : 'GOAL MISSED'); process.exit(good ? 0 : 1);
 }
 main().catch((e: unknown) => { console.error(e); process.exit(1); });
