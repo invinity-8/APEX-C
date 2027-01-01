@@ -1,12 +1,12 @@
 /** APEX 4.6 – sleeping in the hideout: lying down, getting up, the night that passes when everybody sleeps, and its long rest. */
 import { kitBonus, packKit } from './rest.js';
 import type { GameState } from '../game/types.js';
-import { distance, hexKey, type HexKey } from '../game/hex.js';
-import { hexAt } from '../campaign/hexScene.js';
+import { parseKey, distance, hexKey, type HexKey } from '../game/hex.js';
+import { decodeTiles, hexAt } from '../campaign/hexScene.js';
 import { parseMap, type SceneMap } from '../campaign/maps.js';
 import { downtimeOf } from '../game/downtime.js';
 import { activeEncounter } from '../game/sceneTurns.js';
-import { SLEEP_MS, agreed, bedFor, calm, dawnAfter, eveningAfter, passTime, spotOf, wishOf, type SleepState, type SleepWish } from '../game/sleep.js';
+import { isSeat, SLEEP_MS, agreed, bedFor, calm, dawnAfter, eveningAfter, passTime, spotOf, wishOf, type SleepState, type SleepWish } from '../game/sleep.js';
 import { nowMinute } from '../game/worldTime.js';
 import { placePc } from './sceneMotion.js';
 import { sceneContext } from './sceneRuntime.js';
@@ -81,9 +81,19 @@ async function wakeRested(user: AuthUser, repo: Repo, grant: Grant): Promise<Sce
   if (!r.ok) return err(409, r.error); await grant(who); return done('You wake up rested.');
 }
 
-export const SLEEP_ACTIONS = new Set(['sleep', 'wake', 'agree', 'nightCheck', 'nightRate']);
+/** APEX 4.9 – sits down on a bench or a chair beside one. Getting up is walking away. */
+async function sitDown(user: AuthUser, repo: Repo, v: Record<string, unknown>): Promise<SceneResult> {
+  const cid = user.campaignId, id = String(v.tokenId), hex = String(v.hex) as HexKey, state = (await repo.loadState(cid))?.state; if (!state || !repo.sceneRuntime) return err(409, 'Not possible right now.'); if (!user.tokenIds.includes(id) || !/^-?\d{1,3},-?\d{1,3}$/.test(hex)) return err(400, 'Choose a seat.');
+  const sceneId = (await repo.sceneRuntime.assignments(cid)).find((x) => x.user_id === user.id)?.scene_id, map = sceneId ? parseMap((await repo.sceneRuntime.scene(cid, sceneId))?.published_metadata) : null; if (!sceneId || !map?.hex) return err(409, 'There is nothing to sit on here.');
+  if (activeEncounter(state, sceneId)) return err(409, 'Nobody sits down in the middle of a fight.'); if (!isSeat(decodeTiles(map.hex).get(hex)?.id)) return err(409, 'That is nothing to sit on.');
+  const pcs = await (await sceneContext(repo, cid)).pcs!(sceneId, map), me = pcs.find((p) => p.tokenId === id); if (!me) return err(409, 'Your character is not on this map.'); if (pcs.some((p) => p.tokenId !== id && hexKey(hexAt(map, p)) === hex)) return err(409, 'Somebody sits there already.');
+  if (distance(hexAt(map, me), parseKey(hex)) > 1) return err(409, 'Too far away.'); if (hexKey(hexAt(map, me)) !== hex) { const r = await placePc(user, repo, sceneId, id, spotOf(map, hex)); if (r.status !== 200) return r; }
+  const r = await update(repo, cid, user.id, (s) => { s.sitting = { ...(s.sitting ?? {}), [id]: { scene: sceneId, hex } }; }); return r.ok ? done('') : err(409, r.error);
+}
+export const SLEEP_ACTIONS = new Set(['sit', 'sleep', 'wake', 'agree', 'nightCheck', 'nightRate']);
 export async function sleepRequest(user: AuthUser, repo: Repo, v: Record<string, unknown>, grant: Grant): Promise<SceneResult> {
   const cid = user.campaignId, gm = user.role === 'gm', wish = (x: unknown): SleepWish | undefined => (x === 'evening' ? 'evening' : x === 'morning' || x === true ? 'morning' : undefined);
+  if (v.action === 'sit') return sitDown(user, repo, v);
   // lying down and agreeing at once
   if (v.action === 'sleep' && !gm && wish(v.yes) === 'morning') { const lie = await sleepRequest(user, repo, { ...v, yes: undefined }, grant); return lie.status === 200 ? sleepRequest(user, repo, { action: 'agree', yes: 'morning', kits: v.kits }, grant) : lie; }
   if (v.action === 'sleep') return gm ? err(403, 'The Game Master does not sleep.') : layDown(user, repo, { ...(typeof v.tokenId === 'string' ? { tokenId: v.tokenId } : {}), ...(typeof v.hex === 'string' && /^-?\d{1,3},-?\d{1,3}$/.test(v.hex) ? { hex: v.hex as HexKey } : {}), ...(wish(v.yes) === 'evening' ? { yes: 'evening' as const } : {}) });
@@ -115,5 +125,8 @@ export async function sleepRequest(user: AuthUser, repo: Repo, v: Record<string,
   }
   return err(400, 'Unknown action.');
 }
-/** Whoever sleeps on this map and still lies where they lay down. */
-export const sleepersOn = (s: Pick<GameState, 'sleep'>, sceneId: string, map: SceneMap, pcs: Array<{ tokenId: string; x: number; y: number }>): { asleep?: string[] } => { if (!s.sleep || !map.hex) return {}; const l = pcs.filter((p) => { const b = s.sleep!.beds[p.tokenId]; return b?.scene === sceneId && b.hex === hexKey(hexAt(map, p)); }).map((p) => p.tokenId); return l.length ? { asleep: l } : {}; };
+/** Whoever sleeps or sits on this map and is still where they lay or sat down. */
+export const sleepersOn = (s: Pick<GameState, 'sleep' | 'sitting'>, sceneId: string, map: SceneMap, pcs: Array<{ tokenId: string; x: number; y: number }>): { asleep?: string[]; seated?: string[] } => {
+  if (!map.hex || (!s.sleep && !s.sitting)) return {}; const there = (b: { scene: string; hex: string } | undefined, p: { x: number; y: number }) => b?.scene === sceneId && b.hex === hexKey(hexAt(map, p));
+  const asleep = pcs.filter((p) => there(s.sleep?.beds[p.tokenId], p)).map((p) => p.tokenId), seated = pcs.filter((p) => !asleep.includes(p.tokenId) && there(s.sitting?.[p.tokenId], p)).map((p) => p.tokenId); return { ...(asleep.length ? { asleep } : {}), ...(seated.length ? { seated } : {}) };
+};

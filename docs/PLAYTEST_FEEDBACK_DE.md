@@ -2,6 +2,23 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.8.1 (Stand in 4.9)
+
+| Beobachtung | Stand |
+|---|---|
+| Alles wirkt abgelegt, nichts lässt sich anlegen | der Schalter „Take armour off“ war an und nahm auch die Waffen weg; er betrifft jetzt nur Rüstung, meldet sich groß über der Ausrüstung und endet beim Anlegen und am Obelisken |
+| Reihe „At hand“: Bilder verzerrt, Fenster überlagert | entfernt; der Trankknopf zeigt alle Tränke und hat ein sichtbares Ausklappmenü |
+| Tote werden nach Gelegenheitsangriffen gefragt und halten die Runde auf | werden übergangen, offene Fragen verfallen |
+| Nach dem Tod im Obelisken wieder 10 HP | 1 HP, der Rest kommt mit der Rast |
+| Ausrüstung der anderen ansehen | Rechtsklick auf die Figur, „Inspect“ |
+| Hideouts mit Klarnamen, Beschriftung zu lang | Name der Figur, nur beim Darüberfahren |
+| Portale wirken hingestellt | kleine Alkove aus altem Stein mit Moos und Lichtern |
+| Dekotiere laufen in Bäume | gehen von freiem Feld zu freiem Feld, verlassen das Bild und kommen wieder |
+| Hinsetzen | Bänke, Stühle, Sessel, Sofa, Thron |
+| Schlafen: legt sich unterwegs hin und rutscht, liegt quer | geht erst hin, legt sich dann in Richtung des Bettes |
+| Löcher beim Anheben des Bodens | auch feste Felder heben sich mit |
+| Rune Table als Ding | steht im Group Hideout und zu Hause, anklickbar |
+
 ## Rückmeldung zu 4.8 (Stand in 4.8.1)
 
 Getestet wird ab jetzt direkt auf www.4pex.online, Staging ist aus.

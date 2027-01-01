@@ -12,7 +12,7 @@ import { useOf } from '../game/potions';
 import { BLINK, blink, type Spent } from '../state/blink';
 import { ItemIcon } from './items/ItemIcon';
 import { ammoChoice, chooseAmmo } from './fightChoices';
-import { potionSlots, type Quick, type QuickSlot } from '../game/restKit';
+import { potionKinds, type Quick } from '../game/restKit';
 import type { Command } from '../game/commands';
 import './fightbar.css';
 
@@ -121,25 +121,24 @@ export function FixedBar({ buttons, tokenId }: { buttons: BarButton[]; tokenId: 
 // ---------------------------------------------------------------- potion and ammunition
 
 const DND = 'application/x-apex-item';
-function Pocket({ label, item, count, hint, empty, on, disabled, spent, list, pick, use, accepts, testId }: { label: string; item: Item | null; count: number; hint: string; empty: string; on?: boolean; disabled?: boolean; spent?: boolean; list: Array<{ item: Item; note: string }>; pick: (id: string) => void; use?: () => void; accepts: (id: string) => boolean; testId: string }) {
+function Pocket({ label, item, count, hint, empty, on, disabled, spent, list, pick, use, accepts, testId }: { label: string; item: Item | null; count: number; hint: string; empty: string; on?: boolean; disabled?: boolean; spent?: boolean; list: Array<{ item: Item; note: string; count?: number }>; pick: (id: string) => void; use?: () => void; accepts: (id: string) => boolean; testId: string }) {
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!open) return; const off = (e: globalThis.PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); }; window.addEventListener('pointerdown', off); return () => window.removeEventListener('pointerdown', off); }, [open]);
   return (
     <div className="pocket" ref={box} onContextMenu={(e) => { e.preventDefault(); setOpen(!open); }} onDragOver={(e) => { if (e.dataTransfer.types.includes(DND)) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData(DND); if (id && accepts(id)) pick(id); }}>
-      <button type="button" className="pocket-main" data-empty={!item || undefined} data-low={count > 0 && count <= 3 || undefined} aria-pressed={on} disabled={disabled && !spent} data-spent={spent || undefined} title={item ? `${item.name} – ${hint}\nRight-click or ▴: choose another kind. You can also drag one here from the backpack.` : empty} onClick={() => (spent ? blink('bonus') : use ? use() : setOpen(!open))} aria-label={`${label}: ${item ? `${item.name}, ${count}` : 'none'}`} data-testid={testId}>
+      <button type="button" className="pocket-main" data-empty={!item || undefined} data-low={count > 0 && count <= 3 || undefined} aria-pressed={on} disabled={disabled && !spent} data-spent={spent || undefined} title={item ? `${item.name} – ${hint}\nRight-click or the strip below: choose another kind.` : empty} onClick={() => (spent ? blink('bonus') : use ? use() : setOpen(!open))} aria-label={`${label}: ${item ? `${item.name}, ${count}` : 'none'}`} data-testid={testId}>
         {item ? <ItemIcon item={item} bare size={38} /> : <span className="pocket-none" aria-hidden="true">–</span>}<b>{count}</b><small>{label}</small>
       </button>
-      {list.length > 1 && <button type="button" className="pocket-more" aria-label={`Choose: ${label}`} aria-expanded={open} onClick={() => setOpen(!open)}>▴</button>}
-      {open && <div className="pocket-list" role="menu" aria-label={label}>{list.length ? list.map((x) => <button key={x.item.id} type="button" role="menuitemradio" aria-checked={x.item.id === item?.id} onClick={() => { pick(x.item.id); setOpen(false); }}><ItemIcon item={x.item} bare size={28} /><span><b>{x.item.name}</b><small>{x.item.quantity} · {x.note}</small></span></button>) : <p>{empty}</p>}</div>}
+      {list.length > 1 && <button type="button" className="pocket-more" aria-label={`Choose: ${label}`} aria-expanded={open} title={`${list.length} kinds – choose which one`} onClick={() => setOpen(!open)}><i aria-hidden>▴</i> {list.length} kinds</button>}
+      {open && <div className="pocket-list" role="menu" aria-label={label}>{list.length ? list.map((x) => <button key={x.item.id} type="button" role="menuitemradio" aria-checked={x.item.id === item?.id} onClick={() => { pick(x.item.id); setOpen(false); }}><ItemIcon item={x.item} bare size={28} /><span><b>{x.item.name}</b><small>{x.count ?? x.item.quantity} × · {x.note}</small></span></button>) : <p>{empty}</p>}</div>}
     </div>
   );
 }
-/** APEX 4.8 – only what lies in the quick slots is at hand in a fight; the arrow chooses which of them the button drinks. */
+/** Every healing potion in the pack; the list under the button chooses which kind it drinks. */
 export function PotionPocket({ tokenId, inventory, quick, run, spent, disabled, drink }: { tokenId: string; inventory: Item[]; quick?: Quick; run?: (c: Command) => void; spent: boolean; disabled: boolean; drink: (i: Item) => void }) {
-  const heals = inventory.filter((i) => useOf(i)?.kind === 'heal' && i.quantity > 0), slots = potionSlots({ inventory, quick }, (i) => useOf(i)?.kind === 'heal'), list = slots.flatMap((name, n) => { const i = name ? heals.find((x) => x.name === name) : undefined; return i ? [{ n, i }] : []; }), now = list.find((x) => x.n === (quick?.use ?? 0)) ?? list[0] ?? null, item = now?.i ?? null;
-  const put = (id: string) => { const free = slots.findIndex((x) => !x), at = free >= 0 ? free : quick?.use ?? 0; run?.({ type: 'setQuick', tokenId, slot: `p${at}` as QuickSlot, itemId: id }); run?.({ type: 'useQuick', tokenId, n: at }); };
-  return <Pocket label="Potion" testId="potion-slot" item={item} count={item ? heals.filter((i) => i.name === item.name).reduce((n, i) => n + i.quantity, 0) : 0} hint={`${useOf(item ?? ({ name: '', kind: 'misc', description: '' } as Item))?.label ?? ''}. Drinking is a bonus action.`} empty={heals.length ? 'Put a potion into a quick slot: drag it here, or open the backpack (I).' : 'No healing potion in the backpack.'} spent={spent && !!item} disabled={disabled || !item} use={item ? () => drink(item) : undefined}
-    list={list.map(({ i }) => ({ item: i, note: useOf(i)!.label }))} accepts={(id) => heals.some((i) => i.id === id)} pick={(id) => { const at = list.find((x) => x.i.id === id); if (at) run?.({ type: 'useQuick', tokenId, n: at.n }); else put(id); }} />;
+  const list = potionKinds(inventory, (i) => useOf(i)?.kind === 'heal'), now = list.find((x) => x.item.name === quick?.potion) ?? list[0] ?? null, item = now?.item ?? null;
+  return <Pocket label="Potion" testId="potion-slot" item={item} count={now?.count ?? 0} hint={`${useOf(item ?? ({ name: '', kind: 'misc', description: '' } as Item))?.label ?? ''}. Drinking is a bonus action.`} empty="No healing potion in the backpack." spent={spent && !!item} disabled={disabled || !item} use={item ? () => drink(item) : undefined}
+    list={list.map((x) => ({ item: x.item, count: x.count, note: useOf(x.item)!.label }))} accepts={(id) => inventory.some((i) => i.id === id && useOf(i)?.kind === 'heal')} pick={(id) => run?.({ type: 'setQuick', tokenId, slot: 'potion', itemId: id })} />;
 }
 /** Only while something that shoots is in the hands. */
 export function AmmoPocket({ tokenId, inventory, ammoOut, weapon }: { tokenId: string; inventory: Item[]; ammoOut?: string[]; weapon: string | null }) {

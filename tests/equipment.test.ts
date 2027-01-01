@@ -140,13 +140,14 @@ describe('equipment rules (server-authoritative)', () => {
     expect(s.tokens.sinna.equipment!.slots.main1).toBe(firstCopyId);
   });
 
-  it('resting preset: armour and shield count as removed, nothing else changes; switching back restores', () => {
+  it('armour off: only what is worn as armour counts as removed, shield and weapons stay in the hands; switching back or putting armour on ends it', () => {
     let s = setup();
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' });
     s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'sh', slot: 'off1' });
     const before = { mp: s.tokens.sinna.movePoints, inv: structuredClone(s.tokens.sinna.inventory.length) };
     s = run(s, { type: 'setResting', tokenId: 'sinna', resting: true });
-    expect(deriveStats(sheet, s.tokens.sinna).ac).toMatchObject({ value: 10 });
+    expect(deriveStats(sheet, s.tokens.sinna).ac).toMatchObject({ value: 12 });
+    s = run(s, { type: 'equipItem', tokenId: 'sinna', itemId: 'bp', slot: 'chest' }); expect(s.tokens.sinna.equipment!.resting).toBe(false); s = run(s, { type: 'setResting', tokenId: 'sinna', resting: true });
     expect({ mp: s.tokens.sinna.movePoints, inv: s.tokens.sinna.inventory.length }).toEqual(before); // no rest benefits granted
     s = run(s, { type: 'setResting', tokenId: 'sinna', resting: false });
     expect(deriveStats(sheet, s.tokens.sinna).ac.value).toBe(15);

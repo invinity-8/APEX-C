@@ -55,6 +55,8 @@ export interface SceneToken {
   down?: boolean;
   /** APEX 4.0 – lies on the ground, awake */
   prone?: boolean;
+  /** APEX 4.9 – lies in a bed or sits on a seat, once it has arrived there */
+  posture?: 'bed' | 'seat';
   /** Highlight as a valid target (attack mode). */
   target?: boolean;
   /** Conditions / effects shown under the figure (e.g. "◎ Bless · Prone"). */

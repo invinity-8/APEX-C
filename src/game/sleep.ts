@@ -11,6 +11,9 @@ import { DAY_MIN, hourOf, nowMinute, type WorldTime } from './worldTime.js';
 /** Everything one can sleep in. */
 export const BED = /^(bed|doublebed|noblebed|bunkbed|cot|bedroll|tent|yurt|pavilion)$/;
 export const isBed = (id: string | undefined): boolean => !!id && BED.test(id);
+/** APEX 4.9 – what one can sit on. */
+export const SEAT = /^(bench|chairs|armchair|sofa|rocker|throne|pew|campseats|log)$/;
+export const isSeat = (id: string | undefined): boolean => !!id && SEAT.test(id);
 export type SleepWish = 'morning' | 'evening';
 export interface Sleeper { scene: string; hex: HexKey; at: number; /** the player has signed out */ out?: boolean; /** wants to sleep until morning or wait for the evening (`true`: from 4.6, morning) */ yes?: boolean | SleepWish; /** sleeps while others are up: rested at this moment (epoch ms) */ nap?: number }
 export interface Night { since: number; /** heroes that lie through it */ who: string[]; until: number; /** the evening brings no rest */ kind?: SleepWish }

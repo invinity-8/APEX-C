@@ -18,7 +18,7 @@ import {
   type DowntimeState, type GroupHideout, type Hideout, type Keepsake,
 } from '../game/downtime.js';
 import { gmActor, recallAllTrials, update } from './obelisk.js';
-import { ARRIVE, FIXED, GRAVE_SPOTS, HOME_LANDS, PORTALS, VARIANTS, isHomeLand, isVariant, mergeHome, newGroupHome, newHome, portalStep, stamp, type Variant } from '../campaign/groupHome.js';
+import { ARRIVE, FIXED, GRAVE_SPOTS, HOME_LANDS, PORTALS, RUNES, VARIANTS, isHomeLand, isVariant, mergeHome, newGroupHome, newHome, portalStep, stamp, type Variant } from '../campaign/groupHome.js';
 import { heroesOf } from '../game/heroes.js';
 import { giveItem } from '../game/groundItems.js';
 import { activeEncounter } from '../game/sceneTurns.js';
@@ -78,6 +78,11 @@ export function withBed(map: SceneMap, at?: { q: number; r: number }): SceneMap 
   const spot = [2, 1, 3].flatMap((d) => hexesInRange(c, d).filter((h) => distance(h, c) === d)).find((h) => { const t = tiles.get(hexKey(h)); return !!t && t.cost === 1; });
   return spot ? { ...map, hex: paintHexes(map.hex, [hexKey(spot)], 'bedroll') } : map;
 }
+/** APEX 4.9 – the rune table stands at home, too. */
+export function withRunes(map: SceneMap): SceneMap {
+  const spawn = map.nodes.find((n) => n.kind === 'spawn'); if (!map.hex || !spawn) return map; const c = hexAt(map, spawn), tiles = decodeTiles(map.hex); if ([...tiles.values()].some((t) => t.id === RUNES)) return map;
+  const at = [3, 2, 4, 5].flatMap((d) => hexesInRange(c, d).filter((h) => distance(h, c) === d)).find((h) => { const t = tiles.get(hexKey(h)); return !!t && t.cost === 1; }); return at ? { ...map, hex: paintHexes(map.hex, [hexKey(at)], RUNES) } : map;
+}
 /** APEX 4.4 – the class of whoever plays this profile's hero (the first one, if there are several). */
 async function classOf(repo: Repo, cid: string, tokenIds: string[]): Promise<string | undefined> { for (const id of tokenIds) { const c = classesOf(parseStoredSheet((await repo.loadSheet(cid, id))?.data)).find((x) => x in CLASS_THINGS); if (c) return c; } return undefined; }
 /** The things of the class are set up once in the own hideout; what is moved or cleared away afterwards stays that way. */
@@ -105,8 +110,12 @@ async function seatAll(repo: Repo, by: AuthUser, sceneId: string): Promise<void>
   const ctx = await sceneContext(repo, by.campaignId), pcs = await ctx.pcs!(sceneId, map), tiles = decodeTiles(map.hex), taken = new Set<string>();
   for (const p of pcs) { const k = hexKey(hexAt(map, p)), t = tiles.get(k); if (t && t.cost !== null && !taken.has(k)) { taken.add(k); continue; } await stepOut(by, repo, sceneId, [p.tokenId], ARRIVE); }
 }
-/** The names above the portals, in the order of the members. */
-async function portalNames(repo: Repo, cid: string, members: string[]): Promise<string[]> { const all = await repo.profiles(cid); return members.map((id) => all.find((p) => p.userId === id)?.displayName ?? 'Somebody'); }
+/** APEX 4.9 – in the world one is known by the name of one's hero, never by the name of the player. */
+const heroName = (state: GameState, p: { tokenIds: string[]; displayName: string } | undefined): string => p?.tokenIds.map((id) => state.tokens[id]?.name).find(Boolean) ?? 'Somebody';
+/** The names of the portals, in the order of the members. */
+async function portalNames(repo: Repo, cid: string, members: string[]): Promise<string[]> { const [all, st] = await Promise.all([repo.profiles(cid), repo.loadState(cid)]); return members.map((id) => heroName(st!.state, all.find((p) => p.userId === id))); }
+/** Names and everything that has to stand there are brought up to date (another hero is played, a new thing came into the plan). */
+async function tendGroup(repo: Repo, cid: string, g: GroupHideout): Promise<boolean> { const names = await portalNames(repo, cid, g.members); for (let i = 0; i < 3; i++) { const cur = parseMap((await repo.sceneCatalog!.get(cid, g.sceneId))?.published_metadata), put = cur && stamp(cur, names); if (!put || put === cur) return false; if (await publish(repo, cid, g.sceneId, put)) return true; } return false; }
 /** APEX 4.5 – the group hideout in a new land, after the same plan. The map from before stays in the archive (one click back). */
 async function regrowGroup(repo: Repo, by: AuthUser, biome: string, variant: Variant): Promise<boolean> {
   const cid = by.campaignId, g = downtimeOf((await repo.loadState(cid))!.state).group; if (!g) return false;
@@ -138,17 +147,26 @@ async function renewGroup(repo: Repo, by: AuthUser, dt: DowntimeState): Promise<
 }
 /** The game server asks this once when it opens: nobody has to look at the hideout first. */
 export async function renewOldGroup(repo: Repo, campaignId: string): Promise<boolean> {
-  const s = (await repo.loadState(campaignId))?.state, dt = s && downtimeOf(s); if (!dt?.group || dt.group.v === GROUP_V || !repo.sceneCatalog) return false;
+  const s = (await repo.loadState(campaignId))?.state, dt = s && downtimeOf(s); if (!s || !dt || !repo.sceneCatalog) return false;
+  // APEX 4.9 – the hideouts carry the names of the heroes
+  const all = await repo.profiles(campaignId); for (const [userId, h] of Object.entries(dt.hideouts)) { const name = `Hideout · ${heroName(s, all.find((x) => x.userId === userId))}`, sc = h.name !== name && !name.endsWith('Somebody') ? await repo.sceneCatalog.get(campaignId, h.sceneId) : null; if (!sc) continue; await repo.sceneCatalog.update(campaignId, sc.id, sc.revision, { name }); await update(repo, campaignId, userId, (st) => { const d = downtimeOf(st), o = d.hideouts[userId]; if (o) st.downtime = { ...d, hideouts: { ...d.hideouts, [userId]: { ...o, name } } }; }); }
+  if (dt.group?.v === GROUP_V) await tendGroup(repo, campaignId, dt.group);
+  if (!dt.group || dt.group.v === GROUP_V) return false;
   const p = (await repo.profiles(campaignId)).find((x) => x.role === 'gm' && x.active); if (!p) return false;
   await renewGroup(repo, { id: p.userId, campaignId, role: 'gm', profileKey: p.key, displayName: p.displayName, tokenIds: [] } as unknown as AuthUser, dt); return downtimeOf((await repo.loadState(campaignId))!.state).group?.v === GROUP_V;
 }
-const furnished = (map: SceneMap) => withBed(withChest(withObelisk(map)));
-/** Whoever comes home is alive again: the dead rise, the dying wake, with at least half of their hit points. */
+/** APEX 4.9 – “armour off” used to take the weapons, too, and was easy to overlook: with this version it is on again, once. */
+export async function armourOn(repo: Repo, campaignId: string): Promise<boolean> {
+  const s = (await repo.loadState(campaignId))?.state; if (!s || s.armourRev) return false; let any = false;
+  await update(repo, campaignId, (await repo.profiles(campaignId)).find((x) => x.role === 'gm')?.userId ?? '', (st, _ob, own) => { any = false; st.armourRev = 1; for (const t of Object.values(st.tokens)) if (t.equipment?.resting) { const o = own(t.id); o.equipment = { ...o.equipment!, resting: false }; any = true; } }); return any;
+}
+const furnished = (map: SceneMap) => withRunes(withBed(withChest(withObelisk(map))));
+/** Whoever comes home is alive again: the dead rise, the dying wake, with one hit point – the rest takes sleep. */
 export async function reviveAtHome(user: AuthUser, repo: Repo, tokenIds: string[]): Promise<void> {
   const state = (await repo.loadState(user.campaignId))?.state; if (!state) return;
   for (const id of tokenIds) for (let i = 0; i < 4; i++) {
     const row = await repo.loadSheet(user.campaignId, id), sheet = parseStoredSheet(row?.data), hp = sheet.hitPoints; if (!row || !hp || hp.current > 0 || hp.max <= 0) break;
-    if ((await repo.saveSheet(user.campaignId, id, { ...sheet, hitPoints: { ...hp, current: Math.max(1, Math.ceil(hp.max / 2)) } }, row.version, user.id)) !== null) break;
+    if ((await repo.saveSheet(user.campaignId, id, { ...sheet, hitPoints: { ...hp, current: 1 } }, row.version, user.id)) !== null) break;
   }
   if (tokenIds.some((id) => Object.values(state.sceneDying ?? {}).some((l) => l[id]))) await update(repo, user.campaignId, user.id, (s) => { for (const k of ['sceneDying', 'sceneEffects', 'sceneCombatLog', 'sceneFx'] as const) if (s[k]) (s as unknown as Record<string, unknown>)[k] = structuredClone(s[k]); for (const id of tokenIds) wakeAll(s, id); });
 }
@@ -196,6 +214,7 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
   let dt = downtimeOf(stored.state);
   if (method === 'GET') {
     if (dt.group && dt.group.v !== GROUP_V) { await renewGroup(repo, user, dt).catch(() => undefined); dt = downtimeOf((await repo.loadState(cid))?.state ?? stored.state); }
+    if (dt.group?.v === GROUP_V) await tendGroup(repo, cid, dt.group).catch(() => false);
     if (user.role === 'gm') {
       const list = await players(repo, cid);
       return { status: 200, body: { ...dt, active: list.some(({ p, a }) => downtimePlace(dt, p.userId, a?.scene_id) !== 'away'), presets: HIDEOUT_PRESETS, players: list.map(({ p, a }) => ({ userId: p.userId, name: p.displayName, tokenIds: p.tokenIds, sceneId: a?.scene_id ?? null, place: downtimePlace(dt, p.userId, a?.scene_id) })) } };
@@ -206,7 +225,7 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
     // APEX 3.4 – a hideout from before gets its Obelisk the first time its owner looks at it
     const cur = sc && parseMap(sc.published_metadata), put = cur && furnished(cur);
     if (own && put && put !== cur) { await publish(repo, cid, own.sceneId, put); sc!.published_metadata = put as never; }
-    return { status: 200, body: { active: rests, mode: dt.mode, lands: HOME_LANDS, variants: VARIANTS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime, friends: friendsOf(stored.state, user), knocks: (dt.knocks ?? []).filter((k) => k.to === user.id && Date.now() - k.at < KNOCK_MS).map(({ id, name }) => ({ id, name })), group: await groupView(repo, cid, dt, user, rests) } };
+    return { status: 200, body: { active: rests, mode: dt.mode, lands: HOME_LANDS, variants: VARIANTS, hideout: own ? { ...own, map: sc?.published_metadata ?? null } : null, obeliskOpen: rests || !!stored.state.obelisk?.anytime, friends: friendsOf(stored.state, user), knocks: (dt.knocks ?? []).filter((k) => k.to === user.id && Date.now() - k.at < KNOCK_MS).map(({ id, name }) => ({ id, name })), group: await groupView(repo, cid, dt, user, rests, stored.state) } };
   }
   if (method !== 'POST') return err(405, 'Method not allowed.');
   const v = body as Record<string, unknown> | null;
@@ -216,8 +235,8 @@ export async function downtimeRequest(user: AuthUser, method: string, body: unkn
 
 /** The other heroes one can send things to. */
 const friendsOf = (s: GameState, user: AuthUser) => Object.values(s.tokens).filter((t) => t.kind === 'player' && !user.tokenIds.includes(t.id)).map((t) => ({ tokenId: t.id, name: t.name }));
-async function groupView(repo: Repo, cid: string, dt: DowntimeState, user: AuthUser, rests: boolean) {
-  const g = dt.group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null, list = await players(repo, cid), names = new Map(list.map(({ p }) => [p.userId, p.displayName])), here = list.find(({ p }) => p.userId === user.id)?.a?.scene_id;
+async function groupView(repo: Repo, cid: string, dt: DowntimeState, user: AuthUser, rests: boolean, state: GameState) {
+  const g = dt.group, sc = g ? await repo.sceneCatalog!.get(cid, g.sceneId) : null, list = await players(repo, cid), names = new Map(list.map(({ p }) => [p.userId, heroName(state, p)])), here = list.find(({ p }) => p.userId === user.id)?.a?.scene_id;
   const live = sc && !sc.archived ? g : undefined, at = Object.entries(dt.hideouts).find(([id, h]) => id !== user.id && h.sceneId === here)?.[0];
   return { open: rests && dt.mode === 'home', ...(at ? { guestOf: names.get(at) ?? 'Somebody' } : {}), here: !!live && here === live.sceneId, member: !!live?.members.includes(user.id), members: (live?.members ?? []).map((id) => ({ name: names.get(id) ?? 'Somebody', there: list.some(({ p, a }) => p.userId === id && a?.scene_id === live!.sceneId), ...(id === user.id ? { me: true } : {}) })), ...(live ? { biome: live.biome, variant: live.variant ?? 'open', back: !!live.last } : {}), ...(live && here === live.sceneId ? { map: sc!.published_metadata } : {}) };
 }
@@ -286,9 +305,9 @@ async function gmAction(gm: AuthUser, repo: Repo, v: Record<string, unknown>, st
         let h = next.hideouts[p.userId];
         if (!h || !(await rt.scene(cid, h.sceneId))) {
           const preset: HexPreset = h?.preset ?? 'forest', keep = h?.keep ?? DEFAULT_KEEP;
-          const id = await createScene(repo, cid, `Hideout · ${p.displayName}`, homeMap(h?.biome ?? 'forest', isVariant(h?.variant) ? h.variant : 'open', keep));
+          const id = await createScene(repo, cid, `Hideout · ${heroName(state, p)}`, homeMap(h?.biome ?? 'forest', isVariant(h?.variant) ? h.variant : 'open', keep));
           if (!id) { failed.push(p.displayName); continue; }
-          h = { sceneId: id, preset, keep, name: `Hideout · ${p.displayName}`, biome: h?.biome ?? 'forest', variant: h?.variant ?? 'open' };
+          h = { sceneId: id, preset, keep, name: `Hideout · ${heroName(state, p)}`, biome: h?.biome ?? 'forest', variant: h?.variant ?? 'open' };
           next.hideouts[p.userId] = h;
         } else {
           // hideouts from before 3.4 get their Obelisk (and a chest, if somebody painted over it)
@@ -357,8 +376,8 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     // the keepsakes move, the land stays as the player shaped it
     const cur = v.action === 'keep' && sceneId ? parseMap((await repo.sceneCatalog!.get(cid, sceneId))?.published_metadata) : null, map = gated(cur ? furnished(stampKeepsakes(cur, keep)) : homeMap(biome, variant, keep));
     if (sceneId) { if (!(await publish(repo, cid, sceneId, map))) return err(409, 'The hideout changed meanwhile. Try again.'); }
-    else { sceneId = await createScene(repo, cid, `Hideout · ${user.displayName}`, map); if (!sceneId) return err(409, 'The hideout could not be made.'); }
-    const h: Hideout = { sceneId, preset: own?.preset ?? 'forest', keep, name: own?.name ?? `Hideout · ${user.displayName}`, ...(cur && !own?.biome ? {} : { biome, variant }), ...(v.action === 'keep' && own?.deco ? { deco: own.deco } : {}) };
+    else { sceneId = await createScene(repo, cid, `Hideout · ${heroName(state, user)}`, map); if (!sceneId) return err(409, 'The hideout could not be made.'); }
+    const h: Hideout = { sceneId, preset: own?.preset ?? 'forest', keep, name: own?.name ?? `Hideout · ${heroName(state, user)}`, ...(cur && !own?.biome ? {} : { biome, variant }), ...(v.action === 'keep' && own?.deco ? { deco: own.deco } : {}) };
     const r = await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); s.downtime = { ...d, hideouts: { ...d.hideouts, [user.id]: h } }; }); if (r.ok) await setUpClass(repo, cid, user.id, user.tokenIds, h, user.id);
     if (r.ok && !cur) { const gm = await gmActor(user, repo); if (gm) await seatAll(repo, gm, sceneId).catch(() => undefined); }
     return r.ok ? { status: 200, body: { ok: true, message: v.action === 'land' ? 'Your hideout has a new land.' : 'Your hideout is arranged.' } } : err(409, r.error);
@@ -412,9 +431,9 @@ async function playerAction(user: AuthUser, repo: Repo, v: Record<string, unknow
     const owner = Number.isInteger(v.portal) ? dt.group?.members[v.portal as number] : undefined; if (!owner) return err(404, 'This portal leads nowhere yet.');
     if (owner === user.id) return playerAction(user, repo, { action: 'goHome' }, state);
     const p = (await players(repo, cid)).find((x) => x.p.userId === owner); if (!p || !dt.hideouts[owner]) return err(409, 'Nobody lives behind this portal at the moment.');
-    if (dt.knocks?.some((k) => k.from === user.id && k.to === owner && Date.now() - k.at < KNOCK_MS)) return { status: 200, body: { ok: true, message: `You have knocked. ${p.p.displayName} has not answered yet.` } };
-    const r = await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); s.downtime = { ...d, knocks: [...(d.knocks ?? []).filter((k) => k.from !== user.id && Date.now() - k.at < KNOCK_MS), { id: crypto.randomUUID().slice(0, 8), from: user.id, name: user.displayName, to: owner, at: Date.now() }] }; });
-    return r.ok ? { status: 200, body: { ok: true, message: `You knock at ${p.p.displayName}’s portal.` } } : err(409, r.error);
+    if (dt.knocks?.some((k) => k.from === user.id && k.to === owner && Date.now() - k.at < KNOCK_MS)) return { status: 200, body: { ok: true, message: `You have knocked. ${heroName(state, p.p)} has not answered yet.` } };
+    const r = await update(repo, cid, user.id, (s) => { const d = downtimeOf(s); s.downtime = { ...d, knocks: [...(d.knocks ?? []).filter((k) => k.from !== user.id && Date.now() - k.at < KNOCK_MS), { id: crypto.randomUUID().slice(0, 8), from: user.id, name: heroName(state, user), to: owner, at: Date.now() }] }; });
+    return r.ok ? { status: 200, body: { ok: true, message: `You knock at ${heroName(state, p.p)}’s portal.` } } : err(409, r.error);
   }
   if (v.action === 'answer') {
     const k = dt.knocks?.find((x) => x.id === v.id && x.to === user.id); if (!k) return err(404, 'Nobody is at the gate any more.'); const drop = () => update(repo, cid, user.id, (s) => { const d = downtimeOf(s); s.downtime = { ...d, knocks: (d.knocks ?? []).filter((x) => x.id !== k.id) }; });

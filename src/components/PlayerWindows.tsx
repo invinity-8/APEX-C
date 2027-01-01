@@ -2,6 +2,7 @@
  * APEX 3.4 – windows over the game for players: the backpack (key C), the chest of camp and hideout, and the Obelisk at
  * the edge of the map, so the figure behind it stays in sight. X switches the weapon set, Escape closes.
  */
+import { CraftTable } from './items/CraftTable';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Command } from '../game/commands';
@@ -11,7 +12,7 @@ import { equipmentOf } from '../game/equipment';
 import { Backpack } from './Backpack';
 import { ObeliskPanel, type ObeliskHook } from './Obelisk';
 
-export type PlayerWindow = 'bag' | 'chest' | 'shop' | 'obelisk' | null;
+export type PlayerWindow = 'bag' | 'chest' | 'shop' | 'obelisk' | 'runes' | null;
 const typing = (t: EventTarget | null) => { const e = t as HTMLElement | null; return !!e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
 
 export function PlayerWindows({ atStall = false, shop, game, me, run, open, setOpen, obelisk, toMap }: { /** APEX 4.8 – in the hideouts one trades at the stall and reaches into the chest beside it, not out of the pack */ atStall?: boolean; /** APEX 4.4 – whose stall was clicked */ shop?: string; game: GameApi; me: TokenView; run: (c: Command) => Promise<DispatchResult>; open: PlayerWindow; setOpen: (w: PlayerWindow) => void; obelisk: ObeliskHook; toMap: () => void }) {
@@ -33,6 +34,7 @@ export function PlayerWindows({ atStall = false, shop, game, me, run, open, setO
     <div className="mb-2 flex items-center justify-between"><b className="font-display text-gold-300">{label}</b><button type="button" className="btn btn-ghost px-2 py-0.5" aria-label={`Close ${label}`} onClick={() => setOpen(null)}>✕ Esc</button></div>
     {body}</div>;
   if (open === 'obelisk') return createPortal(<aside className="obelisk-dock" data-testid="obelisk-window">{frame('The Obelisk', <ObeliskPanel ob={obelisk} trial={game.view.trial} onEntered={() => { setOpen(null); toMap(); }} />)}</aside>, document.body);
+  if (open === 'runes') return createPortal(<div className="bag-overlay" role="dialog" aria-modal="true" data-player-window aria-label="Rune table" data-testid="window-runes" onClick={() => setOpen(null)}><div onClick={(e) => e.stopPropagation()}>{me.details && <CraftTable friends={game.view.friends} token={{ id: me.id, currency: me.details.currency, inventory: me.details.inventory, craft: me.details.craft }} run={run} onClose={() => setOpen(null)} />}</div></div>, document.body);
   const here = atStall && open !== 'shop' ? null : (open === 'shop' ? game.view.merchants?.find((m) => m.id === shop) : null) ?? game.view.merchant ?? null;
   return createPortal(
     <div className="bag-overlay" data-testid={`window-${open}`} onClick={() => setOpen(null)}>

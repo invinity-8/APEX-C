@@ -56,13 +56,20 @@ export class Mover {
   setLoop(name: string, speed = 1, fade = 0.22) { this.speed = speed; if (name === this.loopName || !this.rig.clips[name]) return; this.freeze(fade); this.loopName = name; this.loop = this.rig.clips[name]; this.t = 0; }
   /** A movement that plays once; `hold` stays in its last pose (falling). */
   play(name: string, o: { speed?: number; hold?: boolean; from?: number } = {}) { const c = this.rig.clips[name]; if (!c) return; this.freeze(0.1); this.once = { clip: c, t: (o.from ?? 0) * c.duration, speed: o.speed ?? 1, hold: !!o.hold, out: 0.22 }; this.onceName = name; if (/^(Sword|Punch)/.test(name) && name !== 'Sword_Block') { this.blows++; this.blow = 0; } }
+  /** APEX 4.9 – 0 stands, 1 sits: hips down, thighs forward, shins straight down (there is no recorded clip for it). */
+  sit = 0;
+  private bend() {
+    const P = this.rig.parents, hip = this.bones[0], world = (j: number): THREE.Quaternion => { const q = new THREE.Quaternion(); for (let i = j; i >= 0; i = P[i]) q.premultiply(this.bones[i].quaternion); return q; };
+    hip.position.y -= this.rest.y * 0.46 * this.sit; const turn = (x: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), x), w0 = world(0);
+    for (const thigh of [14, 18]) { const r = turn(-1.5 * this.sit), a = w0.clone().invert().multiply(r).multiply(w0); this.bones[thigh].quaternion.premultiply(a); const w1 = world(thigh), c = w1.clone().invert().multiply(turn(1.5 * this.sit)).multiply(w1); this.bones[thigh + 1].quaternion.premultiply(c); }
+  }
   private onceName = '';
   private freeze(dur: number) { this.fade = { q: this.bones.map((b) => b.quaternion.clone()), hip: this.bones[0].position.clone(), t: 0, dur }; }
   update(dt: number) {
     this.t = (this.t + dt * this.speed) % this.loop.duration;
     if (this.once) { this.once.t += dt * this.once.speed; if (this.once.t >= this.once.clip.duration - (this.once.hold ? 0 : this.once.out)) { if (this.once.hold) this.once.t = this.once.clip.duration; else { this.freeze(this.once.out); this.once = null; } } }
     if (this.fade) { this.fade.t += dt; if (this.fade.t >= this.fade.dur) this.fade = null; }
-    this.apply(); this.lead(dt);
+    this.apply(); if (this.sit > 0.001 && this.bones.length === 22) this.bend(); this.lead(dt);
   }
   /** Both hands on the pole – not while falling, casting, throwing or drinking. */
   lead(dt = 1) {

@@ -167,7 +167,7 @@ export const api = {
   restAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string }>('POST', 'rest', {}, input),
   /** APEX 4.3 – the heroes of a player, quills, the Hall of Heroes. */
   heroes: () => request<HeroesStatus>('GET', 'heroes'),
-  heroesAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string; rolls?: number[][]; tokenId?: string; roll?: number }>('POST', 'heroes', {}, input, { timeoutMs: 45_000 }),
+  heroesAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string; rolls?: number[][]; tokenId?: string; roll?: number; hero?: InspectedHero }>('POST', 'heroes', {}, input, { timeoutMs: 45_000 }),
   downtime: () => request<DowntimeStatus>('GET', 'downtime'),
   downtimeAction: (input: Record<string, unknown>) => request<{ ok?: boolean; message?: string }>('POST', 'downtime', {}, input, { timeoutMs: 45_000 }),
   obeliskAction: (input: Record<string, unknown>) => request<ObeliskReply>('POST', 'obelisk', {}, input, { timeoutMs: 30_000 }),
@@ -244,6 +244,8 @@ export interface HeroesStatus {
   /** APEX 4.7 – sent away, to be called back */ void?: Array<{ id: string; name: string; color: string; look: import('../game/figure').FigureLook | null; at: string; player: string }>;
   hall: HallEntry[]; graves: import('../game/heroes').Grave[]; found: Array<{ id: string; kind: 'black' | 'white'; by: string }>;
 }
+/** APEX 4.9 – what somebody wears. */
+export interface InspectedHero { tokenId: string; name: string; title: string; equipment?: import('../game/equipment').Equipment; inventory: import('../game/types').Item[] }
 export interface RestStatus { /** GM: a fight is running where heroes stand */ fight?: boolean; heroes: Array<{ fallen?: 'dead' | 'dying'; tokenId: string; name: string; hp: { current: number; max: number } | null; slots: Array<{ level: number; current: number; max: number }>; hitDice: { die: number; total: number; left: number } }> }
 export interface PartyLevelStatus { level: number; heroes: Array<{ tokenId: string; name: string; level: number | null; allowed: number | null; ask: { kind: 'level' | 'respec'; note?: string; at: number } | null; respec: number | null }> }
 export interface GroupHome { /** APEX 4.4 – a guest in somebody else's hideout */ guestOf?: string; open: boolean; here: boolean; /** APEX 4.8 – has a portal of one's own */ member: boolean; members: Array<{ name: string; there: boolean; me?: boolean }>; biome?: string; variant?: string; /** the land before the last one can come back */ back?: boolean; map?: unknown }

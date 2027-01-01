@@ -1,4 +1,4 @@
-# Roadmap ab APEX 4.8
+# Roadmap ab APEX 4.9
 
 Ziel: die erste echte Spielsitzung. Grundlage ist das [Playtest-Feedback](PLAYTEST_FEEDBACK_DE.md). Reihenfolge = Empfehlung.
 

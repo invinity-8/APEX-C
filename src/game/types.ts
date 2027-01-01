@@ -493,6 +493,10 @@ export interface GameState {
   rest?: import('./rest.js').RestState;
   /** APEX 4.6 – who lies in which bed, and the night that passes */
   sleep?: import('./sleep.js').SleepState;
+  /** APEX 4.9 – armour that was off has been put on once (server/downtime.ts) */
+  armourRev?: number;
+  /** APEX 4.9 – who sits where; it counts as long as they are still on that hex. */
+  sitting?: Record<string, { scene: string; hex: string }>;
   /** APEX 4.3 – quills, resting heroes, the Hall of Heroes and what the fallen left (game/heroes.ts). */
   heroes?: import('./heroes.js').HeroesState;
   /** APEX 3.7 – hexes of upper floors somebody of the party has seen, per scene (`q,r^floor`). */

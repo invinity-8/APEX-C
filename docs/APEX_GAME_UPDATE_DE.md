@@ -1784,3 +1784,15 @@ Keine Datenbankmigration.
 **Grafik.** Händler im Material der Kacheln (rund 270 statt 1400 Zeichenaufrufe im Testbild mit zweien), rauere Stimmung im Freien.
 
 **Prüfung.** `node dev/e2e-hideout.cjs` geht das Hideout im Browser durch (braucht `npm run load -- --serve`).
+
+## APEX 4.9 – Ruhe, Blicke, Runentisch
+
+**Ausrüstung.** „Take armour off“ nimmt nur Rüstung ab. Anlegen und der Obelisk beenden es. Bei der ersten Öffnung mit 4.9 legt der Server sie allen einmal wieder an (`armourRev`).
+
+**Ruhen.** `s.sitting` merkt, wer wo sitzt; es gilt, solange die Figur auf dem Feld steht. Liegen und Sitzen zeigt `postureStep` in `HexScene3D.tsx`, das Sitzen ist berechnet (`figureRig.ts`), es gibt keine Aufnahme dafür.
+
+**Tiere.** Wege über freie Felder (`roam`), ab und zu über den Rand hinaus und wieder herein.
+
+**Hideouts.** Namen der Figuren auf Portalen und Karten, Runentisch als Kachel `runetable`, Portale in Alkoven.
+
+**Inspect.** Zeigt Getragenes und Gehaltenes, Unbekanntes bleibt unbekannt (`heroes`, Aktion `inspect`).

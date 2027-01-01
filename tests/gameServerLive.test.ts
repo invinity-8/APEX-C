@@ -109,6 +109,7 @@ describe('game server – the clock', () => {
     expect(untangle(base as never, 's')).toEqual({ action: 'endTurn', encounterId: 'f', turnSerial: 3 }); expect(aiDue(base as never, 's')).toBe(true);
     expect(untangle({ ...base, sceneEncounters: { s: { ...fight, blockDone: [] } } } as never, 's')).toBeNull();
     const offer = (id: string) => ({ ...base, sceneReactions: { s: [{ id: 'o', turnSerial: 3, reactor: { kind: 'npc', id } }] }, sceneEncounters: { s: { ...fight, blockDone: [] } } }) as never; expect(untangle(offer('x'), 's')).toEqual({ action: 'reaction', offerId: 'o', accept: false }); expect(untangle(offer('n'), 's')).toBeNull();
+    const pc = { ...base, sceneReactions: { s: [{ id: 'o', turnSerial: 3, reactor: { kind: 'pc', id: 'b' } }] }, sceneEncounters: { s: { ...fight, blockDone: [] } } }; expect(untangle(pc as never, 's')).toBeNull(); expect(untangle({ ...pc, sceneDying: { s: { b: { ok: 0, fail: 1 } } } } as never, 's')).toEqual({ action: 'reaction', offerId: 'o', accept: false });
   });
   it('knows when an enemy has to act', () => {
     const on = { sceneAi: { s: { on: true } }, sceneEnemies: { s: [{ id: 'a' }, { id: 'b', defeated: true }] }, sceneEncounters: { s: { status: 'active', turnIndex: 0, participants: [{ id: 'npc-a' }] } } } as never; expect(aiDue(on, 's')).toBe(true);
