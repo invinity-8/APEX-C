@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 export const PRODUCTION_REF = 'xqkyaqxuoaxadpkcdhch';
 /** Parents before children. */
 const GAME = ['apex_campaigns', 'apex_campaign_members', 'apex_profiles', 'apex_character_assignments', 'apex_scenes', 'apex_scene_assignments', 'apex_scene_tokens', 'apex_scene_ledgers', 'apex_scene_budgets', 'apex_scene_clocks', 'apex_scene_exploration', 'apex_scene_vision', 'apex_party_locations', 'apex_scene_travel', 'apex_character_sheets', 'apex_custom_rules', 'apex_game_states'];
-const RULES = ['dnd_meta', 'dnd_classes', 'dnd_class_levels', 'dnd_subclasses', 'dnd_features', 'dnd_races', 'dnd_subraces', 'dnd_traits', 'dnd_equipment', 'dnd_magic_items', 'dnd_monsters', 'dnd_spells', 'dnd_reference'];
+const RULES = ['dnd_meta', 'dnd_classes', 'dnd_subclasses', 'dnd_class_levels', 'dnd_features', 'dnd_races', 'dnd_subraces', 'dnd_traits', 'dnd_equipment', 'dnd_magic_items', 'dnd_monsters', 'dnd_spells', 'dnd_reference'];
 const KEYS = { apex_campaigns: 'id', apex_campaign_members: 'campaign_id,user_id', apex_profiles: 'campaign_id,profile_key', apex_scenes: 'campaign_id,id', apex_scene_assignments: 'campaign_id,user_id' };
 
 export function checkTarget(url, from) {

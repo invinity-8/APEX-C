@@ -233,6 +233,7 @@ src/
 ├─ state/       GameApi interface, local demo backend, local storage
 └─ components/  UI; map/ = layered renderer (Canvas terrain, lights, SVG overlay)
 api/apex.ts     Vercel Function → /api/apex
+server/main.ts  Persistent game server (prepared, see docs/GAME_SERVER.md)
 supabase/       migrations/ (schema + RLS + seed), tests/ (RLS checks), verify_security.sql
 dev/            Local mock Supabase harness and E2E script (never deployed)
 tests/          Vitest: rules, map generation, visibility/secrecy, day/night, server security

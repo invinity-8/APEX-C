@@ -29,7 +29,8 @@ void server.start().catch((e: unknown) => { console.error('[apex-server] start f
 let stopping = false;
 async function stop(why: string) {
   if (stopping) return; stopping = true; console.log(`[apex-server] ${why}`);
-  driver.stop(); const saved = await server.stop(); hub.close(); http.close(); http.closeAllConnections();
+  // the devices come back by themselves and meet the next instance
+  driver.stop(); hub.close(); const saved = await server.stop(); http.close(); http.closeAllConnections();
   process.exit(saved ? 0 : 1);
 }
 process.on('SIGTERM', () => void stop('SIGTERM')); process.on('SIGINT', () => void stop('SIGINT'));
