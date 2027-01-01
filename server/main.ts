@@ -10,6 +10,9 @@ import { Hub } from '../src/server/live/hub.js';
 import { FENCE_HEADER, SupabaseStore } from '../src/server/live/store.js';
 import { SupabaseRepo } from '../src/server/supabaseRepo.js';
 
+// a log that nobody reads any more must not keep the process busy (every line would be an error of its own)
+for (const out of [process.stdout, process.stderr]) out.on('error', () => undefined);
+
 const env = readLiveEnv(process.env);
 if ('problem' in env) { console.error(`[apex-server] not started: ${env.problem}`); process.exit(1); }
 // the website and op=version name the commit that runs
@@ -29,6 +32,7 @@ void server.start().catch((e: unknown) => { console.error('[apex-server] start f
 let stopping = false;
 async function stop(why: string) {
   if (stopping) return; stopping = true; console.log(`[apex-server] ${why}`);
+  setTimeout(() => process.exit(1), 35_000); // before the platform kills it (40 s)
   // the devices come back by themselves and meet the next instance
   driver.stop(); hub.close(); const saved = await server.stop(); http.close(); http.closeAllConnections();
   process.exit(saved ? 0 : 1);

@@ -2,7 +2,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { Driver, aiDue } from '../src/server/live/driver';
+import { Driver, aiDue, untangle } from '../src/server/live/driver';
 import type { GameServer } from '../src/server/live/gameServer';
 import { createHttp } from '../src/server/live/http';
 import { Hub } from '../src/server/live/hub';
@@ -104,6 +104,12 @@ describe('game server – the clock', () => {
     const over = await until(() => d.all.find((m) => m.t === 'trial' && (m.reply as { outcome?: string }).outcome), 8000); expect(over.reply).toMatchObject({ outcome: 'defeat' }); expect(state().obelisk!.runs![me]).toBeUndefined();
     await until(() => !w.db.rows.get(CID)!.state!.obelisk?.runs?.[me], 2000); d.ws.close();
   }, 40_000);
+  it('a fight never stands still: an open reaction of a fallen enemy is let go, a block in which everybody is done goes on', () => {
+    const fight = { id: 'f', status: 'active', turnSerial: 3, turnIndex: 0, participants: [{ id: 'pc-a', tokenId: 'a' }, { id: 'npc-n' }, { id: 'pc-b', tokenId: 'b' }], blockDone: ['pc-a'] }, base = { sceneAi: { s: { on: true } }, sceneEnemies: { s: [{ id: 'n' }, { id: 'x', defeated: true }] }, sceneEncounters: { s: fight } };
+    expect(untangle(base as never, 's')).toEqual({ action: 'endTurn', encounterId: 'f', turnSerial: 3 }); expect(aiDue(base as never, 's')).toBe(true);
+    expect(untangle({ ...base, sceneEncounters: { s: { ...fight, blockDone: [] } } } as never, 's')).toBeNull();
+    const offer = (id: string) => ({ ...base, sceneReactions: { s: [{ id: 'o', turnSerial: 3, reactor: { kind: 'npc', id } }] }, sceneEncounters: { s: { ...fight, blockDone: [] } } }) as never; expect(untangle(offer('x'), 's')).toEqual({ action: 'reaction', offerId: 'o', accept: false }); expect(untangle(offer('n'), 's')).toBeNull();
+  });
   it('knows when an enemy has to act', () => {
     const on = { sceneAi: { s: { on: true } }, sceneEnemies: { s: [{ id: 'a' }, { id: 'b', defeated: true }] }, sceneEncounters: { s: { status: 'active', turnIndex: 0, participants: [{ id: 'npc-a' }] } } } as never; expect(aiDue(on, 's')).toBe(true);
     expect(aiDue({ ...(on as object), sceneAi: {} } as never, 's')).toBe(false);

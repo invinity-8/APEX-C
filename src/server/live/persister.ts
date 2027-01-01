@@ -93,12 +93,12 @@ export class Persister {
   }
   /** Shutdown: tries until everything is saved or the time is up. */
   async close(deadline: number): Promise<boolean> {
-    for (;;) {
-      if (this.stopped) return false;
-      if (await this.save() && !this.live.dirty) break;
-      if (Date.now() > deadline) break;
-      if (this.failures) await new Promise((r) => setTimeout(r, 500));
+    const over = new Promise<false>((r) => setTimeout(() => r(false), Math.max(0, deadline - Date.now())).unref());
+    while (!this.stopped && Date.now() < deadline) {
+      if (await Promise.race([this.save(), over]) && !this.live.dirty) break;
+      if (this.failures) await Promise.race([new Promise((r) => setTimeout(r, 500)), over]);
     }
+    if (this.stopped) return false;
     this.stopped = true; if (this.timer) clearTimeout(this.timer);
     return !this.live.dirty && !this.stuck;
   }

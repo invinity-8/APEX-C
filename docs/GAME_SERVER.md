@@ -46,6 +46,8 @@ Markierung im Seitenkopf, wer sie ausgeliefert hat. Nur dann benutzt sie `/live`
 
 Gleicher Rhythmus wie vorher im Browser. Gegner handeln nur, solange jemand aus der Kampagne verbunden ist, ein Obelisk-Lauf nur,
 solange einer seiner Helden verbunden ist. Sonst pausiert er, auch wenn der Server weiterläuft.
+Zwei Hänger, die es schon vorher gab und die bisher der GM von Hand lösen musste, löst der Takt jetzt mit denselben GM-Aktionen: eine offene
+Reaktion eines gefallenen Gegners wird abgelehnt, und ein Spielerblock, in dem alle fertig sind, geht weiter (ein neuer Gegner kann ihn mittendrin teilen).
 Das nächtliche Schlafen (`nightCheck`) stößt weiterhin der Browser an; das war nicht Teil des Auftrags.
 
 ## SQL-Funktionen, die `apex_game_states` direkt ändern

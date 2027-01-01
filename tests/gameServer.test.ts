@@ -142,3 +142,14 @@ describe('game server – exactly one writer', () => {
     expect(readLiveEnv({ APEX_ENV: 'staging', SUPABASE_URL: other, SUPABASE_SECRET_KEY: 'k' })).toMatchObject({ stage: 'staging', port: 8080 });
   });
 });
+
+describe('game server – shutdown without a database', () => {
+  it('gives up in time and says that something is unsaved; the lease stays until it runs out', async () => {
+    const w = await liveWorld(), a = await w.boot(); await w.signIn(a, 'gm'); await wait(120); w.db.before = () => { throw new Error('fetch failed'); };
+    await w.ask(a, 'gm', 'command', { campaignId: CID, command: { type: 'setDay', day: 9 } }); const from = Date.now(); expect(await a.stop(1500)).toBe(false); expect(Date.now() - from).toBeLessThan(4000); expect(a.role).toBe('stopped'); expect(w.db.owner).not.toBeNull();
+  });
+  it('a database that never answers does not hold it up either', async () => {
+    const w = await liveWorld(), a = await w.boot(); await w.signIn(a, 'gm'); await wait(120); w.db.before = () => new Promise(() => undefined);
+    await w.ask(a, 'gm', 'command', { campaignId: CID, command: { type: 'setDay', day: 9 } }); await wait(100); const from = Date.now(); expect(await a.stop(1500)).toBe(false); expect(Date.now() - from).toBeLessThan(4000);
+  });
+});

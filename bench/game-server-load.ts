@@ -32,6 +32,8 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), rnd = (a: nu
 const sql = (text: string, db = 'apex_test') => { const f = join(dir, 'q.sql'); writeFileSync(f, text); return execSync(`${PSQL} -q -A -t -v ON_ERROR_STOP=1 -d ${db} -f ${f}`, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); };
 const jwt = (payload: object) => { const p = `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`; return `${p}.${createHmac('sha256', KEY).update(p).digest('base64url')}`; };
 const kids: ChildProcess[] = []; process.on('exit', () => { for (const k of kids) k.kill('SIGKILL'); });
+/** Strong enough to stand for half an hour; with few points the heroes fall and wait for their death saves. */
+const HP = arg('hp', 300);
 const PASSWORD = 'bench-test-password', HEROES = Array.from({ length: 8 }, (_, i) => `hero${i + 1}`);
 
 // ---------------------------------------------------------------- the world
@@ -40,7 +42,7 @@ async function seed() {
   const s = createDemoState({ radius: 39, seed: 7 }), model = s.tokens.sinna, know = s.knowledge.sinna;
   for (const id of Object.keys(s.tokens)) if (s.tokens[id].kind === 'player') { delete s.tokens[id]; delete s.knowledge[id]; }
   for (const id of HEROES) { s.tokens[id] = { ...structuredClone(model), id, name: id }; s.knowledge[id] = structuredClone(know); }
-  const sheet: CharacterSheet = { ...emptySheet(), details: [{ id: 'c', label: 'Race, class & level', value: 'Fighter 5' }], attributes: [{ id: 's', name: 'Strength', value: '18', modifier: '+4' }, { id: 'd', name: 'Dexterity', value: '14', modifier: '+2' }], combat: [{ id: 'p', label: 'Proficiency bonus', value: '+3' }, { id: 's', label: 'Speed (walking)', value: '30ft.' }], hitPoints: { current: 60, max: 60, temp: 0 }, attacks: [{ id: 'q', name: 'Club', bonus: '+7', damage: '1d6+4 bludgeoning', range: '5 ft', notes: '' }, { id: 'b', name: 'Shortbow', bonus: '+6', damage: '1d6+2 piercing', range: '80/320 ft', notes: '' }] };
+  const sheet: CharacterSheet = { ...emptySheet(), details: [{ id: 'c', label: 'Race, class & level', value: 'Fighter 5' }], attributes: [{ id: 's', name: 'Strength', value: '18', modifier: '+4' }, { id: 'd', name: 'Dexterity', value: '14', modifier: '+2' }], combat: [{ id: 'p', label: 'Proficiency bonus', value: '+3' }, { id: 's', label: 'Speed (walking)', value: '30ft.' }], hitPoints: { current: HP, max: HP, temp: 0 }, attacks: [{ id: 'q', name: 'Club', bonus: '+7', damage: '1d6+4 bludgeoning', range: '5 ft', notes: '' }, { id: 'b', name: 'Shortbow', bonus: '+6', damage: '1d6+2 piercing', range: '80/320 ft', notes: '' }] };
   const hash = await hashPassword(PASSWORD), q = (v: unknown) => `$apex$${typeof v === 'string' ? v : JSON.stringify(v)}$apex$`;
   sql(`do $x$ declare c uuid; begin select id into c from public.apex_campaigns where slug = 'main';
     update public.apex_profiles set active = true where campaign_id = c and role = 'gm'; delete from public.apex_profiles where campaign_id = c and role = 'player';
@@ -121,7 +123,7 @@ async function play(p: Device, gm: Device, sceneOf: () => string | null) {
     if (Math.random() < 0.02) await p.act('journal', { action: 'save', id: crypto.randomUUID(), version: 0, entry: { title: 'Note', body: 'x', category: 'Personal Notes', tags: [], pinned: false, sharing: 'private', scene_id: null, game_date: '', image_id: null } });
   }
 }
-const runs = { started: 0, won: 0, lost: 0 }, main_ = { foesSeen: new Set<string>() };
+const runs = { started: 0, won: 0, lost: 0 }, main_ = { foesSeen: new Set<string>(), turns: 0, stalls: [] as string[] };
 /** One player climbs the Obelisk, again and again. */
 async function climb(p: Device, gm: Device) {
   const mine = () => Object.values(stateOf(gm).obelisk?.runs ?? {}).find((r) => r.tokenId === p.name); let last = '';
@@ -137,14 +139,16 @@ async function climb(p: Device, gm: Device) {
   }
 }
 async function lead(gm: Device, sceneId: string, map: SceneMap) {
-  let n = 0, seen = 0;
+  let n = 0, seen = 0, turn = '', since = Date.now();
   while (!ending) {
     await wait(rnd(800, 1800)); n++; const s = stateOf(gm), fight = s.sceneEncounters?.[sceneId], foes = (s.sceneEnemies?.[sceneId] ?? []).filter((e) => !e.defeated);
     if ((gm.view!.version as number) !== seen) { seen = gm.view!.version as number; await gm.get('scene-runtime', `&focus=${sceneId}&base=new`); }
     for (const e of foes) main_.foesSeen.add(e.id);
+    // a fight that stands still would make the test worthless: say so
+    const at = `${fight?.id}:${fight?.turnSerial}`; if (at !== turn) { turn = at; since = Date.now(); main_.turns++; } else if (Date.now() - since > 30_000) { since = Date.now(); main_.stalls.push(JSON.stringify({ acting: activeActors(fight ?? null), done: fight?.blockDone, status: fight?.status, dying: s.sceneDying?.[sceneId], reactions: (s.sceneReactions?.[sceneId] ?? []).map((r) => r.reactor), ai: s.sceneAi?.[sceneId] }).slice(0, 700)); console.log("stands still", main_.stalls.at(-1)); }
     if (foes.length < 4) await gm.act('scene-turn', { sceneId, action: 'enemyAdd', templateId: pick(['goblin', 'kobold', 'orc', 'skeleton']), ...hexCentre(map, { q: Math.round(rnd(-3, 3)), r: Math.round(rnd(-3, 3)) }) });
     if (fight?.status !== 'active') await gm.act('scene-turn', { sceneId, action: 'startInitiative' });
-    if (n % 12 === 0) for (const m of ((await gm.get('party')).json as { members: Array<{ tokenId: string; hp: { current: number } | null }> } | null)?.members ?? []) if (m.hp && m.hp.current < 25) await gm.act('sheet', { action: 'adjust', tokenId: m.tokenId, target: 'hp', delta: 40 });
+    if (n % 12 === 0) for (const m of ((await gm.get('party')).json as { members: Array<{ tokenId: string; hp: { current: number } | null }> } | null)?.members ?? []) if (m.hp && m.hp.current < HP / 2) await gm.act('sheet', { action: 'adjust', tokenId: m.tokenId, target: 'hp', delta: Math.round(HP / 2) });
     if (n % 9 === 0) { const from = performance.now(), other = gm0.others[0]; other.onPush = () => { pushes.push(performance.now() - from); other.onPush = null; }; await gm.act('command', { campaignId: gm.view!.campaignId, command: { type: 'setDay', day: 1 + (n % 300) }, requestId: crypto.randomUUID().replace(/-/g, '') }); }
     if (n % 40 === 0) await gm.act('admin', { action: 'createSnapshot', label: 'load' });
   }
@@ -185,11 +189,12 @@ async function main() {
   const db = JSON.parse(sql(`select json_build_object('version', version, 'tokens', state -> 'tokens', 'day', state -> 'day') from public.apex_game_states where campaign_id = '${campaign}'`)) as { version: number; tokens: unknown; day: number };
   const acts = Object.entries(times).filter(([k]) => !k.startsWith('GET')), sent = acts.reduce((n, [, l]) => n + l.length, 0), flat = accepted, report = {
     // times of accepted actions only: what the rules refuse is answered faster
-    minutes: MINUTES, sent, actions: flat.length, p50: q(flat, 0.5), p95: q(flat, 0.95), p99: q(flat, 0.99), max: q(flat, 1), under200: `${((100 * flat.filter((t) => t < 200).length) / flat.length).toFixed(2)} %`, faults: faults.length, timeouts: faults.filter((f) => /timeout|503|504/.test(f)).length, statuses, runs, enemies: main_.foesSeen.size, clock: clock, push: { p50: q(pushes, 0.5), p95: q(pushes, 0.95) }, views, deltas, resyncs, reconnects,
+    minutes: MINUTES, sent, actions: flat.length, p50: q(flat, 0.5), p95: q(flat, 0.95), p99: q(flat, 0.99), max: q(flat, 1), under200: `${((100 * flat.filter((t) => t < 200).length) / flat.length).toFixed(2)} %`, faults: faults.length, timeouts: faults.filter((f) => /timeout|503|504/.test(f)).length, statuses, runs, enemies: main_.foesSeen.size, turns: main_.turns, stalls: main_.stalls.length, clock: clock, push: { p50: q(pushes, 0.5), p95: q(pushes, 0.95) }, views, deltas, resyncs, reconnects,
     database: { requests: line.requests, saves: health.saves }, server: { cpuSeconds: cpu, cpuShare: `${((100 * cpu) / (MINUTES * 60)).toFixed(1)} %`, peakMB: Math.round(peak), exit: code, versionSaved: Number(db.version) >= last.version, dayMatches: db.day === last.state.day },
     byAction: Object.fromEntries(Object.entries(times).sort((a, b) => q(b[1], 0.95) - q(a[1], 0.95)).map(([k, l]) => [k, { n: l.length, p50: q(l, 0.5), p95: q(l, 0.95), max: q(l, 1) }])),
   };
   console.log(JSON.stringify(report, null, 1)); console.log('refused by the rules:', JSON.stringify(Object.fromEntries(Object.entries(refusals).sort((a, b) => b[1] - a[1]).slice(0, 15)), null, 1)); if (faults.length) console.log('faults:', faults.slice(0, 10));
+  if (main_.stalls.length) console.log('the fight stood still:', main_.stalls.slice(0, 4));
   const good = !report.timeouts && !faults.length && report.p95 < 200 && report.enemies > 0 && Number((clock as { steps?: number } | undefined)?.steps) > MINUTES && code === 0 && report.server.versionSaved && report.server.dayMatches; console.log(good ? 'GOAL REACHED' : 'GOAL MISSED'); process.exit(good ? 0 : 1);
 }
 main().catch((e: unknown) => { console.error(e); process.exit(1); });
