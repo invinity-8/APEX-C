@@ -96,7 +96,7 @@ describe('GM merchant', () => {
     expect(s.tokens.sinna.inventory.find((i) => i.id === 'mine')!.quantity).toBe(2);
     expect(s.merchant!.gold).toBe(23);
     // now the merchant cannot pay for the last one (25 gold) – and the item revision changed anyway
-    expect(refuse(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 1, rev: 1, merchantRev: rev(s) })).toMatch(/only has 3 gold/);
+    expect(refuse(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 1, rev: 1, merchantRev: rev(s) })).toMatch(/only has 23 gold/);
     expect(refuse(s, { type: 'merchantSell', tokenId: 'sinna', itemId: 'mine', quantity: 1, rev: 0, merchantRev: rev(s) })).toMatch(/changed in the meantime/);
     // equipped items are refused
     expect(sellOffer(DEFAULT_MERCHANT, { inventory: [], equipment: undefined }, magic)).toEqual({ refused: 'The merchant is not open.' });
