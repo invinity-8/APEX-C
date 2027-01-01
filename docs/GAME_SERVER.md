@@ -1,6 +1,6 @@
 # APEX – dauerhaft laufender Spielserver
 
-**Status: gebaut und lokal geprüft, in Produktion NICHT aktiv, auf Staging noch ohne Datenbank.** Produktion läuft unverändert über Vercel, bis der Besitzer die
+**Status: gebaut und lokal geprüft, in Produktion NICHT aktiv, auf Staging in Betrieb mit einer Kopie des Spielstands.** Produktion läuft unverändert über Vercel, bis der Besitzer die
 Migration und die Umschaltung ausdrücklich freigibt (siehe „Umschaltung“).
 
 ## Warum
@@ -108,7 +108,8 @@ Ergebnis vom 1. Januar 2027, 30 Minuten, auf einem Rechner mit 4 Kernen (Datenba
 | Speichern | 1628 Pakete, 0 Fehler; älteste Änderung 2,7 s (bei einem der künstlichen 1,5-s-Hänger) |
 | Prozessor / Speicher | 57 % eines Kerns / höchstens 375 MB |
 
-Auf Railway ist noch nicht gemessen worden. Die Kerne dort können langsamer sein, deshalb gehört derselbe Test auf Staging, bevor umgeschaltet wird.
+Derselbe Test auf Railway (Staging, 30 Minuten, künstliche Testwelt): 6996 angenommene Aktionen, 0 Fehler, Rechenzeit auf dem Server 50 % unter 65 ms,
+**95 % unter 166 ms**, 99 % unter 274 ms; dazu kommt der Weg durchs Internet. Der echte Spielstand ist größer als die Testwelt, deshalb zählt am Ende ein Probeabend.
 
 ## Staging auf Railway
 
@@ -137,7 +138,8 @@ Einrichten (einmalig):
 4. Im SQL-Editor des Staging-Projekts: `select apex_private.set_writer('server');`
 5. In Railway → `apex-staging` → `game-server` → *Variables*: `SUPABASE_URL` und `SUPABASE_SECRET_KEY` des Staging-Projekts eintragen.
 
-Neu kopieren: Dienst in Railway stoppen, `select apex_private.set_writer('vercel');`, Schritt 3 und 4 wiederholen, Dienst starten.
+Neu kopieren: im Staging-Projekt `select apex_private.set_writer('vercel', true);` (der Server wartet dann von selbst), Schritt 3 und 4 wiederholen.
+Staging nutzt das Supabase-Projekt `nkldrlhezswernbpmkij`, Adresse <https://game-server-staging-c25c423f.up.railway.app>.
 
 ## Umschaltung der Produktion
 
