@@ -51,6 +51,8 @@ jobs:
         run: npm test
       - name: Type check and build
         run: npm run build
+      - name: Build the game server
+        run: npm run build:server
       - name: Isolated migration, RLS and scene transaction checks
         env:
           PSQL: psql -h 127.0.0.1 -U postgres
