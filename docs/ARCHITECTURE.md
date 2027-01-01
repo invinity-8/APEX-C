@@ -20,7 +20,7 @@ supabase-js Realtime ◀──────── "version N" on the secret campa
 CharacterPanel ── GET/POST ?op=sheet ▶  own character (GM: all) ─────────────▶ apex_character_sheets (+ backups)
 ```
 
-> **Prepared, not active in production:** a persistent game server that holds the campaign in memory, is the only writer and replaces
+> **In production since 2027-01-01:** a persistent game server holds the campaign in memory, is the only writer and replaces
 > Supabase Realtime with its own WebSocket. Same `handleApi()`, same rules, another `Repo`. See [`GAME_SERVER.md`](GAME_SERVER.md).
 
 ## Principles
