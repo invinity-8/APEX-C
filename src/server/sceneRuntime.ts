@@ -10,7 +10,10 @@ import type { WorldTime } from '../game/worldTime.js';
 import { statBlock } from '../game/bestiary.js';
 import { parseMap, type SceneMap } from '../campaign/maps.js';
 import { emptySheet } from '../game/sheet.js';
-import { npcPassivePerception, pcAbilityMod, pcPassivePerception } from '../game/perception.js';
+import { skyOver } from '../game/landWeather.js';
+import { lieOf, type Lie } from '../campaign/landOf.js';
+import { downtimeOf } from '../game/downtime.js';
+import { npcPassivePerception, pcAbilityMod, pcAnimalHandling, pcPassivePerception } from '../game/perception.js';
 import { effectiveAc } from '../game/combatEffects.js';
 import { targetAc } from '../game/effectiveStats.js';
 import { itemRulesOf } from '../game/items/rules.js';
@@ -29,7 +32,7 @@ import { hpBonusOf, shieldMax, shieldOf } from '../game/gearSheet.js';
 import { alertOf, heardView, temperFor } from './alertness.js';
 import type { HeardView, Temper } from '../game/alertness.js';
 import { sleepersOn } from './sleep.js';
-import type { SceneClockState } from '../game/types.js';
+import type { GameState, SceneClockState } from '../game/types.js';
 import { initiativeForArrivals, placeArrivals, rememberCurrentVision } from './sceneTurns.js';
 
 /** APEX 3.7 – the floor that is shown, how many there are, and whether stairs lead on from here. */
@@ -89,6 +92,8 @@ export interface SceneSnapshot {
   /** APEX 3.5 – somebody asked to let the land go on. */
   extend?: { name: string };
   /** APEX 1.6: hit points of the party's characters on this scene (life bars on the map). */
+  /** APEX 4.10 – what land this is (also where the viewer has not been yet: it is heard and seen on the horizon), and whether somebody lives here */ lie?: Lie; home?: boolean;
+  /** APEX 4.10 – passive Animal Handling by token */ gentle?: Record<string, number>;
   vitals?: Record<string, { hp: number; maxHp: number; temp: number; form?: string; /** APEX 2.9 – armour class with every effect (Mage Armor, Shield of Faith …) */ ac?: number; /** APEX 3.4 – Energy Shield left / at most */ es?: number; esMax?: number }>;
 }
 export interface SceneAssignment { user_id: string; scene_id: string | null; revision: number; spawn_x: number | null; spawn_y: number | null }
@@ -124,13 +129,13 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
   const full = parseMap(s.published_metadata)!;
   const local = ctx && motionStore && (s.category === 'battle' || s.category === 'region') ? await motionStore.localSnapshot(user.campaignId, s.id, user.id, user.tokenIds) : null;
   const motion = local ? motionShape(local, ctx!.state, s.id) : await motionStore?.snapshot(user.campaignId, s.id, user.id, user.tokenIds);
-  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard' | 'goodies' | 'dying' | 'rise' | 'asleep'> = {};
+  let extra: Pick<SceneSnapshot, 'clock' | 'fog' | 'floor' | 'movement' | 'figures' | 'combatLog' | 'torch' | 'reactions' | 'self' | 'fx' | 'vitals' | 'items' | 'undo' | 'heard' | 'goodies' | 'dying' | 'rise' | 'asleep' | 'gentle' | 'lie' | 'home'> = {};
   if (local && ctx?.state) {
     const clock = clockFor(ctx.state, s.id);
     const pcs = ctx.pcs ? await ctx.pcs(s.id, full) : [];
     const positions = user.tokenIds.map(id => pcs.find(p => p.tokenId === id) ?? local.tokens.find(t => t.tokenId === id) ?? (a.spawn_x !== null && a.spawn_y !== null ? { tokenId: id, x: a.spawn_x, y: a.spawn_y } : null)).filter((p): p is { tokenId: string; x: number; y: number } => !!p);
     if (motion) for (const p of positions) if (!motion.tokens.some(t => t.tokenId === p.tokenId)) motion.tokens.push({ tokenId: p.tokenId, x: p.x, y: p.y, version: 0, tacticalSpent: 0, regionSpent: 0 });
-    extra = { clock, combatLog: (ctx.state.sceneCombatLog?.[s.id] ?? []).slice(-8), torch: user.tokenIds.some(id => torchesOf(ctx.state!, s.id).includes(id)) };
+    extra = { clock: skyFor(ctx.state, s.id, full, clock), ...lieFor(ctx.state, s.id, full), combatLog: (ctx.state.sceneCombatLog?.[s.id] ?? []).slice(-8), torch: user.tokenIds.some(id => torchesOf(ctx.state!, s.id).includes(id)) };
     let visible: Set<string> | null = null, floorNow = 0;
     if (full.hex) {
       // Server-side fog: unknown hexes are removed from the map before it leaves the server.
@@ -156,6 +161,7 @@ export async function sceneSnapshot(user: AuthUser, runtime?: SceneRuntime, moti
     extra.figures = figuresFor(ctx.state, s.id, full, pcs, user.tokenIds, visible, false, { side: 'party', passive }, floorNow);
     extra.reactions = reactionsOf(ctx.state, s.id).filter((r) => r.reactor.kind === 'pc' && user.tokenIds.includes(r.reactor.id));
     extra.vitals = await vitalsOf(ctx, pcs.map((p) => p.tokenId), s.id);
+    const gentle = await gentleOf(ctx, full, pcs.map((p) => p.tokenId)); if (gentle) extra.gentle = gentle;
     Object.assign(extra, sleepersOn(ctx.state, s.id, full, pcs));
     if (Object.keys(ctx.state.party?.allowed ?? {}).length) extra.rise = Object.keys(ctx.state.party!.allowed!);
     if (Object.keys(ctx.state.sceneDying?.[s.id] ?? {}).length) extra.dying = ctx.state.sceneDying![s.id];
@@ -244,7 +250,7 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
         kind: 'scene', assignmentRevision: 0,
         scene: { id: focus.id, name: focus.name, category: focus.category, revision: focus.revision, map: map.hex && storeysOf(map) ? { ...focusMap, hex: { ...focusMap.hex!, tall: heightsOfHouses(map.hex) } } : focusMap },
         ...(motion ? { motion } : {}),
-        clock: clockFor(stored?.state ?? null, focus.id),
+        clock: skyFor(stored?.state ?? null, focus.id, map, clockFor(stored?.state ?? null, focus.id)), ...lieFor(stored?.state ?? null, focus.id, map),
         ...(stored && (focus.category === 'battle' || focus.category === 'region') ? await (async () => {
           const ctx = await sceneContext(repo, user.campaignId, stored.state), floorView = storeyShown;
           const pcs = await ctx.pcs!(focus.id, map);
@@ -334,6 +340,19 @@ export async function runtimeRequest(user: AuthUser, method: string, query: Reco
   return { status: result.ok ? 200 : 409, body: { ...result, ...(initiative ? { initiative } : {}) } };
 }
 
+/** APEX 4.10 – somebody's hideout, the one of the group, or the camp. */
+const isHome = (state: GameState | null, id: string) => { const d = state ? downtimeOf(state) : null; return !!d && (Object.values(d.hideouts).some((h) => h?.sceneId === id) || d.group?.sceneId === id || d.campSceneId === id); };
+const lieFor = (state: GameState | null, id: string, map: SceneMap): { lie?: Lie; home?: boolean } => { const lie = lieOf(map.hex, map.land); return lie ? { lie, ...(isHome(state, id) ? { home: true } : {}) } : {}; };
+/** The sky over a map whose weather nobody has set: it fits the land and changes with the days. Only to look at and to listen to. */
+function skyFor<T extends SceneClockState & { world?: WorldTime }>(state: GameState | null, id: string, map: SceneMap, clock: T): T {
+  if (clock.weather !== undefined || clock.weatherFx?.length) return clock; const lie = lieOf(map.hex, map.land); if (!lie) return clock;
+  if (lie.inside) return { ...clock, mist: lie.inside === 'hall' ? 0.45 : 0 }; return { ...clock, ...skyOver(lie.land, `${id}:${clock.day}`, { season: clock.world?.season, home: isHome(state, id) }) };
+}
+/** APEX 4.10 – passive Animal Handling of everybody here, where there are animals. */
+async function gentleOf(ctx: SceneViewContext, map: Pick<SceneMap, 'nodes'>, tokenIds: string[]): Promise<Record<string, number> | undefined> {
+  if (!map.nodes.some((n) => n.kind === 'fauna') || !tokenIds.length) return undefined;
+  return Object.fromEntries(await Promise.all(tokenIds.map(async (id) => [id, 10 + pcAnimalHandling(await gearOf(ctx, id))] as const)));
+}
 /** Hit points (and temporary HP) of characters from their sheets – Wild Shape shows the beast's hit points. */
 async function vitalsOf(ctx: SceneViewContext, tokenIds: string[], sceneId?: string): Promise<Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number; es?: number; esMax?: number }>> {
   const out: Record<string, { hp: number; maxHp: number; temp: number; form?: string; ac?: number; es?: number; esMax?: number }> = {};

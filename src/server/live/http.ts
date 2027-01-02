@@ -87,6 +87,14 @@ export function createHttp(o: HttpOptions): Server {
       if (!p) { const raw = readFileSync(file); p = kind === 'br' ? br(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }) : gz(raw); squeezed.set(key, p); }
       const data = await p; res.writeHead(200, { ...head, 'content-encoding': kind, vary: 'accept-encoding', 'content-length': data.length }); res.end(req.method === 'HEAD' ? undefined : data); return;
     }
+    // APEX 4.10 – music is fetched piece by piece (and some browsers play nothing without this)
+    head['accept-ranges'] = 'bytes'; const want = /^bytes=(\d*)-(\d*)$/.exec(one(req.headers.range) ?? '');
+    if (want && (want[1] || want[2])) {
+      const start = want[1] ? Number(want[1]) : Math.max(0, st.size - Number(want[2])), end = want[1] && want[2] ? Math.min(st.size - 1, Number(want[2])) : st.size - 1;
+      if (start > end || start >= st.size) { res.writeHead(416, { ...SAFE, 'content-range': `bytes */${st.size}` }); res.end(); return; }
+      res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${st.size}`, 'content-length': end - start + 1 }); if (req.method === 'HEAD') { res.end(); return; }
+      createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res); return;
+    }
     res.writeHead(200, { ...head, 'content-length': st.size }); if (req.method === 'HEAD') { res.end(); return; }
     createReadStream(file).on('error', () => res.destroy()).pipe(res);
   };

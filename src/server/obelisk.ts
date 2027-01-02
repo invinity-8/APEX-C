@@ -140,8 +140,10 @@ export function bringBack(s: GameState, run: ObeliskRun, ids: string[], last: bo
 const publicRun = (r: ObeliskRun, s?: GameState) => ({ id: r.id, tokenId: r.tokenId, tokenIds: r.tokenIds, tier: r.tier, sceneId: r.sceneId, startedAt: r.startedAt, name: r.name, ...(r.boss ? { boss: r.boss.name } : {}), ...(r.extract ? { extract: r.extract } : {}),
   ...(r.phase ? { phase: r.phase } : {}), ...(r.phase === 'count' ? { goIn: Math.max(0, (r.goAt ?? 0) - Date.now()) } : {}), ...(r.won ? { won: true } : {}), party: partyOf(r).map((m) => ({ userId: m.userId, name: s?.tokens[m.tokenId]?.name ?? 'A hero', ready: !r.phase || (r.ready ?? []).includes(m.userId) })) });
 const playerRecord = (r: RecordWithLast) => ({ unlocked: r.unlocked, best: r.best, keystones: r.keystones, clears: r.clears, deaths: r.deaths, floor: r.floor ?? 1, bosses: r.bosses ?? 0, slain: r.slain ?? [], ...(r.owed ? { owed: r.owed } : {}), ...(r.gate ? { gate: r.gate } : {}), ...(r.last ? { last: r.last } : {}) });
+/** APEX 4.10 – the guardian as everybody sees him: how much life is left, what he has done, whether the fight is on. */
+const bossNow = (s: GameState, r: ObeliskRun) => { const e = enemiesOf(s, r.sceneId).find((x) => x.id === r.boss!.enemyId); return { id: r.boss!.id, name: r.boss!.name, share: e ? Math.max(0, Math.min(1, Math.round((e.hp / Math.max(1, e.maxHp)) * 200) / 200)) : 1, done: r.boss!.done, fighting: !r.phase && !r.won && !e?.defeated && s.sceneEncounters?.[r.sceneId]?.status === 'active', ...(e ? { enemyId: e.id } : {}) }; };
 /** The player's own view of the Obelisk in the shared state (invitations, readiness): what the client listens to. */
-export const trialView = (s: GameState, userId: string) => { const run = runOf(s, userId), invites = inviteFor(s, userId); return run || invites.length ? { ...(run ? { run: { id: run.id, phase: run.phase ?? null, ready: run.ready ?? [], won: !!run.won, size: partyOf(run).length } } : {}), ...(invites.length ? { invites } : {}) } : null; };
+export const trialView = (s: GameState, userId: string) => { const run = runOf(s, userId), invites = inviteFor(s, userId); return run || invites.length ? { ...(run ? { run: { id: run.id, phase: run.phase ?? null, ready: run.ready ?? [], won: !!run.won, size: partyOf(run).length, ...(run.boss ? { boss: bossNow(s, run) } : {}) } } : {}), ...(invites.length ? { invites } : {}) } : null; };
 
 export async function obeliskRequest(user: AuthUser, method: string, body: unknown, repo: Repo): Promise<SceneResult> {
   if (method === 'GET') return status(user, repo);
@@ -541,8 +543,9 @@ async function depart(gm: AuthUser, repo: Repo, run: ObeliskRun, who: ObeliskMem
   if (end) await sceneTurnRequest(gm, 'POST', { sceneId: run.sceneId, action: 'endInitiative' }, repo).catch(() => undefined);
   for (const id of who.flatMap((m) => m.tokenIds)) {
     const snap = run.snapshot[id];
-    // what the trial cost stays spent; whoever fell is carried out with one hit point
-    if (snap && run.spends && how !== 'recalled') { await editSheet(repo, gm, id, (s) => { const hp = s.hitPoints, { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return hp && hp.current <= 0 ? { ...rest, hitPoints: { ...hp, current: 1 } } : s; }); continue; }
+    // what the trial cost stays spent, and what was healed or rested meanwhile stays healed (4.10: however one got out – who was
+    // called back used to get the numbers of the way in again, over a rest taken at home); whoever fell is carried out with one hit point
+    if (snap && run.spends) { await editSheet(repo, gm, id, (s) => { const hp = s.hitPoints, { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return hp && hp.current <= 0 ? { ...rest, hitPoints: { ...hp, current: 1 } } : s; }); continue; }
     if (snap) await editSheet(repo, gm, id, (s) => { const { wildShape: _w, beastHp: _b, ...rest } = s; void _b; return { ...rest, ...structuredClone(snap) }; });
   }
   let text = ''; const results: Record<string, ObeliskResult> = {}, ms = Math.max(0, Date.parse(at) - Date.parse(run.startedAt)), boss = !!run.boss;

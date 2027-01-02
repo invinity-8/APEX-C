@@ -20,6 +20,9 @@ export const FAUNA: Array<{ id: string; label: string; behaviour: FaunaBehaviour
   { id: 'bat', label: 'Bats (flying)', behaviour: 'fly', size: 'tiny' }, { id: 'owl', label: 'Owls (flying)', behaviour: 'fly', size: 'tiny' }, { id: 'butterfly', label: 'Butterflies', behaviour: 'fly', size: 'tiny' },
   { id: 'moonhare', label: 'Moon hares (magical)', behaviour: 'hop', size: 'tiny' }, { id: 'wisp', label: 'Will-o’-wisps', behaviour: 'fly', size: 'tiny' },
 ];
+/** APEX 4.10 – how shy an animal is: whoever has at least this passive Animal Handling (10 + bonus) may come close. */
+const SHY: Record<string, number> = { dog: 7, cow: 8, sheep: 8, pig: 8, goat: 9, donkey: 9, llama: 9, chicken: 9, turtle: 9, horse: 10, duck: 10, hedgehog: 10, housecat: 11, frog: 11, swan: 12, rabbit: 12, squirrel: 12, zebra: 12, rat: 13, deer: 13, moonhare: 13, bison: 14, fox: 14 };
+export const shyOf = (species: string | undefined) => SHY[species ?? ''] ?? 11;
 export const faunaOf = (id: string | undefined) => FAUNA.find((f) => f.id === id);
 
 /** What lives where: layouts get a few fitting groups when they are generated in the editor. */

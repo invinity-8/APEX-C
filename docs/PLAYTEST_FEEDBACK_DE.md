@@ -2,6 +2,25 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.9 (Stand in 4.10)
+
+| Beobachtung | Stand |
+|---|---|
+| Tiere flüchten, wenn man nahe kommt | passives Animal Handling (10 + Bonus) gegen die Scheu der Art: wer es schafft, dem vertrauen sie, sie schauen auf und kommen näher; wer nicht, würfelt beim Streicheln |
+| Zwei Brücken nebeneinander verschachteln sich, schräge Brücken scheitern | breite Brücken sind ein durchgehender Boden mit Geländer nur dort, wo es hinuntergeht; einzelne bleiben eine geschwungene Spur (`deckOf` in `campaign/ways.ts`) |
+| Gold Pieces als Schriftrolle | eigenes Bild: Stapel aus Goldmünzen |
+| Gegner auf einem Feld mit Fundstück: sah nach Untersuchen aus, griff an; danach ging nichts mehr | der Mauszeiger zeigt den Angriff; liegt der Gegner am Boden, öffnet ein Klick auf ihn auch das Fundstück |
+| Flucht ohne Ankommen beendet den Dungeon, Figur bleibt angreifbar | der Gegner hatte sich ergeben, sobald ihm die Bewegung ausging; er läuft jetzt in der nächsten Runde weiter und ist erst am Obelisken weg |
+| LP und Plätze nach Verlassen und Rasten wieder alt | wer „zurückgerufen“ wurde, bekam die Werte vom Betreten; gilt nicht mehr, auf keinem Weg. Die Anzeige wird auch nach reinen Bogenänderungen neu geschickt |
+| Wetter im Obelisk und auf Zufallskarten | je Land und Tag (`game/landWeather.ts`), nur Optik und Klang; die Regeln (Sicht im Nebel) ändern sich nur, wenn der GM Nebel einstellt |
+| Wegvorschlag durch zu breites Wasser | die Sprungweite gehört zur Wegsuche; was nicht geht, wird nicht vorgeschlagen |
+| LP-Kugel sinkt vor dem Treffer | folgt dem Bild: erst der Treffer, dann die Kugel |
+| Musik und Atmosphäre | sieben Stücke (Suno), Überblenden, live gespielte Melodien je Land, Naturgeräusche, Schritte je Untergrund, Bodennebel, Fußspuren, Staub, Funken |
+| Bosskämpfe brauchen Liebe | Auftritt, Lebensbalken mit Marken, Zeichen unter den Füßen, gesprochene Tricks, er singt selbst (Text läuft mit) |
+| Einstellungen, F1, Tasten, Screen Shake | ⚙ oben und am Tor; F1 zeigt Bilder je Sekunde, Ping, Speicher; „End turn“ ist frei belegbar |
+
+Offen: die Suno-Stücke stammen aus dem kostenlosen Tarif und dürfen nur nicht-kommerziell genutzt werden (`public/audio/music/README.txt`). Der Regler „Voices“ steuert bis zu den Dialogen nur Kreaturen.
+
 ## Rückmeldung zu 4.8.1 (Stand in 4.9)
 
 | Beobachtung | Stand |

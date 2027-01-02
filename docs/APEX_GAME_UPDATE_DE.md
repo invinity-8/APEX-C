@@ -1796,3 +1796,19 @@ Keine Datenbankmigration.
 **Hideouts.** Namen der Figuren auf Portalen und Karten, Runentisch als Kachel `runetable`, Portale in Alkoven.
 
 **Inspect.** Zeigt Getragenes und Gehaltenes, Unbekanntes bleibt unbekannt (`heroes`, Aktion `inspect`).
+
+## APEX 4.10 – Klang, Wetter, Wächter, Einstellungen
+
+**Klang.** `audio/score.ts` entscheidet, was wo zu hören ist (reine Tabellen, getestet), `audio/music.ts` blendet Stücke ineinander, merkt sich unterbrochene Stellen und spielt Melodien je Land live, `audio/ambience.ts` macht Wind, Wasser, Regen, Feuer, Vögel, Grillen, Frösche, Eulen und mehr im Browser. Der Ort kommt aus `lie`, `home` und `clock` der Szenenansicht (App.tsx → `setPlace`). Schritte entstehen dort, wo der Fuß aufkommt (`playStep`, `groundOf`). Die Stücke liegen in `public/audio/music`; der Spielserver beantwortet dafür Teilabrufe (Range).
+
+**Himmel.** Hat niemand ein Wetter gesetzt, bekommt jede Karte eines, das zu Land, Tag und Jahreszeit passt (`game/landWeather.ts`, `campaign/landOf.ts`). Es ist nur Ansicht: Regeln fragen weiter das gespeicherte Wetter, deshalb gibt es Bodennebel (`mist`) statt des sichtbegrenzenden Nebels.
+
+**Boden und Luft.** `components/map/groundFx3d.ts`: Nebel, der in Senken liegt, Fußspuren, Staub und Spritzer, Pollen, Glühwürmchen, Funken, Flugsand, das Zeichen unter einem Wächter. Auf „Low“ und einzeln abschaltbar.
+
+**Wächter.** `trial.run.boss` trägt Leben, ausgelöste Tricks und ob gekämpft wird; `GuardianStage.tsx` zeigt Auftritt, Balken, Worte und den Liedtext (Zeiten in `SUNG`).
+
+**Einstellungen.** `state/prefs.ts` (Grafik, Komfort, Tasten, Zahlen für F1) und `SettingsMenu.tsx`. Wer eine Taste abfragt, nimmt `isKey(e, 'endTurn')` statt eines festen Buchstabens.
+
+**Regeln und Fehler.** Werte aus dem Obelisken werden nie mehr zurückgesetzt (außer im Testmodus des GM). Wegsuche mit Sprungweite (`findWay`). Flüchtende geben nicht auf, nur weil ihnen die Bewegung ausgeht. Breite Brücken als Boden (`deckOf`). Passives Animal Handling (`gentle`). Keine Migration.
+
+Prüfung im Browser: `dev/e2e-atmosphere.cjs`.

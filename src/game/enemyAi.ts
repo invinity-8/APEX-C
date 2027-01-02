@@ -216,7 +216,10 @@ export function planAiStep(map: SceneMap, me: AiSelf, others: AiFigure[]): AiSte
     const away = farthest();
     if (away) return { kind: 'move', ...away, why };
     if (me.actionFree && !me.dashed && me.moveLeft <= 0) return { kind: 'standard', act: 'dash', why: 'runs for it' };
-    if (me.morale === 'broken' && me.canSurrender) return { kind: 'surrender', why: 'cornered, it throws down its weapons' };
+    // 4.10 – out of breath is not cornered: it stands where its legs have brought it and runs on in its next turn
+    if (me.moveLeft < map.unitsPerCell && !adjacentFoes.length) return { kind: 'end', why: me.escape ? 'is not at the obelisk yet' : 'runs on next turn' };
+    // where the only way out is the obelisk nobody lays down arms: cornered, it fights
+    if (me.morale === 'broken' && me.canSurrender && !me.escape) return { kind: 'surrender', why: 'cornered, it throws down its weapons' };
     // cornered and unwilling to give up: fights on (a cornered animal)
     if (me.morale !== 'broken' || !adjacentFoes.length) return { kind: 'end', why: 'cowers' };
   }

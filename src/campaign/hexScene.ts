@@ -1419,6 +1419,32 @@ export function pathChecks(map: Pick<SceneMap, 'hex'>, path: Axial[], from: Axia
   return out;
 }
 
+/** Feet of walking one goes round rather than to jump (in hexes): a jump needs a check and can fail. */
+const JUMP_DREAD = 0.9;
+/**
+ * APEX 4.10 – the cheapest way that can really be gone. With jumps allowed, how far one is over the water already belongs to
+ * the place one is at: a gap of more than 10 ft is no way at all, so the line goes round the fjord instead of into it.
+ * `no` closes single steps (leaving the reach of an enemy).
+ */
+function findWay(map: HexMapLike, lookup: ReturnType<typeof tileLookup>, mode: MoveMode, from: HexKey, goal: HexKey, no?: (a: HexKey, b: HexKey) => boolean): Axial[] | null {
+  const base = stepCost(map, lookup, mode), step = no ? (k: HexKey, f?: HexKey) => (f !== undefined && no(f, k) ? null : base(k, f)) : base;
+  if (!mode.athletics || mode.fly) { const reach = dijkstra(from, step, Infinity, goal); return reach.has(goal) ? pathTo(reach, goal) ?? [] : null; }
+  const gap = (k: HexKey) => { const t = lookup(k); return !!t && t.cost === null && HAZARD.test(t.id) && k !== mode.into && !(mode.climb && CLIMBABLE.test(t.id)); };
+  type Node = { k: HexKey; /** hexes over the gap so far; -1: it stood in the water to begin with */ n: number; c: number; prev: Node | null };
+  const best = new Map<string, number>(), heap: Node[] = [], push = (x: Node) => { let i = heap.length; heap.push(x); while (i) { const q = (i - 1) >> 1; if (heap[q].c <= x.c) break; heap[i] = heap[q]; i = q; } heap[i] = x; };
+  const pop = () => { const top = heap[0], x = heap.pop()!; if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].c < heap[c].c) c++; if (heap[c].c >= x.c) break; heap[i] = heap[c]; i = c; } heap[i] = x; } return top; };
+  push({ k: from, n: gap(from) ? -1 : 0, c: 0, prev: null });
+  while (heap.length) {
+    const at = pop(), id = `${at.k}|${at.n}`; if (best.has(id)) continue; best.set(id, at.c);
+    if (at.k === goal) { const out: Axial[] = []; for (let x: Node | null = at; x?.prev; x = x.prev) out.unshift(parseKey(x.k)); return out; }
+    for (const h of neighbors(parseKey(at.k))) {
+      const k = hexKey(h), over = gap(k), n = over ? (at.n < 0 ? -1 : at.n + 1) : 0; if (n > 2 || best.has(`${k}|${n}`)) continue;
+      const c = step(k, at.k); if (c !== null) push({ k, n, c: at.c + c + (over && n === 1 ? JUMP_DREAD : 0), prev: at });
+    }
+  }
+  return null;
+}
+
 /** Movement on a hex scene: cheapest path by tile costs × units per hex (5 ft or 3 mi). */
 export function hexMovementCost(map: HexMapLike, start: { x: number; y: number }, end: { x: number; y: number }, mode: MoveMode = {}): { ok: true; cost: number; to: { x: number; y: number }; path: Axial[]; steps: Array<{ x: number; y: number; cost: number }> } | { ok: false; error: string } {
   const lookup = tileLookup(map);
@@ -1427,13 +1453,10 @@ export function hexMovementCost(map: HexMapLike, start: { x: number; y: number }
   if (!goalTile) return { ok: false, error: 'Destination is outside the map.' };
   if (goalTile.cost === null && !(mode.fly && goalTile.id !== 'wall') && !(mode.climb && CLIMBABLE.test(goalTile.id)) && mode.into !== hexKey(goal)) return { ok: false, error: `${goalTile.label} cannot be entered.` };
   const from = hexAt(map, start);
-  const reach = dijkstra(hexKey(from), stepCost(map, lookup, mode), Infinity, hexKey(goal));
-  const info = reach.get(hexKey(goal));
-  if (!info) return { ok: false, error: 'No passable path to that hex.' };
-  const path = pathTo(reach, hexKey(goal)) ?? [];
+  const path = findWay(map, lookup, mode, hexKey(from), hexKey(goal));
+  if (!path) return { ok: false, error: 'No passable path to that hex.' };
   // every entered hex with the cumulative cost (feet / miles) – for previews, animation and interrupted moves
-  const steps = path.map((h) => ({ ...hexCentre(map, h), cost: Math.round((reach.get(hexKey(h))?.cost ?? 0) * map.unitsPerCell * 1e6) / 1e6 }));
-  return { ok: true, cost: Math.round(info.cost * map.unitsPerCell * 1e6) / 1e6, to: hexCentre(map, goal), path, steps };
+  return walkWay(map, start, path, mode) ?? { ok: true, cost: 0, to: hexCentre(map, goal), path: [], steps: [] };
 }
 
 /**
@@ -1459,8 +1482,7 @@ export function carefulWay(map: HexMapLike, start: { x: number; y: number }, end
   const strikesOn = (path: readonly Axial[]): StrikeAt[] => { let at = hexAt(map, start); const hit = new Set<number>(), out: StrikeAt[] = []; path.forEach((h, n) => { const who = foes.flatMap((f, j) => (!hit.has(j) && distance(f.h, at) <= f.n && distance(f.h, h) > f.n ? [j] : [])); who.forEach((j) => hit.add(j)); if (who.length) out.push({ at: n, names: who.map((j) => threats[j].name ?? 'An enemy') }); at = h; }); return out; };
   const provokes = (path: readonly Axial[]) => { let at = hexAt(map, start); for (const h of path) { if (leaves(at, h)) return true; at = h; } return false; };
   if (!provokes(plain.path)) return plain;
-  const base = stepCost(map, tileLookup(map), mode), goal = hexKey(hexAt(map, end)), reach = dijkstra(hexKey(hexAt(map, start)), (k, from) => { const c = base(k, from); return c === null || (from !== undefined && leaves(parseKey(from), parseKey(k))) ? null : c; }, Infinity, goal);
-  const path = reach.has(goal) ? pathTo(reach, goal) : null, round = path && walkWay(map, start, path, mode);
+  const path = findWay(map, tileLookup(map), mode, hexKey(hexAt(map, start)), hexKey(hexAt(map, end)), (a, b) => leaves(parseKey(a), parseKey(b))), round = path && walkWay(map, start, path, mode);
   return round && (budget === null ? round.cost <= plain.cost + 30 : round.cost <= Math.max(budget, plain.cost) + 1e-9) ? round : { ...plain, risky: true, strikes: strikesOn(plain.path) };
 }
 

@@ -1,4 +1,4 @@
-import { SoundMenu } from './SoundMenu';
+import { SettingsMenu } from './SettingsMenu';
 import { ThemeMenu } from './ThemeMenu';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -147,7 +147,7 @@ export function Header({ game, onAdvancePhase, notify, onChangeHero, area = 'Map
               {online.profileName}
             </span>
             {game.view.role === 'gm' && <ThemeMenu current={game.view.uiTheme} />}
-            <SoundMenu />
+            <SettingsMenu />
             <FeedbackButton online={online} area={area} notify={notify} />
             <button className="btn btn-ghost px-2" onClick={() => setPwOpen(true)} title="Change your password" aria-label="Change your password">
               🔑

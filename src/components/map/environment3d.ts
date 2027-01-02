@@ -4,43 +4,11 @@
  * beyond the map's edge, clouds, rain and snow, and season / snow colours for the map itself.
  */
 import * as THREE from 'three';
-import type { HexKey } from '../../game/hex';
-import type { TileDef } from '../../campaign/hexScene';
 import type { Land } from '../../campaign/biomes';
 import { weatherMix, type Season, type Weather, type WeatherMix } from '../../game/worldTime';
 
 export type Biome = Land;
-
-const PLANE_OF = new Map<string, Biome>(Object.entries({ hell: 'hellground hellslab styx', sky: 'sky', sea: 'seafloor kelp', ember: 'magmarock firebowl', underdark: 'duskstone crystalfloor', shadow: 'shadesoil', fey: 'dreamgrass', heaven: 'sunmarble', clockwork: 'brasstile' }).flatMap(([b, l]) => l.split(' ').map((t) => [t, b as Biome] as [string, Biome])));
-/** What kind of land surrounds the map, from its tiles. */
-export function biomeOf(tiles: Map<HexKey, TileDef>): Biome {
-  const n = Math.max(1, tiles.size);
-  // APEX 3.6 – other planes are told by their ground
-  { const c = new Map<Biome, number>(); for (const t of tiles.values()) { const l = PLANE_OF.get(t.id); if (l) c.set(l, (c.get(l) ?? 0) + 1); } const top = [...c].sort((a, b) => b[1] - a[1])[0]; if (top && top[1] / n > 0.14) return top[0] === 'sky' && (c.get('heaven') ?? 0) / n > 0.05 ? 'heaven' : top[0]; }
-  { const c = { volcanic: 0, redrock: 0, jungle: 0, fungal: 0 }; for (const t of tiles.values()) { if (/^(ash|basalt|lava|obsidianspire|ventrock|burnttree)$/.test(t.id)) c.volcanic++; if (/^(redsand|hoodoo|rockarch)$/.test(t.id)) c.redrock++; if (/^(mossground|jungletree|bigflower|bamboo)$/.test(t.id)) c.jungle++; if (/^(mycelium|giantshroom|glowcaps)$/.test(t.id)) c.fungal++; } const [b, v] = (Object.entries(c) as Array<[Biome, number]>).sort((x, y) => y[1] - x[1])[0]; if (v / n > 0.2) return b; }
-  let tree = 0, water = 0, swamp = 0, sand = 0, snow = 0, cave = 0, floor = 0, rock = 0;
-  for (const t of tiles.values()) {
-    const id = t.id;
-    if (/tree|forest|pine|birch|undergrowth|bush|hedge|fungi/.test(id)) tree++;
-    if (/water|river|deep|shallow|lake/.test(id)) water++;
-    if (/swamp|mud|bog|reed/.test(id)) swamp++;
-    if (/sand|dune|desert|^salt$/.test(id)) sand++;
-    if (/snow|ice/.test(id)) snow++;
-    if (/cave|cavewall|stalag|crystalfloor/.test(id)) cave++;
-    if (/floor|cobble|plank|marble|carpet|flag|wall|house|roof/.test(id)) floor++;
-    if (/rock|boulder|cliff|crag/.test(id)) rock++;
-  }
-  const f = (x: number) => x / n;
-  if (f(cave) > 0.12) return 'cave';
-  if (f(snow) > 0.25) return 'snow';
-  if (f(sand) > 0.25) return 'desert';
-  if (f(swamp) + f(water) * 0.5 > 0.22) return 'swamp';
-  if (f(water) > 0.3) return 'coast';
-  if (f(floor) > 0.3) return 'town';
-  if (f(tree) > 0.2) return 'forest';
-  if (f(rock) > 0.15) return 'highland';
-  return 'plains';
-}
+export { biomeOf } from '../../campaign/landOf';
 
 export interface Light { zenith: number; horizon: number; fog: number; fogNear: number; fogFar: number; hemiSky: number; hemiGround: number; hemi: number; sun: number; sunI: number; sunPos: [number, number, number]; exposure: number; stars: number; night: number }
 
@@ -281,11 +249,12 @@ export function buildWeather(weatherIn: Weather | WeatherMix, l: Light, extent: 
   // clouds: soft sprites high above, drifting
   const clouds: THREE.Sprite[] = [];
   const nClouds = { clear: 0, fleecy: 26, cloudy: 40, dark: 46 }[mix.sky] + (mix.rain && mix.sky === 'clear' ? 30 : 0) + (mix.snow && mix.sky === 'clear' ? 24 : 0);
-  if (nClouds) {
+  const clouds0 = Math.round(nClouds * Math.max(0.4, quality));
+  if (clouds0) {
     cloudTex ??= cloudTexture();
     const tint = mix.sky === 'fleecy' ? 0xffffff : mix.sky === 'cloudy' ? 0xdfe3e8 : mix.snow ? 0xd8dde4 : 0x6a7078;
     const mat = new THREE.SpriteMaterial({ map: cloudTex, color: C(tint).lerp(C(0x1a1e28), l.night * 0.8), transparent: true, depthWrite: false, fog: false, opacity: mix.sky === 'fleecy' ? 0.85 : 0.95 });
-    for (let i = 0; i < nClouds; i++) {
+    for (let i = 0; i < clouds0; i++) {
       const sp = new THREE.Sprite(mat);
       const big = mix.sky === 'fleecy' ? 14 + rnd() * 12 : 30 + rnd() * 30;
       sp.scale.set(big * 2, big, 1);

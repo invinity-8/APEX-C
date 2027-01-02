@@ -5,6 +5,7 @@ import App from './App';
 import { OfflineEntry } from './entry/OfflineEntry';
 import { demoAllowed, liveServer, missingConfig, onlineConfig } from './online/config';
 import { useDemoGame } from './state/useGame';
+import { PerfOverlay } from './components/PerfOverlay';
 import { VersionBadge } from './components/VersionBadge';
 import './index.css';
 import { applyTheme, loadTheme } from './ui/theme';
@@ -49,6 +50,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {root}
     <VersionBadge />
+    <PerfOverlay />
     {!liveServer && <SpeedInsights />}
   </StrictMode>,
 );

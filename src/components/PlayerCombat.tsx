@@ -39,6 +39,8 @@ import { DockButtons, useDrawer, useDrawerFor } from './BattleLayout';
 import { Orb, ORB_COLOURS } from './ResourceOrbs';
 import { effectiveOrbs, orbChoices, orbValue } from '../game/resources';
 import { ItemIcon } from './items/ItemIcon';
+import { isKey } from '../state/prefs';
+import { useShownLife } from '../state/shownLife';
 import { attackIcon, combatStatus } from './combatStatus';
 import { offerFor, type ReactionKind, type ReactionPrefs, type ReactionRule } from '../game/reactionPrefs';
 import { ReactionAsk, ReactionSettings } from './ReactionPanels';
@@ -108,7 +110,7 @@ export function PlayerCombat(given: Props) {
   const [pins, setPins] = useState<string[]>(() => pinsOf(given.tokenId));
   useEffect(() => setPins(pinsOf(given.tokenId)), [given.tokenId]);
   const pin = (id: string, on: boolean) => { const next = on ? [...pins.filter((x) => x !== id), id] : pins.filter((x) => x !== id); setPins(next); savePins(given.tokenId, next); };
-  const { snapshot, encounter, tokenId, sheet } = p;
+  const { snapshot, encounter, tokenId, sheet } = p, life = useShownLife(snapshot.scene?.id, tokenId, snapshot.vitals?.[tokenId]);
   const map = snapshot.scene?.map;
   const me = snapshot.motion?.tokens.find((t) => t.tokenId === tokenId) ?? snapshot.spawn;
   const figures = snapshot.figures ?? [];
@@ -283,7 +285,7 @@ export function PlayerCombat(given: Props) {
   const asking = reactions.filter((r) => Date.now() - (answered.current.get(r.id) ?? 0) > 5000);
 
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (e.key.toLowerCase() !== 'r' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !canAct || !p.again || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return; e.preventDefault(); p.again.run(); };
+    const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (!isKey(e, 'again') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !canAct || !p.again || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return; e.preventDefault(); p.again.run(); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
@@ -355,7 +357,7 @@ export function PlayerCombat(given: Props) {
       {tricksOpen && <div className="tricks" role="group" aria-label="Combat tricks" data-testid="tricks"><b>Combat tricks</b><div>{tricks.map((t) => <button key={t.key} type="button" className={`fb${t.on ? ' is-on' : ''}`} data-spent={t.spent || undefined} disabled={t.disabled && !t.spent} title={t.title} onClick={() => { if (t.spent) { blink(t.cost ?? 'action'); return; } t.run(); if (t.key !== 'act:useObject') setTricksOpen(false); }} data-testid={t.key.slice(4)}><span className="fb-icon" aria-hidden="true">{t.icon}</span><span className="fb-label">{t.label}</span>{t.cost && <i className={`fb-cost is-${t.cost}`} aria-hidden="true" />}</button>)}</div></div>}
       </div>
       <div className="hotbar-frame cb-frame" data-turn={encounter ? (p.myTurn ? 'mine' : 'other') : 'free'}>
-        <LifeOrbs vitals={snapshot.vitals?.[tokenId]} sheet={sheet} dying={!!down} onOrb={p.onOrb} />
+        <LifeOrbs vitals={life} sheet={sheet} dying={!!down} onOrb={p.onOrb} />
         <div className="cb-main">
           <div className={`combat-status is-${status.tone}`} role="status" data-testid="movement-status">
             <b title={status.text}>{p.myTurn && encounter && !down ? (status.nothingLeft ? 'All done – end your turn' : 'Your turn') : status.text}</b>

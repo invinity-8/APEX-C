@@ -17,6 +17,8 @@ export const pcAbilityMod = (sheet: Pick<CharacterSheet, 'attributes'>, re: RegE
 /** APEX 2.0 – Athletics and Acrobatics (shoving): the skill on the sheet, else the ability modifier. */
 export const pcAthletics = (sheet: CharacterSheet) => skill(sheet, 'athletics') ?? abilityMod(sheet, /^str/i);
 export const pcAcrobatics = (sheet: CharacterSheet) => skill(sheet, 'acrobatics') ?? abilityMod(sheet, /^dex/i);
+/** APEX 4.10 – animals feel who comes: the passive check (10 + Animal Handling). */
+export const pcAnimalHandling = (sheet: CharacterSheet) => skill(sheet, 'animal handling') ?? abilityMod(sheet, /^wis/i);
 export const pcStealth = (sheet: CharacterSheet) => skill(sheet, 'stealth') ?? abilityMod(sheet, /^dex/i);
 export const pcPerception = (sheet: CharacterSheet) => skill(sheet, 'perception') ?? abilityMod(sheet, /^wis/i);
 export function pcPassivePerception(sheet: CharacterSheet): number {

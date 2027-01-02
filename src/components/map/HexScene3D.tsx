@@ -16,7 +16,7 @@ import { CAMERA, type AuraKind } from './spell3d';
 import { pebbles } from './stones3d';
 import { batchFire, fireTime, flameCard } from './fire3d';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { play } from '../../audio/sound';
+import { play, playStep } from '../../audio/sound';
 import { ENTRANCE } from '../../campaign/groupHome';
 import { noteArrival, pace, planWalk, wayFor } from './walks';
 import * as THREE from 'three';
@@ -35,7 +35,11 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildCreature } from './creatures3d';
-import { faunaOf } from '../../game/fauna';
+import { chosenQuality, easeQuality, isKey, perf, readQuality, shake, shaking, usePrefs, useQuality } from '../../state/prefs';
+import { buildAir, buildGroundMist, Feet, Sign, type Layer } from './groundFx3d';
+import { groundOf } from '../../audio/score';
+import type { Lie } from '../../campaign/landOf';
+import { faunaOf, shyOf } from '../../game/fauna';
 import { sizeScale } from './sizes';
 import { LEVEL, buildFigure, surfaceOf, surfaceTexture, tileProp } from './world3d';
 import { lineOfSight, sightRules } from '../../campaign/hexVision';
@@ -118,6 +122,7 @@ interface Props {
   /** APEX 2.5 – the hovered hex (for the action shown at the pointer). */
   onHoverHex?: (k: HexKey | null) => void;
   /** APEX 4.1 – the travelling merchant is a guest here (null: nobody; undefined: not that kind of place) */
+  /** APEX 4.10 – passive Animal Handling by token: whom the animals trust */ gentle?: Record<string, number>;
   traders?: Array<{ spot: { q: number; r: number }; id?: string; /** APEX 4.2 – which trade, and the how-manieth visit; APEX 4.4 – since when */ kind?: string; visit?: number; since?: number }>;
   /** APEX 4.1 – Ctrl + middle button: point at a hex; the spell somebody holds ready (a flame in the hand) */
   onPing?: (k: HexKey) => void;
@@ -136,7 +141,9 @@ interface Props {
   /** APEX 2.4 – the moving figure can fly: its current altitude (ft). Shows the reach as a 3D volume around it. */
   flyAlt?: number | null;
   /** APEX 2.5 – time of day (hours), weather, season and snow of the scene. */
-  env?: { /** APEX 3.3 – light the GM set by hand; the time of day only counts without it. */ light?: 'bright' | 'dim' | 'dark'; hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number };
+  env?: { /** APEX 3.3 – light the GM set by hand; the time of day only counts without it. */ light?: 'bright' | 'dim' | 'dark'; hour?: number; weather?: Weather | WeatherMix; season?: Season; snow?: number; /** APEX 4.10 – mist on the ground 0–1 */ mist?: number };
+  /** APEX 4.10 – the guardian of the Obelisk: his figure, his colour, how much life is left */ boss?: { tokenId: string; colour: string; share: number };
+  /** APEX 4.10 – land and roof of the whole map, also where nobody has been yet */ lie?: Lie;
   /** APEX 2.4 – sneaking: awareness rings of the opponents and (GM) spotted / heard marks. */
   stealth?: { /** APEX 3.9 – where the opponents look (red), and their eyes */ field?: WatchField & { eyes: Array<{ x: number; y: number; alt: number; passive: number }> }; rings: AwarenessRing[]; marks?: StealthMark[]; /** APEX 3.3 – noises at the rim of the sight (players) and the attention of the enemies (GM) */ heard?: HeardView[]; wary?: Wary[] } | null;
   /** APEX 3.0 – where creatures out of sight were last seen, and things lying on the ground. */
@@ -192,12 +199,6 @@ class SpriteSafeGTAO extends GTAOPass {
 }
 
 export type Quality3D = 'low' | 'medium' | 'high' | 'ultra';
-const QUALITY_KEY = 'apex.3d.quality';
-export function readQuality(): Quality3D {
-  try { const v = localStorage.getItem(QUALITY_KEY); if (v === 'low' || v === 'medium' || v === 'high' || v === 'ultra') return v; } catch { /* private mode */ }
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  return (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'medium';
-}
 /**
  * APEX 3.2 – watches the pictures per second while nobody has chosen a quality: 24 of the last 30 pictures slower than
  * 14 per second means this device is overloaded (pauses of over a second are something else and do not count).
@@ -206,7 +207,7 @@ export class Overload {
   private slow: boolean[] = [];
   frame(ms: number): boolean { if (ms > 1500) return false; this.slow.push(ms > 70); if (this.slow.length > 30) this.slow.shift(); if (this.slow.length < 30 || this.slow.filter(Boolean).length < 24) return false; this.slow = []; return true; }
 }
-const chosen = () => { try { return !!localStorage.getItem(QUALITY_KEY); } catch { return false; } };
+const chosen = () => !!chosenQuality();
 const QUALITY: Record<Quality3D, { ratio: number; shadow: number; grass: number; fps: number; lights: number; bloom: boolean; ao: boolean; soft: boolean }> = {
   low: { ratio: 1, shadow: 0, grass: 0, fps: 0, lights: 0, bloom: false, ao: false, soft: false },
   medium: { ratio: 1.25, shadow: 2048, grass: 12, fps: 30, lights: 3, bloom: false, ao: false, soft: false },
@@ -226,6 +227,7 @@ export default function HexScene3D(given: Props) {
 function Scene3D(given: Props & { onLost: () => void }) {
   // APEX 4.2 – while a spell flies, the map still shows how things stood before it struck
   const director = useRef<Director>(null as never), p = useHeldBack(given, () => director.current?.lag ?? 0);
+  const gentleRef = useRef(given.gentle); gentleRef.current = given.gentle;
   const lostRef = useRef<(() => void) | null>(null); lostRef.current = p.onLost;
   const wrap = useRef<HTMLDivElement>(null);
   const three = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; ground: THREE.InstancedMesh[]; dynamic: THREE.Group; tokens: THREE.Group; overlay: THREE.Group; effects: THREE.Group; composer?: EffectComposer } | null>(null);
@@ -239,9 +241,8 @@ function Scene3D(given: Props & { onLost: () => void }) {
   const cam = useRef<Cam>({ tx: 0, tz: 0, yaw: 0.6, pitch: 0.95, dist: 26 });
   const [hover, setHover] = useState<HexKey | null>(null), propTurn = useRef(new Map<HexKey, number>()); // how the thing on a hex stands: who lies or sits there looks the same way
   useEffect(() => { p.onHoverHex?.(hover); }, [hover]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [quality, setQualityState] = useState<Quality3D>(readQuality);
+  const quality = useQuality(), prefs = usePrefs(), prefsRef = useRef(prefs); prefsRef.current = prefs;
   const qcfg = QUALITY[quality];
-  const setQuality = (v: Quality3D) => { setQualityState(v); try { localStorage.setItem(QUALITY_KEY, v); } catch { /* private mode */ } };
   /** Render on demand: set when anything visible changed (the loop renders, then clears it). */
   const dirty = useRef(true);
   const qualityRef = useRef(quality);
@@ -372,7 +373,9 @@ function Scene3D(given: Props & { onLost: () => void }) {
   }, []);
 
   // --- APEX 2.5: sky, sun and fog from the time of day and the weather (or the map's 3D mood, APEX 2.1)
-  const biome = useMemo(() => p.map.land ?? biomeOf(tiles), [tiles, p.map.land]);
+  const biome = useMemo(() => p.map.land ?? p.lie?.land ?? biomeOf(tiles), [tiles, p.map.land, p.lie?.land]), inside = p.lie?.inside === 'hall' || p.lie?.inside === 'inn';
+  const tilesRef = useRef({ tiles, biome }); tilesRef.current = { tiles, biome };
+  const layers = useRef<{ mist?: Layer; air?: Layer; feet?: Feet; sign?: Sign }>({}), bossRef = useRef(given.boss); bossRef.current = given.boss; const soles = useRef(new Map<string, { x: number; z: number; way: number; side: number; at: number }>());
   const envRef = useRef<{ sky?: ReturnType<typeof buildSky>; backdrop?: Backdrop; weather?: WeatherFx; light?: Light; recolorFill?: (l: Light) => void }>({});
   const byHand = p.env?.light, clockHour = p.env?.hour;
   const hourNow = byHand === 'dark' ? 0.5 : byHand === 'dim' ? 19.1 : byHand === 'bright' ? (clockHour !== undefined && clockHour >= 7.5 && clockHour <= 17.5 ? clockHour : 12) : clockHour ?? (p.phase === 'night' ? 0.5 : p.phase === 'dusk' ? 19.2 : 12);
@@ -458,6 +461,15 @@ function Scene3D(given: Props & { onLost: () => void }) {
     dirty.current = true;
     return () => { t.scene.remove(fx.group); fx.dispose(); if (e.weather === fx) e.weather = undefined; };
   }, [weatherKey, p.map.hex?.radius, quality]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- APEX 4.10: what hangs in the air and who has walked here
+  const nightNow = hourKey < 5.6 || hourKey > 19.6, airOn = prefs.air && quality !== 'low';
+  useEffect(() => {
+    const t = three.current; if (!t || !airOn || !p.map.hex) return; const l = buildAir(biome, nightNow, inside, quality === 'medium' ? 0.6 : 1); layers.current.air = l; t.scene.add(l.group); dirty.current = true;
+    return () => { t.scene.remove(l.group); l.dispose(); if (layers.current.air === l) layers.current.air = undefined; };
+  }, [biome, nightNow, inside, airOn, quality, !!p.map.hex]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = three.current; if (!t) return; const f = new Feet(); layers.current.feet = f; t.scene.add(f.group); return () => { t.scene.remove(f.group); f.dispose(); if (layers.current.feet === f) layers.current.feet = undefined; }; }, []);
+  useEffect(() => { layers.current.feet?.clear(); soles.current.clear(); }, [p.label]);
 
   // --- quality: resolution and shadows follow the setting
   useEffect(() => {
@@ -895,7 +907,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
           const k0 = nest[(i * 7) % Math.max(1, Math.min(7, nest.length))], off = new THREE.Vector3((roll - 0.5) * 0.7, 0, (((i * 13) % 10) / 10 - 0.5) * 0.7), at = flies ? new THREE.Vector3(hw.x, top(hexKey(home)), hw.z) : land.at.get(k0)!.clone().add(off);
           model.group.position.copy(at); model.group.rotation.y = roll * Math.PI * 2;
           t.dynamic.add(model.group);
-          anim.current.fauna.push({ obj: model.group, behaviour: f.behaviour, land, nest, k: k0, way: [], off, home: at.clone(), wait: 1 + roll * 6, phase: roll * 10, wings: model.wings, ...(model.mover ? { mover: model.mover } : {}) });
+          anim.current.fauna.push({ shy: shyOf(n.species), obj: model.group, behaviour: f.behaviour, land, nest, k: k0, way: [], off, home: at.clone(), wait: 1 + roll * 6, phase: roll * 10, wings: model.wings, ...(model.mover ? { mover: model.mover } : {}) });
         }
         continue;
       }
@@ -992,7 +1004,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
         if (going && was) { going.obj = g; g.position.copy(was); } else if (!same || !g.userData.moving) g.position.set(w.x + off.x, y + lift, w.z + off.z);
         if (!same) {
         g.rotation.y = yawMemory.get(tk.tokenId) ?? (enemy ? Math.PI : 0); // keeps the direction it last turned to
-        g.userData = { ...(going ? { moving: true } : {}), tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, ...(tk.posture ? { posture: tk.posture, seat: k, bedY: /bedroll/.test(tiles.get(k)?.id ?? '') ? 0.2 : /tent|yurt|pavilion/.test(tiles.get(k)?.id ?? '') ? 0.02 : 0.5, eased: old?.userData.posture === tk.posture ? old.userData.eased : 0 } : {}), ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
+        g.userData = { ...(going ? { moving: true } : {}), tokenId: tk.tokenId, key, fig, down: enemy?.condition === 'down' || !!tk.down || !!tk.prone, sneaking: !!tk.sneaking, aloft: (tk.alt ?? 0) > 0, ...(tk.posture ? { posture: tk.posture, seat: k, bedY: /bedroll/.test(tiles.get(k)?.id ?? '') ? 0.2 : /tent|yurt|pavilion/.test(tiles.get(k)?.id ?? '') ? 0.02 : 0.5, eased: old?.userData.posture === tk.posture ? old.userData.eased : 0 } : {}), ...(carried ? { pose: carried } : {}), idle: { kind: fig.animKind, body: fig.body, head: fig.head, baseY: fig.body.position.y, phase: (tk.tokenId.charCodeAt(0) * 13 + tk.tokenId.length * 7) % 100 / 10, hostile: !!enemy && !enemy.ally, yaw: g.rotation.y, rest: 0, height: fig.height, wings: fig.wings ?? [], crouch: tk.sneaking ? 1 : 0, crouchNow: tk.sneaking ? 1 : 0 } };
         // APEX 2.4 – sneaking figures crouch (also without the idle animation); a portrait standee ducks lower
         if (tk.sneaking && !fig.mover) { if (fig.animKind === 'still') g.scale.y *= 0.74; else { fig.body.scale.y = 0.7; fig.body.scale.x = fig.body.scale.z = 1.08; if (fig.animKind === 'humanoid') fig.body.rotation.x = 0.2; } }
         // APEX 2.12 – whose turn it is: a slender, translucent white-gold marker floating above the head
@@ -1071,7 +1083,6 @@ function Scene3D(given: Props & { onLost: () => void }) {
           g.userData.moving = true;
           anim.current.moves = anim.current.moves.filter((m) => m.id !== tk.tokenId);
           anim.current.moves.push({ id: tk.tokenId, obj: g, pts, keys: tk.walk.path.map((s) => hexKey(hexAt(p.map, s))), born: performance.now(), dur: tk.walk.dur });
-          if (!(tk.alt ?? 0)) for (let j = 0; j < Math.min(6, n); j++) play('step', (j * tk.walk.dur) / n / 1000);
           }
         } else if (prev && prev.k !== k && !(fresh0 && !wayFor(tk.tokenId)?.keys.includes(k)) && distance(parseKey(prev.k), parseKey(k)) <= 40) {
           const fly = (tk.alt ?? 0) > 0 || prev.alt > 0, now = performance.now(), noted = wayFor(tk.tokenId), run = anim.current.moves.find((m) => m.id === tk.tokenId);
@@ -1084,8 +1095,6 @@ function Scene3D(given: Props & { onLost: () => void }) {
           g.userData.moving = true;
           anim.current.moves = anim.current.moves.filter((m) => m.id !== tk.tokenId);
           anim.current.moves.push({ id: tk.tokenId, obj: g, pts, keys: [prev.k, ...keys], born: now, dur }); noteArrival(tk.tokenId, now + dur);
-          // APEX 2.10: footsteps (recorded) for walkers, a few at most
-          if (!(tk.alt ?? 0)) for (let j = 0; j < Math.min(6, pts.length - 1); j++) play('step', (j * pace(pts.length - 1)) / 1000);
         }
       });
     }
@@ -1411,6 +1420,16 @@ function Scene3D(given: Props & { onLost: () => void }) {
     return add();
   }, [hover, p.pathFrom?.x, p.pathFrom?.y, p.pathBudget, p.pathDash, !!p.areaAt, tiles, height, p.aimAlt, p.flyAlt, p.sightFrom?.x, p.sightFrom?.y, p.sightSide, p.lineRangeFt, p.wayKey, tokenKey, quality]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // --- APEX 4.10: mist over the finished land, the sign under the guardian (both need what has been built above)
+  const signKey = p.boss && (p.tokens ?? []).some((x) => x.tokenId === p.boss!.tokenId) ? `${p.boss.tokenId}|${p.boss.colour}` : '';
+  useEffect(() => { const t = three.current, b = bossRef.current; const who = b && t?.tokens.children.find((g) => g.userData.tokenId === b.tokenId); if (!t || !b || !who) return; const box = new THREE.Box3().setFromObject(who), s = new Sign(b.colour, Math.max(1.9, Math.min(4.4, Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.72))); layers.current.sign = s; t.scene.add(s.group); dirty.current = true; return () => { t.scene.remove(s.group); s.dispose(); if (layers.current.sign === s) layers.current.sign = undefined; }; }, [signKey]);
+  const mistNow = prefs.mist && quality !== 'low' ? Math.min(1, (p.env?.mist ?? 0) * (nightNow ? 1.25 : 1)) : 0;
+  useEffect(() => {
+    const t = three.current, R = p.map.hex?.radius; if (!t || !R || mistNow < 0.08 || !terrainRef.current) return; const l = envRef.current.light, dark = biome === 'shadow' || biome === 'hell' || biome === 'volcanic', tone = new THREE.Color(l?.fog ?? 0xc8d0d4).lerp(new THREE.Color(dark ? 0x3a3038 : biome === 'swamp' ? 0xa8b890 : 0xe4ecf0), nightNow ? 0.3 : 0.55);
+    const h = buildGroundMist(mistNow, tone.getHex(), (R + 3) * 1.6, (x, z) => { const a = fromPixel(x * HEX_SIZE, z * HEX_SIZE, HEX_SIZE), c = center(a), y = terrainRef.current!.surfaceY(hexKey(a), x - c.x / HEX_SIZE, z - c.y / HEX_SIZE); return Number.isFinite(y) && y ? y : BASE - 0.1; }, quality === 'medium' ? 1 : 2);
+    layers.current.mist = h; t.scene.add(h.group); dirty.current = true; return () => { t.scene.remove(h.group); h.dispose(); if (layers.current.mist === h) layers.current.mist = undefined; };
+  }, [mistNow, tiles, height, biome, knownKey, quality, nightNow, p.storey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // --- camera focus (active turn) and first framing
   useEffect(() => {
     if (!p.map.hex) return;
@@ -1451,15 +1470,16 @@ function Scene3D(given: Props & { onLost: () => void }) {
   useEffect(() => {
     // APEX 3.9 – the keys work as soon as the map is there, wherever the pointer or the focus is: only text fields and open
     // dialogs keep them (a ticked box or a used list does not)
+    const camKey = (e: KeyboardEvent) => (isKey(e, 'camUp') ? 'w' : isKey(e, 'camLeft') ? 'a' : isKey(e, 'camDown') ? 's' : isKey(e, 'camRight') ? 'd' : '');
     const typing = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|color|file)$/.test((el as HTMLInputElement).type)) || (el.tagName === 'SELECT' && !over.current)); };
     const mine = () => { const el = wrap.current; if (!el || !el.offsetParent) return false; if (over.current || document.activeElement === el) return true; const box = document.querySelector('[aria-modal="true"]'); return (!box || box.contains(el)) && [...document.querySelectorAll('[data-map3d]')].filter((x) => (x as HTMLElement).offsetParent)[0] === el; };
     const down = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (!['w', 'a', 's', 'd'].includes(k) || e.ctrlKey || e.metaKey || typing(e)) return;
+      const k = camKey(e);
+      if (!k || e.ctrlKey || e.metaKey || typing(e)) return;
       if (!mine()) return;
       e.preventDefault(); keys.current.add(k); dirty.current = true;
     };
-    const up = (e: KeyboardEvent) => { keys.current.delete(e.key.toLowerCase()); };
+    const up = (e: KeyboardEvent) => { const k = camKey(e); if (k) keys.current.delete(k); };
     const blur = () => keys.current.clear();
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
@@ -1479,12 +1499,12 @@ function Scene3D(given: Props & { onLost: () => void }) {
       // the quality's frame rate); a still scene costs nothing
       const gap = now - tick; tick = now;
       if (holding.current) { start0 = now; return; }
-      if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { setQualityState(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
+      if (now - start0 > 6000 && qualityRef.current !== 'low' && !chosen() && overload.frame(gap)) { easeQuality(qualityRef.current === 'medium' ? 'low' : 'medium'); return; }
       const cfg = QUALITY[qualityRef.current];
       const busy = anim.current.fx.length > 0 || anim.current.moves.length > 0 || keys.current.size > 0 || !!sightRef.current?.step(now);
       const animate = cfg.fps > 0, guests = traderRef.current; if (groundLayer.current?.step(now)) dirty.current = true; for (const x of [...leavingRef.current]) { if (x.step(now)) dirty.current = true; if (x.gone) { t.effects.remove(x.group); x.dispose(); leavingRef.current = leavingRef.current.filter((y) => y !== x); dirty.current = true; } } for (const x of guests.values()) if (x.guest.step(now)) dirty.current = true;
       if (!dirty.current && !busy && !animate) return;
-      if (!dirty.current && !busy && now - last < 1000 / cfg.fps) return;
+      if (!dirty.current && !busy && now - last < 1000 / (prefsRef.current.fps ? Math.min(cfg.fps, prefsRef.current.fps) : cfg.fps) - 1) return;
       last = now;
       dirty.current = false;
       const sec = (now - start) / 1000;
@@ -1500,7 +1520,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
       moverStep(t.tokens, now, animate);
       watch(t.tokens.children.filter((c) => c.userData.tokenId).map((c) => WATCHED.copy(c.position).setY(c.position.y + 1).clone()));
       if (poseStep(t.tokens, now) || movers(t.tokens)) dirty.current = true;
-      faunaStep(a.fauna, t.tokens, sec);
+      faunaStep(a.fauna, t.tokens, sec, gentleRef.current);
       // standees turn towards the camera (around the vertical axis)
       const camPos = t.camera.position;
       CAMERA.copy(camPos); if (director.current.step(now)) dirty.current = true;
@@ -1508,6 +1528,17 @@ function Scene3D(given: Props & { onLost: () => void }) {
       for (const c of a.cards) { const wp = c.getWorldPosition(new THREE.Vector3()); const parentRot = c.parent ? c.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion(); const yaw = Math.atan2(camPos.x - wp.x, camPos.z - wp.z); const pe = new THREE.Euler().setFromQuaternion(parentRot, 'YXZ'); c.rotation.y = yaw - pe.y; }
       const stageNow = director.current.time; a.fx = a.fx.filter((f) => { const age = (f.stage ? stageNow : now) - f.born; if (age > f.life) { f.dispose(); return false; } if (age >= 0) f.update(age / f.life); return true; });
       a.moves = a.moves.filter((m) => stepMove(m, now));
+      // APEX 4.10 – every step is a step: heard, seen on the ground, and felt when something huge walks by
+      for (const g of t.tokens.children) {
+        const id = g.userData.tokenId as string | undefined; if (!id) continue; const was = soles.current.get(id), x = g.position.x, z = g.position.z; if (!was) { soles.current.set(id, { x, z, way: 0, side: 1, at: 0 }); continue; }
+        const d = Math.hypot(x - was.x, z - was.z); was.x = x; was.z = z; if (d < 1e-4) { was.way = Math.max(was.way, 0.55); continue; } if (d > 2.5 || g.userData.aloft || g.userData.down) { was.way = 0; continue; }
+        const size = Math.max(0.55, ((g.userData.idle as { height?: number } | undefined)?.height ?? 1.7) / 1.7); was.way += d; if (was.way < 1.02 * size || now - was.at < 95) continue; was.way = 0; was.at = now; was.side = -was.side;
+        const k = hexKey(fromPixel(x * HEX_SIZE, z * HEX_SIZE, HEX_SIZE)), on = tilesRef.current.tiles.get(k)?.id; if (on === undefined) continue; const ground = groundOf(on, tilesRef.current.biome), near = 1 - Math.hypot(x - cam.current.tx, z - cam.current.tz) / 28;
+        if (prefsRef.current.tracks && qualityRef.current !== 'low') layers.current.feet?.put(g.position, g.rotation.y, was.side, ground, size, sec);
+        playStep(ground, Math.max(0, near) * (id === followRef.current.id ? 0.9 : 0.62) * (g.userData.sneaking ? 0.3 : 1), size); if (size > 2.1 && near > 0.2) shake(Math.min(0.3, 0.05 * size));
+      }
+      { const b = bossRef.current, s = layers.current.sign, at = b && s ? t.tokens.children.find((g) => g.userData.tokenId === b.tokenId) : undefined; if (s) { s.group.visible = !!at; if (at && b) { s.group.position.copy(at.position); s.step(sec, 1 - b.share); } } }
+      if (layers.current.feet?.step(sec)) dirty.current = true; { const at = new THREE.Vector3(cam.current.tx, camY.current, cam.current.tz); layers.current.mist?.step(sec, at); layers.current.air?.step(sec, at); }
       const wx = envRef.current.weather;
       if (wx?.animated) wx.step(Math.min(0.1, (now - (lastWeather.current || now)) / 1000), new THREE.Vector3(cam.current.tx, 0, cam.current.tz));
       lastWeather.current = now;
@@ -1517,6 +1548,8 @@ function Scene3D(given: Props & { onLost: () => void }) {
         const fw = (keys.current.has('w') ? 1 : 0) - (keys.current.has('s') ? 1 : 0), rt = (keys.current.has('d') ? 1 : 0) - (keys.current.has('a') ? 1 : 0);
         c.tx += (-Math.sin(c.yaw) * fw + Math.cos(c.yaw) * rt) * sp; c.tz += (-Math.cos(c.yaw) * fw - Math.sin(c.yaw) * rt) * sp;
       }
+      // the same pace on every device: also where only a few pictures a second are drawn
+      const ease = 1 - Math.exp(-5.7 * Math.min(0.5, (now - (lastKeyFrame.current || now - 16)) / 1000));
       lastKeyFrame.current = now;
       const c = cam.current;
       // APEX 4.6 – the camera walks along with one's own figure; whoever moves the map while it stands keeps that view
@@ -1526,7 +1559,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
           if (f.id !== followRef.current.id || Math.hypot(me.position.x - f.x, me.position.z - f.z) > 0.004) f.run = true; // also on arrival: the figure comes into view
           f.id = followRef.current.id; f.x = me.position.x; f.z = me.position.z;
           if (drag.current || keys.current.size) f.run = false;
-          if (f.run) { const dx = f.x - c.tx, dz = f.z - c.tz; c.tx += dx * 0.09; c.tz += dz * 0.09; dirty.current = true; if (Math.hypot(dx, dz) < 0.05) f.run = false; }
+          if (f.run) { const dx = f.x - c.tx, dz = f.z - c.tz; c.tx += dx * ease; c.tz += dz * ease; dirty.current = true; if (Math.hypot(dx, dz) < 0.05) f.run = false; }
         }
       }
       // APEX 2.6 – the camera looks at the ground under its target and never dips below the terrain (no see-through ground)
@@ -1540,13 +1573,16 @@ function Scene3D(given: Props & { onLost: () => void }) {
       for (let i = 3; i <= 9; i++) { const f = i / 10, g = groundAt(c.tx + (cx - c.tx) * f, c.tz + (cz - c.tz) * f) + 0.7; if (g > camY.current + 0.9) need = Math.max(need, camY.current + 0.9 + (g - camY.current - 0.9) / f); }
       const lift = Math.max(0, Math.min(need, camY.current + c.dist * 1.6) - cy); camLift.current += (lift - camLift.current) * (Math.abs(lift - camLift.current) > 40 ? 1 : 0.14);
       cy += camLift.current; if (Math.abs(lift - camLift.current) > 0.02) dirty.current = true;
-      t.camera.position.set(cx, cy, cz);
-      t.camera.lookAt(c.tx, camY.current + 1, c.tz);
+      const q = shaking(now) * Math.min(1, c.dist / 22) * 0.55; if (q) dirty.current = true;
+      t.camera.position.set(cx + Math.sin(now * 0.071) * q, cy + Math.sin(now * 0.093 + 1) * q, cz + Math.sin(now * 0.083 + 2) * q);
+      t.camera.lookAt(c.tx + Math.sin(now * 0.067 + 3) * q * 0.5, camY.current + 1, c.tz);
       sightRef.current?.lookAt(c.tx, camY.current, c.tz, 1 - THREE.MathUtils.smoothstep(c.dist, 15, 24));
       if (Math.abs(ty - camY.current) > 0.01) dirty.current = true;
       lampStep(t.scene, LAMPS[qualityRef.current], [...t.tokens.children.flatMap((c) => (c.userData.lit ? [c.userData.lit as THREE.Object3D] : [])), ...a.lights], sec);
       if (fresh.current && builtOnce.current) { prepare(t); if (holding.current) { dirty.current = true; return; } }
+      const info = t.renderer.info, from = performance.now(); info.autoReset = false; info.reset();
       if (t.composer) t.composer.render(); else t.renderer.render(t.scene, t.camera);
+      perf.frameMs = perf.frameMs * 0.9 + (performance.now() - from) * 0.1; perf.calls = info.render.calls; perf.triangles = info.render.triangles; perf.textures = info.memory.textures; perf.geometries = info.memory.geometries; perf.programs = info.programs?.length ?? 0; perf.size = `${t.renderer.domElement.width}×${t.renderer.domElement.height}`; perf.at = now; info.autoReset = true;
       t.renderer.shadowMap.needsUpdate = false;
     };
     raf = requestAnimationFrame(frame);
@@ -1609,6 +1645,8 @@ function Scene3D(given: Props & { onLost: () => void }) {
         doer.userData.pose = { kind: f.kind === 'act' || f.kind === 'heal' || f.kind === 'buff' || f.kind === 'area' || (f.ranged && f.element !== 'physical') ? 'cast' : f.ranged ? 'shoot' : 'strike', born } satisfies Pose;
       }
       if (victim && (f.kind === 'hit' || f.kind === 'crit' || f.kind === 'miss')) victim.userData.pose = { kind: f.kind === 'miss' ? 'dodge' : 'flinch', born: due !== null ? performance.now() + due - director.current.time : born + (f.ranged ? 420 : 180) } satisfies Pose;
+      // APEX 4.10 – heavy blows are felt
+      { const mine2 = f.to === `pc-${p.selectedTokenId}`, hard = f.kind === 'crit' ? 0.5 : f.kind === 'area' && /thunder|fire|force|physical/.test(f.element) ? 0.35 : f.kind === 'hit' && mine2 ? 0.2 : 0; if (hard) window.setTimeout(() => shake(hard), Math.max(0, due !== null ? due - director.current.time : i * 220 + (f.ranged ? 420 : 200))); }
       const objs: THREE.Object3D[] = [];
       if (f.kind === 'ping' && f.point) { pingAt(f); return; }
       const add = (o: THREE.Object3D) => { t.effects.add(o); objs.push(o); return o; };
@@ -1852,12 +1890,6 @@ function Scene3D(given: Props & { onLost: () => void }) {
       )}
       {p.selectedTokenId && <button type="button" className="absolute right-2 top-[5.9rem] z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300 hover:text-gold-200" aria-pressed={follow} data-testid="follow-3d" title="The camera walks along with the figure" onClick={() => { const on = !follow; setFollow(on); if (on) { const tk = (p.tokens ?? []).find((x) => x.tokenId === p.selectedTokenId); if (tk) flyTo(toWorld(center(parseKey(hexKey(hexAt(p.map, tk)))))); } try { localStorage.setItem('apex.map.follow', on ? '1' : '0'); } catch { /* private mode */ } }}>🎥 follow {follow ? 'on' : 'off'}</button>}
       {roofList.current.length > 0 && <button type="button" className="absolute right-2 top-[4.4rem] z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300 hover:text-gold-200" title="Roofs: open where the party is · always shown · always lifted" onClick={() => { const v = roofs === 'auto' ? 'off' : roofs === 'off' ? 'on' : 'auto'; setRoofs(v); try { localStorage.setItem('apex.3d.roofs', v); } catch { /* private mode */ } }} data-testid="roofs">⌂ {roofs === 'auto' ? 'roofs' : roofs === 'on' ? 'roofs on' : 'roofs off'}</button>}
-      <details className="absolute right-2 top-11 z-10 rounded-md border border-ink-600 bg-ink-950/85 px-1.5 py-0.5 text-[10px] text-marble-300" aria-label="3D quality">
-        <summary className="cursor-pointer list-none text-right" title="Resolution, shadows, grass and animation – lower is faster on weak devices">⚙ {quality}</summary>
-        <div className="flex flex-col gap-0.5 py-0.5" role="group">
-        {(['low', 'medium', 'high', 'ultra'] as const).map((v) => <button key={v} type="button" aria-pressed={quality === v} className={`rounded px-1 ${quality === v ? 'bg-gold-500/25 text-gold-100' : 'hover:text-gold-200'}`} onClick={() => setQuality(v)} data-testid={`quality-${v}`}>{v}</button>)}
-        </div>
-      </details>
       <div className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-marble-500">WASD / left drag: pan · middle button: orbit · wheel: zoom · double-click figure: centre · right-click: act</div>
     </div>
   );
@@ -1932,7 +1964,7 @@ const ALERT_RANGE = 5 * Math.sqrt(3) * 1.05; // ≈ 5 hexes (25 ft): closer oppo
 interface Land { at: Map<HexKey, THREE.Vector3>; rim: HexKey[] }
 /** Passable for people, but something stands in it: an animal walks round it. */
 const ROAMED = /tree|pine|oak|birch|orchard|bush|hedge|rock|boulder|log|stump|crate|barrel|cart|wagon|table|chair|stool|bench|bed|cot|tent|campfire|brazier|fire|well|fence|pit|lava|deep|water|trap|web|spike|stall|lamppost|signpost|statue|pillar|planter|hive|pumpkin|haystack|haybale|cactus|palm|bamboo|fern|reeds/;
-type Critter = { /** petted: until then (s) it stays with whoever did it */ fond?: { until: number; who: THREE.Object3D }; obj: THREE.Object3D; behaviour: string; land: Land; /** hexes it likes, the nearest first */ nest: HexKey[]; /** where it is, and where it goes */ k: HexKey; way: HexKey[]; off: THREE.Vector3; /** out of the picture until then (s) */ away?: number; /** on its way out */ leaving?: boolean; home: THREE.Vector3; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
+type Critter = { /** passive Animal Handling it takes to be trusted */ shy: number; /** petted: until then (s) it stays with whoever did it */ fond?: { until: number; who: THREE.Object3D }; obj: THREE.Object3D; behaviour: string; land: Land; /** hexes it likes, the nearest first */ nest: HexKey[]; /** where it is, and where it goes */ k: HexKey; way: HexKey[]; off: THREE.Vector3; /** out of the picture until then (s) */ away?: number; /** on its way out */ leaving?: boolean; home: THREE.Vector3; wait: number; phase: number; wings: THREE.Object3D[]; mover?: Mover; last?: number };
 /** The shortest way over open hexes to the first one that fits (at most `far` steps). */
 function roam(land: Land, from: HexKey, fits: (k: HexKey) => boolean, far = 40): HexKey[] | null {
   const back = new Map<HexKey, HexKey | null>([[from, null]]); let edge = [from];
@@ -1940,7 +1972,7 @@ function roam(land: Land, from: HexKey, fits: (k: HexKey) => boolean, far = 40):
   return null;
 }
 /** Ambient animals: they graze, hop, peck and prowl from spot to spot, leave the picture and come back – or circle in the sky; they shy away from figures. */
-function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
+function faunaStep(list: Critter[], tokens: THREE.Group, sec: number, gentle: Record<string, number> = {}) {
   for (const c of list) {
     const dt = Math.min(0.1, Math.max(0, sec - (c.last ?? sec))); c.last = sec;
     const o = c.obj;
@@ -1956,10 +1988,11 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
     if (c.away !== undefined) { if (sec < c.away) continue; const k = c.land.rim[Math.floor(Math.random() * c.land.rim.length)], way = k && roam(c.land, k, (x) => x === c.nest[0]); if (!way) { c.away = sec + 10; continue; } delete c.away; c.k = k; c.way = [k, ...way]; o.position.copy(beyond(k)); o.visible = true; }
     // APEX 4.7 – petted: it comes and stays for a while
     if (c.fond && sec > c.fond.until) delete c.fond;
-    let near: THREE.Object3D | null = null, nd = 2.4;
+    let near: THREE.Object3D | null = null, nd = 2.4, pal: THREE.Object3D | null = null, pd = 7;
     if (c.fond) { const w = c.fond.who.position, d = Math.hypot(w.x - o.position.x, w.z - o.position.z); c.leaving = false; if (d > 1.6) { if (!c.way.length) c.way = roam(c.land, c.k, (k) => { const q = c.land.at.get(k)!; return Math.hypot(q.x - w.x, q.z - w.z) < 2; }) ?? []; } else { c.way = []; c.wait = 1; o.rotation.y = Math.atan2(w.x - o.position.x, w.z - o.position.z); } }
     else { // shy: a figure close by → away from it, a few steps
-      for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if (d < nd) { nd = d; near = tk; } }
+      // APEX 4.10 – … unless the animal trusts who comes: then it stays, looks up and may even come over
+      for (const tk of tokens.children) { const d = tk.position.distanceTo(o.position); if ((gentle[tk.userData.tokenId as string] ?? 0) >= c.shy) { if (d < pd) { pd = d; pal = tk; } } else if (d < nd) { nd = d; near = tk; } }
       if (near) { const w = near.position, far = (k: HexKey) => { const q = c.land.at.get(k)!; return Math.hypot(q.x - w.x, q.z - w.z); }; if (!c.way.length || far(c.way[c.way.length - 1]) < 4) { c.way = roam(c.land, c.k, (k) => far(k) > 5.5, 6) ?? c.way; c.wait = 0; } }
     }
     const going = c.way.length > 0 || !!c.leaving;
@@ -1967,8 +2000,11 @@ function faunaStep(list: Critter[], tokens: THREE.Group, sec: number) {
     if (!going) {
       c.wait -= dt;
       // grazing / pecking: the body dips
+      if (pal && pd < 3.2) { const want = Math.atan2(pal.position.x - o.position.x, pal.position.z - o.position.z), dy = want - o.rotation.y; o.rotation.y += Math.atan2(Math.sin(dy), Math.cos(dy)) * Math.min(1, dt * 2.5); }
       o.rotation.x = c.mover ? 0 : c.behaviour === 'graze' ? 0.18 + Math.sin(sec * 2 + c.phase) * 0.05 : c.behaviour === 'peck' ? Math.max(0, Math.sin(sec * 6 + c.phase)) * 0.35 : 0;
       if (c.wait > 0) continue;
+      if (pal && pd > 2.6 && Math.random() < 0.45) { const w = pal.position, way = roam(c.land, c.k, (k) => { const q = c.land.at.get(k)!; return Math.hypot(q.x - w.x, q.z - w.z) < 2.4; }, 5); if (way) { c.way = way; c.wait = 3 + Math.random() * 5; continue; } }
+      if (pal && pd < 3.2) { c.wait = 2 + Math.random() * 5; if (Math.random() < 0.7) continue; }
       // mostly a few steps to another good spot, once in a while out of the picture
       if (!c.fond && Math.random() < 0.07 && c.land.rim.length) { const way = roam(c.land, c.k, (k) => c.land.rim.includes(k)); if (way) { c.way = way; c.leaving = true; continue; } }
       const goal = c.nest[Math.floor(Math.random() * c.nest.length)]; c.way = goal === c.k ? [] : roam(c.land, c.k, (k) => k === goal, 9) ?? []; c.wait = 2 + Math.random() * 6; c.off.set((Math.random() - 0.5) * 0.7, 0, (Math.random() - 0.5) * 0.7);
