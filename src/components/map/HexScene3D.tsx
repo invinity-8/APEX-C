@@ -1744,7 +1744,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
   /** Posts round the things that can be clicked: hex, foot, radius, height. */
   const bodies = useRef<Body3[]>([]);
   useEffect(() => {
-    const list: Body3[] = []; for (const [k, tl] of tiles) { const b = BODY.find(([re]) => re.test(tl.id)); if (!b || fogOf.get(k) === '.') continue; const w = toWorld(center(parseKey(k))); list.push({ k, x: w.x, z: w.z, y: top(k), r: b[1], h: b[2] }); if (tl.id === 'obelisk') for (const [r, h] of [[0.5, 0.75], [0.35, 4.8]]) list.push({ k, x: w.x, z: w.z, y: top(k), r, h }); }
+    const list: Body3[] = []; for (const [k, tl] of tiles) { const b = BODY.find(([re]) => re.test(tl.id)); if (!b || fogOf.get(k) === '.') continue; const w = toWorld(center(parseKey(k))); list.push({ k, x: w.x, z: w.z, y: top(k), r: b[1], h: b[2] }); if (tl.id === 'obelisk') for (const [r, h] of [[0.5, 0.75], [0.35, 2.6], [0.27, 4.35], [0.14, 4.85]]) list.push({ k, x: w.x, z: w.z, y: top(k), r, h }); }
     for (const g of p.traders ?? []) { const k = hexKey(g.spot), w = toWorld(center(g.spot)); list.push({ k, x: w.x, z: w.z, y: top(k), r: 1.35, h: 2.7 }); } bodies.current = list;
   }, [tiles, height, knownKey, p.traders]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (e: { clientX: number; clientY: number }): { token?: string; hex?: HexKey } => {
