@@ -1970,7 +1970,7 @@ function stepMove(m: Move, now: number): boolean {
 }
 interface Body3 { k: HexKey; x: number; z: number; y: number; r: number; h: number }
 /** How much room a thing takes that one can click: radius and height. */
-const BODY: Array<[RegExp, number, number]> = [[/^obelisk$/, 0.7, 0.24], [/^(runetable|altar|bloodaltar|anvil|forge|well|cauldron|table)$/, 0.72, 1.25], [/^(chest|crates|treasure|barrels|supplies|goods)$/, 0.62, 1.05], [/^(oldgate|portal|archway)$/, 0.85, 3.1], [/^(stall|tent|yurt|pavilion|cart|coveredwagon)$/, 0.9, 2.1], [/^(bench|chair|stool|sofa|armchair|throne|bed|cot|bedroll)$/, 0.65, 0.9], [/^(campfire|brazier|lamppost|signpost|statue|pillar|hearth|bookshelf|shrine|runestone)$/, 0.5, 1.9]];
+const BODY: Array<[RegExp, number, number]> = [[/^obelisk$/, 0.7, 0.24], [/^(runetable|altar|bloodaltar|anvil|forge|well|cauldron|table)$/, 0.72, 1.25], [/^(chest|crates|treasure|barrels|supplies|goods)$/, 0.62, 1.05], [/^(oldgate|portal|archway)$/, 0.85, 3.1], [/^(stall|tent|yurt|pavilion|cart|coveredwagon)$/, 0.9, 2.1], [/^(bench|stool|bed|cot|bedroll)$/, 0.55, 0.5], [/^(chair|sofa|armchair|throne)$/, 0.5, 0.95], [/^(campfire|brazier|lamppost|signpost|statue|pillar|hearth|bookshelf|shrine|runestone)$/, 0.5, 1.9]];
 /** Where a ray enters an upright post (null: not at all). */
 function rayPost(o: THREE.Vector3, d: THREE.Vector3, b: Body3): number | null {
   const ox = o.x - b.x, oz = o.z - b.z, A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - b.r * b.r; if (A < 1e-9) return null;
