@@ -6,4 +6,6 @@ beasts.bin    Animals and monsters with skeleton and movements: "Ultimate Animat
               animal and dinosaur packs by Quaternius (quaternius.com), CC0 1.0. Packed with dev/build-beasts.mjs.
 props.bin     Furniture, tools, dungeon and village pieces: packs by Kay Lousberg (KayKit, kaylousberg.com), Isa Lousberg
               (Tiny Treats) and Quaternius, CC0 1.0. Packed with dev/build-props.mjs.
+              Stone lion by nebulousflynn and dark altar by noobozkurt (sketchfab.com), rock colours by Poly Haven, all CC0 1.0.
+              Obelisk: our own model. Made smaller with dev/build-relics.py.
 CC0 asks for no credit; we are glad to give it.

@@ -14,10 +14,11 @@ describe('one walk after the other', () => {
     // on the way already: it only ends earlier, never runs on and back
     expect(planWalk({ running: { keys: keys('0,0', ...way.keys), next: 2 }, from: '2,2', to: '1,2', way, cheapest: none })).toEqual(keys('1,1', '1,2'));
   });
-  it('in a fight a second way follows the first; walking about it turns where it is', () => {
+  it('a second way follows the first, in a fight and outside (4.11)', () => {
     const run = { keys: keys('0,0', '1,0', '2,0', '3,0'), next: 2 }, back = (a: HexKey, b: HexKey) => keys(`${a}>`, b);
     expect(planWalk({ running: run, from: '3,0', to: '4,0', way: { keys: keys('4,0'), exact: true }, cheapest: none })).toEqual(keys('2,0', '3,0', '4,0'));
-    expect(planWalk({ running: run, from: '3,0', to: '2,-3', way: { keys: keys('2,-3'), exact: false }, cheapest: back })).toEqual(keys('2,0', '2,0>', '2,-3'));
+    expect(planWalk({ running: run, from: '3,0', to: '2,-3', way: { keys: keys('9,9'), exact: false }, cheapest: back })).toEqual(keys('2,0', '3,0', '3,0>', '2,-3'));
+    expect(planWalk({ running: run, from: '3,0', to: '2,0', cheapest: none })).toEqual(keys('2,0'));
   });
   it('a long walk is a little quicker, never a leap', () => { expect(pace(3)).toBe(260); expect(pace(12)).toBeLessThan(260); expect(pace(200)).toBe(135); });
 });

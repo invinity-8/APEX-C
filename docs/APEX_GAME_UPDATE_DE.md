@@ -1812,3 +1812,11 @@ Keine Datenbankmigration.
 **Regeln und Fehler.** Werte aus dem Obelisken werden nie mehr zurückgesetzt (außer im Testmodus des GM). Wegsuche mit Sprungweite (`findWay`). Flüchtende geben nicht auf, nur weil ihnen die Bewegung ausgeht. Breite Brücken als Boden (`deckOf`). Passives Animal Handling (`gentle`). Keine Migration.
 
 Prüfung im Browser: `dev/e2e-atmosphere.cjs`.
+
+## APEX 4.11 – Ankommen, Klang, Stein
+
+- **Laufen:** Neue Ziele verlängern den laufenden Weg. Liegt das neue Ziel auf dem Rest des Weges, bleibt die Figur dort stehen.
+- **Dinge benutzen:** Truhe, Händler, Obelisk und Runentisch öffnen nach der Ankunft und schließen beim Weggehen. Anklickbar ist das ganze Ding, nicht nur sein Feld.
+- **Musik:** Am Tor spielt ein ruhiges Stück. „The Gate Opens“ und „Kneel Before the Stone“ gehören den Wächtern; gewöhnliche Kämpfe behalten die Musik des Landes mit Trommeln.
+- **Klänge und Stimmen:** aufgenommene Schritte, Hiebe, Bogen, Feuer, Heilung, Trank und Truhe; die Wächter sprechen oder brüllen beim Auftritt.
+- **Modelle:** Obelisk, Steinlöwe und dunkler Altar. Herkunft und Lizenzen: `docs/ASSETS_DE.md`.

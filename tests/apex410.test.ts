@@ -16,10 +16,10 @@ import { spriteOf } from '../src/components/items/itemSprites';
 describe('music and sounds follow the place', () => {
   it('every land has music that exists, by day, by night and in a fight', () => {
     for (const p of PIECES) expect(existsSync(`public/audio/music/${p.file}`), p.file).toBe(true);
-    for (const land of LANDS) for (const fight of [false, true]) for (const seed of [0, 1]) { const l = playlist({ where: 'land', land, fight, seed })!; expect(l.list.length).toBeGreaterThan(0); for (const id of l.list) expect(id.startsWith('tune:') ? !!TUNES[id.slice(5)] : PIECES.some((p) => p.id === id), id).toBe(true); expect(l.drums).toBe(fight && seed === 0); }
+    for (const land of LANDS) for (const fight of [false, true]) for (const seed of [0, 1]) { const l = playlist({ where: 'land', land, fight, seed })!; expect(l.list.length).toBeGreaterThan(0); for (const id of l.list) expect(id.startsWith('tune:') ? !!TUNES[id.slice(5)] : PIECES.some((p) => p.id === id), id).toBe(true); expect(l.drums).toBe(fight); expect(l.list).not.toContain('battle'); }
   });
   it('the hideout has several pieces, the guardian his song, the gate its own; a window changes nothing', () => {
-    expect(playlist({ where: 'home', land: 'forest' })!.list.length).toBeGreaterThan(2); expect(playlist({ where: 'land', land: 'cave', fight: true, boss: 'Ossian' })).toEqual({ list: ['kneel'], drums: false }); expect(playlist({ where: 'gate' })!.list).toEqual(['gate']); expect(playlist({ where: 'menu' })).toBeNull();
+    expect(playlist({ where: 'home', land: 'forest' })!.list.length).toBeGreaterThan(2); expect(playlist({ where: 'land', land: 'cave', fight: true, boss: 'Ossian' })).toEqual({ list: ['kneel', 'battle'], drums: false }); expect(playlist({ where: 'gate' })!.list).toEqual(['welcome', 'lanterns', 'embers']); expect(playlist({ where: 'menu' })).toBeNull();
   });
   it('birds sing by day, crickets at night, and the rain drives them off; no rain in a cave', () => {
     const day = bedsOf({ where: 'land', land: 'forest' }), night = bedsOf({ where: 'land', land: 'forest', night: true }), wet = bedsOf({ where: 'land', land: 'forest', weather: { rain: true, dark: true } });

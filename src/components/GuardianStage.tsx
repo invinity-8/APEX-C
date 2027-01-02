@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { play, sungNow, type Sfx } from '../audio/sound';
+import { play, speak, sungNow, type Sfx } from '../audio/sound';
 import { GUARDIANS, type Trick } from '../game/obeliskBosses';
 import { shake, usePrefs } from '../state/prefs';
 import './guardian.css';
@@ -12,7 +12,7 @@ import './guardian.css';
 export interface GuardianNow { id: string; name: string; share: number; done: string[]; fighting: boolean; enemyId?: string }
 /** What he says when he first sees you, and the colour he burns in. */
 const WORDS: Record<string, [string, string]> = {
-  gatewolf: ['He smelled you three tiers ago.', '#d8a04a'], bonewarden: ['“Lay down. You will, in the end.”', '#9fe0c0'], spidermother: ['Something counts your heartbeats.', '#b070ff'], forgemaster: ['“Cold little thing. Come closer.”', '#ff7a2a'],
+  gatewolf: ['He smelled you three tiers ago.', '#d8a04a'], bonewarden: ['“Lie down. You will, in the end.”', '#9fe0c0'], spidermother: ['Something counts your heartbeats.', '#b070ff'], forgemaster: ['“Cold little thing. Come closer.”', '#ff7a2a'],
   hagqueen: ['“Oh, I know what you want. Everybody does.”', '#8fd05a'], ironking: ['He has not bowed in a thousand years.', '#c8d4e8'], dragon: ['“Ashes. All of you taste of ashes.”', '#ff4a2a'], lich: ['“I was the first to climb. Ask me what is at the top.”', '#7fd6ff'],
 };
 export const guardianColour = (id: string) => WORDS[id]?.[1] ?? '#ffb050';
@@ -20,7 +20,7 @@ const CRY: Record<Trick['kind'], Sfx[]> = { call: ['growl'], rage: ['growl', 'th
 
 export function GuardianStage({ boss, won }: { boss: GuardianNow | null; won: boolean }) {
   const g = GUARDIANS.find((x) => x.id === boss?.id), [intro, setIntro] = useState(false), [cry, setCry] = useState<{ text: string; n: number } | null>(null), met = useRef(''), told = useRef<Set<string> | null>(null), [line, setLine] = useState<string | null>(null), { songText } = usePrefs(), fighting = !!boss?.fighting && !won, key = boss ? `${boss.id}:${boss.enemyId ?? ''}` : '';
-  useEffect(() => { if (!fighting || met.current === key) return; met.current = key; setIntro(true); play('void'); play('thunder', 0.9); const a = window.setTimeout(() => shake(0.7), 950), b = window.setTimeout(() => setIntro(false), 4600); return () => { clearTimeout(a); clearTimeout(b); setIntro(false); }; }, [fighting, key]);
+  useEffect(() => { if (!fighting || met.current === key) return; met.current = key; setIntro(true); play('void'); play('thunder', 0.9); void speak(boss!.id, 0.7); const a = window.setTimeout(() => shake(0.7), 950), b = window.setTimeout(() => setIntro(false), 5600); return () => { clearTimeout(a); clearTimeout(b); setIntro(false); }; }, [fighting, key]);
   const done = (boss?.done ?? []).join('|');
   useEffect(() => { if (!boss || !g) { told.current = null; return; } if (!told.current) { told.current = new Set(boss.done); return; } const news = boss.done.filter((d) => !told.current!.has(d)); for (const d of news) told.current.add(d); const t = g.tricks.find((x) => news.includes(x.id)); if (!t) return; setCry({ text: t.say, n: Date.now() }); CRY[t.kind].forEach((s, i) => play(s, i * 0.25)); shake(t.kind === 'rage' ? 0.8 : 0.45); const w = window.setTimeout(() => setCry(null), 4200); return () => clearTimeout(w); }, [done, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!fighting || !songText) { setLine(null); return; } const t = setInterval(() => setLine(sungNow()), 150); return () => clearInterval(t); }, [fighting, songText]);

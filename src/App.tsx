@@ -550,7 +550,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
             isGm && state ? (
               <div className="mx-auto max-w-5xl space-y-3 p-4 pb-0"><DowntimeGm watch={(id) => { director.watch(id); setScreen('map'); }} notify={notify} trigger={state.downtime} /><ObeliskGm state={state} notify={notify} watch={(id) => { director.watch(id); setScreen('map'); }} /></div>
             ) : (
-              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => sendTo('chest')} /><ObeliskPanel ob={obelisk} trial={view.trial} onEntered={() => setScreen('map')} /></div>
+              <div className="mx-auto max-w-4xl space-y-3 p-4"><DowntimePlayer game={game} openChest={() => sendTo('chest')} />{game.scene?.home && !obelisk.status?.run ? <section className="panel space-y-3 p-5 text-sm"><p className="panel-title">The Obelisk</p><p>It stands on your map. Whoever wants to enter goes up to it.</p><button type="button" className="btn btn-gold px-4 py-1.5" onClick={() => sendTo('obelisk')} data-testid="go-obelisk">Walk over</button></section> : <ObeliskPanel ob={obelisk} trial={view.trial} onEntered={() => setScreen('map')} />}</div>
             )
           ) : screen === 'rules' && game.online && isGm ? (
             <RulesScreen isGm={isGm} />
@@ -578,7 +578,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
             <p className="p-6 text-sm text-marble-500">No character available.</p>
           ) : screen === 'character' || screen === 'spells' || screen === 'inventory' ? (
             // APEX 2.9: the inventory is a tab of the character (older links to “inventory” open it there)
-            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : 'hero'} atHome={!!obelisk.status?.downtime} />
+            <CharacterPanel key={sheetToken.id} game={game} token={sheetToken} isGm={isGm} run={run} notify={notify} initialTab={screen === 'spells' ? 'spells' : 'hero'} atHome={!!obelisk.status?.downtime && !game.scene?.home} />
           ) : null}
           </Suspense>
         </div>
@@ -590,7 +590,7 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
           storageKey={layoutKey(announceScope, role)}
           center={
         <MapStage zoomable={director.enabled ? director.zoomable : !!game.scene && game.scene.kind === 'scene' && !game.scene.scene?.map.hex}>
-          {director.enabled ? director.renderMap(arenaNode) : game.scene && game.scene.kind !== 'arena' ? <PlayerScene errand={errand} game={game} open={(s) => (s === 'inventory' ? setPlayerWindow('bag') : setScreen(s))} openWindow={obelisk.status?.downtime && !obelisk.status.run ? (w, shop) => { setStall(shop); setPlayerWindow(w); } : undefined} /> : arenaNode}
+          {director.enabled ? director.renderMap(arenaNode) : game.scene && game.scene.kind !== 'arena' ? <PlayerScene thingOpen={!!playerWindow && playerWindow !== 'bag'} closeThing={() => setPlayerWindow(null)} errand={errand} game={game} open={(s) => (s === 'inventory' ? setPlayerWindow('bag') : setScreen(s))} openWindow={obelisk.status?.downtime && !obelisk.status.run ? (w, shop) => { setStall(shop); setPlayerWindow(w); } : undefined} /> : arenaNode}
         </MapStage>
           }
         />

@@ -82,7 +82,7 @@ export function ObeliskPanel({ ob, onEntered, trial }: { ob: ObeliskHook; onEnte
   const call = async (input: Record<string, unknown>, then?: () => void) => { setBusy(true); setNote(''); try { const a = await api.obeliskAction(input); if (a.message && !a.run) setNote(a.message); then?.(); if (a.run) onEntered(); await load(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
   const what = choice ? { tokenId: me.tokenId, tier: choice.tier, ...(choice.boss ? { boss: true } : {}) } : null;
   const enter = (party: boolean) => {
-    if (!what) return; const at = Date.now(); let failed = false; play('page'); playVortex(() => failed || arrived(at)); setBusy(true); setNote('');
+    if (!what) return; const at = Date.now(); let failed = false; play('obelisk'); playVortex(() => failed || arrived(at)); setBusy(true); setNote('');
     void api.obeliskAction({ action: 'start', ...what, ...(party ? { party: true } : {}) }).then(async (a) => { if (a.run) onEntered(); await load(); }).catch((e) => { failed = true; setNote(msg(e)); }).finally(() => setBusy(false));
   };
   const run = status.run, closed = !status.anytime && !status.downtime, floor = r.floor ?? 1, mine = (trial?.invites ?? status.invites ?? []).find((i) => i.userId === status.userId);
