@@ -1744,7 +1744,7 @@ function Scene3D(given: Props & { onLost: () => void }) {
   /** Posts round the things that can be clicked: hex, foot, radius, height. */
   const bodies = useRef<Body3[]>([]);
   useEffect(() => {
-    const list: Body3[] = []; for (const [k, tl] of tiles) { const b = BODY.find(([re]) => re.test(tl.id)); if (!b || fogOf.get(k) === '.') continue; const w = toWorld(center(parseKey(k))); list.push({ k, x: w.x, z: w.z, y: top(k), r: b[1], h: b[2] }); }
+    const list: Body3[] = []; for (const [k, tl] of tiles) { const b = BODY.find(([re]) => re.test(tl.id)); if (!b || fogOf.get(k) === '.') continue; const w = toWorld(center(parseKey(k))); list.push({ k, x: w.x, z: w.z, y: top(k), r: b[1], h: b[2] }); if (tl.id === 'obelisk') for (const [r, h] of [[0.5, 0.75], [0.35, 4.8]]) list.push({ k, x: w.x, z: w.z, y: top(k), r, h }); }
     for (const g of p.traders ?? []) { const k = hexKey(g.spot), w = toWorld(center(g.spot)); list.push({ k, x: w.x, z: w.z, y: top(k), r: 1.35, h: 2.7 }); } bodies.current = list;
   }, [tiles, height, knownKey, p.traders]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (e: { clientX: number; clientY: number }): { token?: string; hex?: HexKey } => {
@@ -1970,7 +1970,7 @@ function stepMove(m: Move, now: number): boolean {
 }
 interface Body3 { k: HexKey; x: number; z: number; y: number; r: number; h: number }
 /** How much room a thing takes that one can click: radius and height. */
-const BODY: Array<[RegExp, number, number]> = [[/^obelisk$/, 0.62, 4.2], [/^(runetable|altar|bloodaltar|anvil|forge|well|cauldron|table)$/, 0.72, 1.25], [/^(chest|crates|treasure|barrels|supplies|goods)$/, 0.62, 1.05], [/^(oldgate|portal|archway)$/, 0.85, 3.1], [/^(stall|tent|yurt|pavilion|cart|coveredwagon)$/, 0.9, 2.1], [/^(bench|chair|stool|sofa|armchair|throne|bed|cot|bedroll)$/, 0.65, 0.9], [/^(campfire|brazier|lamppost|signpost|statue|pillar|hearth|bookshelf|shrine|runestone)$/, 0.5, 1.9]];
+const BODY: Array<[RegExp, number, number]> = [[/^obelisk$/, 0.7, 0.24], [/^(runetable|altar|bloodaltar|anvil|forge|well|cauldron|table)$/, 0.72, 1.25], [/^(chest|crates|treasure|barrels|supplies|goods)$/, 0.62, 1.05], [/^(oldgate|portal|archway)$/, 0.85, 3.1], [/^(stall|tent|yurt|pavilion|cart|coveredwagon)$/, 0.9, 2.1], [/^(bench|chair|stool|sofa|armchair|throne|bed|cot|bedroll)$/, 0.65, 0.9], [/^(campfire|brazier|lamppost|signpost|statue|pillar|hearth|bookshelf|shrine|runestone)$/, 0.5, 1.9]];
 /** Where a ray enters an upright post (null: not at all). */
 function rayPost(o: THREE.Vector3, d: THREE.Vector3, b: Body3): number | null {
   const ox = o.x - b.x, oz = o.z - b.z, A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - b.r * b.r; if (A < 1e-9) return null;
