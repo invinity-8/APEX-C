@@ -31,7 +31,7 @@ export function PlayerWindows({ atStall = false, shop, game, me, run, open, setO
       if (isKey(e, 'weapons')) void run({ type: 'setWeaponSet', tokenId: me.id, set: equipmentOf({ equipment: me.details?.equipment }).activeSet === 1 ? 2 : 1 });
   };
   useEffect(() => { const key = (e: KeyboardEvent) => onKey.current(e); window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
-  const before = useRef<PlayerWindow>(null); useEffect(() => { const was = before.current; before.current = open; if (open && open !== was) play(open === 'chest' ? 'lid' : open === 'shop' ? 'coins' : open === 'runes' ? 'arcane' : open === 'bag' ? 'equip' : 'page'); }, [open]);
+  const before = useRef<PlayerWindow>(null); useEffect(() => { const was = before.current; before.current = open; if (open && open !== was) play(open === 'chest' ? 'lid' : open === 'shop' ? 'coins' : open === 'runes' ? 'arcane' : open === 'bag' ? 'equip' : 'obelisk'); }, [open]);
   if (!open) return null;
   const frame = (label: string, body: ReactNode) => <div className="panel p-3" role="dialog" aria-modal="true" data-player-window aria-label={label} onClick={(e) => e.stopPropagation()}>
     <div className="mb-2 flex items-center justify-between"><b className="font-display text-gold-300">{label}</b><button type="button" className="btn btn-ghost px-2 py-0.5" aria-label={`Close ${label}`} onClick={() => setOpen(null)}>✕ Esc</button></div>

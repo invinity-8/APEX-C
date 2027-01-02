@@ -12,9 +12,9 @@ export interface Place {
 }
 export interface Piece { id: string; title: string; file: string; /** starts here (s) when it is played as `id` */ from?: number; /** relative loudness */ gain: number }
 const P = (id: string, title: string, file: string, gain = 1, from?: number): Piece => ({ id, title, file, gain, ...(from ? { from } : {}) });
-/** The pieces that come with the game (made with Suno, see public/audio/music/README.txt). */
+/** The pieces that come with the game (see public/audio/music/README.txt). */
 export const PIECES: Piece[] = [
-  P('gate', 'The Gate Opens', 'gate.mp3'), P('embers', 'Embers and Tea', 'embers.mp3'), P('lanterns', 'Lanterns in the Rain', 'lanterns.mp3'), P('oldtrees', 'Under Old Trees', 'oldtrees.mp3'),
+  P('welcome', 'A Light in the Window', 'welcome.mp3', 0.85), P('gate', 'The Gate Opens', 'gate.mp3'), P('embers', 'Embers and Tea', 'embers.mp3'), P('lanterns', 'Lanterns in the Rain', 'lanterns.mp3'), P('oldtrees', 'Under Old Trees', 'oldtrees.mp3'),
   P('nolight', 'Where No Light Lives', 'nolight.mp3'), P('silence', 'White Silence', 'silence.mp3'), P('kneel', 'Kneel Before the Stone', 'kneel.mp3'), P('battle', 'The Gate Opens (battle)', 'gate.mp3', 0.8, 21.5),
 ];
 export const pieceOf = (id: string) => PIECES.find((p) => p.id === id);
@@ -36,18 +36,18 @@ export const TUNES: Record<string, Tune> = {
 };
 /**
  * The pieces for a place, in the order they follow each other. `null`: whatever plays goes on (a window over the map).
- * A fight of no special rank keeps the music of the land and puts war drums under it (`drums`); every other one gets the battle piece.
+ * A fight keeps the music of the land and puts war drums under it (`drums`). The heavy pieces belong to the guardians alone (4.11).
  */
 export function playlist(p: Place): { list: string[]; drums: boolean } | null {
   if (p.where === 'menu') return null;
-  if (p.where === 'gate') return { list: ['gate'], drums: false };
-  if (p.boss) return { list: ['kneel'], drums: false };
+  if (p.where === 'gate') return { list: ['welcome', 'lanterns', 'embers'], drums: false };
   const seed = Math.abs(Math.trunc(p.seed ?? 0)), turn = (l: string[]) => [...l.slice(seed % l.length), ...l.slice(0, seed % l.length)];
+  if (p.boss) return { list: turn(['kneel', 'battle']), drums: false };
   if (p.where === 'home' && !p.fight) return { list: turn(['embers', 'lanterns', ...(kindOfLand(p.land) === 'cold' ? ['silence'] : kindOfLand(p.land) === 'green' ? ['oldtrees'] : [])]), drums: false };
   const kind = kindOfLand(p.land), own = TUNES[p.land ?? ''] ? [`tune:${p.land}`] : [], main = kind === 'cold' ? 'silence' : kind === 'deep' ? 'nolight' : 'oldtrees';
   // woods and snow have a piece of their own; every other land opens with its own colour
   const land = own.length && !['plains', 'highland'].includes(p.land!) ? [...own, main] : [main, ...own];
-  return p.fight ? (seed % 2 ? { list: ['battle'], drums: false } : { list: land, drums: true }) : { list: land, drums: false };
+  return { list: land, drums: !!p.fight };
 }
 
 /** The sounds of a place, each 0–1. */
@@ -61,7 +61,7 @@ const LAND_BEDS: Record<string, Partial<Beds>> = {
 /** Where no weather comes in. */
 export const ROOFED = new Set(['cave', 'underdark', 'fungal', 'sea', 'hell', 'clockwork']);
 export function bedsOf(p: Place): Beds {
-  if (p.where === 'gate') return { ...NO_BEDS, wind: 0.35, rumble: 0.3, whispers: 0.25 };
+  if (p.where === 'gate') return { ...NO_BEDS, wind: 0.25, fire: 0.3, crickets: 0.2 };
   if (p.where === 'menu') return NO_BEDS;
   const b: Beds = { ...NO_BEDS, ...(LAND_BEDS[p.land ?? 'plains'] ?? LAND_BEDS.plains) }, w = p.weather ?? {}, out = !ROOFED.has(p.land ?? '');
   // the day belongs to the birds, the night to crickets, frogs, owls and wolves

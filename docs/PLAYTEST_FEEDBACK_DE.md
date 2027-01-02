@@ -2,6 +2,18 @@
 
 Dieses Dokument sammelt Rückmeldungen aus echten Tests, je Version ein Abschnitt. **Vor jeder neuen Iteration lesen.** Neue Tests kommen oben dazu; der Status wird nachgetragen, alte Punkte werden nicht gelöscht. Offene Arbeit steht in [ROADMAP_DE.md](ROADMAP_DE.md).
 
+## Rückmeldung zu 4.10 (Stand in 4.11)
+
+| Beobachtung | Stand |
+|---|---|
+| Login-Musik zu aufdringlich | neues, ruhiges Stück „A Light in the Window“, danach „Lanterns in the Rain“ und „Embers and Tea“; das Rockstück läuft nur noch bei Wächtern |
+| Schritt auf Gras klingt wie Metall („Tss“) | echte Aufnahmen für zehn Untergründe; der Anteil über 5 kHz auf Gras ist gering, nie zweimal derselbe Schritt hintereinander |
+| Obelisk nur am Fuß anklickbar | der ganze Körper zählt, auch bei Truhen, Ständen, Portalen, Runentisch, Sitzen (`BODY` in `HexScene3D.tsx`) |
+| Neuer Klick bricht das Laufen ab oder teleportiert | der neue Weg hängt sich an den laufenden an (`planWalk`); alte Serverwege setzen die Figur nicht mehr zurück |
+| Fenster öffnen sich, bevor man da ist | sie öffnen nach der Ankunft und schließen beim Weggehen; wer unterwegs woanders hinklickt, öffnet nichts. Händler, Truhe und Obelisk gehen im Hideout nicht mehr über Menüs auf, die Knöpfe schicken die Figur hin |
+| Wächter ohne Stimme | fünf sprechen, drei geben Laute von sich (Regler „Voices“) |
+| Modelle aus Bibliotheken | Obelisk, Steinlöwe und dunkler Altar neu, siehe [ASSETS_DE.md](ASSETS_DE.md) |
+
 ## Rückmeldung zu 4.9 (Stand in 4.10)
 
 | Beobachtung | Stand |

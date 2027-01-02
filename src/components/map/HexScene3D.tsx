@@ -1073,7 +1073,9 @@ function Scene3D(given: Props & { onLost: () => void }) {
         const final = new THREE.Vector3(w.x + off.x, y + lift, w.z + off.z);
         lastPos.current.set(tk.tokenId, { k, alt: tk.alt ?? 0, pos: final.clone() });
         // APEX 3.1 – the true way from the server (also for a creature stepping out of the fog)
-        if (tk.walk && tk.walk.path.length > 1 && walkedIds.current.get(tk.tokenId) !== tk.walk.id) {
+        // (4.11: only while nothing else is being walked, and only if it leads to where the figure is now – otherwise it jumped back to the start of an older way)
+        const told = tk.walk && tk.walk.path.length > 1 && walkedIds.current.get(tk.tokenId) !== tk.walk.id, fits = told && hexKey(hexAt(p.map, tk.walk!.path.at(-1)!)) === k && !anim.current.moves.some((m) => m.id === tk.tokenId); if (told && !fits) walkedIds.current.set(tk.tokenId, tk.walk!.id);
+        if (tk.walk && fits) {
           walkedIds.current.set(tk.tokenId, tk.walk.id);
           const n = tk.walk.path.length - 1, a0 = prev?.alt ?? tk.alt ?? 0;
           // the own figure already walks this way (or stands at its end): not a second time from the start
@@ -1739,6 +1741,12 @@ function Scene3D(given: Props & { onLost: () => void }) {
 
   // --- picking
   const ray = useRef(new THREE.Raycaster());
+  /** Posts round the things that can be clicked: hex, foot, radius, height. */
+  const bodies = useRef<Body3[]>([]);
+  useEffect(() => {
+    const list: Body3[] = []; for (const [k, tl] of tiles) { const b = BODY.find(([re]) => re.test(tl.id)); if (!b || fogOf.get(k) === '.') continue; const w = toWorld(center(parseKey(k))); list.push({ k, x: w.x, z: w.z, y: top(k), r: b[1], h: b[2] }); }
+    for (const g of p.traders ?? []) { const k = hexKey(g.spot), w = toWorld(center(g.spot)); list.push({ k, x: w.x, z: w.z, y: top(k), r: 1.35, h: 2.7 }); } bodies.current = list;
+  }, [tiles, height, knownKey, p.traders]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (e: { clientX: number; clientY: number }): { token?: string; hex?: HexKey } => {
     const t = three.current;
     if (!t) return {};
@@ -1749,6 +1757,8 @@ function Scene3D(given: Props & { onLost: () => void }) {
     if (hitTok) { let o: THREE.Object3D | null = hitTok.object; while (o && !o.userData.tokenId) o = o.parent; if (o) return { token: o.userData.tokenId as string, hex: hexKey(hexAt(p.map, { x: (o.position.x * HEX_SIZE) + ox, y: (o.position.z * HEX_SIZE) + oy })) }; }
     const hits = ray.current.intersectObjects(t.ground.filter((g) => !g.userData.noPick), false); // props are see-through for picking (merged meshes)
     const hit = hits[0];
+    // APEX 4.11 – what one can use is hit where one sees it: the whole obelisk, chest, stall or portal, not only the ground under it
+    { const o = ray.current.ray.origin, d = ray.current.ray.direction; let best: HexKey | null = null, near = hit ? hit.distance : Infinity; for (const b of bodies.current) { const s = rayPost(o, d, b); if (s !== null && s < near) { near = s; best = b.k; } } if (best) return { hex: best }; }
     if (!hit) return {};
     if ((hit.object as THREE.InstancedMesh).isInstancedMesh && hit.object.userData.keys && hit.instanceId !== undefined) return { hex: (hit.object.userData.keys as HexKey[])[hit.instanceId] };
     { let o: THREE.Object3D | null = hit.object; while (o && o.parent !== t.dynamic) o = o.parent; if (o) return { hex: hexKey(hexAt(p.map, { x: o.position.x * HEX_SIZE + ox, y: o.position.z * HEX_SIZE + oy })) }; }
@@ -1957,6 +1967,16 @@ function stepMove(m: Move, now: number): boolean {
   if (b.x !== a.x || b.z !== a.z) { m.obj.rotation.y = Math.atan2(b.x - a.x, b.z - a.z); yawMemory.set(m.id, m.obj.rotation.y); }
   if (e >= 1) { m.obj.position.copy(m.pts[m.pts.length - 1]); m.obj.userData.moving = false; return false; }
   return true;
+}
+interface Body3 { k: HexKey; x: number; z: number; y: number; r: number; h: number }
+/** How much room a thing takes that one can click: radius and height. */
+const BODY: Array<[RegExp, number, number]> = [[/^obelisk$/, 0.62, 4.2], [/^(runetable|altar|bloodaltar|anvil|forge|well|cauldron|table)$/, 0.72, 1.25], [/^(chest|crates|treasure|barrels|supplies|goods)$/, 0.62, 1.05], [/^(oldgate|portal|archway)$/, 0.85, 3.1], [/^(stall|tent|yurt|pavilion|cart|coveredwagon)$/, 0.9, 2.1], [/^(bench|chair|stool|sofa|armchair|throne|bed|cot|bedroll)$/, 0.65, 0.9], [/^(campfire|brazier|lamppost|signpost|statue|pillar|hearth|bookshelf|shrine|runestone)$/, 0.5, 1.9]];
+/** Where a ray enters an upright post (null: not at all). */
+function rayPost(o: THREE.Vector3, d: THREE.Vector3, b: Body3): number | null {
+  const ox = o.x - b.x, oz = o.z - b.z, A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - b.r * b.r; if (A < 1e-9) return null;
+  const q = B * B - A * C; if (q < 0) return null; const s = Math.sqrt(q), t0 = (-B - s) / A, t1 = (-B + s) / A, y0 = o.y + d.y * t0; if (t0 > 0 && y0 >= b.y && y0 <= b.y + b.h) return t0;
+  // from above through the lid
+  if (d.y < 0 && y0 > b.y + b.h) { const tl = (b.y + b.h - o.y) / d.y; if (tl > t0 && tl < t1) return tl; } return null;
 }
 type Idle = { kind: string; body: THREE.Object3D; head?: THREE.Object3D; baseY: number; phase: number; hostile: boolean; yaw: number; rest: number; height: number; wings: THREE.Object3D[]; target?: number | null; /** APEX 2.4 – sneaking: 1 = crouched low */ crouch: number; crouchNow: number };
 const ALERT_RANGE = 5 * Math.sqrt(3) * 1.05; // ≈ 5 hexes (25 ft): closer opponents wake resting creatures

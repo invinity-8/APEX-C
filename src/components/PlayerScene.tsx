@@ -10,6 +10,7 @@ import { snappedPoint } from '../campaign/sceneMovement';
 import type { SceneMap } from '../campaign/maps';
 import { decodeTiles, hexAt, hexCentre, tileLookup } from '../campaign/hexScene';
 import { distance, hexKey, parseKey, type HexKey } from '../game/hex';
+import type { Axial } from '../game/hex';
 import { noteDone, noteError } from '../state/actionFeed';
 import { GraveChest } from './Graves';
 import { blink } from '../state/blink';
@@ -48,7 +49,7 @@ import type { SanctuarySettings } from '../server/sanctuary';
 import type { SceneFigure } from '../server/sceneLocal';
 import { sceneTone } from '../game/individual';
 
-export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 – a button elsewhere sends the figure to a thing on this map */ errand?: { what: string; n: number } | null; game: GameApi; open: (screen: 'character' | 'inventory') => void; /** APEX 3.4 – at camp and at home: the chest and the Obelisk on the map can be opened */ openWindow?: (w: 'chest' | 'obelisk' | 'shop' | 'runes', shop?: string) => void }) {
+export function PlayerScene({ game, open, openWindow, errand, thingOpen, closeThing }: { /** APEX 4.11 – a window of a thing on the map is open; walking away closes it */ thingOpen?: boolean; closeThing?: () => void; /** APEX 4.8 – a button elsewhere sends the figure to a thing on this map */ errand?: { what: string; n: number } | null; game: GameApi; open: (screen: 'character' | 'inventory') => void; /** APEX 3.4 – at camp and at home: the chest and the Obelisk on the map can be opened */ openWindow?: (w: 'chest' | 'obelisk' | 'shop' | 'runes', shop?: string) => void }) {
   const scene = game.scene;
   const me = game.view.tokens.find(t => t.id === game.view.viewerId);
   const [background, setBackground] = useState(() => { try { return localStorage.getItem('apex.sanctuary.background') ?? 'campaign'; } catch { return 'campaign'; } });
@@ -103,6 +104,9 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 �
   // APEX 3.0 – the last walk of this turn (for “Undo last action”); any other action after it replaces it
   const [lastWalk, setLastWalk] = useState<{ x: number; y: number; spent: number; turn: string } | null>(null);
   const turnKey = game.view.sceneEncounter ? `${game.view.sceneEncounter.id}:${game.view.sceneEncounter.turnSerial ?? 0}` : '';
+  /** What the open window belongs to: whoever walks away from it closes it. */
+  const using = useRef<{ hex: Axial; near: number } | null>(null), stand = walk ?? scene?.motion?.tokens.find((t) => t.tokenId === me?.id) ?? null;
+  useEffect(() => { const u = using.current, m = scene?.scene?.map as SceneMap | undefined; if (!u || !thingOpen || !stand || !m?.hex) return; if (distance(hexAt(m, stand), u.hex) > u.near) { using.current = null; closeThing?.(); } }, [stand?.x, stand?.y, thingOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const errandRef = useRef<(what: string) => boolean>(() => false);
   useEffect(() => { if (!errand) return; const t = window.setTimeout(() => { if (!errandRef.current(errand.what) && errand.what !== 'gate') openWindow?.(errand.what as 'chest'); }, 60); return () => window.clearTimeout(t); }, [errand?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const pendingRef = useRef(false), walkTo = useRef<(x: number, y: number, alt?: number) => Promise<boolean>>(() => Promise.resolve(false));
@@ -256,9 +260,9 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 �
     const near = w === 'shop' ? 2 : 1, goal = w === 'shop' ? stalls.find((s) => distance(parseKey(k as HexKey), s) <= 1)! : parseKey(k as HexKey);
     if (w !== 'bed' && distance(hexAt(homeMap, at), goal) > near) {
       const busy = new Set([...(scene.figures ?? []).filter((f) => f.tokenId !== me.id && f.condition !== 'down').map((f) => hexKey(hexAt(homeMap, f))), ...stalls.map(hexKey)]), c = hexCentre(homeMap, goal), spot = approachHex(homeMap, at, c, near * 5, busy, null);
-      if (!spot) { setMessage('There is no way there.'); return; } if (!(await walkTo.current(spot.x, spot.y))) return; await arrived(me.id);
-    }
-    if (w === 'grave') setGrave(graveAt(k)!.id); else if (w === 'gate') await gate(k); else if (w === 'bed') await lieDown(k); else openWindow!(w, w === 'shop' ? shopAt(k)?.id : undefined);
+      if (!spot) { setMessage('There is no way there.'); return; } if (!(await walkTo.current(spot.x, spot.y))) return; if (!(await arrived(me.id))) return; // sent somewhere else meanwhile
+    } else if (!(await arrived(me.id))) return; // it is there on paper, but its feet are still on the way
+    if (w === 'grave') setGrave(graveAt(k)!.id); else if (w === 'gate') await gate(k); else if (w === 'bed') await lieDown(k); else { using.current = { hex: goal, near }; openWindow!(w, w === 'shop' ? shopAt(k)?.id : undefined); }
   };
   const THING = { runes: ['⬡', 'obelisk'], bed: ['💤', 'bed'], gate: ['🌀', 'portal'], chest: ['🧰', 'chest'], grave: ['🧰', 'chest'], shop: ['⚖', 'trade'], obelisk: ['◭', 'obelisk'] } as const;
   const portalName = (k: string) => homeMap?.nodes.find((n) => n.id.startsWith('portal-') && hexKey(hexAt(homeMap, n)) === k)?.label;
@@ -283,7 +287,7 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 �
       return [{ icon: '🤚', label: `Pet the ${f.label.toLowerCase().replace(/ \(.*$/, '').split(' / ')[0]}`, ...(near ? { run: pet } : { note: 'walk there first', run: () => { const p = hexCentre(handled, h); void walkTo.current(p.x, p.y).then((ok) => { if (ok) pet(); }); } }) }]; };
     // APEX 4.9 – a bench, a chair: walk there and sit down
     const seats = (k: string): MapMenuItem[] => { if (!at || liveEncounter || game.mode !== 'online' || !isSeat(tileLookup(handled)(k)?.id) || busyAt(k)) return []; const h = parseKey(k as HexKey), sit = async () => { try { await api.restAction({ action: 'sit', tokenId: me.id, hex: k }); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
-      return [{ icon: '🪑', label: 'Sit down', run: () => { if (distance(hexAt(handled, at), h) <= 1) { void sit(); return; } const spot = approachHex(handled, at, hexCentre(handled, h), 5, new Set((scene.figures ?? []).filter((f) => f.tokenId !== me.id && f.condition !== 'down').map((f) => hexKey(hexAt(handled, f)))), null); if (!spot) { setMessage('There is no way there.'); return; } void walkTo.current(spot.x, spot.y).then(async (ok) => { if (ok) { await arrived(me.id); await sit(); } }); } }]; };
+      return [{ icon: '🪑', label: 'Sit down', run: () => { if (distance(hexAt(handled, at), h) <= 1) { void sit(); return; } const spot = approachHex(handled, at, hexCentre(handled, h), 5, new Set((scene.figures ?? []).filter((f) => f.tokenId !== me.id && f.condition !== 'down').map((f) => hexKey(hexAt(handled, f)))), null); if (!spot) { setMessage('There is no way there.'); return; } void walkTo.current(spot.x, spot.y).then(async (ok) => { if (ok && (await arrived(me.id))) await sit(); }); } }]; };
     const menuOf = (k: string) => { const extra = at ? goodieMenu({ map: handled, goodies: scene.goodies, key: k, from: at, tokenId: me.id, act: (input) => void sceneAction(input), busy: busyAt, ...(free || remaining ? { walk: (x: number, y: number) => walkTo.current(x, y) } : {}) }) : [], rest = thingsOf(k); extra.push(...pets(k)); extra.unshift(...seats(k)); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
     // APEX 4.10 – on a hex where an enemy still fights, a right-click means the enemy, and the pointer says so; once it has fallen,
     // whatever there is to search or to open under it (or under a friend) can be reached by a click on the figure as well

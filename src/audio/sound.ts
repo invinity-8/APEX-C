@@ -15,6 +15,7 @@
  */
 import { Ambience } from './ambience';
 import { Jukebox } from './music';
+import { TAKES } from './takes';
 import { bedsOf, pieceOf, playlist, sungAt, TUNES, type Ground, type Place } from './score';
 
 
@@ -86,13 +87,15 @@ const SAMPLE_FILES: Record<string, string[]> = {
   book: ['bookOpen'], page: ['bookFlip1', 'bookFlip2', 'bookFlip3'], bookClose: ['bookClose'], coins: ['handleCoins', 'handleCoins2'],
   door: ['doorOpen_1'], doorClose: ['doorClose_1'], drop: ['dropLeather'], latch: ['metalClick'],
 };
+const BASE = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 const buffers = new Map<string, AudioBuffer>();
 let loading = false;
 /** Fetches and decodes the recordings once (after the first user gesture). */
 function loadSamples() {
   const c = ctx; if (!c || loading || typeof fetch !== 'function') return;
   loading = true;
-  const base = `${(import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}audio/kenney/`;
+  const base = `${BASE}audio/kenney/`;
+  fetch(`${BASE}audio/eleven/takes.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => c.decodeAudioData(b)).then((b) => { reel = b; }).catch(() => { /* the synthesised steps stay */ });
   for (const name of new Set(Object.values(SAMPLE_FILES).flat())) {
     fetch(`${base}${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => c.decodeAudioData(b)).then((buf) => { buffers.set(name, buf); }).catch(() => { /* the synthesised sound stays */ });
   }
@@ -107,6 +110,23 @@ function sample(group: string, t: number, gain = 1, rate = 1): boolean {
   const g = c.createGain(); g.gain.value = gain;
   src.connect(g).connect(sfxBus); src.start(t);
   return true;
+}
+/** APEX 4.11 – one take out of the long recording (steps, blows, magic); false while it is not there. */
+let reel: AudioBuffer | null = null; const lastTake = new Map<string, number>();
+function take(group: string, out: AudioNode, t: number, gain = 1, rate = 1): boolean {
+  const c = ctx, l = TAKES[group]; if (!c || !reel || !l?.length) return false;
+  // never the same one twice in a row
+  let n = Math.floor(Math.random() * l.length); if (l.length > 1 && n === lastTake.get(group)) n = (n + 1) % l.length; lastTake.set(group, n);
+  const src = c.createBufferSource(), g = c.createGain(); src.buffer = reel; src.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = gain; src.connect(g).connect(out); src.start(t, l[n][0], l[n][1]); return true;
+}
+const SPEAKERS = new Set(['gatewolf', 'bonewarden', 'spidermother', 'forgemaster', 'hagqueen', 'ironking', 'dragon', 'lich']), spoken = new Map<string, AudioBuffer>();
+/** APEX 4.11 – a guardian speaks (or howls) when he shows himself; fetched when he is met. */
+export async function speak(id: string, delay = 0): Promise<void> {
+  const c = audio(); if (!c || !voiceBus || !settings.sfx || !SPEAKERS.has(id)) return;
+  try {
+    let b = spoken.get(id); const due = c.currentTime + delay; if (!b) { const r = await fetch(`${BASE}audio/eleven/${id}.mp3`); if (!r.ok) return; b = await c.decodeAudioData(await r.arrayBuffer()); spoken.set(id, b); }
+    const s = c.createBufferSource(); s.buffer = b; s.connect(voiceBus); s.start(Math.max(c.currentTime, due));
+  } catch { /* his words still stand on the screen */ }
 }
 /** Whether the recordings are ready (for tests and the settings). */
 export const samplesLoaded = () => buffers.size;
@@ -131,6 +151,8 @@ export type Sfx = 'swing' | 'hit' | 'crit' | 'miss' | 'bow' | 'bite' | 'growl' |
   | 'slice' | 'chop' | 'step' | 'equip' | 'page' | 'book' | 'coins' | 'door' | 'drop'
   /** APEX 3.9 – blades meet: a fight begins */
   | 'clash'
+  /** APEX 4.11 – the Obelisk wakes */
+  | 'obelisk'
   /** APEX 4.2 – magic gathers in a hand; the void opens */
   | 'charge' | 'void'
   /** APEX 4.10 – things one does: drinking, lighting, putting out, breaking, a tree falls, a lid, a bell, a leap, a rustle */
@@ -145,7 +167,7 @@ export function play(s: Sfx, delay = 0) {
     case 'swing': if (!sample('whoosh', t, 0.8)) noise(o, t, { a: 0.04, d: 0.22, peak: 1 }, 'bandpass', 600, 2600, 1.1); break;
     case 'miss': if (!sample('whoosh', t, 0.7, 1.15)) noise(o, t, { a: 0.05, d: 0.28, peak: 0.8 }, 'bandpass', 900, 3200, 1.2); break;
     case 'hit': play('swing', delay); tone(o, t + 0.12, 140, { d: 0.22, peak: 0.9 }, 'sine', 45); noise(o, t + 0.12, { d: 0.09, peak: 0.6 }, 'lowpass', 1800); break;
-    case 'slice': play('swing', delay); tone(o, t + 0.12, 140, { d: 0.18, peak: 0.6 }, 'sine', 45); if (!sample('slice', t + 0.1, 0.9)) noise(o, t + 0.12, { d: 0.12, peak: 0.6 }, 'highpass', 2600); break;
+    case 'slice': play('swing', delay); if (take('x_slice', o, t + 0.05, 0.9)) break; tone(o, t + 0.12, 140, { d: 0.18, peak: 0.6 }, 'sine', 45); if (!sample('slice', t + 0.1, 0.9)) noise(o, t + 0.12, { d: 0.12, peak: 0.6 }, 'highpass', 2600); break;
     case 'chop': play('swing', delay); tone(o, t + 0.12, 120, { d: 0.25, peak: 0.9 }, 'sine', 40); if (!sample('chop', t + 0.1, 1)) noise(o, t + 0.12, { d: 0.1, peak: 0.7 }, 'lowpass', 1500); break;
     case 'step': if (!sample('step', t, 0.45)) noise(o, t, { d: 0.06, peak: 0.25 }, 'lowpass', 500); break;
     case 'equip': if (!sample('cloth', t, 0.8)) noise(o, t, { a: 0.02, d: 0.2, peak: 0.3 }, 'bandpass', 1500, 900, 0.8); sample('belt', t + 0.12, 0.5); break;
@@ -163,12 +185,12 @@ export function play(s: Sfx, delay = 0) {
       }
       tone(o, t + 0.1, 70, { a: 0.01, d: 0.9, peak: 0.6 }, 'sine', 42); break;
     }
-    case 'gulp': for (let i = 0; i < 3; i++) { tone(o, t + i * 0.2, 240 + i * 25, { a: 0.02, d: 0.09, peak: 0.3 }, 'sine', 430 + i * 40); noise(o, t + i * 0.2, { a: 0.02, d: 0.06, peak: 0.07 }, 'bandpass', 800, 1400, 2); } tone(o, t + 0.7, 1560, { d: 0.25, peak: 0.05 }, 'sine', 1540); break;
+    case 'gulp': if (take('x_gulp', o, t, 0.9)) break; for (let i = 0; i < 3; i++) { tone(o, t + i * 0.2, 240 + i * 25, { a: 0.02, d: 0.09, peak: 0.3 }, 'sine', 430 + i * 40); noise(o, t + i * 0.2, { a: 0.02, d: 0.06, peak: 0.07 }, 'bandpass', 800, 1400, 2); } tone(o, t + 0.7, 1560, { d: 0.25, peak: 0.05 }, 'sine', 1540); break;
     case 'light': noise(o, t, { a: 0.02, d: 0.1, peak: 0.35 }, 'highpass', 3200, 5200); noise(o, t + 0.14, { a: 0.1, d: 0.6, peak: 0.4 }, 'lowpass', 1100, 380); break;
     case 'snuff': noise(o, t, { a: 0.01, d: 0.5, peak: 0.3 }, 'highpass', 4200, 2200); break;
     case 'smash': noise(o, t, { d: 0.12, peak: 0.9 }, 'lowpass', 2200); tone(o, t, 120, { d: 0.18, peak: 0.6 }, 'sine', 50); for (let i = 0; i < 7; i++) noise(o, t + 0.05 + Math.random() * 0.35, { d: 0.03, peak: 0.35 * Math.random() }, 'bandpass', 900 + Math.random() * 2600, undefined, 3); break;
     case 'fall': tone(o, t, 190, { a: 0.3, d: 0.5, peak: 0.07 }, 'sawtooth', 95); noise(o, t + 0.25, { a: 0.35, d: 0.3, peak: 0.35 }, 'bandpass', 2600, 1200, 0.6); tone(o, t + 0.85, 75, { d: 0.6, peak: 1 }, 'sine', 30); noise(o, t + 0.85, { d: 0.35, peak: 0.6 }, 'lowpass', 900); break;
-    case 'lid': if (!sample('latch', t, 0.7)) noise(o, t, { d: 0.03, peak: 0.4 }, 'highpass', 2500); tone(o, t + 0.1, 170, { a: 0.12, d: 0.34, peak: 0.07 }, 'sawtooth', 250); tone(o, t + 0.5, 110, { d: 0.1, peak: 0.35 }, 'sine', 70); break;
+    case 'lid': if (take('x_lid', o, t, 0.9)) break; if (!sample('latch', t, 0.7)) noise(o, t, { d: 0.03, peak: 0.4 }, 'highpass', 2500); tone(o, t + 0.1, 170, { a: 0.12, d: 0.34, peak: 0.07 }, 'sawtooth', 250); tone(o, t + 0.5, 110, { d: 0.1, peak: 0.35 }, 'sine', 70); break;
     case 'bell': [1, 2.01, 2.76, 4.1].forEach((m, i) => tone(o, t, 392 * m, { a: 0.004, d: 2.4 / (1 + i * 0.6), peak: 0.16 / (1 + i) }, 'sine')); break;
     case 'leap': if (!sample('whoosh', t, 0.45, 0.8)) noise(o, t, { a: 0.1, d: 0.25, peak: 0.3 }, 'bandpass', 500, 1500, 1); tone(o, t + 0.42, 100, { d: 0.14, peak: 0.5 }, 'sine', 48); break;
     case 'rustle': for (let i = 0; i < 6; i++) noise(o, t + i * 0.07 + Math.random() * 0.03, { a: 0.01, d: 0.06, peak: 0.16 }, 'bandpass', 2600 + Math.random() * 2200, undefined, 0.8); break;
@@ -182,7 +204,8 @@ export function play(s: Sfx, delay = 0) {
     case 'charge': [220, 330, 495].forEach((f, i) => tone(o, t + i * 0.09, f, { a: 0.3, d: 0.55, peak: 0.1 }, 'sine', f * 1.5)); noise(o, t, { a: 0.45, d: 0.3, peak: 0.16 }, 'bandpass', 500, 3400, 1.4); break;
     case 'void': tone(o, t, 62, { a: 0.5, d: 1.6, peak: 0.75 }, 'sine', 28); tone(o, t + 0.1, 93, { a: 0.6, d: 1.3, peak: 0.25 }, 'triangle', 41); noise(o, t, { a: 0.8, d: 0.9, peak: 0.3 }, 'bandpass', 1600, 180, 2); break;
     case 'crit': critBell(o, t); tone(o, t + 0.12, 90, { d: 0.35, peak: 0.8 }, 'sine', 34); break;
-    case 'bow': tone(o, t, 220, { d: 0.18, peak: 0.4 }, 'sawtooth', 90); noise(o, t + 0.03, { a: 0.03, d: 0.35, peak: 0.25 }, 'highpass', 2500, 900); break;
+    case 'obelisk': if (!take('x_obelisk', o, t, 0.8)) play('void', delay); break;
+    case 'bow': if (take('x_bow', o, t, 1)) break; tone(o, t, 220, { d: 0.18, peak: 0.4 }, 'sawtooth', 90); noise(o, t + 0.03, { a: 0.03, d: 0.35, peak: 0.25 }, 'highpass', 2500, 900); break;
     case 'bite': for (const k of [0, 0.09]) { noise(o, t + k, { d: 0.07, peak: 0.8 }, 'bandpass', 1400, 600, 2); tone(o, t + k, 120, { d: 0.08, peak: 0.5 }, 'square', 60); } break;
     case 'growl': {
       const o = voiceBus ?? sfxBus, g = c.createGain(); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; g.connect(lp).connect(o);
@@ -191,10 +214,10 @@ export function play(s: Sfx, delay = 0) {
       lfo.connect(lg).connect(osc.frequency); osc.connect(g); env(g, t, { a: 0.12, d: 0.85, peak: 0.55 });
       osc.start(t); lfo.start(t); osc.stop(t + 1.1); lfo.stop(t + 1.1); noise(o, t, { a: 0.1, d: 0.8, peak: 0.15 }, 'bandpass', 300, 200, 3); break;
     }
-    case 'heal': [523, 659, 784, 1047].forEach((f, i) => tone(o, t + i * 0.08, f, { a: 0.01, d: 0.7, peak: 0.25 }, 'sine')); break;
+    case 'heal': if (take('x_heal', o, t, 0.8)) break; [523, 659, 784, 1047].forEach((f, i) => tone(o, t + i * 0.08, f, { a: 0.01, d: 0.7, peak: 0.25 }, 'sine')); break;
     case 'buff': [784, 988, 1175].forEach((f, i) => tone(o, t + i * 0.05, f, { a: 0.02, d: 0.5, peak: 0.15 }, 'triangle')); noise(o, t, { a: 0.1, d: 0.4, peak: 0.08 }, 'highpass', 5000); break;
     case 'click': tone(o, t, 1800, { d: 0.03, peak: 0.12 }, 'square'); break;
-    case 'fire': noise(o, t, { a: 0.08, d: 0.9, peak: 0.6 }, 'lowpass', 900, 300); tone(o, t, 70, { a: 0.05, d: 0.8, peak: 0.5 }, 'sine', 40); break;
+    case 'fire': if (take('x_fire', o, t, 0.9)) break; noise(o, t, { a: 0.08, d: 0.9, peak: 0.6 }, 'lowpass', 900, 300); tone(o, t, 70, { a: 0.05, d: 0.8, peak: 0.5 }, 'sine', 40); break;
     case 'cold': [1568, 2093, 2637, 2093].forEach((f, i) => tone(o, t + i * 0.05, f, { d: 0.35, peak: 0.12 }, 'sine')); noise(o, t, { a: 0.05, d: 0.5, peak: 0.12 }, 'highpass', 6000); break;
     case 'lightning': for (let i = 0; i < 6; i++) noise(o, t + i * 0.035 + Math.random() * 0.02, { d: 0.04, peak: 0.6 }, 'highpass', 2500); tone(o, t + 0.2, 60, { d: 0.6, peak: 0.5 }, 'sine', 35); break;
     case 'thunder': noise(o, t, { a: 0.02, d: 1.3, peak: 0.9 }, 'lowpass', 400, 80); tone(o, t, 55, { d: 1.2, peak: 0.6 }, 'sine', 30); break;
@@ -209,13 +232,16 @@ export function play(s: Sfx, delay = 0) {
 const DEEDS: Record<string, Sfx> = { open: 'lid', light: 'light', douse: 'snuff', openDoor: 'door', closeDoor: 'drop', barDoor: 'lid', shut: 'drop', unshut: 'door', clear: 'rustle', smash: 'smash', topple: 'smash', fell: 'fall', drink: 'gulp', play: 'bell', pray: 'radiant', look: 'page' };
 /** APEX 4.10 – what a deed on the map sounds like once it has worked. */
 export function playDeed(x: { action?: unknown; deed?: unknown }) { const s = x.action === 'thing' ? DEEDS[String(x.deed)] : x.action === 'goodie' ? 'rustle' : x.action === 'useItem' ? 'gulp' : x.action === 'jump' ? 'leap' : x.action === 'pickup' ? 'equip' : x.action === 'torch' ? 'light' : undefined; if (s) play(s); }
+const STEP_GAIN: Partial<Record<Ground, number>> = { grass: 0.75, leaves: 0.6, stone: 0.8, wood: 0.8, gravel: 0.6, water: 0.7, sand: 0.6, snow: 0.7, mud: 0.7 };
 /** APEX 4.10 – a footstep: the sole on this ground. `loud` 0–1 (how near), `heavy` > 1 for big creatures. */
 export function playStep(ground: Ground, loud = 1, heavy = 1) {
   if (!settings.sfx || loud < 0.04) return; const c = audio(); if (!c || c.state !== 'running' || !sfxBus) return;
   const t = c.currentTime, o = c.createGain(), r = Math.random; o.gain.value = Math.min(1, loud) * (0.85 + r() * 0.3); o.connect(sfxBus); setTimeout(() => o.disconnect(), 900);
   const thump = (f: number, peak: number, d = 0.07) => tone(o, t, (f * (0.94 + r() * 0.12)) / Math.sqrt(heavy), { d: d * heavy, peak: peak * Math.min(1.8, heavy) }, 'sine', (f * 0.55) / Math.sqrt(heavy)), rustle = (n: number, type: BiquadFilterType, f: number, peak: number, d: number, gap: number, q = 1) => { for (let i = 0; i < n; i++) noise(o, t + i * gap + r() * 0.012, { a: 0.004, d: d * (0.7 + r() * 0.6), peak: peak * (1 - i / (n + 1)) }, type, f * (0.85 + r() * 0.3), undefined, q); };
+  // recorded steps first; big creatures tread slower and deeper
+  if (take(ground === 'ash' ? 's_dirt' : `s_${ground}`, o, t, STEP_GAIN[ground] ?? 0.8, 1 / Math.sqrt(Math.max(1, heavy)))) { if (heavy > 1.2) thump(70, 0.3); return; }
   switch (ground) {
-    case 'grass': thump(85, 0.16); rustle(3, 'bandpass', 3100, 0.1, 0.055, 0.028, 0.7); break;
+    case 'grass': thump(85, 0.16); rustle(2, 'lowpass', 900, 0.1, 0.07, 0.03, 0.7); break;
     case 'leaves': thump(85, 0.14); rustle(5, 'bandpass', 4200, 0.16, 0.03, 0.022, 0.9); if (r() < 0.18) noise(o, t + 0.05, { d: 0.018, peak: 0.45 }, 'bandpass', 2100, 1500, 4); break;
     case 'dirt': thump(95, 0.26); rustle(2, 'lowpass', 900, 0.16, 0.06, 0.03); break;
     case 'gravel': thump(110, 0.16); rustle(6, 'bandpass', 2600, 0.24, 0.022, 0.017, 2.2); break;
