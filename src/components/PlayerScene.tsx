@@ -1,3 +1,6 @@
+import { guardianColour } from './GuardianStage';
+import { isKey, typingIn } from '../state/prefs';
+import { play, playDeed } from '../audio/sound';
 import { Inspect } from './Inspect';
 import { FloorChip } from './FloorChip';
 import { thingMenu, withWay } from './thingMenu';
@@ -87,7 +90,7 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 ‚
   const setSneakOn = (on: boolean) => { setSneakState(on); try { if (me) localStorage.setItem(`apex.sneak.${me.id}`, on ? 'ready' : 'held'); } catch { /* private mode */ } };
   // C: sneak, as long as no initiative runs (in a fight hiding costs an action and stays a button)
   const sneakKey = useRef<() => void>(() => undefined);
-  useEffect(() => { const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (e.key.toLowerCase() !== 'c' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) || !document.querySelector('[data-sneak-key]') || document.querySelector('[aria-modal="true"]')) return; e.preventDefault(); sneakKey.current(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
+  useEffect(() => { const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (!isKey(e, 'sneak') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) || !document.querySelector('[data-sneak-key]') || document.querySelector('[aria-modal="true"]')) return; e.preventDefault(); sneakKey.current(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
   // ‚Ä¶ and the last thing done, for ‚ÄúAgain‚Äù
   const [last, setLast] = useState<LastAct | null>(null);
   useEffect(() => { if (me?.id) setLast(loadLast(me.id)); }, [me?.id]);
@@ -171,6 +174,10 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 ‚
   const free = mv?.mode === 'free';
   const remaining = mv ? Math.max(0, mv.allowance - mv.spent) : 0;
   const canMove = !!mv?.canMove && (free || remaining > 0);
+  const lord = game.view.trial?.run?.boss, guardian = lord?.fighting && lord.enemyId ? { tokenId: lord.enemyId, colour: guardianColour(lord.id), share: lord.share } : undefined;
+  // APEX 4.10 ‚Äì a key of one's own for the end of the turn (Settings ‚Üí Keys; none to begin with)
+  const endKey = useRef<() => boolean>(() => false); endKey.current = () => { if (!myTurn || pending) return false; void endTurn(); return true; };
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (!isKey(e, 'endTurn') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target) || document.querySelector('[aria-modal="true"]')) return; e.preventDefault(); if (endKey.current()) { (document.activeElement as HTMLElement | null)?.blur?.(); play('click'); } }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
   async function endTurn() {
     if (!liveEncounter || !scene?.scene || pendingRef.current) return;
     pendingRef.current = true; setPending(true);
@@ -190,7 +197,7 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 ‚
     running.current = key;
     pendingRef.current = true; setPending(true);
     try {
-      const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); setLastWalk(null); if (!r.synced) game.online?.refresh();
+      const r = await api.sceneTurn({ sceneId: scene.scene.id, ...input }); playDeed(input); setLastWalk(null); if (!r.synced) game.online?.refresh();
       const again = me && lastActOf(input, { attacks: attacksNow, sheet: mySheet, figures: scene.figures ?? [] });
       if (me && again) { setLast(again); saveLast(me.id, again); }
       return true;
@@ -278,8 +285,12 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 ‚
     const seats = (k: string): MapMenuItem[] => { if (!at || liveEncounter || game.mode !== 'online' || !isSeat(tileLookup(handled)(k)?.id) || busyAt(k)) return []; const h = parseKey(k as HexKey), sit = async () => { try { await api.restAction({ action: 'sit', tokenId: me.id, hex: k }); game.online?.refresh(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } };
       return [{ icon: 'ü™ë', label: 'Sit down', run: () => { if (distance(hexAt(handled, at), h) <= 1) { void sit(); return; } const spot = approachHex(handled, at, hexCentre(handled, h), 5, new Set((scene.figures ?? []).filter((f) => f.tokenId !== me.id && f.condition !== 'down').map((f) => hexKey(hexAt(handled, f)))), null); if (!spot) { setMessage('There is no way there.'); return; } void walkTo.current(spot.x, spot.y).then(async (ok) => { if (ok) { await arrived(me.id); await sit(); } }); } }]; };
     const menuOf = (k: string) => { const extra = at ? goodieMenu({ map: handled, goodies: scene.goodies, key: k, from: at, tokenId: me.id, act: (input) => void sceneAction(input), busy: busyAt, ...(free || remaining ? { walk: (x: number, y: number) => walkTo.current(x, y) } : {}) }) : [], rest = thingsOf(k); extra.push(...pets(k)); extra.unshift(...seats(k)); return extra.length ? [...extra, ...(rest ?? [])] : rest; };
+    // APEX 4.10 ‚Äì on a hex where an enemy still fights, a right-click means the enemy, and the pointer says so; once it has fallen,
+    // whatever there is to search or to open under it (or under a friend) can be reached by a click on the figure as well
+    const guarded = (k: string) => (scene.figures ?? []).some((f) => f.kind === 'enemy' && f.side !== 'ally' && f.condition !== 'down' && hexKey(hexAt(handled, f)) === k);
+    { const menu = interaction.tokenMenu; interaction.tokenMenu = (id) => { const l = menu?.(id) ?? null, t = (scene.figures ?? []).find((f) => f.id === id || f.tokenId === id) ?? (id === me.id ? at : null), k = t && hexKey(hexAt(handled, t)); if (!k || guarded(k)) return l; const under = menuOf(k); return under?.length ? [...(l ?? []), ...under] : l; }; }
     interaction.menuAt = (k, p) => { const m = p.alt ? null : menuOf(k); return m ? withWay(m, plain.intentAt?.(k) ?? null, () => plain.go?.(k, p)) : plain.menuAt?.(k, p) ?? null; };
-    interaction.intentAt = (k, aim) => { const m = aim ? null : menuOf(k); const secret = scene.goodies?.find((g) => !g.open && hexKey(hexAt(handled, g)) === k); if (m && secret && m[0]?.note) return { icon: m[0].icon, label: m[0].label, note: m[0].note, tone: 'menu' }; return m ? { icon: '‚úã', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
+    interaction.intentAt = (k, aim) => { const m = aim || guarded(k) ? null : menuOf(k); const secret = scene.goodies?.find((g) => !g.open && hexKey(hexAt(handled, g)) === k); if (m && secret && m[0]?.note) return { icon: m[0].icon, label: m[0].label, note: m[0].note, tone: 'menu' }; return m ? { icon: '‚úã', label: `${tileLookup(handled)(k)?.label ?? 'Thing'}: right-click`, tone: 'menu' } : plain.intentAt?.(k, aim) ?? null; };
   }
 
   // APEX 4.9 ‚Äì a look at what a companion wears (or oneself: the backpack)
@@ -306,7 +317,7 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 ‚
       <BattleLayout windows label={scene.scene.name}
         floors={scene.floor && <FloorChip now={scene.floor.now} of={scene.floor.of} up={scene.floor.up && canMove} down={scene.floor.down && canMove} go={takeStairs} busy={pending} />}
         top={liveEncounter ? <InitiativeBar encounter={liveEncounter} tokens={game.view.tokens} myTokenId={me.id} figures={scene.figures} tone={sceneTone(scene.scene?.map?.palette)} /> : null}
-        map={<><SceneSurface merchantHere={shops} compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+        map={<><SceneSurface boss={guardian} merchantHere={shops} compact fight={liveEncounter} snapshot={shown} tokenId={me.id} name={me.name} color={me.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : clickThing} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
           {inspect && <Inspect token={inspect} onClose={() => setInspect(null)} />}
           {grave && <GraveChest game={game} id={grave} tokenId={me.id} onClose={() => setGrave(null)} />}
           {/^(Hideout ¬∑|Group hideout)/.test(scene.scene.name) && <div className="group-top"><GroupHome game={game} toPortal={() => { if (!fetchThing('gate')) void gate(''); }} /></div>}
@@ -343,7 +354,7 @@ export function PlayerScene({ game, open, openWindow, errand }: { /** APEX 4.8 ‚
     {!!game.view.sceneAnnouncements.length && <section className="mx-auto my-2 w-full max-w-4xl space-y-2" aria-label="Scene announcements">
       {game.view.sceneAnnouncements.map(item => <article key={item.id} className="rounded-lg border border-gold-700/60 bg-ink-950/90 p-3"><p className="eyebrow">Scene event</p><h2 className="font-display text-lg text-gold-200">{item.title}</h2><p className="whitespace-pre-wrap text-sm text-marble-200">{item.text}</p></article>)}
     </section>}
-    <SceneSurface snapshot={shown} tokenId={me?.id} name={me?.name} color={me?.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
+    <SceneSurface boss={guardian} snapshot={shown} tokenId={me?.id} name={me?.name} color={me?.color} tokenViews={game.view.tokens} turnIds={turnIds} reachBudget={pick ? mv?.allowance ?? 30 : !walk && (moveMode || (myTurn && canMove)) && !free ? remaining : null} onDestination={pick ? picked : moveMode ? move : undefined} interaction={interaction} onFigureClick={figureClick} targets={attackIndex !== null ? enemiesInSight.map(f => f.id) : target ? [target] : undefined} />
     {category === 'world' && scene.travel && <WorldTravel sceneId={scene.scene.id} sceneRevision={scene.scene.revision} assignmentRevision={scene.assignmentRevision} map={scene.scene.map} travel={scene.travel} onChanged={() => game.online?.refresh()} />}
     <p>The Game Master controls scene transitions{category === 'region' ? ', day and night' : category === 'battle' ? ' and initiative' : ''}.</p>
   </div>;

@@ -7,35 +7,46 @@
  *  - Effects: sword swing, hit, critical hit, miss, bow shot, bite, growl, spells by element (fire roar, frost
  *    tinkle, lightning crackle, thunder boom, radiant bells, necrotic drone, acid bubbles, psychic warble, arcane
  *    shimmer), healing chime, buff shimmer, a soft click for the interface.
- *  - Music (APEX 3.5): only the person's own files, kept in this browser. Every file can be meant for battle, exploring
- *    or the menus; "Auto" picks among those that fit and goes on to the next. Without files there is no music.
- *  - Settings per browser: effects and music on/off and volume, the track. Browsers only allow sound after a click,
- *    so nothing plays before the first interaction.
+ *  - Music (APEX 4.10): pieces for the gate, the hideout, the lands and the guardians, and tunes played live (score.ts says
+ *    which, music.ts plays them); files of one's own, kept in this browser, join in where they are meant to.
+ *  - Ambience (APEX 4.10): wind, water, birds … (ambience.ts). Footsteps sound like the ground (playStep).
+ *  - Settings per browser: a volume for everything, effects, music, ambience and voices. Browsers only allow sound after a
+ *    click, so nothing plays before the first interaction.
  */
+import { Ambience } from './ambience';
+import { Jukebox } from './music';
+import { bedsOf, pieceOf, playlist, sungAt, TUNES, type Ground, type Place } from './score';
 
 
 /** 'auto' or 'own:<name>' – a music file added on this device. */
 export type Track = string;
 export type Mood = 'battle' | 'explore' | 'menu';
-export const TRACKS: Array<{ id: Track; label: string }> = [{ id: 'auto', label: '✨ Auto (follows the game)' }];
-export interface SoundSettings { sfx: boolean; music: boolean; sfxVolume: number; musicVolume: number; track: Track; /** what an own file is meant for (missing: everything) */ moods?: Record<string, Mood> }
+export const TRACKS: Array<{ id: Track; label: string }> = [{ id: 'auto', label: '✨ Follows the game' }];
+export interface SoundSettings { sfx: boolean; music: boolean; sfxVolume: number; musicVolume: number; /** APEX 4.10 – everything together, nature, voices (creatures, later dialogue); quiet while the window is in the background */ master: number; ambience: boolean; ambienceVolume: number; voiceVolume: number; quietBehind: boolean; rev?: number; track: Track; /** what an own file is meant for (missing: everything) */ moods?: Record<string, Mood> }
 const KEY = 'apex.sound';
-const DEFAULTS: SoundSettings = { sfx: true, music: false, sfxVolume: 0.7, musicVolume: 0.35, track: 'auto' };
+const REV = 410;
+const DEFAULTS: SoundSettings = { sfx: true, music: true, sfxVolume: 0.7, musicVolume: 0.45, master: 0.9, ambience: true, ambienceVolume: 0.6, voiceVolume: 0.8, quietBehind: false, track: 'auto', rev: REV };
 
 let settings: SoundSettings = (() => { try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SoundSettings>) }; } catch { return { ...DEFAULTS }; } })();
+// before 4.10 there was no music in the game: “off” meant nothing then
+if (settings.rev !== REV || !localStorageHas()) settings = { ...settings, music: true, musicVolume: Math.max(settings.musicVolume, 0.35), rev: REV };
+function localStorageHas() { try { return localStorage.getItem(KEY) !== null; } catch { return false; } }
 if (settings.track !== 'auto' && !settings.track.startsWith('own:')) settings = { ...settings, track: 'auto' }; // the built-in tunes are gone
 const listeners = new Set<(s: SoundSettings) => void>();
 export const soundSettings = () => settings;
 export function setSoundSettings(change: Partial<SoundSettings>) {
   settings = { ...settings, ...change };
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* private mode */ }
-  if (sfxBus) sfxBus.gain.value = settings.sfx ? settings.sfxVolume : 0;
-  if (musicBus) musicBus.gain.setTargetAtTime(settings.music ? settings.musicVolume : 0, ctx!.currentTime, 0.3);
-  syncMusic();
+  level(); syncMusic();
   for (const l of listeners) l(settings);
 }
 export const onSoundSettings = (f: (s: SoundSettings) => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
+/** Puts the sliders onto the buses. */
+function level() {
+  if (!ctx) return; const t = ctx.currentTime, set = (g: GainNode | null, v: number) => g?.gain.setTargetAtTime(v, t, 0.08), away = settings.quietBehind && typeof document !== 'undefined' && document.hidden;
+  set(mainBus, away ? 0 : settings.master); set(sfxBus, settings.sfx ? settings.sfxVolume : 0); set(voiceBus, settings.sfx ? settings.voiceVolume : 0); set(musicBus, settings.music ? settings.musicVolume : 0); set(ambBus, settings.ambience ? settings.ambienceVolume : 0);
+}
 let ctx: AudioContext | null = null;
 let meter: AnalyserNode | null = null;
 /** Loudness of what plays right now (0 … 1) – for the settings' level light and for checks. */
@@ -44,18 +55,25 @@ export function soundLevel(): number {
   const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d);
   return Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length);
 }
+let mainBus: GainNode | null = null, voiceBus: GainNode | null = null, ambBus: GainNode | null = null, echo: ConvolverNode | null = null, musicEcho: ConvolverNode | null = null, jukebox: Jukebox | null = null, ambience: Ambience | null = null;
 let sfxBus: GainNode | null = null, musicBus: GainNode | null = null, noiseBuf: AudioBuffer | null = null;
 function audio(): AudioContext | null {
   if (ctx) return ctx;
   const C = (globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!C) return null;
   ctx = new C();
-  const master = ctx.createDynamicsCompressor(); master.connect(ctx.destination);
-  meter = ctx.createAnalyser(); meter.fftSize = 2048; master.connect(meter);
-  sfxBus = ctx.createGain(); sfxBus.gain.value = settings.sfx ? settings.sfxVolume : 0; sfxBus.connect(master);
-  musicBus = ctx.createGain(); musicBus.gain.value = settings.music ? settings.musicVolume : 0; musicBus.connect(master);
+  const master = ctx.createDynamicsCompressor(), c = ctx, bus = (to: AudioNode) => { const g = c.createGain(); g.gain.value = 0; g.connect(to); return g; };
+  meter = ctx.createAnalyser(); meter.fftSize = 2048;
+  mainBus = bus(ctx.destination); master.connect(mainBus); mainBus.connect(meter); mainBus.gain.value = settings.master;
+  sfxBus = bus(master); voiceBus = bus(master);
+  // music and nature do not pass the compressor: a sword stroke must not make the birds fall silent
+  musicBus = bus(mainBus); ambBus = bus(mainBus);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // the space around it: a short tail of fading noise, left and right apart
+  const tail = ctx.createBuffer(2, ctx.sampleRate * 2.4, ctx.sampleRate); for (let ch = 0; ch < 2; ch++) { const x = tail.getChannelData(ch); for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / x.length) ** 3 * 0.5; }
+  const room = (to: AudioNode) => { const v = c.createConvolver(); v.buffer = tail; v.connect(to); return v; }; echo = room(ambBus); musicEcho = room(musicBus);
+  level(); document.addEventListener?.('visibilitychange', level);
   return ctx;
 }
 /** Call once from a user gesture (the app does it on the first click). */
@@ -115,6 +133,8 @@ export type Sfx = 'swing' | 'hit' | 'crit' | 'miss' | 'bow' | 'bite' | 'growl' |
   | 'clash'
   /** APEX 4.2 – magic gathers in a hand; the void opens */
   | 'charge' | 'void'
+  /** APEX 4.10 – things one does: drinking, lighting, putting out, breaking, a tree falls, a lid, a bell, a leap, a rustle */
+  | 'gulp' | 'light' | 'snuff' | 'smash' | 'fall' | 'lid' | 'bell' | 'leap' | 'rustle'
   /** APEX 4.6 – how it ends: a body is hit; the blade cuts air; steel turns it aside; an arrow flies past and into wood; jaws snap shut on nothing; a spell goes out; a ward holds */
   | 'thud' | 'whiff' | 'parry' | 'whizz' | 'snap' | 'fizzle' | 'ward';
 export function play(s: Sfx, delay = 0) {
@@ -143,6 +163,15 @@ export function play(s: Sfx, delay = 0) {
       }
       tone(o, t + 0.1, 70, { a: 0.01, d: 0.9, peak: 0.6 }, 'sine', 42); break;
     }
+    case 'gulp': for (let i = 0; i < 3; i++) { tone(o, t + i * 0.2, 240 + i * 25, { a: 0.02, d: 0.09, peak: 0.3 }, 'sine', 430 + i * 40); noise(o, t + i * 0.2, { a: 0.02, d: 0.06, peak: 0.07 }, 'bandpass', 800, 1400, 2); } tone(o, t + 0.7, 1560, { d: 0.25, peak: 0.05 }, 'sine', 1540); break;
+    case 'light': noise(o, t, { a: 0.02, d: 0.1, peak: 0.35 }, 'highpass', 3200, 5200); noise(o, t + 0.14, { a: 0.1, d: 0.6, peak: 0.4 }, 'lowpass', 1100, 380); break;
+    case 'snuff': noise(o, t, { a: 0.01, d: 0.5, peak: 0.3 }, 'highpass', 4200, 2200); break;
+    case 'smash': noise(o, t, { d: 0.12, peak: 0.9 }, 'lowpass', 2200); tone(o, t, 120, { d: 0.18, peak: 0.6 }, 'sine', 50); for (let i = 0; i < 7; i++) noise(o, t + 0.05 + Math.random() * 0.35, { d: 0.03, peak: 0.35 * Math.random() }, 'bandpass', 900 + Math.random() * 2600, undefined, 3); break;
+    case 'fall': tone(o, t, 190, { a: 0.3, d: 0.5, peak: 0.07 }, 'sawtooth', 95); noise(o, t + 0.25, { a: 0.35, d: 0.3, peak: 0.35 }, 'bandpass', 2600, 1200, 0.6); tone(o, t + 0.85, 75, { d: 0.6, peak: 1 }, 'sine', 30); noise(o, t + 0.85, { d: 0.35, peak: 0.6 }, 'lowpass', 900); break;
+    case 'lid': if (!sample('latch', t, 0.7)) noise(o, t, { d: 0.03, peak: 0.4 }, 'highpass', 2500); tone(o, t + 0.1, 170, { a: 0.12, d: 0.34, peak: 0.07 }, 'sawtooth', 250); tone(o, t + 0.5, 110, { d: 0.1, peak: 0.35 }, 'sine', 70); break;
+    case 'bell': [1, 2.01, 2.76, 4.1].forEach((m, i) => tone(o, t, 392 * m, { a: 0.004, d: 2.4 / (1 + i * 0.6), peak: 0.16 / (1 + i) }, 'sine')); break;
+    case 'leap': if (!sample('whoosh', t, 0.45, 0.8)) noise(o, t, { a: 0.1, d: 0.25, peak: 0.3 }, 'bandpass', 500, 1500, 1); tone(o, t + 0.42, 100, { d: 0.14, peak: 0.5 }, 'sine', 48); break;
+    case 'rustle': for (let i = 0; i < 6; i++) noise(o, t + i * 0.07 + Math.random() * 0.03, { a: 0.01, d: 0.06, peak: 0.16 }, 'bandpass', 2600 + Math.random() * 2200, undefined, 0.8); break;
     case 'thud': tone(o, t, 135, { d: 0.24, peak: 1 }, 'sine', 42); noise(o, t, { d: 0.1, peak: 0.7 }, 'lowpass', 1300); break;
     case 'whiff': if (!sample('whoosh', t, 0.7, 1.35)) noise(o, t, { a: 0.05, d: 0.24, peak: 0.7 }, 'bandpass', 1100, 4200, 1.3); noise(o, t + 0.07, { a: 0.05, d: 0.18, peak: 0.22 }, 'highpass', 3800, 6500); break;
     case 'parry': sample('whoosh', t, 0.5, 1.1); noise(o, t + 0.1, { d: 0.04, peak: 0.7 }, 'highpass', 3600); [1, 1.52, 2.31].forEach((m, i) => tone(o, t + 0.1, 1560 * m, { a: 0.002, d: 0.42 / (1 + i * 0.6), peak: 0.13 / (1 + i * 0.6) }, i % 2 ? 'triangle' : 'sine', 1545 * m)); break;
@@ -156,7 +185,7 @@ export function play(s: Sfx, delay = 0) {
     case 'bow': tone(o, t, 220, { d: 0.18, peak: 0.4 }, 'sawtooth', 90); noise(o, t + 0.03, { a: 0.03, d: 0.35, peak: 0.25 }, 'highpass', 2500, 900); break;
     case 'bite': for (const k of [0, 0.09]) { noise(o, t + k, { d: 0.07, peak: 0.8 }, 'bandpass', 1400, 600, 2); tone(o, t + k, 120, { d: 0.08, peak: 0.5 }, 'square', 60); } break;
     case 'growl': {
-      const g = c.createGain(); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; g.connect(lp).connect(o);
+      const o = voiceBus ?? sfxBus, g = c.createGain(); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520; g.connect(lp).connect(o);
       const lfo = c.createOscillator(); const lg = c.createGain(); lfo.frequency.value = 23; lg.gain.value = 18;
       const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(78, t); osc.frequency.linearRampToValueAtTime(62, t + 0.9);
       lfo.connect(lg).connect(osc.frequency); osc.connect(g); env(g, t, { a: 0.12, d: 0.85, peak: 0.55 });
@@ -174,6 +203,33 @@ export function play(s: Sfx, delay = 0) {
     case 'acid': case 'poison': for (let i = 0; i < 5; i++) tone(o, t + i * 0.07, 300 + Math.random() * 500, { d: 0.08, peak: 0.25 }, 'sine', 900); break;
     case 'psychic': tone(o, t, 440, { a: 0.1, d: 0.8, peak: 0.25 }, 'sine', 220, 0); tone(o, t, 447, { a: 0.1, d: 0.8, peak: 0.25 }, 'sine', 230); break;
     case 'force': case 'arcane': [659, 880, 1175, 1568].forEach((f, i) => tone(o, t + i * 0.04, f, { d: 0.4, peak: 0.14 }, 'triangle')); break;
+  }
+}
+
+const DEEDS: Record<string, Sfx> = { open: 'lid', light: 'light', douse: 'snuff', openDoor: 'door', closeDoor: 'drop', barDoor: 'lid', shut: 'drop', unshut: 'door', clear: 'rustle', smash: 'smash', topple: 'smash', fell: 'fall', drink: 'gulp', play: 'bell', pray: 'radiant', look: 'page' };
+/** APEX 4.10 – what a deed on the map sounds like once it has worked. */
+export function playDeed(x: { action?: unknown; deed?: unknown }) { const s = x.action === 'thing' ? DEEDS[String(x.deed)] : x.action === 'goodie' ? 'rustle' : x.action === 'useItem' ? 'gulp' : x.action === 'jump' ? 'leap' : x.action === 'pickup' ? 'equip' : x.action === 'torch' ? 'light' : undefined; if (s) play(s); }
+/** APEX 4.10 – a footstep: the sole on this ground. `loud` 0–1 (how near), `heavy` > 1 for big creatures. */
+export function playStep(ground: Ground, loud = 1, heavy = 1) {
+  if (!settings.sfx || loud < 0.04) return; const c = audio(); if (!c || c.state !== 'running' || !sfxBus) return;
+  const t = c.currentTime, o = c.createGain(), r = Math.random; o.gain.value = Math.min(1, loud) * (0.85 + r() * 0.3); o.connect(sfxBus); setTimeout(() => o.disconnect(), 900);
+  const thump = (f: number, peak: number, d = 0.07) => tone(o, t, (f * (0.94 + r() * 0.12)) / Math.sqrt(heavy), { d: d * heavy, peak: peak * Math.min(1.8, heavy) }, 'sine', (f * 0.55) / Math.sqrt(heavy)), rustle = (n: number, type: BiquadFilterType, f: number, peak: number, d: number, gap: number, q = 1) => { for (let i = 0; i < n; i++) noise(o, t + i * gap + r() * 0.012, { a: 0.004, d: d * (0.7 + r() * 0.6), peak: peak * (1 - i / (n + 1)) }, type, f * (0.85 + r() * 0.3), undefined, q); };
+  switch (ground) {
+    case 'grass': thump(85, 0.16); rustle(3, 'bandpass', 3100, 0.1, 0.055, 0.028, 0.7); break;
+    case 'leaves': thump(85, 0.14); rustle(5, 'bandpass', 4200, 0.16, 0.03, 0.022, 0.9); if (r() < 0.18) noise(o, t + 0.05, { d: 0.018, peak: 0.45 }, 'bandpass', 2100, 1500, 4); break;
+    case 'dirt': thump(95, 0.26); rustle(2, 'lowpass', 900, 0.16, 0.06, 0.03); break;
+    case 'gravel': thump(110, 0.16); rustle(6, 'bandpass', 2600, 0.24, 0.022, 0.017, 2.2); break;
+    case 'sand': rustle(2, 'bandpass', 1700, 0.14, 0.13, 0.05, 0.6); thump(70, 0.1); break;
+    case 'snow': thump(75, 0.1); for (let i = 0; i < 7; i++) noise(o, t + i * 0.019 + r() * 0.008, { d: 0.026, peak: 0.17 * (1 - Math.abs(i - 2.5) / 6) }, 'bandpass', 1500 + r() * 900, undefined, 2.6); break;
+    case 'ice': thump(190, 0.14, 0.04); tone(o, t, 2300 + r() * 700, { d: 0.1, peak: 0.035 }, 'sine', 1900); noise(o, t, { d: 0.05, peak: 0.1 }, 'highpass', 5200); break;
+    case 'water': noise(o, t, { a: 0.012, d: 0.2, peak: 0.3 }, 'bandpass', 950, 2300, 0.9); for (let i = 0; i < 3; i++) tone(o, t + 0.06 + r() * 0.16, 500 + r() * 600, { d: 0.045, peak: 0.07 }, 'sine', 1300); thump(80, 0.1); break;
+    case 'mud': noise(o, t, { a: 0.02, d: 0.13, peak: 0.34 }, 'lowpass', 620, 260, 3); tone(o, t + 0.09, 210, { a: 0.015, d: 0.07, peak: 0.13 }, 'sine', 430); break;
+    case 'wood': thump(165, 0.42, 0.1); tone(o, t, 330 + r() * 60, { d: 0.055, peak: 0.13 }, 'triangle', 240); if (!sample('step', t, 0.22)) rustle(1, 'bandpass', 1100, 0.2, 0.04, 0); if (r() < 0.05) tone(o, t + 0.1, 410, { a: 0.07, d: 0.16, peak: 0.022 }, 'sawtooth', 560); break;
+    case 'metal': thump(140, 0.2); [1, 1.62, 2.4].forEach((m, i) => tone(o, t, 620 * m, { a: 0.001, d: 0.2 / (i + 1), peak: 0.06 }, 'triangle', 610 * m)); break;
+    case 'cloth': thump(75, 0.18); rustle(1, 'lowpass', 700, 0.08, 0.09, 0); break;
+    case 'ash': thump(80, 0.18); rustle(4, 'bandpass', 2100, 0.13, 0.032, 0.024, 1.6); break;
+    case 'crystal': thump(150, 0.16); tone(o, t, [1568, 1760, 2093, 2349][Math.floor(r() * 4)], { a: 0.002, d: 0.5, peak: 0.03 }, 'sine'); if (!sample('step', t, 0.2)) rustle(1, 'highpass', 3000, 0.12, 0.04, 0); break;
+    default: thump(120, 0.2); if (!sample('step', t, 0.42 * loud)) rustle(1, 'lowpass', 1500, 0.24, 0.05, 0);
   }
 }
 
@@ -208,30 +264,33 @@ export function playFx(f: Parameters<typeof cuesOf>[0] & { from?: string }) {
   if (f.kind !== 'miss' && f.kind !== 'resist' && /bite|claw|gore|maul/i.test(f.label ?? '') && Math.random() < 0.4) play('growl', 0.15);
 }
 
-// ---------------------------------------------------------------- music (APEX 3.2: tunes.ts + instruments.ts)
-let mood: Mood = 'menu';
-let playing: string | null = null;
-let listAt = 0;
-export function setMusicMood(m: Mood) { if (m !== mood) { mood = m; listAt = 0; syncMusic(); } }
-const wanted = (): string | null => (!settings.music ? null : settings.track !== 'auto' ? settings.track : `auto:${mood}`);
-let ownAudio: { el: HTMLAudioElement; name: string } | null = null;
-/** Fades out and stops. */
-function stopPiece() {
-  const o = ownAudio; ownAudio = null; if (!o) return;
-  const from = o.el.volume, t0 = Date.now(), t = window.setInterval(() => { const k = 1 - (Date.now() - t0) / 900; if (k <= 0) { clearInterval(t); o.el.pause(); URL.revokeObjectURL(o.el.src); } else o.el.volume = from * k; }, 60);
+// ---------------------------------------------------------------- music and ambience (APEX 4.10: score.ts, music.ts, ambience.ts)
+let place: Place = { where: 'gate' }, held: { list: string[]; drums: boolean } = { list: [], drums: false }, placeKey = '', mine: string[] | null = null;
+/** Where the player is now; music and nature follow. */
+export function setPlace(p: Place) { const key = JSON.stringify(p); if (key === placeKey) return; placeKey = key; const was = place; place = p; syncMusic(!!p.boss && !was.boss); }
+export const placeNow = () => place;
+const moodOf = (p: Place): Mood => (p.fight || p.boss ? 'battle' : p.where === 'land' ? 'explore' : 'menu');
+function syncMusic(fast = false) {
+  const c = ctx; if (!c || !musicBus || !ambBus || !noiseBuf || !echo || !musicEcho) return;
+  ambience ??= new Ambience(c, ambBus, noiseBuf, echo); if (!settings.ambience) ambience.stop(); else if (place.where !== 'menu') ambience.set(bedsOf(place));
+  if (!mine) { mine = []; void ownMusic().then((l) => { mine = l; if (l.length) syncMusic(); }); }
+  jukebox ??= new Jukebox({ c, out: musicBus, echo: musicEcho, noise: noiseBuf, base: (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/', own: async (name) => ((await ask('readonly', (st) => st.get(name))) as Blob | undefined) ?? null });
+  const game = playlist(place); if (game) held = game;
+  if (!settings.music) { jukebox.set([], false); return; }
+  if (settings.track !== 'auto') { jukebox.set([settings.track], false, fast); return; }
+  // files of one's own that are meant for this moment come first, the guardian's song stays his
+  const own = place.boss ? [] : mine.filter((f) => settings.moods?.[f] === moodOf(place)).map((f) => `own:${f}`);
+  jukebox.set([...own, ...held.list], held.drums && !own.length, fast);
 }
-function syncMusic() {
-  const w = wanted();
-  if (w === playing) return;
-  const c = audio();
-  stopPiece();
-  playing = w;
-  if (!w || !c || !musicBus) return;
-  if (w.startsWith('own:')) void playOwn(w.slice(4), w, true); else void nextAuto(w);
-}
+/** What plays right now, for people. */
+export function musicNow(): string | null { const n = jukebox?.now; if (!n || !settings.music) return null; return n.id.startsWith('own:') ? n.id.slice(4) : n.id.startsWith('tune:') ? `A tune of the land (${n.id.slice(5) in TUNES ? n.id.slice(5) : 'plains'})` : pieceOf(n.id)?.title ?? n.id; }
+/** The line the guardian sings at this moment. */
+export function sungNow(): string | null { const n = jukebox?.now; return n?.id === 'kneel' && settings.music && settings.musicVolume > 0 ? sungAt(n.at) : null; }
+export const nextPiece = () => jukebox?.skip();
+// for checks in the browser only (localStorage apex.debug3d, like the 3D map)
+try { if (typeof window !== 'undefined' && localStorage.getItem('apex.debug3d')) (window as unknown as { __apexSound?: object }).__apexSound = { level: soundLevel, now: () => jukebox?.now ?? null, place: () => place }; } catch { /* private mode */ }
 /** Files that fit the moment: meant for it, else those meant for everything. */
 export function fitting(files: string[], moods: Record<string, Mood> | undefined, now: Mood): string[] { const own = files.filter((f) => moods?.[f] === now); return own.length ? own : files.filter((f) => !moods?.[f]); }
-async function nextAuto(key: string) { const list = fitting(await ownMusic(), settings.moods, mood); if (list.length && playing === key) void playOwn(list[listAt++ % list.length], key, list.length < 2); }
 
 // ---- own music files: kept in this browser only (IndexedDB), never sent anywhere
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('apex-music', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -239,14 +298,5 @@ const ask = async <T,>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRe
 export const ownMusic = async (): Promise<string[]> => { try { return ((await ask('readonly', (s) => s.getAllKeys())) as string[]).map(String); } catch { return []; } };
 export const addOwnMusic = (file: File) => ask('readwrite', (s) => s.put(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60)));
 export const removeOwnMusic = (name: string) => ask('readwrite', (s) => s.delete(name));
-async function playOwn(name: string, key: string, loop: boolean) {
-  try {
-    const file = (await ask('readonly', (s) => s.get(name))) as Blob | undefined;
-    if (!file || playing !== key || !ctx || !musicBus) return;
-    const el = new Audio(URL.createObjectURL(file)); el.loop = loop; el.onended = () => { if (playing === key) { ownAudio = null; URL.revokeObjectURL(el.src); void nextAuto(key); } };
-    ctx.createMediaElementSource(el).connect(musicBus);
-    ownAudio = { el, name }; await el.play();
-  } catch { /* the browser cannot play this file */ }
-}
 /** Something about the own files changed: choose again. */
-export function refreshMusic() { stopPiece(); playing = null; syncMusic(); }
+export function refreshMusic() { mine = null; syncMusic(); }

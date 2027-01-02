@@ -106,8 +106,13 @@ describe('planner with morale', () => {
   it('the broken flee, the cornered broken surrender, the surrendered do nothing', () => {
     expect(planAiStep(map, self('bandit', 0, 0, { morale: 'broken' }), [pc('a', 3, 0)])).toMatchObject({ kind: 'move', why: 'panics and flees' });
     // walled in at the map edge with no movement left
-    const cornered = planAiStep(map, self('bandit', 0, 0, { morale: 'broken', moveLeft: 0, actionFree: false, canSurrender: true }), [pc('a', 2, 0)]);
+    const cornered = planAiStep(map, self('bandit', 0, 0, { morale: 'broken', moveLeft: 0, actionFree: false, canSurrender: true }), [pc('a', 1, 0)]);
     expect(cornered.kind).toBe('surrender');
+    // 4.10 – only out of breath, nobody next to it: it runs on in its next turn, it does not give up
+    expect(planAiStep(map, self('bandit', 0, 0, { morale: 'broken', moveLeft: 0, actionFree: false, canSurrender: true }), [pc('a', 2, 0)])).toMatchObject({ kind: 'end', why: 'runs on next turn' });
+    // in the Obelisk the way out is the extraction obelisk: gone is who has reached it, not who has set out for it
+    const door = at(6, 0), run = (q: number, o: Partial<AiSelf> = {}) => planAiStep(map, self('bandit', q, 0, { morale: 'broken', escape: door, canSurrender: true, ...o }), [pc('a', -3, 0)]);
+    expect(run(0)).toMatchObject({ kind: 'move' }); expect(run(3, { moveLeft: 0, actionFree: false })).toMatchObject({ kind: 'end' }); expect(run(5).kind).toBe('escape');
     expect(planAiStep(map, self('bandit', 0, 0, { morale: 'surrendered' }), [pc('a', 1, 0)]).kind).toBe('end');
   });
   it('a leader rallies first (bonus action); light-shy wolves leave the torch-bearer alone when outnumbered', () => {

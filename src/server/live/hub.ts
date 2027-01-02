@@ -39,7 +39,7 @@ export class Hub {
   constructor(private server: GameServer) {
     const offEvents = server.on({
       version: (cid) => this.plan(cid),
-      sheet: (cid, tokenId) => { const owners = new Set(server.campaign(cid)?.profiles.filter((p) => p.tokenIds.includes(tokenId)).map((p) => p.userId)); for (const c of this.of(cid)) if (c.role === 'gm' || owners.has(c.userId)) this.send(c, { t: 'sheet' }); },
+      sheet: (cid, tokenId) => { const owners = new Set(server.campaign(cid)?.profiles.filter((p) => p.tokenIds.includes(tokenId)).map((p) => p.userId)); for (const c of this.of(cid)) if (c.role === 'gm' || owners.has(c.userId)) { this.send(c, { t: 'sheet' }); c.version = -1; } this.plan(cid); }, // 4.10 – hit points are part of the view as well
       save: (cid, s) => this.tellSaving(cid, s),
       revoked: () => void this.recheck(),
     });

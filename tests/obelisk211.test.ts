@@ -115,6 +115,17 @@ describe('APEX 2.11 – a trial through the API', () => {
     expect((await ob('gm', { action: 'anytime', on: true })).status).toBe(200);
   });
 
+  it('4.10: hit points and slots go in and come out as they are, whichever way one leaves, and a rest at home counts', async () => {
+    const full = async (current: number, slots: number) => { const row = (await repo.loadSheet(cid, hero))!, d = row.data as { hitPoints: object; resources: object[] }; await repo.saveSheet(cid, hero, { ...d, hitPoints: { ...d.hitPoints, current }, resources: d.resources.map((r) => ({ ...r, current: slots })) }, row.version, 'test'); }, slots = async () => ((await repo.loadSheet(cid, hero))!.data as { resources: Array<{ current: number }> }).resources[0].current;
+    await full(17, 2); expect((await ob('hannah', { action: 'start', tokenId: hero, tier: 1 })).status).toBe(200); await begin(); expect(await sheetHp()).toMatchObject({ current: 17 });
+    // hurt and two slots gone; called back from outside: it does not undo what happened
+    await full(9, 0); expect((await ob('gm', { action: 'end', userId: user('hannah').userId })).status).toBe(200); expect(await sheetHp()).toMatchObject({ current: 9 }); expect(await slots()).toBe(0);
+    // rested at home, in again: as rested
+    await full(30, 3); expect((await ob('hannah', { action: 'start', tokenId: hero, tier: 1 })).status).toBe(200); await begin(); expect(await sheetHp()).toMatchObject({ current: 30 }); expect(await slots()).toBe(3);
+    // hurt, moved home by other means, rested there – only now the trial notices that nobody is in it any more
+    await full(4, 1); const a = (await repo.sceneRuntime.assignment(cid, user('hannah').userId))!; await repo.sceneRuntime.transition(user('gm') as never, null, [{ userId: a.user_id, revision: a.revision }], crypto.randomUUID()); await full(28, 3);
+    await ob('hannah', { action: 'tick' }); expect(await sheetHp()).toMatchObject({ current: 28 }); expect(await slots()).toBe(3);
+  });
   it('enter tier 1, fall without losing anything, read the recap, win, open tier 2', async () => {
     // only tier 1 is open
     expect((await ob('hannah', { action: 'start', tokenId: hero, tier: 2 })).status).toBe(403);

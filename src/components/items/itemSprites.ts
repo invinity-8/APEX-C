@@ -11,7 +11,7 @@ import { heightOf } from '../../game/bag';
 export const LOOKS = 3, SHEET_COLS = 24;
 const tall = (id: string) => { const b = baseItem(id); return !!b?.equip && heightOf({ kind: 'misc', equip: b.equip } as Item) === 2; };
 /** Bases first (three looks each), then the uniques (one picture each). */
-const list = (t: boolean) => [...BASE_ITEMS.filter((b) => tall(b.id) === t).flatMap((b) => Array.from({ length: LOOKS }, (_, q) => `${b.id}#${q}`)), ...UNIQUES.filter((u) => tall(u.baseId) === t).map((u) => u.id)];
+const list = (t: boolean) => [...BASE_ITEMS.filter((b) => tall(b.id) === t).flatMap((b) => Array.from({ length: LOOKS }, (_, q) => `${b.id}#${q}`)), ...UNIQUES.filter((u) => tall(u.baseId) === t).map((u) => u.id), /* APEX 4.10 – money has no base: its picture stands at the very end */ ...(t ? [] : ['gold-pieces'])];
 export const TALL = list(true), SMALL = list(false);
 const AT = new Map<string, { sheet: 'tall' | 'small'; i: number }>([...TALL.map((id, i) => [id, { sheet: 'tall' as const, i }] as const), ...SMALL.map((id, i) => [id, { sheet: 'small' as const, i }] as const)]);
 
@@ -21,8 +21,9 @@ const LIKE: Array<[RegExp, string]> = [[/supreme heal/i, 'srd-potion-of-supreme-
 const KIND: Partial<Record<string, string>> = { weapon: 'srd-shortsword', armor: 'srd-leather-armor', shield: 'srd-shield', ring: 'apex-silver-ring', amulet: 'apex-imperial-medallion', cloak: 'apex-travelling-cloak', head: 'apex-leather-cap', gloves: 'apex-leather-gloves', boots: 'apex-soft-boots', belt: 'apex-leather-belt', shoulders: 'apex-leather-shoulder-guards', focus: 'apex-wand' };
 const byName = new Map(BASE_ITEMS.map((b) => [b.name.toLowerCase(), b.id]));
 const closest = (i: { name?: string; equip?: Item['equip'] }): string => byName.get((i.name ?? '').toLowerCase()) ?? (i.equip ? KIND[i.equip.kind] : undefined) ?? LIKE.find(([re]) => re.test(i.name ?? ''))?.[1] ?? 'apex-quest-token';
+const at = (hit: { sheet: 'tall' | 'small'; i: number }): Sprite => ({ sheet: hit.sheet, col: hit.i % SHEET_COLS, row: Math.floor(hit.i / SHEET_COLS), rows: Math.ceil((hit.sheet === 'tall' ? TALL : SMALL).length / SHEET_COLS) });
 export function spriteOf(item: Pick<Item, 'baseId' | 'rarity'> & { name?: string; equip?: Item['equip']; uniqueId?: string; grant?: Item['grant'] }): Sprite | null {
+  const gold = item.grant?.currency === 'gold' || /^(gold( pieces?| coins?)?|coins?|\d+ ?gp|gp|gold(stücke|münzen))$/i.test((item.name ?? '').trim()) ? AT.get('gold-pieces') : undefined; if (gold) return at(gold);
   const base = item.grant && item.grant.currency !== 'gold' ? `orb-${item.grant.currency}` : item.baseId && baseItem(item.baseId) ? item.baseId : closest(item), q = item.rarity === 'rare' || item.rarity === 'unique' || item.rarity === 'artifact' ? 2 : item.rarity === 'magic' ? 1 : 0;
-  const hit = (item.uniqueId && AT.get(item.uniqueId)) || (base ? AT.get(`${base}#${q}`) : undefined); if (!hit) return null;
-  return { sheet: hit.sheet, col: hit.i % SHEET_COLS, row: Math.floor(hit.i / SHEET_COLS), rows: Math.ceil((hit.sheet === 'tall' ? TALL : SMALL).length / SHEET_COLS) };
+  const hit = (item.uniqueId && AT.get(item.uniqueId)) || (base ? AT.get(`${base}#${q}`) : undefined); return hit ? at(hit) : null;
 }

@@ -1,5 +1,7 @@
 import { useClassLook } from './components/useClassLook';
-import { play, setMusicMood, unlockSound, type Sfx } from './audio/sound';
+import { play, setPlace, unlockSound, type Sfx } from './audio/sound';
+import { weatherMix, hourOf } from './game/worldTime';
+import { perf } from './state/prefs';
 import { GroupsContext } from './components/groupsContext';
 import { bestiary, BUILTIN_BESTIARY } from './game/bestiary';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -97,7 +99,14 @@ export default function App({ game, onChangeHero }: { game: GameApi; /** APEX 4.
     return () => { window.removeEventListener('pointerdown', f); window.removeEventListener('keydown', f); };
   }, []);
   const inBattle = view.sceneEncounter?.status === 'active' || Object.values(gmState?.sceneEncounters ?? {}).some((e) => e?.status === 'active');
-  useEffect(() => { setMusicMood(screen === 'map' ? (inBattle ? 'battle' : 'explore') : 'menu'); }, [screen, inBattle]);
+  useEffect(() => { perf.live = game.online ? (['connected', 'syncing', 'pending'].includes(game.online.connection) ? game.online.realtimeLive ? 'live' : 'connected, without live updates' : game.online.connection) : 'on this device'; }, [game.online?.connection, game.online?.realtimeLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  // APEX 4.10 – music and nature follow the place: the land, its weather, the hour, a fight, a guardian. Windows over the map change nothing.
+  const sc = game.scene, lie = sc?.lie, clk = sc?.clock, hour = clk?.world && clk.followTime !== false ? hourOf(clk.world.now) : clk?.phase === 'night' || clk?.lighting === 'dark' ? 0 : 12, mix = weatherMix(clk?.weather, clk?.weatherFx);
+  const foes = (sc?.figures ?? []).some((f) => f.kind === 'enemy' && f.side !== 'ally' && f.condition !== 'down'), guardian = view.trial?.run?.boss?.fighting ? view.trial.run.boss.name : null;
+  useEffect(() => {
+    if (!lie) { setPlace({ where: 'menu' }); return; }
+    setPlace({ where: sc?.home || lie.inside === 'inn' ? 'home' : 'land', land: lie.inside === 'hall' ? 'cave' : lie.land, night: hour < 5.6 || hour > 20, weather: { rain: mix.rain, snow: mix.snow, fog: mix.fog, dark: mix.sky === 'dark' }, fight: inBattle && foes, boss: guardian, water: lie.water, fire: lie.fire, seed: [...`${sc?.scene?.id ?? ''}${inBattle ? view.sceneEncounter?.id ?? '' : ''}`].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) });
+  }, [sc?.scene?.id, sc?.home, lie, Math.round(hour), mix.rain, mix.snow, mix.fog, mix.sky, inBattle, foes, guardian]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback(
     async (cmd: Command) => {

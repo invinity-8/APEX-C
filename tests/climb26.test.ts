@@ -41,7 +41,10 @@ describe('climbing and jumping', () => {
     expect(hexMovementCost(narrow, hexCentre(narrow, ORIGIN), hexCentre(narrow, { q: 1, r: 0 }), { athletics: true }).ok).toBe(false);
     const wide = mapWith(Object.fromEntries(hexesInRange(ORIGIN, 4).filter((h) => h.q >= 1 && h.q <= 3).map((h) => [hexKey(h), 'lava'])));
     const w = hexMovementCost(wide, hexCentre(wide, ORIGIN), hexCentre(wide, { q: 4, r: 0 }), { athletics: true });
-    expect(w.ok && pathChecks(wide, w.path, ORIGIN, { athletics: true })).toMatch(/too wide/);
+    // 4.10 – what cannot be jumped is no way at all; a way round is found instead
+    expect(w.ok).toBe(false); expect(pathChecks(wide, [1, 2, 3, 4].map((q) => ({ q, r: 0 })), ORIGIN, { athletics: true })).toMatch(/too wide/);
+    const fjord = mapWith(Object.fromEntries(hexesInRange(ORIGIN, 4).filter((h) => h.q >= 1 && h.q <= 3 && h.r > -3).map((h) => [hexKey(h), 'deep']))), o = hexMovementCost(fjord, hexCentre(fjord, ORIGIN), hexCentre(fjord, { q: 4, r: -1 }), { athletics: true });
+    expect(o.ok && typeof pathChecks(fjord, o.path, ORIGIN, { athletics: true })).toBe('object');
   });
   it('rolling the checks: success goes on, failure stops at the cliff foot or in the hazard', () => {
     const checks = [{ at: 1, kind: 'climb' as const, dc: 10, ft: 15 }, { at: 3, kind: 'jump' as const, dc: 15, ft: 10, tile: 'lava' }];

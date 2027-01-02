@@ -4,6 +4,7 @@
  * server's AI), and the result dialog. GM: the Obelisk tab (records, keystones, losses to give back, trials in
  * progress) and an alert when a character falls (a toast, and a browser notification while APEX is open).
  */
+import { GuardianStage } from './GuardianStage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type ObeliskReply, type ObeliskStatus } from '../online/api';
@@ -265,6 +266,7 @@ export function ObeliskRunner({ ob, refresh, onResult, trial, sceneId, toMap }: 
   const answer = async (from: string, yes: boolean) => { setBusy(true); try { const r = await api.obeliskAction({ action: 'answer', from, yes }); if (r.message) setNote(r.message); refresh(); } catch (e) { setNote(msg(e)); } finally { setBusy(false); } };
   return (
     <>
+      <GuardianStage boss={trial?.run?.boss ?? null} won={!!trial?.run?.won || !!result} />
       {run && !run.phase && (
         <div className="fixed top-2 left-1/2 z-40 flex max-w-[94vw] -translate-x-1/2 items-center gap-3 rounded-full border border-arcane-400/50 bg-ink-950/90 px-4 py-1.5 text-xs text-marble-100 shadow-[0_0_24px_-6px_rgba(127,214,255,.6)]" data-testid="obelisk-banner">
           <ObeliskGlyph className="h-6 w-4" />

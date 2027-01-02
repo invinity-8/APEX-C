@@ -6,7 +6,7 @@
 import { parseKey, type HexKey } from '../../game/hex';
 import type { HexView } from '../../game/visibility';
 import { tileDef } from '../../campaign/hexScene';
-import { isRail, isWay, wayOf, wayPoints } from '../../campaign/ways';
+import { deckOf, deckPlanks, isRail, isWay, wayOf, wayPoints } from '../../campaign/ways';
 import { JOINED, beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
 import { HEX_SIZE, center, corner } from './geometry';
 import { EDGE, h32, type PaintEnv, type Tone } from './painter';
@@ -61,6 +61,13 @@ export function drawJoined2d(ctx: Ctx, h: HexView, env: PaintEnv, tone: Tone) {
   const { q, r } = parseKey(h.key);
   const rnd = (i: number) => h32(q, r, i);
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const deck = isWay(id) ? deckOf(look, h.key as HexKey) : null;
+  if (deck) {
+    const u = { x: Math.cos(deck.angle), y: Math.sin(deck.angle) }, v = { x: -u.y, y: u.x }, p2 = (s: number, t: number) => [x + (u.x * s + v.x * t) * S, y + (u.y * s + v.y * t) * S] as const; ctx.lineCap = 'butt';
+    for (const p of deckPlanks(h.key as HexKey, deck.angle)) { ctx.strokeStyle = tone(p.n % 2 ? '#a0744a' : '#7d5733', 1, (rnd(900 + (p.n & 31)) - 0.5) * 0.1); ctx.lineWidth = S * 0.225; ctx.beginPath(); ctx.moveTo(...p2(p.s, p.from)); ctx.lineTo(...p2(p.s, p.to)); ctx.stroke(); }
+    for (let d = 0; d < 6; d++) { if (deck.on.includes(d) || deck.bank.includes(d)) continue; const a = dirAngle(d), r = APOTHEM - 2; ctx.strokeStyle = tone('#5b3d20'); ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r - Math.sin(a) * S * 0.52, y + Math.sin(a) * r + Math.cos(a) * S * 0.52); ctx.lineTo(x + Math.cos(a) * r + Math.sin(a) * S * 0.52, y + Math.sin(a) * r - Math.cos(a) * S * 0.52); ctx.stroke(); }
+    ctx.restore(); return;
+  }
   if (isWay(id)) {
     const w = wayOf(look, h.key as HexKey) ?? { mid: { x: 0, y: 0 }, ends: [{ x: -APOTHEM / S, y: 0 }, { x: APOTHEM / S, y: 0 }], angle: 0 }, rail = isRail(id);
     const at = (p: { x: number; y: number; a: number }, z: number) => [x + (p.x - Math.sin(p.a) * z) * S, y + (p.y + Math.cos(p.a) * z) * S] as const;

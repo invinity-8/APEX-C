@@ -3,6 +3,7 @@
  * tries to act without them), the stances (how a right-click fights), the fixed row of buttons, and the places for a
  * potion and for ammunition.
  */
+import { isKey } from '../state/prefs';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Item, SceneEncounter } from '../game/types';
 import type { SheetAttack } from '../game/sheet';
@@ -89,6 +90,7 @@ export function Stances({ list, on, magic, onPick, onMagic, onSwap, swap }: { li
 // ---------------------------------------------------------------- the fixed row
 
 export interface BarButton { key: string; icon: ReactNode; label: string; title: string; cost?: 'action' | 'bonus'; /** the action / bonus action it needs is gone */ spent?: boolean; disabled?: boolean; on?: boolean; badge?: number | string; level?: string; tone?: 'spell' | 'support' | 'feature' | 'item'; run: () => void; /** a spell pinned by the player: can be taken off again */ unpin?: () => void }
+const SLOTS = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8'] as const;
 const MIME = 'application/x-apex-bar';
 /** The saved order first, everything new behind it: nothing gets lost and nothing leaves a hole. */
 export function inOrder<T extends { key: string }>(list: T[], order: string[]): T[] {
@@ -100,7 +102,7 @@ export function FixedBar({ buttons, tokenId }: { buttons: BarButton[]; tokenId: 
   const list = inOrder(buttons, order), press = (b: BarButton) => { if (b.spent) { blink(b.cost ?? 'action'); return; } if (!b.disabled) b.run(); };
   const live = useRef(list), pressNow = useRef(press); live.current = list; pressNow.current = press;
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !/^[1-8]$/.test(e.key) || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) || document.querySelector('[aria-modal="true"]')) return; const b = live.current[Number(e.key) - 1]; if (b) { e.preventDefault(); pressNow.current(b); } };
+    const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement | null; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) || document.querySelector('[aria-modal="true"]')) return; const n = SLOTS.findIndex((a) => isKey(e, a)), b = n < 0 ? undefined : live.current[n]; if (b) { e.preventDefault(); pressNow.current(b); } };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, []);
   const drop = (to: string, e: DragEvent) => { e.preventDefault(); setOver(null); const from = e.dataTransfer.getData(MIME); if (!from || from === to) return; const keys = list.map((x) => x.key), a = keys.indexOf(from), b = keys.indexOf(to); if (a < 0 || b < 0) return; keys.splice(a, 1); keys.splice(b, 0, from); setOrder(keys); try { localStorage.setItem(KEY, JSON.stringify(keys)); } catch { /* private mode */ } };

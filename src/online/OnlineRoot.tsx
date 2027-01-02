@@ -13,6 +13,7 @@ import { LoginPage, MessageScreen, Splash, Spinner } from './AuthScreens';
 import { useOnlineGame } from './useOnlineGame';
 import { PlayerJournal } from '../components/PlayerJournal';
 import { WelcomeScreen } from '../entry/EntryScreens';
+import { GateSound } from '../entry/GateSound';
 import { Vortex } from '../components/Vortex';
 
 const HeroSelect = lazy(() => import('../entry/HeroSelect').then((m) => ({ default: m.HeroSelect })));
@@ -52,8 +53,8 @@ function Entrance() {
   if (auth.kind === 'signedIn') {
     return <CampaignLoader key={auth.info.user.id} info={auth.info} signOut={signOut} />;
   }
-  if (step === 'welcome') return <WelcomeScreen onJoin={() => setStep('login')} />;
-  return <div className="from-gate h-full"><LoginPage onBack={() => setStep('welcome')} onSignedIn={checkSession} /></div>;
+  if (step === 'welcome') return <><GateSound key="gate" /><WelcomeScreen onJoin={() => setStep('login')} /></>;
+  return <><GateSound key="gate" /><div className="from-gate h-full"><LoginPage onBack={() => setStep('welcome')} onSignedIn={checkSession} /></div></>;
 }
 
 function CampaignLoader({ info, signOut }: { info: SessionInfo; signOut: () => void }) {
@@ -80,7 +81,7 @@ const session = { get: () => { try { return sessionStorage.getItem(PLAYING); } c
 /** APEX 4.3 – players choose their hero first; a reload in the same tab goes straight on. */
 function OnlineCampaign(props: { campaignId: string; info: SessionInfo; signOut: () => void }) {
   const [hero, setHero] = useState(session.get), pick = useCallback((v: string | null) => { session.set(v); setHero(v); }, []), out = useCallback(() => { session.set(null); props.signOut(); }, [props.signOut]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (props.info.user.role !== 'gm' && !hero) return <Suspense fallback={<Splash text="" />}><HeroSelect name={props.info.user.displayName} onPlay={pick} signOut={out} /></Suspense>;
+  if (props.info.user.role !== 'gm' && !hero) return <Suspense fallback={<Splash text="" />}><GateSound /><HeroSelect name={props.info.user.displayName} onPlay={pick} signOut={out} /></Suspense>;
   return <Running {...props} signOut={out} change={props.info.user.role === 'gm' ? undefined : () => pick(null)} />;
 }
 function Running({ campaignId, info, signOut, change }: { campaignId: string; info: SessionInfo; signOut: () => void; change?: () => void }) {

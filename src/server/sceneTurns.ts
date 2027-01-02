@@ -77,7 +77,7 @@ import { casterClass } from '../game/spellStyle.js';
 import { callUp, drag } from './spellHelp.js';
 import { auraTicks, powerRequest } from './subclassPower.js';
 import { POWERS } from '../game/subclassPowers.js';
-import { faunaOf } from '../game/fauna.js';
+import { faunaOf, shyOf } from '../game/fauna.js';
 import { traitsOf, type Traits } from '../game/traits.js';
 import { planEncounter, placeEncounter, SITUATIONS, type Difficulty, type Situation } from '../game/encounters.js';
 import { allGroups, singleGroup, groupTemplates, spotsAround } from '../game/groups.js';
@@ -89,7 +89,7 @@ import { hitDecision, hitOffers, mayDo, saveDecision, saveOffers, settleOpen, wa
 import { creaturePersonality, isLeader, leaderBonus, rally, rollMorale, surrenders, type MoraleSituation, type Personality } from '../game/morale.js';
 import { WEATHERS, WEATHER_FX, type WeatherFx, changeWorldTime, clockText, dayOf, parseWorldTimeChange } from '../game/worldTime.js';
 import { flightCost, altitudeOf, fallDice, npcSpeeds, pendingFalls, setAltitude, MAX_ALTITUDE_FT } from '../game/altitude.js';
-import { npcPassivePerception, npcPerception, npcStealth, pcAbilityMod, pcAcrobatics, pcAthletics, pcPerception, pcStealth } from '../game/perception.js';
+import { npcPassivePerception, npcPerception, npcStealth, pcAbilityMod, pcAcrobatics, pcAnimalHandling, pcAthletics, pcPerception, pcStealth } from '../game/perception.js';
 import { spellCount, spellEffectOf, spellHealing } from '../game/spellEffects.js';
 import type { SceneMap } from '../campaign/maps.js';
 import { parseMap } from '../campaign/maps.js';
@@ -619,6 +619,9 @@ export async function sceneTurnRequest(user: AuthUser, method: string, body: unk
     if (!(await playerInScene(user, repo, sceneId))) return { status: 409, body: { error: 'You are not in this scene.' } };
     const ctx = { ...(await sceneContext(repo, user.campaignId)), sceneId }; if (ctx.state && activeEncounter(ctx.state, sceneId)) return { status: 409, body: { error: 'Not in the middle of a fight – it is far too scared.' } };
     const me = (await battleFigures(ctx, sceneId, map)).find((x) => x.kind === 'pc' && x.id === v.tokenId); if (!me || distance(hexAt(map, me), hexAt(map, n)) > 4) return { status: 422, body: { error: 'Go closer first.' } };
+    // APEX 4.10 – who has the knack for it is trusted at once (passive Animal Handling); the others have to win it over
+    const bonus = pcAnimalHandling(await gearOf(ctx, v.tokenId)), dc = shyOf(n.species), d = (crypto.getRandomValues(new Uint32Array(1))[0] % 20) + 1, won = 10 + bonus >= dc || d + bonus >= dc;
+    if (!won) return mutate(user, repo, (s) => { const st = { ...s }; pushFx(st, sceneId, [{ kind: 'act', from: pcActor(v.tokenId as string), to: pcActor(v.tokenId as string), label: 'too shy', element: 'physical' }]); return { ok: true, state: st, message: `It shies away from ${me.name} (Animal Handling ${d + bonus} against ${dc}).` }; });
     return mutate(user, repo, (s) => { const st = { ...s }; pushFx(st, sceneId, [{ kind: 'pet', to: pcActor(v.tokenId as string), point: { x: n.x, y: n.y }, label: n.species, element: 'radiant' }]); return { ok: true, state: st, message: `${me.name} makes a friend: ${f.label.toLowerCase()}.` }; });
   }
   if (v.action === 'hold') {

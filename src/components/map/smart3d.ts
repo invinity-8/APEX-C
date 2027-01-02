@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { hexKey, neighbors, parseKey, type HexKey } from '../../game/hex';
-import { isRail, isWay, wayOf, wayPoints, type Way } from '../../campaign/ways';
+import { deckOf, deckPlanks, isRail, isWay, wayOf, wayPoints, type Deck, type Way } from '../../campaign/ways';
 import { prop32 } from './props32';
 import { beside, dirAngle, isGreen, isPath, isWall, linksOf, type Look } from '../../campaign/smartTiles';
 import { masonry } from './propMats';
@@ -108,6 +108,21 @@ function wayPiece(id: string, w: Way, rnd: Rnd): THREE.Group {
   }
   return g;
 }
+/** APEX 4.10 – one hex of a broad deck: planks across the crossing, a rail where it goes down. */
+function deckPiece(id: string, k: HexKey, deck: Deck, rnd: Rnd): THREE.Group {
+  const g = new THREE.Group(), dark = std(0x5a3d22), wood = std(0x96693c), pale = std(0x8a5f36), high = id === 'boardwalk' ? 0.09 : 0, u = { x: Math.cos(deck.angle), y: Math.sin(deck.angle) }, v = { x: -u.y, y: u.x };
+  for (const p of deckPlanks(k, deck.angle)) { const m = (p.from + p.to) / 2; put(g, new THREE.BoxGeometry(0.2, 0.09, p.to - p.from + 0.02), p.n % 2 ? wood : pale, u.x * p.s + v.x * m, 0.05 + high + rnd(p.n & 31) * 0.012, u.y * p.s + v.y * m, -deck.angle); }
+  // the beams it rests on, one grid for the whole deck
+  for (const z of [-0.5, 0.5]) put(g, new THREE.BoxGeometry(1.5, 0.12, 0.12), dark, v.x * z, -0.04 + high, v.y * z, -deck.angle);
+  for (let d = 0; d < 6; d++) {
+    if (deck.on.includes(d) || deck.bank.includes(d)) continue; const a = dirAngle(d), n = { x: Math.cos(a), y: Math.sin(a) }, e = { x: -n.y, y: n.x }, r = APOTHEM - 0.07;
+    put(g, new THREE.BoxGeometry(1.06, 0.14, 0.1), dark, n.x * r, 0.02 + high, n.y * r, -(a + Math.PI / 2));
+    if (id === 'boardwalk') continue;
+    put(g, new THREE.BoxGeometry(1.04, 0.09, 0.09), dark, n.x * r, 0.85, n.y * r, -(a + Math.PI / 2)); put(g, new THREE.BoxGeometry(1, 0.05, 0.05), dark, n.x * r, 0.5, n.y * r, -(a + Math.PI / 2));
+    for (const x of [-0.5, 0.5]) put(g, new THREE.CylinderGeometry(0.06, 0.07, 1.5, 6), dark, n.x * r + e.x * x, 0.2, n.y * r + e.y * x);
+  }
+  return g;
+}
 export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.Object3D | null {
   if (id === 'timberwall' || id === 'logwall') return woodRun(id, lean(look, k), rnd);
   if (id === 'bars') return barsRun(look, k);
@@ -117,6 +132,7 @@ export function joinedProp(id: string, look: Look, k: HexKey, rnd: Rnd): THREE.O
   if (isThinWall(id, look, k)) return wallRun(look, k, rnd);
   // APEX 3.9 – rails, bridges and boardwalks lie on the line of the way, not on the zigzag of the hexes
   if (isWay(id) && id !== 'steppingstones') {
+    const deck = deckOf(look, k); if (deck) return deckPiece(id, k, deck, rnd);
     const w = wayOf(look, k); if (!w) return id === 'bridge' || id === 'pier' ? wayPiece(id, { mid: { x: 0, y: 0 }, ends: [{ x: -APOTHEM, y: 0 }, { x: APOTHEM, y: 0 }], angle: 0 }, rnd) : null;
     const g = wayPiece(id, w, rnd), extra = id === 'minecart' ? 'minecartonly' : id === 'minebeam' ? 'minebeam' : null;
     if (extra) { const p = prop32(extra, rnd, { crowns: [], flames: [] }); if (p) { const at = wayPoints(w)[4]; p.position.set(at.x, 0, at.y); p.rotation.y = -at.a; g.add(p); } }

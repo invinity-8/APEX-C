@@ -2,6 +2,8 @@
  * APEX 3.4 – windows over the game for players: the backpack (key C), the chest of camp and hideout, and the Obelisk at
  * the edge of the map, so the figure behind it stays in sight. X switches the weapon set, Escape closes.
  */
+import { play } from '../audio/sound';
+import { isKey } from '../state/prefs';
 import { CraftTable } from './items/CraftTable';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -25,10 +27,11 @@ export function PlayerWindows({ atStall = false, shop, game, me, run, open, setO
       // not while another dialog (a prompt, a found item) wants an answer
       if (document.querySelector('[aria-modal="true"]:not([data-player-window])')) return;
       // APEX 3.9 – on a battle map without initiative C sneaks (PlayerScene); I always opens the pack
-      if (k === 'i' || (k === 'c' && (open || !document.querySelector('[data-sneak-key]')))) setOpen(open === 'bag' ? null : 'bag');
-      if (k === 'x') void run({ type: 'setWeaponSet', tokenId: me.id, set: equipmentOf({ equipment: me.details?.equipment }).activeSet === 1 ? 2 : 1 });
+      if (isKey(e, 'bag') || (isKey(e, 'sneak') && (open || !document.querySelector('[data-sneak-key]')))) setOpen(open === 'bag' ? null : 'bag');
+      if (isKey(e, 'weapons')) void run({ type: 'setWeaponSet', tokenId: me.id, set: equipmentOf({ equipment: me.details?.equipment }).activeSet === 1 ? 2 : 1 });
   };
   useEffect(() => { const key = (e: KeyboardEvent) => onKey.current(e); window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
+  const before = useRef<PlayerWindow>(null); useEffect(() => { const was = before.current; before.current = open; if (open && open !== was) play(open === 'chest' ? 'lid' : open === 'shop' ? 'coins' : open === 'runes' ? 'arcane' : open === 'bag' ? 'equip' : 'page'); }, [open]);
   if (!open) return null;
   const frame = (label: string, body: ReactNode) => <div className="panel p-3" role="dialog" aria-modal="true" data-player-window aria-label={label} onClick={(e) => e.stopPropagation()}>
     <div className="mb-2 flex items-center justify-between"><b className="font-display text-gold-300">{label}</b><button type="button" className="btn btn-ghost px-2 py-0.5" aria-label={`Close ${label}`} onClick={() => setOpen(null)}>✕ Esc</button></div>

@@ -227,7 +227,7 @@ export interface TrackerView {
 export interface ViewModel {
   /** APEX 3.8 – the party's level, who may rise (and how far), who may be made anew, the player's own request. */
   /** APEX 4.0 – the player's trial and invitations to one (server/obelisk.ts) */
-  trial?: { run?: { id: string; phase: 'ready' | 'count' | null; ready: string[]; won: boolean; size: number }; invites?: import('./obelisk.js').ObeliskInvite[] };
+  trial?: { run?: { id: string; phase: 'ready' | 'count' | null; ready: string[]; won: boolean; size: number; /** APEX 4.10 – the guardian */ boss?: { id: string; name: string; share: number; done: string[]; fighting: boolean; enemyId?: string } }; invites?: import('./obelisk.js').ObeliskInvite[] };
   /** APEX 3.9 – resting together */
   /** APEX 4.3 – quills nobody owns yet, and chests of the fallen in the group hideout. */
   found?: Array<{ id: string; kind: 'black' | 'white'; by: string }>;

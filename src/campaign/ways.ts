@@ -54,6 +54,33 @@ export function wayOf(look: Look, k: HexKey): Way | null {
   if (ends[1].x - ends[0].x < -1e-6 || (Math.abs(ends[1].x - ends[0].x) <= 1e-6 && ends[1].y > ends[0].y)) ends.splice(0, 2, ends[1], ends[0]);
   return { mid, ends, angle: Math.atan2(ends[1].y - ends[0].y, ends[1].x - ends[0].x) };
 }
+/**
+ * APEX 4.10 – a deck more than one hex wide (two bridges side by side, a broad stone bridge, a jetty one can turn on) is one
+ * floor, not a tangle of lanes: every hex is filled, all planks lie across the one direction that leads over the water, and a
+ * rail stands only where it goes down. null: a single lane (`wayOf`).
+ */
+export interface Deck { /** the direction one crosses in (screen angle) */ angle: number; /** sides (0–5) that go on: more deck */ on: number[]; /** sides with solid ground behind */ bank: number[] }
+export function deckOf(look: Look, k: HexKey): Deck | null {
+  const me = look(k)?.id ?? ''; if (!DECK.has(me) || me === 'steppingstones') return null;
+  const deck = (x: HexKey) => { const id = look(x)?.id ?? ''; return DECK.has(id) && id !== 'steppingstones'; }, near = (x: HexKey) => neighbors(parseKey(x)).map(hexKey), here = near(k);
+  const all = [k], seen = new Set<HexKey>([k]); let links = 0; for (let i = 0; i < all.length && all.length < 120; i++) for (const n of near(all[i])) if (deck(n)) { links++; if (!seen.has(n)) { seen.add(n); all.push(n); } }
+  // a lane (also one with a tight corner) has hardly more joints than pieces; a floor has many
+  if (links / 2 < all.length + 1) return null;
+  const at = (x: HexKey): P => { const h = parseKey(x); return { x: D * (h.q + h.r / 2), y: 1.5 * h.r }; }, solid = (x: HexKey) => { const t = look(x); return !!t && t.cost !== null && !deck(x) && !/water|shallow|deep|lilies|boat|river|swamp/.test(t.id); };
+  const mid = all.map(at).reduce((a, b) => ({ x: a.x + b.x / all.length, y: a.y + b.y / all.length }), { x: 0, y: 0 }), ends = all.flatMap((x) => near(x).filter(solid)).map(at), axis = (l: P[], m: P) => { let xx = 0, yy = 0, xy = 0; for (const p of l) { const x = p.x - m.x, y = p.y - m.y; xx += x * x; yy += y * y; xy += x * y; } return Math.hypot(xx - yy, 2 * xy) < 0.1 * (xx + yy) ? null : 0.5 * Math.atan2(2 * xy, xx - yy); };
+  return { angle: (ends.length > 1 ? axis(ends, mid) : null) ?? axis(all.map(at), mid) ?? 0, on: here.flatMap((n, d) => (deck(n) ? [d] : [])), bank: here.flatMap((n, d) => (solid(n) || !look(n) ? [d] : [])) };
+}
+/** One plank of a deck inside this hex: how far along the crossing it lies and from where to where it runs across. The grid is the same for the whole map, so planks meet at the borders. */
+export function deckPlanks(k: HexKey, angle: number, width = 0.217): Array<{ s: number; from: number; to: number; n: number }> {
+  const h = parseKey(k), c = { x: D * (h.q + h.r / 2), y: 1.5 * h.r }, u = { x: Math.cos(angle), y: Math.sin(angle) }, v = { x: -u.y, y: u.x }, along = c.x * u.x + c.y * u.y, out: Array<{ s: number; from: number; to: number; n: number }> = [];
+  for (let n = Math.ceil((along - 1) / width); n * width <= along + 1; n++) {
+    const s = n * width - along; let from = -2, to = 2;
+    // the hex is where all six sides agree: (s·u + t·v) · normal ≤ apothem
+    for (let d = 0; d < 6; d++) { const a = dirAngle(d), nx = Math.cos(a), ny = Math.sin(a), rest = D / 2 - s * (u.x * nx + u.y * ny), g = v.x * nx + v.y * ny; if (Math.abs(g) < 1e-6) { if (rest < 0) to = -2; } else if (g > 0) to = Math.min(to, rest / g); else from = Math.max(from, rest / g); }
+    if (to - from > 0.05) out.push({ s, from, to, n });
+  }
+  return out;
+}
 /** Points along the main line (or from the middle into a branch), with the direction at each. */
 export function wayPoints(w: Way, branch = 0, n = 8): Array<P & { a: number }> {
   const from = branch ? w.mid : w.ends[0], to = branch ? w.ends[branch + 1] : w.ends[1], k = w.mid;
